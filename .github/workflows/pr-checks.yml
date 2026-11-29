@@ -54,7 +54,7 @@ jobs:
           python -m unittest -v
           test_universal_sdk.UniversalSDKTests
           test_ci_regression.RegressionTests.test_ctest_timeout_cleans_actual_probe_subtree
-          test_ci_regression.RegressionTests.test_native_ctest_uses_the_same_python_as_driver_admission
+          test_ci_regression.RegressionTests.test_native_configure_uses_driver_python_and_frozen_assets
           test_ci_regression.RegressionTests.test_native_regression_uses_one_ctest_after_build
           test_build.AppSDKChecks.test_sdk_symlink_cannot_read_outside_slot
   regression:
