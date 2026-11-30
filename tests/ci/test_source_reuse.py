@@ -104,13 +104,24 @@ class SourceReuseTests(unittest.TestCase):
             cache.write_text(f'CMAKE_HOME_DIRECTORY:INTERNAL={host / "App"}\n'
                              'CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_BUILD_TYPE:STRING=Release\n'
                              f'Qt6_DIR:PATH={qt_config}\n')
-            prepare_cached_source(host, self.git('rev-parse', 'HEAD'), 'windows', host=True)
+            assets = host / 'App/tests/TestAssets'
+            assets.parent.mkdir()
+            self.git('clone', '-q', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', str(orca), str(assets))
+            subprocess.run(['git', '-C', str(assets), 'remote', 'set-url', 'origin',
+                            'https://github.com/dezbracaty/GeoPlatform-TestAssets.git'], check=True)
+            assets_sha = subprocess.check_output(['git', '-C', str(assets), 'rev-parse', 'HEAD'], text=True).strip()
+            host_sha = self.git('rev-parse', 'HEAD')
+            retain_assets = prepare_cached_source(host, host_sha, 'windows', host=True, test_assets_sha=assets_sha)
+            self.assertTrue(retain_assets)
             self.assertTrue(marker.exists(), 'host source reset removed the App preset cache')
             common._init_pinned_submodules(host, common.git_env(), producer=True,
-                                           host_platform='windows')
+                                           host_platform='windows', retain_test_assets=retain_assets)
             self.assertEqual(marker.read_text(), 'reuse')
             self.assertFalse(orphan.exists())
+            self.assertTrue((assets / '.git').is_dir())
 
+            self.assertFalse(prepare_cached_source(host, host_sha, 'windows', host=True, test_assets_sha='0' * 40))
+            self.assertFalse(assets.exists())
             cache.write_text(cache.read_text().replace('STRING=Release', 'STRING=Debug'))
             with self.assertRaisesRegex(RuntimeError, 'Preset cache mismatch for CMAKE_BUILD_TYPE'):
                 prepare_cached_source(host, self.git('rev-parse', 'HEAD'), 'windows', host=True)

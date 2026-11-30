@@ -106,8 +106,10 @@ def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, a
         # Automatic screenshot verification requires Pillow.
         run([sys.executable, '-c', 'import PIL'], env=dict(os.environ))
         with machine_lock():
-            prepare_cached_source(source, source_sha, platform, host=True)
-            init_host_submodules(source, host_platform=platform)
+            retain_test_assets = prepare_cached_source(
+                source, source_sha, platform, host=True,
+                test_assets_sha=assets_sha if platform == 'windows' else None)
+            init_host_submodules(source, host_platform=platform, retain_test_assets=retain_test_assets)
             prepare_cached_source(app, app_sha, platform, consumer=True)
             init_source_submodules(app)
             ci_root = Path(__file__).resolve().parents[2]

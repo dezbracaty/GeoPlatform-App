@@ -378,7 +378,7 @@ def check_runner_test_assets(app, assets, *, env):
     return sha
 
 
-def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
+def prepare_cached_source(source, sha, platform, *, consumer=False, host=False, test_assets_sha=None):
     """Reset the runner's fixed checkout and retain validated preset caches."""
     source = Path(source).absolute()
     workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
@@ -411,6 +411,7 @@ def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
     # The host App gitlink and the independent consumer have separate histories.
     asset_owner = app if host else source
     assets = asset_path(asset_owner)
+    retain_test_assets = False
     if assets.exists() and any(assets.iterdir()):
         if host and not (app / '.git').exists():
             raise RuntimeError('Cannot establish ownership of residual host TestAssets')
@@ -420,8 +421,17 @@ def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
             asset_env = dict(env, GIT_CONFIG_COUNT=str(offset + 1))
             asset_env[f'GIT_CONFIG_KEY_{offset}'] = 'safe.directory'
             asset_env[f'GIT_CONFIG_VALUE_{offset}'] = assets.as_posix()
-        check_runner_test_assets(asset_owner, assets, env=asset_env)
-        remove_owned_tree(assets, assets.parent, require_git=True)
+        cached_sha = check_runner_test_assets(asset_owner, assets, env=asset_env)
+        retain_test_assets = (
+            host and entry.startswith(b'160000 commit ') and cached_sha == test_assets_sha
+            and (assets / '.git').is_dir()
+            and text_git(app, 'rev-parse', 'HEAD', env=env) == entry.split()[2].decode()
+            and not git(app, 'ls-tree', 'HEAD', '--', TEST_ASSETS_PATH, env=env)
+        )
+        if retain_test_assets:
+            print(f"Retaining TestAssets at {cached_sha}", flush=True)
+        else:
+            remove_owned_tree(assets, assets.parent, require_git=True)
     # Each submodule is checked out and cleaned once against its selected
     # Git tree in _init_pinned_submodules, not against yesterday's HEAD.
     git(source, "reset", "--hard", "--no-recurse-submodules", "HEAD", env=env)
@@ -432,10 +442,11 @@ def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
         if app.exists() and not (app / '.git').exists():
             remove_owned_tree(app, source)
     print("Retained source Git objects and validated preset build caches", flush=True)
+    return retain_test_assets
 
 
 def _init_pinned_submodules(source, env, *, require_app=False, producer=False,
-                            app_sha=None, app_repository=None, host_platform=None):
+                            app_sha=None, app_repository=None, host_platform=None, retain_test_assets=False):
     # The fixed commit's gitlinks are authoritative. .gitmodules may still
     # contain declarations for dependencies removed from the product tree.
     links = {}
@@ -504,6 +515,8 @@ def _init_pinned_submodules(source, env, *, require_app=False, producer=False,
         child = Path(source) / path
         # Recheck the cache against the selected App tree after pinning it.
         excludes = preset_cache_excludes(child, host_platform) if app_owner and host_platform else []
+        if app_owner and retain_test_assets and not git(child, 'ls-tree', 'HEAD', '--', TEST_ASSETS_PATH, env=env):
+            excludes.extend(('-e', f'/{TEST_ASSETS_PATH}/'))
         git(child, "clean", "-ffdx", *excludes, env=env)
         # Each new parent pin supplies its own .gitmodules before children sync.
         _init_pinned_submodules(child, env, require_app=app_owner)
@@ -519,12 +532,13 @@ def init_source_submodules(source):
     git(source, 'lfs', 'pull', env=env)
 
 
-def init_host_submodules(source, app_sha=None, app_repository=None, *, host_platform=None):
+def init_host_submodules(source, app_sha=None, app_repository=None, *, host_platform=None, retain_test_assets=False):
     """Use the host's pins, with an optional independent App override for SDK production."""
     if app_sha is not None:
         require_sha(app_sha); repository_url(app_repository)
     _init_pinned_submodules(source, git_env(), producer=True,
-                            app_sha=app_sha, app_repository=app_repository, host_platform=host_platform)
+                            app_sha=app_sha, app_repository=app_repository, host_platform=host_platform,
+                            retain_test_assets=retain_test_assets)
 
 
 def materialize_sdk(root, sha, platform):

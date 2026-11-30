@@ -76,6 +76,8 @@ Git 仅在本次进程中使用 `gh auth git-credential` 提供的当前本机�
 
 准备任务从 `cmake/thirdparty/fetch_test_assets.cmake` 声明的仓库解析每个所选平台的资产引用一次，冻结完整 SHA。执行任务在 runner 完成源码清理及历史子模块解除初始化后，用同一模块的 `cmake -P` 入口按冻结的 SHA 准备 `host-source/App/tests/TestAssets`，旧 App gitlink 的资产提交无需下载。原生 configure 接收同一个 `GPLATFORM_TEST_ASSETS_SHA`，离线校验并复用已准备的检出。宿主 CTest 和原生切片检查读取该目录，独立 App 保留本候选的 Journal 工具，通过 `--assets` 读取同一检出，Windows 也从该目录读取审核清单。
 
+Windows 自托管回归在宿主 App 固定版本未变时保留归属明确、工作树干净且与冻结资产 SHA 相同的独立 TestAssets 检出。构建前仍校验 LFS 文件和资产清单。
+
 回归报告记录资产仓库、所选引用、冻结 SHA、实际路径及原生和 Journal 两阶段确认的 SHA。资产校验失败会中止。完成 SDK 消费及运行资源检查后，通过 Journal Web Server 的 `/api/run` 创建全量任务。沿用严格业务验收、最多两轮串行复查和原有汇总，第二轮只复查仍失败项。
 
 两平台的独立 App 消费构建将编译明细写入 Runner 本机日志，Actions 记录阶段起止并在失败时显示日志尾部。Journal 在阶段或状态变化时输出汇总，同一阶段每 60 秒输出一次进度。场景及步骤明细保存在 Runner 本机，附件在任务结束时一次上传回归总报告和 Journal 摘要。上传失败在该步骤留痕，平台验收仍按实际回归结果判定。
