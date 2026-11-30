@@ -1,6 +1,7 @@
 #include "PrintBedDBSync.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include "Foundation/Log.h"
+#include <SlicingConfigDB.hpp>
 #include <vtkRenderer.h>
 #include <vtkCamera.h>
 #include <vtkProperty.h>
@@ -24,6 +25,7 @@
 #include <vtkOpenGLActor.h>
 #include <vtkPNGReader.h>
 #include <vtkPoints.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
@@ -498,6 +500,11 @@ void PrintBedDBSync::cleanup(const DBInstanceID& id) {
 }
 
 void PrintBedDBSync::updateGeometry( const std::string& prop) {
+    if (prop == PrintBedDB::kActivePlateAppearance) {
+        auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
+        dispatchRenderCommand([self](auto*, auto*) { self->synchronizeView(); });
+        return;
+    }
     // LOG_INFO("PrintBedDBSync::updateGeometry - Property: '{}', DB ID: {}", prop, db->getDBInstanceID().toString());
 
     auto printBedDB = documentDB<PrintBedDB>(m_id);
@@ -540,7 +547,8 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
 }
 
 bool PrintBedDBSync::isGeometryProperty(std::string_view prop) const {
-    return prop == "Length" || prop == "Width" || prop == "Thickness" ||
+    return prop == PrintBedDB::kActivePlateAppearance ||
+        prop == "Length" || prop == "Width" || prop == "Thickness" ||
         prop == "Origin" || prop == "Center" || prop == "Selected" ||
         prop == "TemplateDBId" || prop == "PrintHeight" ||
         prop == "ShowBounds" || prop == "ShowGrid" ||
@@ -655,13 +663,38 @@ void PrintBedDBSync::synchronizeView() {
     if (!camera) return;
     const double* forward = camera->GetDirectionOfProjection();
     m_viewPolicy.update({forward[0], forward[1], forward[2]}, bed->getTransformMatrix());
+    DBInstanceID activePrintBedId;
+    if (const auto document = documentReadView()) {
+        const auto configs = document->getDBs(TypeID::SLICING_CONFIG_DB);
+        if (!configs.empty()) {
+            const auto config = std::dynamic_pointer_cast<const GPlatform::SlicingConfigDB>(configs.front());
+            if (config) activePrintBedId = config->getActivePrintBedDBId();
+        }
+    }
+    const bool inactive = bed->hasInactiveAppearance(activePrintBedId);
+    const float gray = PrintBedDB::kInactivePlateGray;
+    if (m_bedModelTransformFilter) {
+        const float color[4] = {inactive ? gray : 0.3255f, inactive ? gray : 0.3370f,
+                                inactive ? gray : 0.3370f, 1.0f};
+        auto* uniforms = m_actor->GetShaderProperty()->GetFragmentCustomUniforms();
+        float previous[4];
+        if (!uniforms->GetUniform4f("orcaUniformColor", previous) ||
+            !std::equal(std::begin(color), std::end(color), previous)) {
+            uniforms->SetUniform4f("orcaUniformColor", color);
+        }
+    } else {
+        m_actor->GetProperty()->SetColor(inactive ? gray : PrintBedViewDefaults::BED_COLOR_R,
+                                         inactive ? gray : PrintBedViewDefaults::BED_COLOR_G,
+                                         inactive ? gray : PrintBedViewDefaults::BED_COLOR_B);
+    }
     const bool surfaceVisible = bed->getVisible() && !m_viewPolicy.bottom();
     m_actor->SetVisibility(surfaceVisible);
-    if (m_bedTextureActor) m_bedTextureActor->SetVisibility(surfaceVisible);
+    if (m_bedTextureActor) m_bedTextureActor->SetVisibility(surfaceVisible && !inactive);
     for (const auto& grid : {m_gridActor, m_majorGridActor}) {
         if (!grid) continue;
         grid->SetVisibility(bed->getVisible() && bed->getShowGrid());
-        grid->GetProperty()->SetOpacity(m_viewPolicy.gridOpacity());
+        grid->GetProperty()->SetOpacity(m_viewPolicy.gridOpacity() *
+            (inactive ? PrintBedDB::kInactivePlateGridOpacity : 1.0f));
     }
 }
 

@@ -13,6 +13,9 @@ PanelSurface {
     property string workspaceName: "normal"
     property Item popupHost: null
     property int objectCount: 0
+    property bool hasMultiplePrintBeds: false
+    property string activePlateName: ""
+    property int activePlatePrintableCount: 0
     property string selectedFileName: ""
     property bool hasSelection: false
     property bool printerControlOpen: false
@@ -51,7 +54,8 @@ PanelSurface {
     readonly property real statusTextMaximumWidth: narrow ? 176 : 300
     readonly property real progressContentMinimumWidth: narrow ? 220 : 300
     readonly property int preferredWidth: Math.ceil(commandLayout.implicitWidth + 20)
-    readonly property int effectiveObjectCount: objectCount
+    readonly property bool addModelMode: !hasMultiplePrintBeds && objectCount === 0
+    readonly property string prepareActionText: addModelMode ? qsTr("Add Model") : qsTr("Slice Current Plate")
     readonly property bool previewReady: SlicingPreviewBridge.printOutputReady
     readonly property bool previewDirty:
         previewReady && SliceSettingsBridge.hasPendingReslice
@@ -244,12 +248,12 @@ PanelSurface {
                     Layout.preferredHeight: 16
                     source: root.configurationInvalid
                             ? FluentIcons.graph_ErrorBadge
-                            : (root.effectiveObjectCount > 0
+                            : (root.activePlatePrintableCount > 0
                                ? FluentIcons.graph_Completed
                                : FluentIcons.graph_Page)
                     color: root.configurationInvalid
                            ? root.SmoothUI.theme.res.systemFillColorCritical
-                           : (root.effectiveObjectCount > 0
+                           : (root.activePlatePrintableCount > 0
                               ? root.SmoothUI.theme.res.systemFillColorSuccess
                               : root.SmoothUI.theme.res.textFillColorTertiary)
                 }
@@ -269,9 +273,9 @@ PanelSurface {
                         Layout.fillWidth: true
                         text: root.configurationInvalid
                               ? (root.narrow ? qsTr("Check settings") : qsTr("Slicing configuration needs attention"))
-                              : (root.effectiveObjectCount > 0
-                                 ? (root.narrow ? qsTr("%1 model(s)") : qsTr("%1 model(s) prepared")).arg(root.effectiveObjectCount)
-                                 : (root.narrow ? qsTr("No models yet") : qsTr("No models on the build plate")))
+                              : (root.activePlatePrintableCount > 0
+                                 ? (root.narrow ? qsTr("%1 model(s)") : qsTr("%1 model(s) prepared")).arg(root.activePlatePrintableCount)
+                                 : (root.addModelMode ? qsTr("No models on the build plate") : qsTr("No printable models on the current plate")))
                         elide: Text.ElideRight
                         color: root.configurationInvalid
                                ? root.SmoothUI.theme.res.systemFillColorCritical
@@ -282,12 +286,13 @@ PanelSurface {
                     Label {
                         id: normalDetail
                         Layout.fillWidth: true
-                        visible: !root.narrow
+                        visible: root.activePlateName.length > 0 || !root.narrow
                         text: root.configurationInvalid
                               ? root.configurationError
-                              : (root.hasSelection && root.selectedFileName.length > 0
+                              : (root.activePlateName.length > 0 ? root.activePlateName
+                                 : root.hasSelection && root.selectedFileName.length > 0
                                  ? root.selectedFileName
-                                 : (root.effectiveObjectCount > 0
+                                 : (root.activePlatePrintableCount > 0
                                     ? qsTr("Ready for slicing")
                                     : qsTr("Add a model to start the print workflow")))
                         elide: Text.ElideMiddle
@@ -311,20 +316,17 @@ PanelSurface {
                         Layout.preferredWidth: implicitWidth
                         Layout.maximumWidth: implicitWidth
                         Layout.preferredHeight: Theme.actionHeight
-                        text: root.effectiveObjectCount > 0
-                              ? qsTr("Start Slicing") : qsTr("Add Model")
+                        text: root.prepareActionText
                         icon.width: 14
                         icon.height: 14
                         font: Typography.bodyStrong
                         highlighted: true
-                        enabled: !root.configurationInvalid || root.effectiveObjectCount === 0
-                        onClicked: root.effectiveObjectCount > 0
-                                   ? root.sliceRequested()
-                                   : root.addModelRequested()
+                        enabled: !root.taskBusy && (root.addModelMode ||
+                                 (!root.configurationInvalid && root.activePlatePrintableCount > 0))
+                        onClicked: root.addModelMode ? root.addModelRequested() : root.sliceRequested()
 
                         ToolTip {
-                            text: root.effectiveObjectCount > 0
-                                  ? qsTr("Start Slicing") : qsTr("Add Model")
+                            text: root.prepareActionText
                             visible: parent.hovered && root.narrow
                             delay: Theme.tooltipDelay
                         }

@@ -1155,6 +1155,9 @@ ContentPage {
         popupHost: root
         objectCount: preparePage.workspaceContent
                      ? preparePage.workspaceContent.objectCount : 0
+        hasMultiplePrintBeds: preparePage.workspaceContent ? preparePage.workspaceContent.hasMultiplePrintBeds : false
+        activePlateName: preparePage.workspaceContent ? preparePage.workspaceContent.activePlateName : ""
+        activePlatePrintableCount: preparePage.workspaceContent ? preparePage.workspaceContent.activePlatePrintableCount : 0
         hasSelection: SelectionBridge.hasSelection
         selectedFileName: SelectionBridge.selectedModel
                           ? SelectionBridge.selectedModel.name : ""
@@ -1163,7 +1166,11 @@ ContentPage {
         onMachinePopupOpening: if (printerControlPopup) printerControlPopup.close()
         onPrinterControlRequested: root.togglePrinterControl()
         onAddModelRequested: Global.starter.chooseModel({})
-        onSliceRequested: ActionManager.triggerAction("model.sliceAll", {})
+        onSliceRequested: {
+            const host = preparePage.workspaceContent
+            if (host && host.activePrintBedId.length > 0 && !TaskStateNotifier.isBusy)
+                ActionManager.triggerAction("model.sliceAll", { printBedId: host.activePrintBedId })
+        }
         onExportRequested: function(formatId) {
             const page = root.ensureWorkspacePage("preview")
             if (page && page.workspaceContent)

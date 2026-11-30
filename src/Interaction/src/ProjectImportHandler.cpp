@@ -26,6 +26,7 @@
 #include <CameraNavigationController.hpp>
 #include <ActionManager.hpp>
 #include <NotificationManager.h>
+#include <TaskStateNotifier.hpp>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
@@ -764,9 +765,23 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (context->getActionCode()=="plate.activate") {
             const auto params = context->getParams();
             const auto id = params.value("printBedId").toULongLong();
-            if (!DocumentManager::instance()->getDB<PrintBedDB>(DBInstanceID(id))) throw std::runtime_error("The requested print plate does not exist");
-            TransientUpdateGuard derived;
-            documentConfig()->setActivePrintBedDBId(DBInstanceID(id));
+            const DBInstanceID bedId(id);
+            if (!ModelCreationUtil::resolvePrintBed(params.value("printBedId", 0)))
+                throw std::runtime_error("The requested print plate does not exist");
+            if (TaskStateNotifier::instance()->isBusy())
+                throw std::runtime_error("Wait for the current task before switching print plates");
+            const auto config = documentConfig();
+            if (config->getActivePrintBedDBId() != bedId) {
+                auto* preview = SlicingPreviewBridge::instance();
+                const auto output = preview->currentOutput();
+                if (output && output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
+                    output->printBedId != bedId) {
+                    preview->clearAllToolpathPreviews();
+                }
+                TransientUpdateGuard derived;
+                config->setActivePrintBedDBId(bedId);
+            }
+            SelectionBridge::instance()->clearSelection();
             context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
         }
     } catch (const std::exception& error) { context->setError(ActionErrorCode::ContractValidation,QString::fromUtf8(error.what())); }

@@ -16,6 +16,9 @@ class DBPropertyBridge : public bridge::ObservableBridgeBase {
     Q_PROPERTY(int meshCount READ meshCount
                BINDABLE bindableMeshCount NOTIFY meshCountChanged)
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
+    Q_PROPERTY(QVariantList printBeds READ printBeds NOTIFY printBedsChanged)
+    Q_PROPERTY(QString activePrintBedId READ activePrintBedId NOTIFY activePrintBedChanged)
+    Q_PROPERTY(int activePlatePrintableCount READ activePlatePrintableCount NOTIFY activePlatePrintableCountChanged)
 
     QML_ELEMENT
 
@@ -23,6 +26,9 @@ signals:
     void gridDisplayExistsChanged();
     void meshCountChanged();
     void modelsChanged();
+    void printBedsChanged();
+    void activePrintBedChanged();
+    void activePlatePrintableCountChanged();
 
 public:
     explicit DBPropertyBridge(QObject* parent = nullptr);
@@ -32,6 +38,9 @@ public:
     bool gridDisplayExists() const { return m_gridDisplayExists; }
     int meshCount() const { return m_meshCount; }
     QVariantList models() const;
+    QVariantList printBeds() const;
+    QString activePrintBedId() const;
+    int activePlatePrintableCount() const;
 
     // Bindables
     QBindable<bool> bindableGridDisplayExists() { return &m_gridDisplayExists; }

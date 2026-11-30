@@ -82,12 +82,16 @@ private:
 
     struct BlankClickCandidate {
         DBInstanceID viewId{INVALID_DB_ID};
-        QPoint pressPosition;
+        QPointF pressPosition;
+        DBInstanceID printBedId{INVALID_DB_ID};
+
+        bool hasDragged(const QPointF& position) const;
     };
 
     bool onMousePressEvent(QMouseEvent* event) override;
     bool onMouseMoveEvent(QMouseEvent* event) override;
     bool onMouseReleaseEvent(QMouseEvent* event) override;
+    bool onWheelEvent(QWheelEvent* event) override;
     bool onKeyPressEvent(QKeyEvent* event) override;
 
     void handleAction(const std::shared_ptr<ActionContext>& context);

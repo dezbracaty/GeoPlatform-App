@@ -5,11 +5,13 @@
 #include "TestModelGraphFixture.hpp"
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
+#include <SlicingConfigDB.hpp>
 #include <TransactionManager.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 namespace {
 int fail(const char* message) {
@@ -163,5 +165,44 @@ int main() {
     }
 
     document->removeChangeListener(listener);
+
+    auto config = GPlatform::SlicingConfigDB::createDefault();
+    auto secondBed = trans::TransDB::create<PrintBedDB>();
+    if (!config || !secondBed) return fail("failed to create active plate fixture");
+    secondBed->setTemplateDBId(definition->getDBInstanceID());
+    if (bed->hasInactiveAppearance(DBInstanceID{}) || secondBed->hasInactiveAppearance(DBInstanceID{}))
+        return fail("missing active plate changed normal bed appearance");
+    config->setActivePrintBedDBId(bed->getDBInstanceID());
+    if (bed->hasInactiveAppearance(config->getActivePrintBedDBId()) ||
+        !secondBed->hasInactiveAppearance(config->getActivePrintBedDBId()))
+        return fail("initial active plate appearance did not distinguish the two instances");
+    const auto secondBedBeforeSwitch = std::static_pointer_cast<AutoRegisterDB>(secondBed)->serialize();
+    std::vector<DBInstanceID> appearanceUpdates;
+    const auto appearanceListener = document->addChangeListener(
+        [&](const DocumentManager::ChangeNotification& change) {
+            if (change.propertyName == PrintBedDB::kActivePlateAppearance)
+                appearanceUpdates.push_back(change.id);
+        });
+    config->setActivePrintBedDBId(secondBed->getDBInstanceID());
+    document->removeChangeListener(appearanceListener);
+    std::sort(appearanceUpdates.begin(), appearanceUpdates.end());
+    if (appearanceUpdates != std::vector{bed->getDBInstanceID(), secondBed->getDBInstanceID()}) {
+        return fail("switching plates did not invalidate exactly the old and new bed appearances");
+    }
+    if (!bed->hasInactiveAppearance(config->getActivePrintBedDBId()) ||
+        secondBed->hasInactiveAppearance(config->getActivePrintBedDBId()) ||
+        std::static_pointer_cast<AutoRegisterDB>(bed)->serialize() != serializedBed ||
+        std::static_pointer_cast<AutoRegisterDB>(secondBed)->serialize() != secondBedBeforeSwitch) {
+        return fail("switching plates did not derive appearance independently of serialized beds");
+    }
+    {
+        TransactionGuard deletion("Remove active print plate");
+        if (!document->unregisterDBInstance(secondBed->getDBInstanceID()))
+            return fail("failed to remove active print plate");
+    }
+    document->flushPendingChanges();
+    if (config->getActivePrintBedDBId() != bed->getDBInstanceID()) {
+        return fail("removing the active plate did not activate the remaining usable bed");
+    }
     return 0;
 }

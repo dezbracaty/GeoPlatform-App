@@ -179,7 +179,7 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (m_pendingModelIds.isEmpty()) {
             QString message;
             if (m_sliceAllMode) {
-                message = QString("No valid model found for sliceAll");
+                message = tr("No printable models on the current plate.");
             } else if (!targetError.isEmpty()) {
                 message = targetError;
             } else {

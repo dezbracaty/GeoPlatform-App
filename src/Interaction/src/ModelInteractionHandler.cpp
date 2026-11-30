@@ -11,7 +11,9 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(
     "modelInteraction.cancelDrag")
 
 #include "AIDescriptorHelper.hpp"
+#include "ActionManager.hpp"
 #include "InteractionRuntime.hpp"
+#include "PanRotateBGHandler.hpp"
 #include "PickService.hpp"
 #include "SelectionBridge.hpp"
 
@@ -86,6 +88,12 @@ std::vector<DBInstanceID> parseModelIds(const QVariantMap& params) {
 
 } // namespace
 
+bool ModelInteractionHandler::BlankClickCandidate::hasDragged(const QPointF& position) const {
+    return printBedId.isValid()
+        ? PanRotateBGHandler::exceedsDragThreshold(pressPosition, position)
+        : (position.toPoint() - pressPosition.toPoint()).manhattanLength() >= dragThreshold();
+}
+
 ModelInteractionHandler::ModelInteractionHandler(QObject* parent)
     : IActionHandlerBase(parent) {
     connect(SelectionBridge::instance(), &SelectionBridge::activeTargetChanged, this, [this] {
@@ -94,9 +102,13 @@ ModelInteractionHandler::ModelInteractionHandler(QObject* parent)
         if (isActive() && !m_selectionInputSuspended) restoreSelectionVisuals();
     });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state != Qt::ApplicationActive) finishDrag(false);
+        if (state != Qt::ApplicationActive) {
+            m_blankClick.reset();
+            finishDrag(false);
+        }
     });
     connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow*) {
+        m_blankClick.reset();
         finishDrag(false);
     });
 }
@@ -135,6 +147,7 @@ void ModelInteractionHandler::handleAction(
     const QString actionCode = context->getActionCode();
     if (actionCode == "modelInteraction.suspendSelectionInput") {
         m_selectionInputSuspended = true;
+        m_blankClick.reset();
         finishDrag(false);
         return;
     }
@@ -191,7 +204,7 @@ void ModelInteractionHandler::executeSelectionAction(
     std::vector<DBInstanceID> validIds;
     validIds.reserve(requestedIds.size());
     for (const auto id : requestedIds) {
-        if (std::dynamic_pointer_cast<ActorDB>(document->getDBInstance(id))) {
+        if (document->getDB<ActorDB>(id) && document->getDBInstanceType(id) != TypeID::PRINT_BED_DB) {
             validIds.push_back(id);
         }
     }
@@ -276,12 +289,12 @@ void ModelInteractionHandler::onResume() {
 }
 
 bool ModelInteractionHandler::onMousePressEvent(QMouseEvent* event) {
+    m_blankClick.reset();
     if (!isActive() || !event || event->button() != Qt::LeftButton ||
         m_drag.armed || m_selectionInputSuspended) {
         return false;
     }
 
-    m_blankClick.reset();
     const DBInstanceID viewId(inputViewId());
     if (viewId == INVALID_DB_ID) {
         return false;
@@ -296,9 +309,14 @@ bool ModelInteractionHandler::onMousePressEvent(QMouseEvent* event) {
         viewId, pressPosition, GPlatform::Rendering::PickDetail::Object,
         scope ? &scope->candidates : nullptr);
     if (pick.status == GPlatform::Rendering::PickStatus::Miss) {
-        if ((!scope || scope->clearOnBlankClick) && SelectionBridge::instance()->hasActiveTarget() &&
-            event->modifiers() == Qt::NoModifier) {
-            m_blankClick = BlankClickCandidate{viewId, pressPosition};
+        if (event->buttons() == Qt::LeftButton && event->modifiers() == Qt::NoModifier) {
+            const auto bed = !scope && ActionManager::getInstance()->currentEnvironment() == "normal"
+                ? interactionPickService().pickPrintBedForView(viewId, pressPosition)
+                : INVALID_DB_ID;
+            if (bed.isValid() || ((!scope || scope->clearOnBlankClick) &&
+                                  SelectionBridge::instance()->hasActiveTarget())) {
+                m_blankClick = BlankClickCandidate{viewId, event->position(), bed};
+            }
         }
         return false;
     }
@@ -422,11 +440,9 @@ bool ModelInteractionHandler::onMouseMoveEvent(QMouseEvent* event) {
 
     if (m_blankClick) {
         const bool sameView = DBInstanceID(inputViewId()) == m_blankClick->viewId;
-        const int distance =
-            (event->position().toPoint() - m_blankClick->pressPosition)
-                .manhattanLength();
-        if (!sameView || !(event->buttons() & Qt::LeftButton) ||
-            distance >= dragThreshold()) {
+        if (!sameView || event->buttons() != Qt::LeftButton ||
+            event->modifiers() != Qt::NoModifier ||
+            m_blankClick->hasDragged(event->position())) {
             m_blankClick.reset();
         }
     }
@@ -463,15 +479,39 @@ bool ModelInteractionHandler::onMouseReleaseEvent(QMouseEvent* event) {
     }
 
     if (m_blankClick) {
-        const bool clear = DBInstanceID(inputViewId()) == m_blankClick->viewId &&
-            (event->position().toPoint() - m_blankClick->pressPosition)
-                    .manhattanLength() < dragThreshold();
+        const auto click = *m_blankClick;
         m_blankClick.reset();
-        if (clear) {
+        const QPoint position = event->position().toPoint();
+        if (DBInstanceID(inputViewId()) != click.viewId || event->buttons() != Qt::NoButton ||
+            event->modifiers() != Qt::NoModifier || click.hasDragged(event->position())) {
+            return false;
+        }
+        if (click.printBedId.isValid()) {
+            auto& picks = interactionPickService();
+            auto* actions = ActionManager::getInstance();
+            if (!m_scopeOwner && actions->currentEnvironment() == "normal" &&
+                picks.pickPrintBedForView(click.viewId, position) == click.printBedId &&
+                (position == click.pressPosition.toPoint() ||
+                 picks.pickCpuForView(click.viewId, position).status == GPlatform::Rendering::PickStatus::Miss)) {
+                // The middleware action changes ActionManager's handler list.
+                // Dispatch after the release has also reached the camera handler.
+                QMetaObject::invokeMethod(this, [this, click] {
+                    auto* manager = ActionManager::getInstance();
+                    if (isActive() && !m_selectionInputSuspended && manager->currentEnvironment() == "normal") {
+                        manager->triggerAction("plate.activate", {{"printBedId", click.printBedId.getValue()}});
+                    }
+                }, Qt::QueuedConnection);
+            }
+        } else {
             clearSelection();
         }
     }
 
+    return false;
+}
+
+bool ModelInteractionHandler::onWheelEvent(QWheelEvent*) {
+    m_blankClick.reset();
     return false;
 }
 

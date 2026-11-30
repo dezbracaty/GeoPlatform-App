@@ -94,6 +94,8 @@ public:
             GPlatform::Rendering::PickDetail::Object,
         const std::vector<DBInstanceID>* candidates = nullptr) const;
 
+    DBInstanceID pickPrintBedForView(DBInstanceID viewId, const QPoint& position) const;
+
     /** Exact-position blocking access to the existing renderer Pick path. */
     GPlatform::Rendering::RenderPickResult pickRendererForViewBlocking(
         DBInstanceID viewId,
@@ -125,6 +127,7 @@ signals:
     void pickCompleted(const PickSnapshot& snapshot);
 
 private:
+    bool containsViewportPosition(DBInstanceID viewId, const QPoint& position) const;
     struct ViewRegistration {
         GPlatform::Rendering::RendererRole role{GPlatform::Rendering::RendererRole::Compatibility};
         std::uint64_t generation{0};

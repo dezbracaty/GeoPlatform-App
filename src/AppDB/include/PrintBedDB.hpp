@@ -50,6 +50,13 @@ public:
     void setMaxTemperature(float value);
     void setHeated(bool value);
     void notifyTemplateChanged(const std::string& propertyName);
+    static constexpr const char* kActivePlateAppearance = "ActivePlateAppearance";
+    static constexpr float kInactivePlateGray = 0.38f;
+    static constexpr float kInactivePlateGridOpacity = 0.5f;
+
+    bool hasInactiveAppearance(DBInstanceID activePrintBedId) const {
+        return activePrintBedId.isValid() && activePrintBedId != getDBInstanceID();
+    }
 
     // Imported project semantics; each field has one document owner.
     FIELD_VALUE(PrintBedDB, std::string, ProjectSemantics)

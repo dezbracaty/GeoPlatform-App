@@ -36,7 +36,7 @@ public:
     QString translate(const char*, const char* text, const char*, int) const override {
         const QString source = QString::fromUtf8(text);
         if (source == "Add Model") return QStringLiteral("添加模型");
-        if (source == "Start Slicing") return QStringLiteral("开始切片");
+        if (source == "Slice Current Plate") return QStringLiteral("切片当前盘");
         if (source == "Send to Printer") return QStringLiteral("发送到打印机");
         if (source == "Connect to Send") return QStringLiteral("连接后发送");
         return {};
@@ -317,11 +317,11 @@ ApplicationWindow {
         int cases = 0;
         const auto exerciseLayout = [&](int width, int state, bool disconnected, bool chinese) {
             root->setProperty("width", width);
-            eval(root.get(), "bar.workspaceName = 'normal'; bar.objectCount = 0;"
+            eval(root.get(), "bar.workspaceName = 'normal'; bar.objectCount = 0; bar.activePlatePrintableCount = 0;"
                  "PrinterService.jobState = PrinterService.JobIdle;"
                  "PrinterService.transferState = PrinterService.TransferIdle;"
                  "TaskStateNotifier.isBusy = false;");
-            if (state == 1) eval(root.get(), "bar.objectCount = 3");
+            if (state == 1) eval(root.get(), "bar.objectCount = 3; bar.activePlatePrintableCount = 3");
             if (state == 2) eval(root.get(), "bar.workspaceName = 'slicing'");
             if (state == 3) eval(root.get(), "PrinterService.jobState = PrinterService.Printing");
             if (state == 4) eval(root.get(), "PrinterService.jobState = PrinterService.Pausing");
@@ -351,10 +351,10 @@ ApplicationWindow {
                 check(primary && primary->isVisible(), "Missing primary workflow action");
                 const auto expected = chinese
                     ? (state == 0 ? QStringLiteral("添加模型")
-                       : state == 1 ? QStringLiteral("开始切片")
+                       : state == 1 ? QStringLiteral("切片当前盘")
                        : disconnected ? QStringLiteral("连接后发送") : QStringLiteral("发送到打印机"))
                     : (state == 0 ? QStringLiteral("Add Model")
-                       : state == 1 ? QStringLiteral("Start Slicing")
+                       : state == 1 ? QStringLiteral("Slice Current Plate")
                        : disconnected ? QStringLiteral("Connect to Send") : QStringLiteral("Send to Printer"));
                 check(primary->property("text").toString() == expected,
                       "Primary workflow text hidden or changed at width " + QString::number(width));
@@ -412,6 +412,14 @@ ApplicationWindow {
         }
         app.removeTranslator(&chinese);
         engine.retranslate();
+        eval(root.get(), "bar.workspaceName = 'normal'; bar.hasMultiplePrintBeds = true;"
+             "bar.objectCount = 1; bar.activePlatePrintableCount = 0; bar.activePlateName = 'Plate 2';"
+             "TaskStateNotifier.isBusy = false; PrinterService.jobState = PrinterService.JobIdle;");
+        auto* plateSlice = root->findChild<QQuickItem*>("printNormalPrimaryButton");
+        check(plateSlice && plateSlice->property("text").toString() == "Slice Current Plate" &&
+                  !plateSlice->property("enabled").toBool(), "An empty current plate offered slicing another plate");
+        eval(root.get(), "bar.activePlatePrintableCount = 1");
+        check(plateSlice->property("enabled").toBool(), "A populated current plate did not offer slicing");
         // A03/A04: real preview command-bar branch, production export route and save callback.
         const auto bed = trans::TransDB::create<PrintBedDB>();
         const auto sourceModel = trans::TransDB::create<ModelInstanceDB>();
