@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools/journal'))
 from acceptance import digest, materialize_journal, run_case, write_json
-from journal_runner import load_journal
+from journal_runner import finish_result, load_journal
+from journal_replay_evidence import ReplayEvidence
 from screenshot_review import collect_screenshots
 import test_acceptance
 
@@ -99,6 +100,27 @@ class CandidateChecks(unittest.TestCase):
             *original[2:],
         ])
         self.assertEqual(json.loads(self.journal.read_text(encoding='utf-8'))['entries'], original)
+
+    def test_ready_checkpoint_is_observed_without_comparing_its_standard(self):
+        step = dict(atMs=1300, kind='verify.db', payload=dict(dbInstanceId='18',
+            serializationFormat='transdb.cereal-portable-binary.v1',
+            expectedSerialized=base64.b64encode(b'approved bytes').decode(),
+            uiReady=dict(timeoutMs=800, targets=[dict(target='print.preview', state='input-ready')])))
+        write_json(self.journal, dict(formatVersion=3, entries=['#gplatform.main.ready', step]))
+        path, _ = materialize_journal(dict(journal=self.journal, metadata=self.metadata),
+                                      self.root / 'run', None, capture_candidates=True)
+        self.assertEqual(path, self.journal)
+        out = self.root / 'candidate'
+        (out / 'reports').mkdir(parents=True)
+        captured = b'candidate bytes'
+        evidence = ReplayEvidence(self.journal, out, False, None, None)
+        result = evidence.process(step, dict(index=1, kind=step['kind'], atMs=1300, status='passed',
+            data=dict(dbInstanceId='18', serializationFormat='transdb.cereal-portable-binary.v1',
+                      serialized=base64.b64encode(captured).decode())))
+        self.assertEqual(result['evidence'][0].read_bytes(), captured)
+        report = finish_result(dict(outputPath=str(out), totalEntries=1, results=[result],
+                                    journalPath=str(self.journal), journalSha256=digest(self.journal)))
+        self.assertEqual(report['acceptance'], 'not_verified')
 
 
 if __name__ == '__main__':

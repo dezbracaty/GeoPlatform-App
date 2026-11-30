@@ -20,6 +20,7 @@ from journal_display_profile import (WINDOW_PROFILE, process_environment,
 
 
 WINDOWS_CASE_TIMEOUT = 180
+OWNED_EXIT_GRACE = 5
 
 
 def _macos_bundle_instance(bundle, deadline, expected_pid):
@@ -137,7 +138,7 @@ def _windows_priority_class(process, value=None):
     return value
 
 
-def _terminate_owned_application(process, result):
+def _terminate_owned_application(process, result, *, timeout=OWNED_EXIT_GRACE):
     # A BelowNormal launcher passes its class to children. Under parallel load,
     # low-priority Ready threads can delay even TerminateProcess completion.
     # Normalize only this exiting child, without changing replay scheduling.
@@ -152,12 +153,12 @@ def _terminate_owned_application(process, result):
                 original = current
                 evidence["temporaryClass"] = 0x20
         except Exception as exc:
-            # Priority adjustment is best effort; the existing termination and
-            # its strict five-second exit check still run and retain failures.
+            # Priority adjustment is best effort; termination and its exit
+            # check still run and retain failures.
             evidence["error"] = str(exc)
     try:
         process.terminate()
-        process.wait(timeout=5)
+        process.wait(timeout=timeout)
     finally:
         if original is not None and process.poll() is None:
             try:
@@ -177,7 +178,7 @@ class JournalExecutionSession:
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False):
+            capture_signals=False, capture_ready_checkpoints=False):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
         case_deadline = (time.monotonic() + WINDOWS_CASE_TIMEOUT
@@ -301,6 +302,7 @@ class JournalExecutionSession:
                 document, output_dir=output, progress=progress, validate=validate,
                 cancel_event=self.cancel_event,
                 terminate_disconnected_app=case_deadline is not None,
+                **({"capture_ready_checkpoints": True} if capture_ready_checkpoints else {}),
                 **({"capture_signals": True} if capture_signals else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
@@ -339,8 +341,14 @@ class JournalExecutionSession:
                                   error=f"Test application exited unexpectedly: {process.returncode}")
                 elif not keep_app:
                     # Only this session's child process. Never search/kill user PIDs.
+                    cleanup_timeout = OWNED_EXIT_GRACE
+                    if case_deadline is not None:
+                        # Windows can take longer to finish TerminateProcess
+                        # under batch load. Use the remaining case budget,
+                        # or give a timed-out case a short exit grace period.
+                        cleanup_timeout = max(cleanup_timeout, case_deadline - time.monotonic())
                     try:
-                        _terminate_owned_application(process, result)
+                        _terminate_owned_application(process, result, timeout=cleanup_timeout)
                     except (OSError, subprocess.TimeoutExpired) as exc:
                         result.setdefault("cleanupErrors", []).append(str(exc))
                 result["applicationExitCode"] = process.poll()

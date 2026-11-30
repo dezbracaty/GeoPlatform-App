@@ -752,7 +752,8 @@ class JournalRunner:
                 cancel_event.wait(0.05)
 
     def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
-            *, capture_signals=False, terminate_disconnected_app=False):
+            *, capture_signals=False, terminate_disconnected_app=False,
+            capture_ready_checkpoints=False):
         """Submit one Journal document; the application owns its dispatch."""
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
@@ -762,7 +763,8 @@ class JournalRunner:
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
-            self._submit_script(state, validate, capture_signals=capture_signals)
+            self._submit_script(state, validate or capture_ready_checkpoints,
+                                capture_signals=capture_signals)
             submitted = True
             self._await_script(state, progress, cancel_event)
             submitted = False

@@ -92,6 +92,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
             path, _ = materialize_journal(case, root / "case", None, capture_candidates=True)
             materialized = json.loads(runtime_document(path.read_bytes(), root / "case"))["entries"]
             self.assertEqual([item for item in materialized if isinstance(item, str)],
-                             [item for item in operations if isinstance(item, str)])
+                             ["#fixture.ready", "#fixture.completed", "#fixture.completed",
+                              "#screenshot.capture.completed", "#fixture.finished"])
             self.assertEqual(materialized[4]["payload"]["params"]["filepath"],
                              str((root / "case/candidates/screenshot_002.png").resolve()))

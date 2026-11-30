@@ -76,13 +76,18 @@ class ReplayEvidence:
                     result.update(message="Candidate screenshot saved; not verification",
                                   comparison=dict(status="skipped"))
             elif entry["kind"] == "verify.screenshot":
-                screenshot = self.output / "screenshots" / f"screenshot_{index:03d}_actual.png"
-                prepared = self.screenshots[index]
-                if isinstance(prepared, Exception):
-                    raise prepared
+                screenshot = (self.output / "screenshots" / f"screenshot_{index:03d}_actual.png"
+                              if self.validate else self.output / "candidates" / f"screenshot_{index:03d}.png")
+                if self.validate and isinstance(self.screenshots[index], Exception):
+                    raise self.screenshots[index]
+                screenshot.parent.mkdir(parents=True, exist_ok=True)
                 screenshot.write_bytes(base64.b64decode(native["data"]["pngBase64"], validate=True))
                 result["evidence"].append(screenshot)
-                self.compare_screenshot(result, screenshot)
+                if self.validate:
+                    self.compare_screenshot(result, screenshot)
+                else:
+                    result.update(message="Candidate screenshot saved; not verification",
+                                  comparison=dict(status="skipped"))
             elif entry["kind"] in {"capture.db", "verify.db"}:
                 self.process_db(entry, native["data"], result)
         except Exception as exc:
@@ -101,7 +106,7 @@ class ReplayEvidence:
         index = result["index"]
         stem = self.output / "reports" / f"db_{index:03d}"
         actual_path = stem.with_name(f"{stem.name}_actual.bin")
-        if entry["kind"] == "capture.db":
+        if entry["kind"] == "capture.db" or not self.validate:
             raw = base64.b64decode(actual["serialized"], validate=True)
             actual_path.write_bytes(raw)
             metadata_path = actual_path.with_suffix(".json")
@@ -111,6 +116,8 @@ class ReplayEvidence:
                 "byteCount": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
             }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             result.update(evidence=[actual_path, metadata_path], message="raw DB data captured; no baseline comparison")
+            if not self.validate:
+                result["comparison"] = dict(status="skipped")
             return
 
         payload = entry["payload"]

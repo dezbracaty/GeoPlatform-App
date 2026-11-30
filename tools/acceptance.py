@@ -396,18 +396,20 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             continue
         operations.append(entry)
         index = len(operations)
-        if capture_candidates and entry['kind'] == 'verify.db':
+        has_readiness = 'uiReady' in entry['payload']
+        if capture_candidates and entry['kind'] == 'verify.db' and not has_readiness:
             entry.update(kind='capture.db', payload=dict(dbInstanceId=entry['payload']['dbInstanceId']))
             changed = True
         elif capture_candidates and entry['kind'] == 'verify.screenshot':
             require(entry['payload'].get('window') in (None, {'objectName': 'gplatform.main'}),
                     'Candidate screenshot capture supports the main application window only')
-            entry.update(kind='action', payload=dict(code='screenshot.capture', params=dict(
-                filepath=f'candidates/screenshot_{index:03d}.png', notify=False)))
-            if document['formatVersion'] == 3:
-                # Unlike verify.screenshot, the capture Action emits a completion signal.
-                entries.append('#screenshot.capture.completed')
-            changed = True
+            if not has_readiness:
+                entry.update(kind='action', payload=dict(code='screenshot.capture', params=dict(
+                    filepath=f'candidates/screenshot_{index:03d}.png', notify=False)))
+                if document['formatVersion'] == 3:
+                    # Unlike verify.screenshot, the capture Action emits a completion signal.
+                    entries.append('#screenshot.capture.completed')
+                changed = True
         if entry['kind'] != 'action':
             if entry['kind'] == 'input.key':
                 value = entry['payload'].get('text')
@@ -540,6 +542,9 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             setup['comparisons'] = comparisons
         if capture_candidates:
             setup['validate'] = False
+            if any(entry['kind'] in {'verify.screenshot', 'verify.db'} and 'uiReady' in entry['payload']
+                   for entry in case['document']['entries']):
+                setup['capture_ready_checkpoints'] = True
         execution = session.run(runtime_journal, application=application, output_dir=output, startup_timeout=120, **setup)
         result['executionResultPath'] = 'execution_result.json'
         result['journalAcceptance'] = execution.get('acceptance')

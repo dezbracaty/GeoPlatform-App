@@ -130,6 +130,8 @@ class DisplayProfileCheck(unittest.TestCase):
             self.assertEqual(client.request.call_args_list[0].args[1]["windowProfile"], WINDOW_PROFILE)
             for process in processes:
                 process.terminate.assert_called_once()
+                if sys.platform == "win32":
+                    self.assertGreater(process.wait.call_args.kwargs["timeout"], 5)
 
     def test_existing_native_dpr_is_admitted_without_launch_or_scaling(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -193,6 +195,7 @@ class DisplayProfileCheck(unittest.TestCase):
             self.assertEqual(result["applicationExitCode"], -15)
             client.end_replay.assert_not_called()
             process.terminate.assert_called_once()
+            process.wait.assert_called_once_with(timeout=5)
 
     def test_recording_checks_profile_and_stops_on_failed_window_preparation(self):
         with tempfile.TemporaryDirectory() as temporary:
