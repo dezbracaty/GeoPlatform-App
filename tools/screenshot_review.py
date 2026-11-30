@@ -104,7 +104,7 @@ def collect_screenshots(checkpoints, execution, output):
                             shutil.copyfile(diff, destination / 'raw-diff.png')
                             row.update(diff=(destination / 'raw-diff.png').relative_to(output).as_posix(), rawDiff=
                                        (destination / 'raw-diff.png').relative_to(output).as_posix())
-                    elif standard and compared:
+                    elif standard:
                         row.update(reviewStatus='pending')
                         try:
                             comparison = comparison_images(destination / 'expected.png', destination / 'actual.png',

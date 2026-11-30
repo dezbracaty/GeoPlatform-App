@@ -79,6 +79,27 @@ class CandidateChecks(unittest.TestCase):
             materialize_journal(dict(journal=self.journal, metadata=self.metadata),
                                 self.root / 'run', None, capture_candidates=True)
 
+    def test_v3_capture_records_only_the_signal_added_by_the_transformed_checkpoint(self):
+        original = [
+            '#gplatform.main.ready',
+            dict(atMs=1500, kind='verify.screenshot', payload=dict(baseline='../../../expected.png')),
+            '#file.import.completed',
+            dict(atMs=1600, kind='action', payload=dict(code='screenshot.capture', params={})),
+            '#screenshot.capture.completed',
+        ]
+        write_json(self.journal, dict(formatVersion=3, entries=original))
+        case = dict(journal=self.journal, metadata=self.metadata)
+        path, _ = materialize_journal(case, self.root / 'run', None, capture_candidates=True)
+        entries = load_journal(path)['source']
+        self.assertEqual(json.loads(entries)['entries'], [
+            original[0],
+            dict(atMs=1500, kind='action', payload=dict(code='screenshot.capture', params=dict(
+                filepath='candidates/screenshot_001.png', notify=False))),
+            '#screenshot.capture.completed',
+            *original[2:],
+        ])
+        self.assertEqual(json.loads(self.journal.read_text(encoding='utf-8'))['entries'], original)
+
 
 if __name__ == '__main__':
     unittest.main()

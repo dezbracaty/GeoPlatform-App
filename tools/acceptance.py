@@ -388,8 +388,14 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
     document = read_json(case['journal'])
     changed = bind_deployment_resources(document, case['metadata'], application)
     declared = {a['fileName'] for a in case['metadata'].get('artifacts', {}).values()}
-    operations = [entry for entry in document['entries'] if not isinstance(entry, str)]
-    for index, entry in enumerate(operations, 1):
+    entries = []
+    operations = []
+    for entry in document['entries']:
+        entries.append(entry)
+        if isinstance(entry, str):
+            continue
+        operations.append(entry)
+        index = len(operations)
         if capture_candidates and entry['kind'] == 'verify.db':
             entry.update(kind='capture.db', payload=dict(dbInstanceId=entry['payload']['dbInstanceId']))
             changed = True
@@ -398,6 +404,9 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
                     'Candidate screenshot capture supports the main application window only')
             entry.update(kind='action', payload=dict(code='screenshot.capture', params=dict(
                 filepath=f'candidates/screenshot_{index:03d}.png', notify=False)))
+            if document['formatVersion'] == 3:
+                # Unlike verify.screenshot, the capture Action emits a completion signal.
+                entries.append('#screenshot.capture.completed')
             changed = True
         if entry['kind'] != 'action':
             if entry['kind'] == 'input.key':
@@ -425,6 +434,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             continue
     if not changed:
         return case['journal'], digest(case['journal'])
+    document['entries'] = entries
     # Relative imports refer to the authored source, not the materialized location.
     for entry in operations:
         if entry['kind'] == 'action' and entry['payload'].get('code') == 'file.import':
