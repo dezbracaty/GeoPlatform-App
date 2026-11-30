@@ -359,7 +359,13 @@ int main(int argc, char** argv) {
                 // SmoothUI clips menu items during its opening animation.
                 return menu && menu->property("opened").toBool() && action->isVisible();
             }, 2000), "Clean preset has no Copy action in its menu");
-            click(window, window.contentItem(), "print.configuration.duplicatePreset");
+            auto* duplicate = find(window.contentItem(), "print.configuration.duplicatePreset");
+            auto* popupWindow = duplicate->window();
+            require(popupWindow != nullptr, "Copy menu item has no window");
+            const auto menuCenter = duplicate->mapToScene(
+                QPointF(duplicate->width() / 2, duplicate->height() / 2)).toPoint();
+            QTest::mouseMove(popupWindow, menuCenter);
+            click(*popupWindow, duplicate, "print.configuration.duplicatePreset");
             require(QTest::qWaitFor([&] { return !presetRequests.isEmpty(); }, 2000) &&
                         presetRequests.size() == 1 && presetRequests.front().at(3).toBool(),
                     "Copy should launch the duplicate operation");
