@@ -148,7 +148,8 @@ sys.meta_path.insert(0, NoOptionalPackages())
                     controller.regress(root, 'macos', 'a'*40, 'd'*40, root/'evidence', app=root / 'source', app_sha='b'*40, app_repository='org/App',
                                        sdk_root=root / 'sdk', sdk_sha='f'*40, sdk_repository='org/SDK')
 
-    def pipeline(self, root, output, *, compiler_error=False, receipt_assets='d'*40):
+    def pipeline(self, root, output, *, compiler_error=False, receipt_assets='d'*40,
+                 platform='macos', native_result=None):
         root, output = root.resolve(), output.resolve()
         assets = root / 'App' / controller.TEST_ASSETS_PATH
         executable=root/'consumer-app'; executable.write_bytes(b'actual fixture executable')
@@ -185,7 +186,7 @@ sys.meta_path.insert(0, NoOptionalPackages())
             stack.enter_context(patch.dict(os.environ, {'GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'core.eol','GIT_CONFIG_VALUE_0':'lf',
                 'RUNNER_TEMP':str(root)}))
             stack.enter_context(patch.object(controller,'machine_lock',return_value=contextlib.nullcontext()))
-            stack.enter_context(patch.object(controller,'prepare_cached_source'))
+            stack.enter_context(patch.object(controller, 'prepare_cached_source', return_value=False))
             stack.enter_context(patch.object(controller,'init_host_submodules'))
             stack.enter_context(patch.object(controller,'init_source_submodules'))
             stack.enter_context(patch.object(controller,'text_git',side_effect=['b'*40,'c'*40,'e'*40,'f'*40]))
@@ -193,18 +194,34 @@ sys.meta_path.insert(0, NoOptionalPackages())
             check = stack.enter_context(patch.object(controller, 'check_runner_test_assets', return_value='d'*40))
             commands = stack.enter_context(patch.object(controller,'run',side_effect=run))
             stack.enter_context(patch.object(controller.native_checks,'build_environment',return_value={}))
-            native=stack.enter_context(patch.object(controller.native_checks,'architecture',return_value={'returncode':0}))
+            native = stack.enter_context(patch.object(
+                controller.native_checks, 'architecture', return_value=native_result or {'returncode': 0}))
             materialize = stack.enter_context(patch.object(controller, 'materialize_sdk', return_value=root / 'sdk'))
-            result = controller.regress(root, 'macos', 'a'*40, 'd'*40, output, app=root / 'source',
+            result = controller.regress(root, platform, 'a'*40, 'd'*40, output, app=root / 'source',
                                         app_sha='b'*40, app_repository='org/App', sdk_repository='org/SDK',
                                         sdk_root=root / 'sdk', sdk_sha='f'*40)
             self.assertEqual(prepare.call_args.args, (root / 'App', '-DGPLATFORM_TEST_ASSETS_SHA=' + 'd'*40))
             self.assertEqual(check.call_args.args, (root / 'App', assets))
-            materialize.assert_called_once_with(root / 'sdk', 'f'*40, 'macos')
+            materialize.assert_called_once_with(root / 'sdk', 'f'*40, platform)
             self.assertEqual(commands.call_args.args[0][1:3], ['-c', controller.APP_REGRESSION])
-            self.assertEqual([c.args[1] for c in native.call_args_list],['arm64','x86_64'])
-            self.assertEqual([c.kwargs for c in native.call_args_list], [{'assets_sha': 'd'*40}] * 2)
+            arches = ['x64'] if platform == 'windows' else ['arm64', 'x86_64']
+            self.assertEqual([c.args[1] for c in native.call_args_list], arches)
+            self.assertEqual([c.kwargs for c in native.call_args_list], [{'assets_sha': 'd'*40}] * len(arches))
             return result
+
+    def test_windows_reports_completed_ctest_failures_after_sdk_and_journal(self):
+        for result, continues in (({'returncode': 8, 'failed_tests': ['fixture']}, True),
+                                  ({'returncode': 1}, False)):
+            with self.subTest(result=result), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                output = root / 'evidence'
+                with self.assertRaisesRegex(RuntimeError, 'Required native regression checks failed: x64'):
+                    self.pipeline(root, output, platform='windows', native_result=result)
+                report = json.loads((output / 'source-regression.json').read_text(encoding='utf-8'))
+                self.assertEqual(report['status'], 'failed')
+                self.assertEqual('consumer' in report, continues)
+                self.assertEqual('case_count' in report, continues)
+                self.assertEqual((output / 'journal-receipt.json').is_file(), continues)
 
     def test_compile_failure_stops_before_gui_and_retains_failure_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:

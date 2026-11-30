@@ -131,10 +131,15 @@ def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, a
                 raise RuntimeError('Native TestAssets checkout differs from the prepared path or SHA')
             report.update(native_assets_path=str(assets), native_assets_sha=actual)
             env = native_checks.build_environment()
+            native_failure = None
             for arch in (['x64'] if platform == 'windows' else ['arm64', 'x86_64']):
                 check = native_checks.architecture(source, arch, output / arch, report, env, assets_sha=actual)
                 if check['returncode']:
-                    raise RuntimeError('Required native regression checks failed: ' + arch)
+                    failure = 'Required native regression checks failed: ' + arch
+                    if platform != 'windows' or not check.get('failed_tests'):
+                        raise RuntimeError(failure)
+                    native_failure = failure
+                    print(f'{failure}. Continuing with SDK consumer and Journal.', flush=True)
             consumer_receipt = output / 'consumer-receipt.json'
             consumer_payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, sdk_root=str(selected_sdk),
                                     receipt=str(consumer_receipt))
@@ -173,6 +178,8 @@ def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, a
                 initial_counts=dict(Counter((c.get('attempts') or [c])[0].get('status') for c in summary['cases'])),
                 final_counts=dict(Counter(c.get('status') for c in summary['cases'])),
                 serial_recheck_cases=sum(len(c.get('attempts', [])) > 1 for c in summary['cases']))
+            if native_failure:
+                raise RuntimeError(native_failure)
             report['status'] = 'passed'
     except KeyboardInterrupt:
         report['interrupted'] = True

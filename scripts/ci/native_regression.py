@@ -141,6 +141,22 @@ def verify_native_junit(path):
             raise RuntimeError(f'Required native CTest did not pass exactly once: {name}')
 
 
+def completed_ctest_failures(path, tests):
+    cases = ElementTree.parse(path).findall('.//testcase')
+    if Counter(case.get('name') for case in cases) != Counter(test['name'] for test in tests):
+        raise RuntimeError('CTest did not report the complete registered inventory')
+    failures = []
+    for case in cases:
+        failed = any(case.find(tag) is not None for tag in ('failure', 'error'))
+        if case.find('skipped') is not None or case.get('status') != ('fail' if failed else 'run'):
+            raise RuntimeError(f'CTest did not report an executed result for {case.get("name")}')
+        if failed:
+            failures.append(case.get('name'))
+    if not failures:
+        raise RuntimeError('CTest failed without an executed test failure in JUnit')
+    return failures
+
+
 def architecture(source, arch, output, report, env, *, assets_sha):
     preset, directory = {'x64': ('release', 'build-Release'),
         'arm64': ('arm_release', 'build-arm64-Release'),
@@ -183,11 +199,19 @@ def architecture(source, arch, output, report, env, *, assets_sha):
         code = command(['ctest', '--test-dir', build, '--output-on-failure', '--no-tests=error',
                         '--timeout', '180', '--parallel', '1', '--output-junit', junit],
                        source, test_env, output / 'ctest.log')
+        result = {'returncode': code, 'registered_tests': len(tests)}
         if code == 0:
             verify_native_junit(junit)
-        return {'returncode': code, 'registered_tests': len(tests)}
+        elif os.name == 'nt' and code == 8:
+            result['failed_tests'] = completed_ctest_failures(junit, tests)
+        return result
 
-    return {'returncode': 0 if phase(report, arch + '/ctest', ctest) else 1}
+    if phase(report, arch + '/ctest', ctest):
+        return {'returncode': 0}
+    entry = report['phases'][-1]
+    if 'failed_tests' in entry:
+        return {'returncode': entry['returncode'], 'failed_tests': entry['failed_tests']}
+    return {'returncode': 1}
 
 
 def windows_environment(*, script=None):

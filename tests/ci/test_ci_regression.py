@@ -119,6 +119,25 @@ class RegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'did not pass exactly once'):
                 regression.verify_native_junit(junit)
 
+    def test_only_complete_executed_ctest_failures_can_continue(self):
+        import native_regression as regression
+        with tempfile.TemporaryDirectory() as temporary:
+            junit = Path(temporary) / 'ctest.xml'
+            tests = [{'name': 'passed'}, {'name': 'failure'}]
+            passed = '<testcase name="passed" status="run"/>'
+            failed = '<testcase name="failure" status="fail"><failure/></testcase>'
+            junit.write_text(f'<testsuite>{passed}{failed}</testsuite>')
+            self.assertEqual(regression.completed_ctest_failures(junit, tests), ['failure'])
+            for invalid, error in (
+                (failed, 'complete registered inventory'),
+                (passed + failed.replace('status="fail"', 'status="notrun"'), 'executed result'),
+                (passed + '<testcase name="failure" status="run"/>', 'without an executed test failure'),
+            ):
+                with self.subTest(invalid=invalid):
+                    junit.write_text(f'<testsuite>{invalid}</testsuite>')
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        regression.completed_ctest_failures(junit, tests)
+
     def test_native_fixtures_are_prepared_before_configure_and_failure_blocks_build(self):
         import contextlib
         import source_regression as driver
@@ -141,7 +160,7 @@ class RegressionTests(unittest.TestCase):
                     stack.enter_context(patch.object(driver, 'run'))
                     prepare_assets = stack.enter_context(patch.object(driver, 'test_assets_checkout', side_effect=prepare))
                     stack.enter_context(patch.object(driver, 'machine_lock', return_value=contextlib.nullcontext()))
-                    stack.enter_context(patch.object(driver, 'prepare_cached_source'))
+                    stack.enter_context(patch.object(driver, 'prepare_cached_source', return_value=False))
                     host_submodules = stack.enter_context(patch.object(driver, 'init_host_submodules'))
                     app_submodules = stack.enter_context(patch.object(driver, 'init_source_submodules'))
                     stack.enter_context(patch.object(driver, 'materialize_sdk', return_value=root / 'sdk'))
@@ -151,7 +170,7 @@ class RegressionTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, 'fixture checkout failed' if missing else 'reached configure'):
                         driver.regress(root, 'macos', 'a' * 40, 'c' * 40, root / 'report', app=root / 'source', app_sha='b'*40, app_repository='org/App',
                                        sdk_root=root / 'sdk', sdk_sha='d'*40, sdk_repository='org/SDK')
-                    host_submodules.assert_called_once_with(root, host_platform='macos')
+                    host_submodules.assert_called_once_with(root, host_platform='macos', retain_test_assets=False)
                     app_submodules.assert_called_once_with(root / 'source')
                     prepare_assets.assert_called_once()
                     self.assertEqual(build.call_count, 0 if missing else 1)

@@ -84,6 +84,8 @@ Windows 自托管回归在宿主 App 固定版本未变时保留归属明确、�
 
 宿主回归显式开启 `GPLATFORM_BUILD_ORCA_NATIVE_PROBES`，按正式 preset 构建 `--target all` 后从同一构建目录执行一次 CTest。CTest 执行支撑重叠、微填充及 `original48`、`extended26`。切片探针和运行库链接同一份 Orca 核心，C++ 比较器按编译目标选择基线。清单和 JUnit 必须证明四项各执行一次并通过。逐例 G-code 差异保留在平台报告的 `orca-gcode/` 目录。普通 preset 和 SDK 生产不启用探针目标。
 
+Windows 的 CTest 报告完整列出所有已执行用例时，用例失败会保留在报告中，SDK 消费和 Journal 继续运行，最终回归仍判失败。编译失败、CTest 中断或报告不完整时中止后续步骤。
+
 原生 configure 显式使用已预检依赖的 Python3_EXECUTABLE，并打开既有 JOURNALSYSTEM_BUILD_TESTS。原生与 GUI 在各自的 checkout 使用同一冻结资产。
 
 共享 discover_scenarios 决定活动 ID，计划与实际集合必须一致。保留初轮、串行复查、最终身份和计数；缺项、pending、失败、执行中断、cleanupError 均不能通过。截图、DB、输出及取消语义保持现有严格契约，不修改标准制造通过。
