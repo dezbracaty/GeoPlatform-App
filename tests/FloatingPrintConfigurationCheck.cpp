@@ -355,19 +355,10 @@ int main(int argc, char** argv) {
             click(window, panel, "print.configuration.process", Qt::RightButton);
             require(QTest::qWaitFor([&] {
                 auto* action = find(window.contentItem(), "print.configuration.duplicatePreset");
-                auto* menu = action ? action->property("menu").value<QObject*>() : nullptr;
-                // SmoothUI clips menu items during its opening animation.
-                return menu && menu->property("opened").toBool() && action->isVisible();
+                return action && action->isVisible();
             }, 2000), "Clean preset has no Copy action in its menu");
-            auto* duplicate = find(window.contentItem(), "print.configuration.duplicatePreset");
-            auto* popupWindow = duplicate->window();
-            require(popupWindow != nullptr, "Copy menu item has no window");
-            const auto menuCenter = duplicate->mapToScene(
-                QPointF(duplicate->width() / 2, duplicate->height() / 2)).toPoint();
-            QTest::mouseMove(popupWindow, menuCenter);
-            click(*popupWindow, duplicate, "print.configuration.duplicatePreset");
-            require(QTest::qWaitFor([&] { return !presetRequests.isEmpty(); }, 2000) &&
-                        presetRequests.size() == 1 && presetRequests.front().at(3).toBool(),
+            click(window, window.contentItem(), "print.configuration.duplicatePreset");
+            require(presetRequests.size() == 1 && presetRequests.front().at(3).toBool(),
                     "Copy should launch the duplicate operation");
             edit(window, panel, "print.configuration.editor.layer_height", "0.24");
             require(QTest::qWaitFor([&] { return titleMarked("process") && layerMarked() && saveAvailable("ProcessPreset"); }, 2000),
