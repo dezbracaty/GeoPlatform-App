@@ -1552,7 +1552,14 @@ class JournalPythonClientCheck(unittest.TestCase):
                     client.connect("127.0.0.1", first["port"])
                     response = client.begin_replay(timeout=8)
                     self.assertEqual(response["status"], "ready")
-                    client.invoke_action("ui.ai.close")
+                    journal = Path(temporary) / "Journal.json"
+                    write_journal(journal, [
+                        client.entry("action", {"code": "ui.ai.close", "params": {}}, 0, 1),
+                    ])
+                    execution = JournalRunner(client).run(load_journal(journal), Path(temporary))
+                    self.assertNotIn("error", execution, execution)
+                    self.assertEqual([(step["actionCode"], step["status"]) for step in execution["results"]],
+                                     [("ui.ai.close", "passed")])
                     client.end_replay()
                     self.assertEqual(process.wait(timeout=5), 0, log.read_text(encoding="utf-8"))
                     events = [json.loads(line) for line in evidence.read_text(encoding="utf-8").splitlines()]

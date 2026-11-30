@@ -1,5 +1,5 @@
-import base64
 """MR controller boundaries; no platform build or Journal success is mocked as acceptance."""
+import base64
 import contextlib
 import importlib.util
 import io
@@ -269,7 +269,7 @@ sys.meta_path.insert(0, NoOptionalPackages())
         sys.path[:0] = [str(app / 'tools'), str(app / 'tools/journal')]
         try:
             from PIL import Image
-            from journal_runner import finish_result, JournalRunner, load_journal
+            from journal_runner import finish_result, JournalRunner, load_journal, ScreenshotComparisons
             from screenshot_review import collect_screenshots, snapshot_checkpoints
         finally:
             del sys.path[:2]
@@ -281,16 +281,34 @@ sys.meta_path.insert(0, NoOptionalPackages())
         Image.new('RGB', (12, 10), 'black').save(mismatch, format='PNG')
         png = baseline.read_bytes()
 
-        class Client:
-            def capture_screenshot(self):
-                return {'png': mismatch.getvalue() if 1 in changed else png}
+        capture = directory / 'captures/customer-view.png'
 
-            def execute_entry(self, entry):
-                path = Path(entry['payload']['params']['filepath'])
-                if capture_error != 'before':
-                    path.write_bytes(mismatch.getvalue() if 2 in changed else png)
-                if capture_error:
-                    raise RuntimeError('Capture dispatch failed')
+        class Client:
+            def request(self, method, params, *, timeout):
+                if method == 'journal.script.start':
+                    self.entries = json.loads(params['document'])['entries']
+                    return {}
+                if method == 'journal.script.continue':
+                    self.verified = params['verified']
+                    return {}
+                if method != 'journal.script.status':
+                    raise AssertionError(f'Unexpected request: {method}')
+                after = params['after']
+                if after and not self.verified:
+                    return dict(status='failed', results=[], error=f'Checkpoint {after} failed verification')
+                if after == len(self.entries):
+                    return dict(status='passed', results=[])
+                entry = self.entries[after]
+                result = dict(index=after + 1, kind=entry['kind'], atMs=entry['atMs'], status='passed')
+                if entry['kind'] == 'verify.screenshot':
+                    image = mismatch.getvalue() if 1 in changed else png
+                    result['data'] = dict(pngBase64=base64.b64encode(image).decode('ascii'))
+                elif capture_error == 'before':
+                    result.update(status='failed', message='Capture dispatch failed')
+                    return dict(status='failed', results=[result], error=result['message'])
+                else:
+                    Path(entry['payload']['params']['filepath']).write_bytes(mismatch.getvalue() if 2 in changed else png)
+                return dict(status='verifying', results=[result])
 
         journal = baseline.with_name('Journal.json')
         controller.write_json(journal, dict(formatVersion=2, entries=[
@@ -299,7 +317,15 @@ sys.meta_path.insert(0, NoOptionalPackages())
                  params=dict(filepath='captures/customer-view.png'), baseline=baseline.name)),
         ]))
         document = load_journal(journal)
-        execution = finish_result(JournalRunner(Client()).run(document, directory))
+        compare_checkpoint = ScreenshotComparisons.compare_checkpoint
+
+        def compare(comparisons, prepared, actual):
+            if capture_error == 'after' and actual == capture:
+                raise RuntimeError('Capture verification failed')
+            return compare_checkpoint(comparisons, prepared, actual)
+
+        with patch.object(ScreenshotComparisons, 'compare_checkpoint', compare):
+            execution = finish_result(JournalRunner(Client()).run(document, directory))
         checkpoints = snapshot_checkpoints(dict(document=document, journal=journal), baseline.parent, verify_hashes=False)
         if review_error:
             # Fail only this review copy and let the producer report the checkpoint.
@@ -323,8 +349,8 @@ sys.meta_path.insert(0, NoOptionalPackages())
                 directory = (run if stage == 'initial' else run / stage) / 'broken'
                 execution, checkpoints = self.screenshot_attempt(directory, baseline,
                     changed=() if failed_index is None else (failed_index,))
-                self.assertEqual([step['status'] for step in execution['results']],
-                                 ['failed' if index == failed_index else 'passed' for index in (1, 2)])
+                expected = {1: ['failed'], 2: ['passed', 'failed'], None: ['passed', 'passed']}
+                self.assertEqual([step['status'] for step in execution['results']], expected[failed_index])
                 attempts.append(dict(stage=stage, status='failed', result=
                     (directory / 'case_result.json').relative_to(run).as_posix()))
             business_failure = run / 'serial-recheck-2/broken/case_result.json'
@@ -404,8 +430,10 @@ sys.meta_path.insert(0, NoOptionalPackages())
                 elif error == 'after':
                     report = json.loads((directory / 'case_result.json').read_text(encoding='utf-8'))
                     self.assertEqual(report['screenshotReview']['pendingCount'], 0)
+                    self.assertEqual(execution['results'][1]['message'], 'Capture verification failed')
                     self.assertEqual(execution['results'][1]['evidence'], [directory / 'captures/customer-view.png'])
                 else:
+                    self.assertEqual(execution['results'][1]['message'], 'Capture dispatch failed')
                     self.assertEqual(execution['results'][1]['evidence'], [])
                 controller.write_json(output / 'source-regression.json', dict(status='failed'))
                 summary = dict(status='failed', stage='finished', runComplete=True,

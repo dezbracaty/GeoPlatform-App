@@ -56,6 +56,7 @@ class TestAssetsPreparation(unittest.TestCase):
         self.git(self.remote, 'commit', '-m', 'Known asset fixture')
         self.sha = self.git(self.remote, 'rev-parse', 'HEAD')
         self.git(self.remote, 'branch', 'macmini')
+        self.git(self.remote, 'branch', 'windows')
         self.git(self.app, 'commit', '--allow-empty', '-m', 'Empty source')
         self.assets = self.app / ASSETS_PATH
 
@@ -66,12 +67,19 @@ class TestAssetsPreparation(unittest.TestCase):
             raise RuntimeError(f'git {args[0]}: {result.stderr}')
         return result.stdout.strip()
 
-    def prepare(self, sha=None, *, app=None, windows=False):
-        options = [f'-DWIN32={"ON" if windows else "OFF"}']
+    def prepare(self, sha=None, *, app=None, windows=None):
+        options = []
         if sha:
             options.append(f'-DGPLATFORM_TEST_ASSETS_SHA={sha}')
+        module = common.TEST_ASSETS_MODULE
+        if windows is not None and windows != (os.name == 'nt'):
+            # CMake's script-mode platform variable can shadow a -D cache entry.
+            wrapper = self.root / 'fixture-platform.cmake'
+            wrapper.write_text(f'set(WIN32 {"ON" if windows else "OFF"})\ninclude("{module.as_posix()}")\n',
+                               encoding='utf-8')
+            module = wrapper
         diagnostic = io.StringIO()
-        with redirect_stderr(diagnostic):
+        with redirect_stderr(diagnostic), patch.object(common, 'TEST_ASSETS_MODULE', module):
             try:
                 return common.test_assets_checkout(app or self.app, *options, env=self.env)
             except RuntimeError as error:
@@ -95,15 +103,15 @@ class TestAssetsPreparation(unittest.TestCase):
         self.assertEqual((self.assets / '.git/index').read_bytes(), index)
 
     def test_configure_selects_platform_and_reuses_only_matching_assets_offline(self):
-        self.git(self.remote, 'switch', '-c', 'windows')
+        self.git(self.remote, 'switch', 'windows')
         (self.remote / 'models/basic/editing.json').write_text('{"platform": "windows"}', encoding='utf-8')
         self.git(self.remote, 'commit', '-am', 'Windows fixture')
         windows_sha = self.git(self.remote, 'rev-parse', 'HEAD')
+        default_sha = windows_sha if os.name == 'nt' else self.sha
         windows_app = self.root / 'windows-app'
         windows_app.mkdir()
 
-        self.assertEqual(self.prepare(),
-                         (self.assets, self.sha))
+        self.assertEqual(self.prepare(), (self.assets, default_sha))
         windows_assets, actual = self.prepare(app=windows_app, windows=True)
         self.assertEqual(actual, windows_sha)
 
@@ -113,15 +121,14 @@ class TestAssetsPreparation(unittest.TestCase):
         catalog.write_bytes(edited)
         index = (windows_assets / '.git/index').read_bytes()
         with patch.dict(self.env, GIT_ALLOW_PROTOCOL=''):
-            self.assertEqual(self.prepare(),
-                             (self.assets, self.sha))
+            self.assertEqual(self.prepare(), (self.assets, default_sha))
             self.assertEqual(self.prepare(app=windows_app, windows=True),
                              (windows_assets, windows_sha))
             with self.assertRaisesRegex(RuntimeError, 'cannot be reused for[ \n]+macmini'):
-                self.prepare(app=windows_app)
+                self.prepare(app=windows_app, windows=False)
             with self.assertRaisesRegex(RuntimeError, 'expected'):
                 self.prepare(self.sha, app=windows_app, windows=True)
-            self.assertEqual(self.prepare(windows_sha, app=windows_app),
+            self.assertEqual(self.prepare(windows_sha, app=windows_app, windows=False),
                              (windows_assets, windows_sha))
         self.assertEqual(self.git(windows_assets, 'branch', '--show-current'), 'developer')
         self.assertEqual((windows_assets / '.git/index').read_bytes(), index)
