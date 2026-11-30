@@ -9,13 +9,14 @@ import uuid
 class JournalSystem:
     """Client for the application-side Journal execution/data service."""
 
-    def __init__(self, request_timeout=None):
+    def __init__(self, request_timeout=None, *, request_deadline=None):
         self.client = None
         self._lock = threading.RLock()
         self._buffer = bytearray()
         self._next_request_id = 1
         self._address = None
         self._request_timeout = request_timeout
+        self._request_deadline = request_deadline
 
     def connect(self, host, port, timeout=3.0):
         self.disconnect()
@@ -55,7 +56,7 @@ class JournalSystem:
                 remaining = deadline - time.monotonic() if deadline is not None else timeout
                 if deadline is not None and remaining <= 0:
                     raise TimeoutError("Journal request deadline exceeded")
-                self.client.settimeout(min(0.1, remaining) if cancel_event is not None and remaining is not None else timeout)
+                self.client.settimeout(min(0.1, remaining) if cancel_event is not None and remaining is not None else remaining)
                 try:
                     chunk = self.client.recv(4096)
                 except socket.timeout:
@@ -104,8 +105,10 @@ class JournalSystem:
             raise ValueError("method must be a non-empty string")
         if params is not None and not isinstance(params, dict):
             raise TypeError("params must be a dict")
-        deadline = (time.monotonic() + timeout
-                    if cancel_event is not None and timeout is not None else None)
+        deadline = self._request_deadline
+        if timeout is not None and (deadline is not None or cancel_event is not None):
+            request_deadline = time.monotonic() + timeout
+            deadline = min(deadline, request_deadline) if deadline is not None else request_deadline
         with self._lock:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
@@ -121,12 +124,12 @@ class JournalSystem:
             framed = str(len(payload)).encode("ascii") + b":" + payload
             previous_timeout = self.client.gettimeout()
             try:
-                if cancel_event is None:
+                if cancel_event is None and deadline is None:
                     self.client.sendall(framed)
                 else:
                     offset = 0
                     while offset < len(framed):
-                        if cancel_event.is_set():
+                        if cancel_event is not None and cancel_event.is_set():
                             raise InterruptedError("Replay cancelled by caller")
                         remaining = deadline - time.monotonic() if deadline is not None else None
                         if remaining is not None and remaining <= 0:

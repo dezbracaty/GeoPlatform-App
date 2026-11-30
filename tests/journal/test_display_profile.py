@@ -1,5 +1,6 @@
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -151,6 +152,47 @@ class DisplayProfileCheck(unittest.TestCase):
             client.begin_replay.assert_called_once_with(timeout=30, window_profile=WINDOW_PROFILE)
             self.assertEqual([call.args[0] for call in client.request.call_args_list],
                              ["journal.script.start", "journal.script.status"])
+
+    @unittest.skipUnless(sys.platform == "win32", "owned Windows replay deadline")
+    def test_expired_owned_replay_is_failed_and_reaped_without_rpc_cleanup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            journal = write_journal(root / "Journal.json", [
+                JournalSystem.entry("action", {"code": "existing.action"})])
+            client = Mock()
+            client.window_info.return_value = window()
+            client.paths.return_value = {"playbacks": str(root / "playbacks")}
+            current = time.monotonic()
+
+            def response(method, params, **_):
+                nonlocal current
+                if method == "journal.replay.begin":
+                    return {"replayId": params["replayId"], "status": "ready"}
+                if method == "journal.script.start":
+                    return {"status": "running"}
+                self.assertEqual(method, "journal.script.status")
+                current += 180
+                client.client = None
+                raise TimeoutError("Journal request deadline exceeded")
+
+            client.request.side_effect = response
+            process = Mock(pid=101, returncode=None)
+            process.poll.return_value = None
+            process.wait.side_effect = lambda **_: setattr(process.poll, "return_value", -15)
+            with patch("journal_execution_session.JournalSystem", return_value=client) as make_client, \
+                    patch("journal_execution_session.subprocess.Popen", return_value=process), \
+                    patch("journal_execution_session.time.monotonic", side_effect=lambda: current):
+                result = JournalExecutionSession().run(journal, application=sys.executable,
+                                                       output_dir=root / "result")
+            self.assertEqual(make_client.call_args.kwargs["request_deadline"], current)
+            self.assertFalse(result["success"])
+            self.assertTrue(result["caseTimedOut"])
+            self.assertIn("180 seconds", result["error"])
+            self.assertNotIn("cleanupErrors", result)
+            self.assertEqual(result["replayCleanup"], "owned-process-termination")
+            self.assertEqual(result["applicationExitCode"], -15)
+            client.end_replay.assert_not_called()
+            process.terminate.assert_called_once()
 
     def test_recording_checks_profile_and_stops_on_failed_window_preparation(self):
         with tempfile.TemporaryDirectory() as temporary:

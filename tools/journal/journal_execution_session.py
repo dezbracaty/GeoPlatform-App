@@ -19,6 +19,9 @@ from journal_display_profile import (WINDOW_PROFILE, process_environment,
                                      validate_preconditions, wait_for_window)
 
 
+WINDOWS_CASE_TIMEOUT = 180
+
+
 def _macos_bundle_instance(bundle, deadline, expected_pid):
     """Read LaunchServices identity without launching or changing an application."""
     def query(*arguments):
@@ -177,6 +180,8 @@ class JournalExecutionSession:
             capture_signals=False):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
+        case_deadline = (time.monotonic() + WINDOWS_CASE_TIMEOUT
+                         if sys.platform == "win32" and application and not keep_app else None)
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
         journal_path = Path(journal_path).resolve()
@@ -191,7 +196,7 @@ class JournalExecutionSession:
             raise FileExistsError(f"Output directory already exists: {output}")
         output_ready = False
         paths = None
-        client = JournalSystem(request_timeout=10)
+        client = JournalSystem(request_timeout=10, request_deadline=case_deadline)
         process = None
         activation = None
         stream = None
@@ -247,6 +252,8 @@ class JournalExecutionSession:
                                                          suffix=".log", delete=False)
                 emit(f"启动独立测试实例，Journal 端口 {port}")
                 deadline = time.monotonic() + startup_timeout
+                if case_deadline is not None:
+                    deadline = min(deadline, case_deadline)
                 process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
                                            env=environment)
                 last_error = "Journal service is not listening"
@@ -293,6 +300,7 @@ class JournalExecutionSession:
             result = JournalRunner(client, comparisons=comparisons).run(
                 document, output_dir=output, progress=progress, validate=validate,
                 cancel_event=self.cancel_event,
+                terminate_disconnected_app=case_deadline is not None,
                 **({"capture_signals": True} if capture_signals else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
@@ -308,11 +316,14 @@ class JournalExecutionSession:
             result.update(success=False, acceptance="failed", error=str(exc))
             emit(f"测试失败：{exc}")
         finally:
+            if case_deadline is not None and time.monotonic() >= case_deadline:
+                result.update(success=False, acceptance="failed", caseTimedOut=True,
+                              error=f"Windows Journal case timed out after {WINDOWS_CASE_TIMEOUT} seconds")
+                client.disconnect()
             if handshake:
                 if client.client is None and process is not None and not keep_app:
-                    # An interrupted opt-in probe closes its partial stream.
-                    # The owned child is still terminated/waited below; there
-                    # is no live connection on which to restore replay state.
+                    # No usable connection remains; the owned child is
+                    # terminated and its exit checked below.
                     result["replayCleanup"] = "owned-process-termination"
                 else:
                     try:

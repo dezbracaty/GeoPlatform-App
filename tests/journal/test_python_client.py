@@ -92,6 +92,25 @@ class JournalTransportRecoveryCheck(unittest.TestCase):
         self.assertEqual(bytes(wire.sent), sent)
         self.assertEqual(wire.recv.call_count, 1)
 
+    def test_case_deadline_bounds_a_partial_reply(self):
+        client = JournalSystem(request_deadline=time.monotonic() + 1)
+        wire = FakeSocket()
+        client.client = wire
+        timeouts = []
+
+        def recv(_):
+            timeouts.append(wire.timeout)
+            if len(timeouts) == 1:
+                return b"12:{"
+            raise socket.timeout("remaining case budget expired")
+
+        wire.recv = recv
+        with self.assertRaises(TimeoutError):
+            client.request("journal.script.status", timeout=10)
+        self.assertEqual(len(timeouts), 2)
+        self.assertTrue(0 < timeouts[1] <= timeouts[0] <= 1)
+        self.assertIsNone(client.client)
+
     def test_default_partial_or_invalid_frames_close_uncertain_stream(self):
         for chunks in ([b"12:{", b""], [b"bad:frame"], [b"1:{"], [b"1:\xff"],
                        [frame([])], [frame({"requestId": 99, "success": True, "result": {}})]):
@@ -1159,8 +1178,10 @@ class JournalPythonClientCheck(unittest.TestCase):
             with patch("journal_execution_session.JournalSystem", return_value=client), \
                     patch("journal_execution_session.subprocess.Popen", return_value=process) as launch, \
                     patch("journal_execution_session.JournalRunner") as runner:
-                def run(_journal, *, output_dir, progress, cancel_event, validate):
+                def run(_journal, *, output_dir, progress, cancel_event, validate,
+                        terminate_disconnected_app):
                     self.assertTrue(output_dir.is_dir())
+                    self.assertEqual(terminate_disconnected_app, sys.platform == "win32")
                     return {"journalPath": _journal["journalPath"],
                             "journalSha256": _journal["journalSha256"], "totalEntries": 1,
                             "outputPath": str(output_dir),

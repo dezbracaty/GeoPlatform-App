@@ -752,7 +752,7 @@ class JournalRunner:
                 cancel_event.wait(0.05)
 
     def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
-            *, capture_signals=False):
+            *, capture_signals=False, terminate_disconnected_app=False):
         """Submit one Journal document; the application owns its dispatch."""
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
@@ -769,7 +769,7 @@ class JournalRunner:
         except Exception as exc:
             state["summary"]["error"] = str(exc)
         finally:
-            if submitted:
+            if submitted and not (terminate_disconnected_app and self.client.client is None):
                 try:
                     self.client.request("journal.script.cancel", timeout=10)
                 except Exception as exc:
