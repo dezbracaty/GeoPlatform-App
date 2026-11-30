@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -102,12 +103,24 @@ class DisplayProfileCheck(unittest.TestCase):
                 process.poll.return_value = None
                 process.wait.side_effect = lambda process=process, **kwargs: setattr(
                     process.poll, "return_value", -15)
-            with patch("journal_execution_session.JournalSystem", return_value=client), \
-                    patch("journal_execution_session._identify_owned_macos_application", return_value=None), \
-                    patch("journal_execution_session.subprocess.Popen", side_effect=processes) as launch:
+            with ExitStack() as handles:
+                def launch_app(*args, stdout, **kwargs):
+                    stdout.write(b"startup diagnostics\n")
+                    stdout.flush()
+                    if sys.platform == "win32":
+                        self.assertEqual(Path(stdout.name), (root / "result/application.log").resolve())
+                        # Model a reader whose handle outlives the owned app.
+                        handles.enter_context(Path(stdout.name).open("rb"))
+                    return processes[0]
+
+                handles.enter_context(patch("journal_execution_session.JournalSystem", return_value=client))
+                handles.enter_context(patch("journal_execution_session._identify_owned_macos_application", return_value=None))
+                launch = handles.enter_context(patch("journal_execution_session.subprocess.Popen", side_effect=launch_app))
                 result = JournalExecutionSession().run(journal, application=sys.executable,
                                                        output_dir=root / "result")
             self.assertTrue(result["success"], result.get("error"))
+            self.assertEqual((root / "result/application.log").read_bytes(), b"startup diagnostics\n")
+            self.assertNotIn("cleanupErrors", result)
             launch.assert_called_once()
             self.assertNotIn("QT_SCALE_FACTOR", launch.call_args.kwargs["env"])
             self.assertEqual(result["actualWindow"], window(2))

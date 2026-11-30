@@ -234,9 +234,17 @@ class JournalExecutionSession:
                     else:
                         # Cocoa tests emptiness, so even "0" would disable activation.
                         environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
-                # The app owns its Journal location. Buffer startup output until
-                # journal.paths is available; never guess it from the caller's cwd.
-                stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False)
+                if sys.platform == "win32" and output is not None and not keep_app:
+                    # Keep stdout in the owned result directory from launch.
+                    # A Windows reader can keep the log open after the app exits.
+                    output = JournalSessionRepository().create_playback(output)
+                    output_ready = True
+                    stream = (output / "application.log").open("xb")
+                else:
+                    # Without a known final log location, consult journal.paths
+                    # after launch instead of guessing from the caller's cwd.
+                    stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-",
+                                                         suffix=".log", delete=False)
                 emit(f"启动独立测试实例，Journal 端口 {port}")
                 deadline = time.monotonic() + startup_timeout
                 process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
@@ -278,8 +286,9 @@ class JournalExecutionSession:
             actual_window = (client.window_info(WINDOW_PROFILE["window"]) if native_window
                              else wait_for_window(client))
             paths = client.paths()
-            output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
-            output_ready = True
+            if not output_ready:
+                output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
+                output_ready = True
             emit("Journal 已连接；开始执行文件（不再请求应用重启）")
             result = JournalRunner(client, comparisons=comparisons).run(
                 document, output_dir=output, progress=progress, validate=validate,
@@ -339,19 +348,22 @@ class JournalExecutionSession:
                 emit(f"测试未正常完成；诊断保存到：{output}")
             if stream:
                 stream.close()
+                startup_log = Path(stream.name)
+                application_log = output / "application.log"
                 # Copy through an independent descriptor: a retained child may
                 # still be writing, so never seek its stdout file descriptor.
-                shutil.copyfile(stream.name, output / "application.log")
+                if startup_log != application_log:
+                    shutil.copyfile(startup_log, application_log)
                 if result.get("applicationKeptOpen"):
                     result["applicationLiveLogPath"] = stream.name
                     emit(f"测试实例仍在运行；后续日志：{stream.name}")
-                else:
+                elif startup_log != application_log:
                     # Windows descendants can release an inherited log handle
                     # shortly after the owned application has exited.
                     deadline = time.monotonic() + 5
                     while True:
                         try:
-                            Path(stream.name).unlink()
+                            startup_log.unlink()
                             break
                         except OSError as exc:
                             if (getattr(exc, "winerror", None) == 32 and
@@ -362,10 +374,10 @@ class JournalExecutionSession:
                                 f"Startup log cleanup: {exc}")
                             result["applicationLiveLogPath"] = stream.name
                             break
-                result["applicationLogPath"] = str(output / "application.log")
+                result["applicationLogPath"] = str(application_log)
                 # Surface diagnostics without interpreting business data or
                 # silently changing the caller's declared verification criteria.
-                with (output / "application.log").open("rb") as app_log:
+                with application_log.open("rb") as app_log:
                     result["applicationErrorLines"] = sum(b"[error]" in line.lower() for line in app_log)
                 if result["applicationErrorLines"]:
                     emit(f"应用日志有 {result['applicationErrorLines']} 行 error；请检查 {result['applicationLogPath']}")
