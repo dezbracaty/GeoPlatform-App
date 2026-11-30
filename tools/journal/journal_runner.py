@@ -138,7 +138,7 @@ def load_journal(path):
                 f"entries[{index}] has unsupported kind {entry['kind']!r}")
         if "uiReady" in payload:
             condition = payload["uiReady"]
-            if (entry["kind"] not in {"verify.screenshot", "verify.db"} or not isinstance(condition, dict) or
+            if (not isinstance(condition, dict) or
                     not {"timeoutMs", "targets"} <= set(condition) or
                     set(condition) - {"timeoutMs", "targets", "window"} or
                     type(condition.get("timeoutMs")) is not int or
@@ -150,6 +150,13 @@ def load_journal(path):
                         target.get("state") not in {"input-ready", "hidden", "absent"}
                         for target in condition["targets"])):
                 raise JournalFormatError(f"entries[{index}] invalid checkpoint uiReady condition")
+            if entry["kind"] not in {"verify.screenshot", "verify.db"}:
+                window = payload.get("window")
+                if (version != 3 or entry["kind"] not in {"input.mouse", "input.key", "input.wheel"} or
+                        not isinstance(window, dict) or not isinstance(window.get("objectName"), str) or
+                        not window["objectName"] or "window" in condition or
+                        condition["targets"] != [{"target": payload.get("target"), "state": "input-ready"}]):
+                    raise JournalFormatError(f"entries[{index}] input uiReady requires its own named target and window")
             if "window" in condition:
                 window = condition["window"]
                 if (not isinstance(window, dict) or set(window) != {"objectName"} or

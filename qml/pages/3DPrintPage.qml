@@ -277,6 +277,7 @@ ContentPage {
                 id: presetName
                 objectName: "printerSwitch.presetName"
                 Layout.fillWidth: true
+                enabled: savePresetName.opened
                 placeholderText: qsTr("Preset name")
             }
             Label {

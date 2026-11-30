@@ -281,6 +281,23 @@ class JournalPythonClientCheck(unittest.TestCase):
                 'kind': 'input.key', 'payload': {'target': 'x', 'uiReady': valid}}]}))
             with self.assertRaisesRegex(JournalFormatError, 'uiReady'): load_journal(path)
 
+    def test_v3_input_readiness_requires_the_same_named_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'Journal.json'
+            condition = {'timeoutMs': 500, 'targets': [{'target': 'editor', 'state': 'input-ready'}]}
+            payload = {'target': 'editor', 'window': {'objectName': 'main'}, 'event': 'press', 'uiReady': condition}
+
+            def write(value):
+                path.write_text(json.dumps({'formatVersion': 3, 'entries': ['#window.ready',
+                    {'atMs': 0, 'kind': 'input.key', 'payload': value}]}))
+
+            write(payload)
+            load_journal(path)
+            for invalid in (dict(payload, target='other'), dict(payload, window={'title': 'main'}),
+                            dict(payload, uiReady=dict(condition, window={'objectName': 'main'}))):
+                write(invalid)
+                with self.assertRaisesRegex(JournalFormatError, 'input uiReady'): load_journal(path)
+
     def test_opt_in_receive_has_absolute_fragment_deadline_and_inflight_cancel(self):
         for chunks in ([b'1', b'0:', b'0123456789'], [b'10:', b'01234', b'56789'],
                        [b'10:', b'0123456789']):

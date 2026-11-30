@@ -684,6 +684,12 @@ PanelSurface {
             clip: true
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            Binding {
+                target: objectsScroll.contentItem
+                property: "objectName"
+                // The visible bar means the laid-out content can actually scroll.
+                value: objectsScroll.ScrollBar.vertical.visible ? "print.configuration.objects.flickable" : ""
+            }
             ColumnLayout {
                 width: objectsScroll.availableWidth
                 spacing: 12
