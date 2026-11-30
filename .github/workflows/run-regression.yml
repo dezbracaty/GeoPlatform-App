@@ -179,18 +179,40 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - name: Check installed Python
-        id: environment
         shell: python
         run: |
           import sys
           if sys.version_info < (3, 12):
               raise SystemExit('Prepare Python 3.12+ outside the workflow')
+      - name: Check owned control checkout path
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          control = workspace / 'control'
+          if control.is_symlink() or control.is_junction() or control.resolve().parent != workspace:
+              raise RuntimeError('Refusing to reuse a redirected control checkout')
+          if control.exists():
+              if not control.is_dir():
+                  raise RuntimeError('Control checkout path must be a directory')
+              metadata = control / '.git'
+              if metadata.is_symlink() or metadata.is_junction():
+                  raise RuntimeError('Refusing to reuse redirected control Git metadata')
+              if not metadata.is_dir() and any(control.iterdir()):
+                  raise RuntimeError('Refusing to reuse a control directory without its checkout marker')
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         timeout-minutes: 5
         with:
           ref: ${{ github.workflow_sha }}
           path: control
+          clean: true
+          fetch-depth: 1
           persist-credentials: false
+          # Sparse checkout requests blob:none. Keep the Git objects for the next run.
+          sparse-checkout: |
+            scripts
+            cmake/thirdparty
       - name: Resolve owned regression report directory
         id: report_path
         shell: python
@@ -264,28 +286,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 6
-      - name: Clean temporary control checkout
-        if: always() && steps.environment.outcome == 'success'
-        shell: python
-        run: |
-          import os, pathlib, shutil, stat
-          # Cleanup must work even when the control checkout never completed.
-          def retry_readonly(function, filename, error):
-              if os.name != 'nt' or not isinstance(error, PermissionError):
-                  raise error
-              mode = os.lstat(filename).st_mode
-              if stat.S_ISLNK(mode) or mode & stat.S_IWRITE:
-                  raise error
-              os.chmod(filename, mode | stat.S_IWRITE)
-              function(filename)
-          workspace = pathlib.Path(os.environ['GITHUB_WORKSPACE']).resolve()
-          path = workspace / 'control'
-          if path.is_symlink() or path.resolve().parent != workspace:
-              raise RuntimeError('Refusing to clean a checkout outside this workspace')
-          if path.exists():
-              if not (path / '.git').exists():
-                  raise RuntimeError('Refusing to clean a directory without its task checkout marker')
-              shutil.rmtree(path, onexc=retry_readonly)
   queue_guard:
     needs: prepare
     if: needs.prepare.outputs.attempt == github.run_attempt

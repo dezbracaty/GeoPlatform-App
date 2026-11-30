@@ -144,6 +144,8 @@ PR 脚本测试用 Python 3.12 安装 `tests/ci/requirements.txt` 和 `tools/req
 
 App runner 在 `host-source` 检出完整宿主，在 `source` 检出独立 App，并保留经校验的标准 preset 构建目录。独立 App 按标准 preset 增量构建。
 
+Windows 和 macOS 自托管回归保留工作区 `control` 的 Git 对象。每次先检查目录归属，再清理旧工作树并以浅层稀疏检出获取本次工作流 SHA 的 `scripts` 和 `cmake/thirdparty`。获取失败时回归中止。
+
 回归和 Installer 的 `sdk` 检出保留 Git 和 LFS 对象，按冻结的 SDK SHA 获取所选平台槽位并执行完整校验。
 
 回归报告保留 `regression-results/<run>-<attempt>/<platform>` 布局。Windows 报告位于 `RUNNER_TEMP` 的父目录，Mac 报告位于工作区。平台通过并写入摘要后，Runner 清理本次截图、差异图、原生切片产物及导出，保留平台与 Journal 摘要。Journal 已完整结束时，最终通过的场景（包括复测恢复项）按原策略清理。

@@ -48,13 +48,12 @@ def expression(value, needs, platform="all", attempt="1", steps=None, mode="arti
 
 
 class Workflows(unittest.TestCase):
-    def test_regression_uploads_only_summaries_and_keeps_the_platform_report(self):
+    def test_regression_uploads_only_summaries_from_the_platform_report(self):
         job = load(APP / '.github/workflows/run-regression.yml')['jobs']['regression']
         steps = {step.get('name'): step for step in job['steps']}
         prepare = steps['Resolve owned regression report directory']
         build = steps['SDK consumer and complete platform regression']['run']
         upload = steps['Upload regression summaries']
-        cleanup = steps['Clean temporary control checkout']
         reference = '${{ steps.report_path.outputs.directory }}'
         self.assertEqual(prepare['id'], 'report_path')
         self.assertEqual(upload['with']['path'].splitlines(), [
@@ -93,18 +92,57 @@ class Workflows(unittest.TestCase):
                     output = Path(command[command.index('--output') + 1])
                     root = runner.parent if platform == 'windows' else workspace
                     self.assertEqual(output, root / 'regression-results/123-2' / platform)
-                    output.mkdir(parents=True)
-                    report = output / 'source-regression.json'
-                    report.write_text('{}', encoding='utf-8')
-                    if platform == 'windows':
-                        runner.rmdir()
-                        runner.mkdir()
-                    control = workspace / 'control'
-                    (control / '.git').mkdir(parents=True)
-                    with patch.dict(os.environ, env):
-                        exec(compile(cleanup['run'], '<workflow-cleanup>', 'exec'), {})
-                    self.assertFalse(control.exists())
-                    self.assertEqual(report.read_text(encoding='utf-8'), '{}')
+
+    def test_regression_reuses_the_owned_sparse_control_checkout(self):
+        jobs = load(APP / '.github/workflows/run-regression.yml')['jobs']
+        steps = jobs['regression']['steps']
+        checkout, = [step for step in steps if step.get('with', {}).get('path') == 'control']
+        self.assertEqual(checkout['with']['ref'], '${{ github.workflow_sha }}')
+        self.assertEqual(checkout['with']['clean'], 'true')
+        self.assertEqual(checkout['with']['fetch-depth'], '1')
+        self.assertEqual(checkout['with']['persist-credentials'], 'false')
+        self.assertNotIn('filter', checkout['with'])
+        self.assertEqual(checkout['with']['sparse-checkout'].splitlines(), ['scripts', 'cmake/thirdparty'])
+        self.assertNotIn('continue-on-error', checkout)
+        self.assertEqual(steps[steps.index(checkout) - 1]['name'], 'Check owned control checkout path')
+        self.assertNotIn('Clean temporary control checkout', {step.get('name') for step in steps})
+        for job in ('prepare', 'queue_guard'):
+            hosted_checkout, = [step for step in jobs[job]['steps'] if step.get('with', {}).get('path') == 'control']
+            self.assertNotIn('sparse-checkout', hosted_checkout['with'])
+
+    def test_regression_control_path_accepts_only_an_owned_checkout_or_empty_directory(self):
+        steps = load(APP / '.github/workflows/run-regression.yml')['jobs']['regression']['steps']
+        guard = next(step['run'] for step in steps if step.get('name') == 'Check owned control checkout path')
+        code = compile(guard, '<workflow-control-path>', 'exec')
+        for kind in ('missing', 'empty', 'owned', 'file', 'unmarked', 'redirected', 'redirected-metadata'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                base = Path(directory).resolve()
+                workspace, outside = base / 'workspace', base / 'outside'
+                workspace.mkdir()
+                outside.mkdir()
+                sentinel = outside / 'sentinel'
+                sentinel.write_text('preserve')
+                control = workspace / 'control'
+                if kind == 'file':
+                    control.write_text('preserve')
+                elif kind == 'redirected':
+                    directory_link(control, outside)
+                elif kind != 'missing':
+                    control.mkdir()
+                    if kind == 'owned':
+                        (control / '.git').mkdir()
+                    elif kind == 'unmarked':
+                        (control / 'sentinel').write_text('preserve')
+                    elif kind == 'redirected-metadata':
+                        directory_link(control / '.git', outside)
+
+                with patch.dict(os.environ, GITHUB_WORKSPACE=str(workspace)):
+                    if kind in ('missing', 'empty', 'owned'):
+                        exec(code, {})
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            exec(code, {})
+                self.assertEqual(sentinel.read_text(), 'preserve')
 
     def test_regression_report_resolution_rejects_redirected_platform_report_root(self):
         job = load(APP / '.github/workflows/run-regression.yml')['jobs']['regression']
@@ -289,7 +327,7 @@ class Workflows(unittest.TestCase):
                 self.assertNotIn('build_sdk_package', step.get('run', ''))
                 self.assertNotIn('GPLATFORM_PUBLISH_TOKEN', step.get('env', {}))
         self.assertFalse(any(step.get('with', {}).get('path') == 'sdk' for step in sdk_producer['steps']))
-        for job in (*self.platform_jobs(), regression):
+        for job in (sdk_producer, installer):
             with tempfile.TemporaryDirectory() as directory:
                 workspace = Path(directory)
                 objects = workspace / 'sdk/.git/lfs/objects'
