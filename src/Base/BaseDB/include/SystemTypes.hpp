@@ -49,6 +49,7 @@ enum class TypeID : uint32_t {
     MODEL_GEOMETRY_DB = 33, // Part 拥有的正式几何资源
 
     SNAP_PREVIEW_DB = 34, // 视口内临时吸附高亮，使用后端无关点线数据
+    CAD_ASSEMBLY_DB = 36,
     FIBER_MASK_DB = 35, // Model-owned regional fiber parameters (not printable geometry)
 
     // GPlatform specific types
@@ -138,6 +139,8 @@ inline QString typeIdToString(TypeID typeId) {
             return "GLB_DB";
         case TypeID::CUT_PREVIEW_DB:
             return "CUT_PREVIEW_DB";
+        case TypeID::CAD_ASSEMBLY_DB:
+            return "CAD_ASSEMBLY_DB";
         case TypeID::MODEL_OBJECT_DB:
             return "MODEL_OBJECT_DB";
         case TypeID::MODEL_PART_DB:

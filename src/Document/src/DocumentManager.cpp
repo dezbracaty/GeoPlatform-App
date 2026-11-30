@@ -10,6 +10,10 @@
 #include <cmath>
 #include <algorithm>
 #include <any>
+#include <QScopedValueRollback>
+#include <set>
+#include <stdexcept>
+#include <tuple>
 
 // 静态成员初始化
 DocumentManager* DocumentManager::s_instance = nullptr;
@@ -51,9 +55,8 @@ DocumentManager::DocumentManager()
             } else {
                 // 删除对象（undo 创建操作或 redo 删除操作）
                 DBInstanceID documentId(id.getValue());
-                m_applyingTransactionLifecycle = true;
-                bool unregisterResult = unregisterDBInstanceInternal(documentId, false, true);
-                m_applyingTransactionLifecycle = false;
+                const QScopedValueRollback replay(m_applyingTransactionLifecycle, true);
+                unregisterDBInstanceInternal(documentId, false, true);
             }
         });
 
@@ -61,7 +64,7 @@ DocumentManager::DocumentManager()
         [this](const trans::DBInstanceID& parentId,
                const trans::DBInstanceID& childId,
                const std::string& relationName, bool shouldAttach) {
-            m_applyingOwnershipTransaction = true;
+            const QScopedValueRollback replay(m_applyingOwnershipTransaction, true);
             if (shouldAttach) {
                 attachOwnedChildInternal(
                     DBInstanceID(parentId.getValue()),
@@ -70,13 +73,12 @@ DocumentManager::DocumentManager()
                 detachOwnedChildInternal(
                     DBInstanceID(childId.getValue()), false);
             }
-            m_applyingOwnershipTransaction = false;
         });
 
     TransactionManager::instance().setDependencyRelationReplayHandler(
         [this](const trans::DBInstanceID& sourceId, const trans::DBInstanceID& targetId,
                const std::string& relationName, bool shouldAttach) {
-            m_applyingDependencyRelationTransaction = true;
+            const QScopedValueRollback replay(m_applyingDependencyRelationTransaction, true);
             if (shouldAttach) {
                 attachDependencyRelationInternal(DBInstanceID(sourceId.getValue()),
                                                  DBInstanceID(targetId.getValue()),
@@ -89,18 +91,162 @@ DocumentManager::DocumentManager()
                                                  false,
                                                  DBRelationDetachReason::UndoRedo);
             }
-            m_applyingDependencyRelationTransaction = false;
         });
 }
+
+namespace {
+using Relations = std::set<std::tuple<std::int64_t, std::int64_t, std::string>>;
+
+Relations ownership(const DocumentManager& document) {
+    Relations result;
+    for (const auto& edge : document.getOwnershipEdges())
+        result.emplace(edge.parentId.getValue(), edge.childId.getValue(), edge.relationName);
+    return result;
+}
+
+Relations dependencies(const DocumentManager& document) {
+    Relations result;
+    for (const auto& edge : document.getDependencyRelationEdges())
+        result.emplace(edge.sourceId.getValue(), edge.targetId.getValue(), edge.relationName);
+    return result;
+}
+}
+
+struct DocumentManager::ImportPublication::State {
+    explicit State(DocumentManager& manager) : document(manager) {}
+    DocumentManager& document;
+    std::map<std::int64_t, std::shared_ptr<AutoRegisterDB>> before;
+    struct Insertion {
+        DBInstanceID id;
+        std::shared_ptr<AutoRegisterDB> instance;
+        bool inserted{};
+    };
+    std::vector<Insertion> insertions;
+    Relations ownershipBefore, dependenciesBefore;
+    std::uint64_t undoId{}, redoId{};
+    std::size_t undoSize{}, redoSize{};
+    std::string observerError;
+    bool recoveryRequired{};
+    bool processingBatch{};
+};
 
 DocumentManager::~DocumentManager() {
     // Clean up UndoRedoManager (friend class can access protected destructor)
     delete m_undoRedoManager;
 }
 
+
+thread_local DocumentManager::ImportPublication::State*
+    DocumentManager::ImportPublication::s_active = nullptr;
+
+DocumentManager::ImportPublication::ImportPublication(DocumentManager& document)
+    : m_state(std::make_unique<State>(document)) {
+    auto& history = TransactionManager::instance();
+    if (s_active || history.isInTransaction() || history.recoveryRequired())
+        throw std::runtime_error("Document is not ready for STEP publication");
+    document.onTransactionCompleted();
+    if (!document.m_pendingChanges.empty())
+        throw std::runtime_error("Pending document notifications must finish before STEP publication");
+    for (const auto& object : document.getDBInstancesByType(TypeID::UNKNOWN))
+        m_state->before.emplace(object->getDBInstanceID().getValue(), object);
+    m_state->ownershipBefore = ownership(document);
+    m_state->dependenciesBefore = dependencies(document);
+    m_state->undoId = history.getUndoTransactionSummary().id;
+    m_state->redoId = history.getRedoTransactionSummary().id;
+    m_state->undoSize = history.getUndoStackSize();
+    m_state->redoSize = history.getRedoStackSize();
+    s_active = m_state.get();
+}
+
+DocumentManager::ImportPublication::~ImportPublication() {
+    s_active = nullptr;
+    if (m_state->recoveryRequired) {
+        // Queued notifications can still reference objects from an incomplete
+        // recovery. Keep them alive until the process discards the document.
+        auto& document = m_state->document;
+        document.m_recoveryPublication = std::move(m_state);
+    }
+}
+
+#ifdef GPLATFORM_STEP_CONTRACT_CHECKS
+namespace {
+thread_local std::function<void(DocumentPublicationTest::FaultPoint)> importFault;
+}
+
+void DocumentPublicationTest::setFaultHook(std::function<void(FaultPoint)> hook) {
+    importFault = std::move(hook);
+}
+#endif
+
+void DocumentManager::ImportPublication::drainNotifications() {
+    auto& document = m_state->document;
+    const QScopedValueRollback draining(m_state->processingBatch, true);
+    // Keep the publication local to this call stack. Returning to the event
+    // loop with s_active set would also capture unrelated document changes.
+    for (int batch = 0; batch < 128 && !document.m_pendingChanges.empty(); ++batch)
+        document.flushPendingChanges();
+    if (!document.m_pendingChanges.empty())
+        throw std::runtime_error("CAD document notifications did not finish");
+}
+
+const std::string& DocumentManager::ImportPublication::observerError() const {
+    return m_state->observerError;
+}
+
+void DocumentManager::ImportPublication::requireRecovery() {
+    m_state->recoveryRequired = true;
+    TransactionManager::instance().blockTransactionsForRecovery();
+    try {
+        refreshHistoryState();
+    } catch (...) {
+        LOG_ERROR("Failed to refresh history state after blocking document recovery");
+    }
+}
+
+void DocumentManager::ImportPublication::refreshHistoryState() {
+    m_state->document.m_undoRedoManager->updateState();
+}
+
+void DocumentManager::ImportPublication::compensateRegistration() {
+    auto& document = m_state->document;
+    for (const auto& insertion : m_state->insertions) {
+        if (!insertion.inserted || document.getDBInstance(insertion.id) != insertion.instance)
+            continue;
+#ifdef GPLATFORM_STEP_CONTRACT_CHECKS
+        if (importFault) importFault(DocumentPublicationTest::FaultPoint::CompensatingRegistration);
+#endif
+        for (const auto& child : document.getOwnedChildren(insertion.id))
+            document.detachOwnedChildInternal(child, false);
+        if (!document.unregisterDBInstanceInternal(insertion.id, false, false))
+            throw std::runtime_error("Failed to remove residual STEP registration");
+    }
+    document.rebuildRelationsFromReferenceFields();
+}
+
+bool DocumentManager::ImportPublication::matchesBefore() const {
+    auto& history = TransactionManager::instance();
+    const auto& document = m_state->document;
+    const auto objects = document.getDBInstancesByType(TypeID::UNKNOWN);
+    if (objects.size() != m_state->before.size()) return false;
+    for (const auto& object : objects) {
+        const auto old = m_state->before.find(object->getDBInstanceID().getValue());
+        if (old == m_state->before.end() || old->second != object) return false;
+    }
+    return !history.isInTransaction() &&
+        !document.m_applyingTransactionLifecycle && !document.m_applyingOwnershipTransaction &&
+        !document.m_applyingDependencyRelationTransaction &&
+        history.getUndoStackSize() == m_state->undoSize &&
+        history.getRedoStackSize() == m_state->redoSize &&
+        history.getUndoTransactionSummary().id == m_state->undoId &&
+        history.getRedoTransactionSummary().id == m_state->redoId &&
+        ownership(document) == m_state->ownershipBefore &&
+        dependencies(document) == m_state->dependenciesBefore;
+}
+
 void DocumentManager::notifyChange(void* object, ChangeType changeType,
                                    const std::string& fieldName) {
-    if (isInBatchMode()) {
+    const auto* publication = ImportPublication::s_active;
+    if (isInBatchMode() || (publication && publication->processingBatch)) {
         // 批量模式：累积变化
         ChangeRecord record(object, changeType, fieldName);
         record.renderTargets = determineRenderTargets(changeType);
@@ -160,10 +306,17 @@ DBInstanceID DocumentManager::registerDBInstance(std::shared_ptr<AutoRegisterDB>
     DBInstanceInfo info(instance, dbType);
     info.displayName = instance->getDisplayName();
 
-    m_allDBInstances[id] = info;
+    auto* publication = ImportPublication::s_active;
+    if (publication) publication->insertions.push_back({id, instance, false});
+    m_allDBInstances.emplace(id, std::move(info));
+    if (publication) publication->insertions.back().inserted = true;
 
     lock.unlock();
 
+#ifdef GPLATFORM_STEP_CONTRACT_CHECKS
+    if (publication && importFault)
+        importFault(DocumentPublicationTest::FaultPoint::RegistrationInserted);
+#endif
     rebuildRelationsFromReferenceFields();
 
     if (m_debugMode) {
@@ -987,10 +1140,27 @@ void DocumentManager::notifyListeners(const ChangeNotification& notification) {
 
     // Never hold the registry lock while invoking application code. A
     // concrete relationship may emit a targeted parent invalidation here.
-    for (const auto& listener : listeners) listener(notification);
+    auto* publication = ImportPublication::s_active;
+    for (const auto& listener : listeners) {
+        if (!publication) {
+            listener(notification);
+            continue;
+        }
+        try {
+            listener(notification);
+        } catch (const std::exception& error) {
+            if (publication->observerError.empty()) publication->observerError = error.what();
+            LOG_ERROR("STEP document observer failed: {}", error.what());
+        } catch (...) {
+            if (publication->observerError.empty())
+                publication->observerError = "STEP document observer failed";
+            LOG_ERROR("STEP document observer failed");
+        }
+    }
 }
 
 void DocumentManager::onTransactionCompleted() {
+    if (ImportPublication::s_active) return;  // The scoped caller owns the drain.
     size_t drainCount = 0;
     while (!m_pendingChanges.empty() && drainCount < 32) {
         processBatchChanges();

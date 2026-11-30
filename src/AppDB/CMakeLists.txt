@@ -30,6 +30,7 @@ set(APPDB_HEADERS
     include/SceneBounds.hpp
     include/ViewportCoordinateSystem.hpp
     include/CoordinateTransform.hpp
+    include/CadAssemblyDB.hpp
     include/ModelObjectDB.hpp
     include/ModelPartDB.hpp
     include/ModelInstanceDB.hpp
@@ -78,6 +79,7 @@ set(APPDB_SOURCES
     src/SceneBounds.cpp
     src/ViewportCoordinateSystem.cpp
     src/CoordinateTransform.cpp
+    src/CadAssemblyDB.cpp
     src/ModelObjectDB.cpp
     src/ModelPartDB.cpp
     src/ModelInstanceDB.cpp

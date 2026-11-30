@@ -1,4 +1,5 @@
 #include "SliceSessionBuilder.hpp"
+#include <CadAssemblyDB.hpp>
 
 #include "ModelSurfaceColorCodec.hpp"
 #include "ModelSurfaceColorDB.hpp"
@@ -60,6 +61,7 @@ public:
         std::array<double, 16> transform{};
         std::uint64_t modelId{0};
         std::uint64_t meshRevision{0};
+        std::optional<std::uint64_t> cadGeometryRevision;
         std::string projectSemantics;
         int defaultFilamentSlot{0};
         std::vector<Volume> volumes;
@@ -155,6 +157,8 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
             result.error = "Slice model has no owning object";
             return result;
         }
+        if (CadAssemblyDB::forObject(owner->getDBInstanceID()))
+            model.cadGeometryRevision = instance->geometryRevision();
         model.projectSemantics = owner->getProjectSemantics();
         model.defaultFilamentSlot = owner->getDefaultFilamentSlot();
         if (model.defaultFilamentSlot < 0 ||
@@ -440,7 +444,8 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
         session->sources.push_back({
             model.modelId,
             model.meshRevision,
-            surfaceRevision});
+            surfaceRevision,
+            model.cadGeometryRevision});
     }
 
     if (!session->valid()) {

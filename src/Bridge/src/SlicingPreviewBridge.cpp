@@ -38,7 +38,17 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     });
     const QPointer<SlicingPreviewBridge> self(this);
     m_documentListenerId = DocumentManager::instance()->addChangeListener([self](const auto& change) {
-        if (!self || change.changeType != ChangeType::OBJECT_DELETED ||
+        if (!self) return;
+        const bool geometryChanged = change.dbType == TypeID::CAD_ASSEMBLY_DB ||
+            change.dbType == TypeID::MODEL_GEOMETRY_DB ||
+            (change.dbType == TypeID::MODEL_PART_DB &&
+             (change.changeType != ChangeType::PROPERTY_CHANGED || change.propertyName == "LocalTransform"));
+        if (geometryChanged) {
+            QMetaObject::invokeMethod(self.data(), &SlicingPreviewBridge::checkSourceGeometry,
+                                      Qt::QueuedConnection);
+            return;
+        }
+        if (change.changeType != ChangeType::OBJECT_DELETED ||
             (change.dbType != TypeID::TOOLPATH_PREVIEW_DB &&
              change.dbType != TypeID::MODEL_INSTANCE_DB && change.dbType != TypeID::PRINT_BED_DB)) return;
         QMetaObject::invokeMethod(self.data(), [self, change] {
@@ -73,10 +83,10 @@ std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPr
 }
 
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath() const {
-    return m_currentOutput ? m_currentOutput->gcode.path : QString();
+    return resolveCurrentPrintOutputPath(QStringLiteral("gcode"));
 }
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath(const QString& formatId) const {
-    if (!m_currentOutput) return {};
+    if (!m_currentOutput || !m_currentOutput->sourceGeometryMatches()) return {};
     if (formatId == QStringLiteral("gcode-3mf")) return m_currentOutput->package.path;
     if (formatId == QStringLiteral("gcode")) return m_currentOutput->gcode.path;
     return {};
@@ -1462,6 +1472,32 @@ void SlicingPreviewBridge::forgetCurrentOutput() {
     m_previewArtifactPath.clear();
 }
 
+void SlicingPreviewBridge::retireCurrentOutput() {
+    const auto preview = m_activePreview;
+    const auto output = m_currentOutput;
+    const auto material = preview ? preview->getMaterial() : nullptr;
+    forgetCurrentOutput();
+    if (preview) {
+        preview->releasePrintOutputArtifacts();
+        preview->removeMaterial();
+        DocumentManager::instance()->unregisterDBInstance(preview->getDBInstanceID());
+    }
+}
+
+void SlicingPreviewBridge::checkSourceGeometry() {
+    if (m_shuttingDown.load() || !m_currentOutput || m_currentOutput->cadGeometry.empty() ||
+        m_currentOutput->sourceGeometryMatches()) return;
+    const auto model = m_currentOutput->sourceModelId;
+    const auto bed = m_currentOutput->printBedId;
+    const bool wholeBed = m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate;
+    {
+        TransientUpdateGuard transient;
+        retireCurrentOutput();
+    }
+    notifyCurrentOutput();
+    emit sourceGeometryInvalidated(model.getValue(), bed.getValue(), wholeBed);
+}
+
 void SlicingPreviewBridge::checkDocumentDeletion(const DocumentManager::ChangeNotification& change) {
     Q_ASSERT(QThread::currentThread() == thread());
     Q_ASSERT(!TransactionManager::instance().isInTransaction());
@@ -1485,17 +1521,7 @@ void SlicingPreviewBridge::clearAllToolpathPreviewsInternal(int preservedModelId
     const bool preserve = preservedModelId >= 0 && m_currentOutput &&
         m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel &&
         m_currentOutput->sourceModelId == DBInstanceID(std::uint64_t(preservedModelId));
-    if (!preserve) {
-        const auto preview = m_activePreview;
-        const auto output = m_currentOutput;
-        const auto material = preview ? preview->getMaterial() : nullptr;
-        forgetCurrentOutput();
-        if (preview) {
-            preview->releasePrintOutputArtifacts();
-            preview->removeMaterial();
-            DocumentManager::instance()->unregisterDBInstance(preview->getDBInstanceID());
-        }
-    }
+    if (!preserve) retireCurrentOutput();
     notifyCurrentOutput();
 }
 void SlicingPreviewBridge::clearAllToolpathPreviews() {

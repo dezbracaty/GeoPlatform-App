@@ -17,17 +17,17 @@
 
 namespace {
 Vector3 calculatePosition(
-    const Vector3& modelSize, const std::shared_ptr<PrintBedDB>& bed) {
-    const Vector3 center = PrintBedPlacementUtil::plateToScene(*bed, bed->getCenter());
-    Vector3 position(center.x, center.y, PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z);
-    if (modelSize.x > bed->getWidth() || modelSize.y > bed->getHeight())
+    const Vector3& modelSize, const PrintBedDB& bed) {
+    const Vector3 center = PrintBedPlacementUtil::plateToScene(bed, bed.getCenter());
+    Vector3 position(center.x, center.y, PrintBedPlacementUtil::plateToScene(bed, bed.getOrigin()).z);
+    if (modelSize.x > bed.getWidth() || modelSize.y > bed.getHeight())
         return position;
 
     std::vector<ModelPositionUtil::ExistingObject> existing;
     for (const auto& object : DocumentManager::instance()->getDBInstancesByType(
              TypeID::MODEL_INSTANCE_DB)) {
         const auto instance = std::dynamic_pointer_cast<ModelInstanceDB>(object);
-        if (!instance || instance->getParentPrintBedDBId() != bed->getDBInstanceID())
+        if (!instance || instance->getParentPrintBedDBId() != bed.getDBInstanceID())
             continue;
         const auto bounds = instance->worldBounds();
         if (!bounds.valid) continue;
@@ -37,15 +37,26 @@ Vector3 calculatePosition(
     }
     position = ModelPositionUtil::findAvailablePosition(
         modelSize, existing,
-        ModelPositionUtil::PlacementArea{bed->getWidth(), bed->getHeight(), center},
+        ModelPositionUtil::PlacementArea{bed.getWidth(), bed.getHeight(), center},
         10.0f);
-    position.z = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
+    position.z = PrintBedPlacementUtil::plateToScene(bed, bed.getOrigin()).z;
     return position;
 }
 
 bool finite(const Vector3& value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
+}
+
+Transform ModelCreationUtil::placementForBounds(
+    const ActorDB::BoundingBox& bounds, const PrintBedDB& bed) {
+    auto position = calculatePosition(bounds.max - bounds.min, bed);
+    position.x -= (bounds.min.x + bounds.max.x) * 0.5f;
+    position.y -= (bounds.min.y + bounds.max.y) * 0.5f;
+    position.z -= bounds.min.z;
+    Transform transform;
+    transform.setPosition(position);
+    return transform;
 }
 
 std::shared_ptr<PrintBedDB> ModelCreationUtil::resolvePrintBed(const QVariant& requestedId) {
@@ -114,7 +125,7 @@ ModelGraphUtil::CreateResult ModelCreationUtil::createModel(
             if (!ok) return failure("Model position must contain numeric coordinates");
         }
     } else {
-        position = calculatePosition(mesh.boundingBoxMax - mesh.boundingBoxMin, bed);
+        position = calculatePosition(mesh.boundingBoxMax - mesh.boundingBoxMin, *bed);
         position.z -= mesh.boundingBoxMin.z;
     }
     if (!finite(position)) return failure("Unable to place the model on the print bed");

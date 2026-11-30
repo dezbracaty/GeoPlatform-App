@@ -191,6 +191,7 @@ public:
     void clearAllDBReferences();
 
 signals:
+    void sourceGeometryInvalidated(qulonglong modelId, qulonglong printBedId, bool wholeBed);
     void currentLayerChanged();
     void currentStepChanged();
     void totalLayersChanged();
@@ -240,6 +241,8 @@ private:
     QString resolveCurrentPrintOutputPath() const;
     QString resolveCurrentPrintOutputPath(const QString& formatId) const;
     void clearAllToolpathPreviewsInternal(int preservedModelId);
+    void retireCurrentOutput();
+    void checkSourceGeometry();
     void forgetCurrentOutput();
     void checkDocumentDeletion(const DocumentManager::ChangeNotification& change);
     DocumentManager::ListenerID m_documentListenerId{0};

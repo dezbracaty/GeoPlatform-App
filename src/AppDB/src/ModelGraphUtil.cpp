@@ -1,4 +1,5 @@
 #include "ModelGraphUtil.hpp"
+#include "CadAssemblyDB.hpp"
 
 #include <DocumentManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
@@ -129,6 +130,7 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
         return result;
     }
     std::set<int> order;
+    std::set<std::string> inputKeys;
     for (const auto& part : partInfos) {
         if (!part.geometry || part.geometry->GetNumberOfCells() <= 0) {
             result.error = "A model part has no valid mesh";
@@ -138,6 +140,10 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
         // Publication below uses this same geometry validation contract.
         if (!ModelGeometryDB::validatePolyData(part.geometry, &result.error))
             return result;
+        if (!part.inputKey.empty() && !inputKeys.insert(part.inputKey).second) {
+            result.error = "Part input keys must be unique";
+            return result;
+        }
         if (part.defaultFilamentSlot < 1 || !order.insert(part.orderIndex).second) {
             result.error = "Part order must be unique and filament slot positive";
             return result;
@@ -165,6 +171,7 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
 
     for (auto& info : partInfos) {
         std::string error;
+        const auto inputKey = info.inputKey;
         auto part = addPart(result.object->getDBInstanceID(), std::move(info),
                             &error);
         if (!part) {
@@ -174,6 +181,7 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
             if (transaction) transaction->rollback();
             return result;
         }
+        if (!inputKey.empty()) result.partsByInputKey.emplace(inputKey, part);
         result.parts.push_back(std::move(part));
     }
     if (instanceInfo) {
@@ -183,6 +191,7 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
             document->unregisterDBInstance(result.object->getDBInstanceID());
             result.object.reset();
             result.parts.clear();
+            result.partsByInputKey.clear();
             if (transaction) transaction->rollback();
             return result;
         }
@@ -191,6 +200,7 @@ ModelGraphUtil::CreateResult ModelGraphUtil::createObject(
         document->unregisterDBInstance(result.object->getDBInstanceID());
         result.object.reset();
         result.parts.clear();
+        result.partsByInputKey.clear();
         result.instance.reset();
         if (transaction) transaction->rollback();
         return result;
@@ -451,6 +461,20 @@ ModelGraphUtil::ensureUniqueObjectForInstance(DBInstanceID instanceId) {
                 {sourcePart->getDBInstanceID(), targetPartId});
         }
 
+        if (const auto sourceCad = CadAssemblyDB::forObject(sourceObject->getDBInstanceID())) {
+            const auto targetCad = std::dynamic_pointer_cast<CadAssemblyDB>(sourceCad->clone());
+            std::vector<DBRelationReplacement> replacements;
+            for (const auto& relation : sourceCad->reportRelations())
+                replacements.push_back({relation.relationName, relation.targetId, result.mapPart(relation.targetId)});
+            if (!targetCad || !document->attachOwnedChild(targetObject->getDBInstanceID(),
+                    targetCad->getDBInstanceID(), CadAssemblyDB::kOwnerRelation) ||
+                !targetCad->replaceRelations(replacements)) {
+                result.error = "Unable to rebind the isolated CAD assembly";
+                if (transaction) transaction->rollback();
+                return result;
+            }
+        }
+
         document->detachOwnedChild(instanceId);
         document->attachOwnedChild(
             targetObject->getDBInstanceID(), instanceId,
@@ -557,6 +581,8 @@ bool ModelGraphUtil::replacePartGeometry(
         if (transaction) transaction->rollback();
         return false;
     }
+    if (const auto cad = CadAssemblyDB::forObject(document->getOwner(partId)))
+        cad->invalidatePart(partId);
     if (!sameTriangleGeometry(previous, geometryDB->read())) {
         part->setSurfaceAnnotations({});
         part->setAnnotationsTopologyFingerprint({});
@@ -673,7 +699,11 @@ bool ModelGraphUtil::removePart(DBInstanceID id, std::string* error) {
     }
     auto transaction = transactionIfNeeded("Remove Model Part");
     const bool removed = document->unregisterDBInstance(id);
-    if (removed && owner) owner->setUseSourceAppearance(false);
+    if (removed && owner) {
+        if (const auto cad = CadAssemblyDB::forObject(owner->getDBInstanceID()))
+            cad->invalidatePart(id);
+        owner->setUseSourceAppearance(false);
+    }
     if (transaction) removed ? transaction->commit() : transaction->rollback();
     if (!removed) setError(error, "Unable to remove ModelPartDB");
     return removed;

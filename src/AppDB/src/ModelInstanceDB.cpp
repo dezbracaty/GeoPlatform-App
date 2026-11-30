@@ -129,7 +129,9 @@ std::uint64_t ModelInstanceDB::geometryRevision() const {
     for (const auto& part : parts()) {
         if (!part) continue;
         append(part->getDBInstanceID().getValue());
-        append(part->getMeshRevision());
+        const auto geometry = part->geometry();
+        append(geometry ? geometry->getDBInstanceID().getValue() : 0);
+        append(geometry ? geometry->revision() : 0);
         const Transform::Matrix4 matrix =
             part->getLocalTransform().getMatrix();
         for (int row = 0; row < 4; ++row) {

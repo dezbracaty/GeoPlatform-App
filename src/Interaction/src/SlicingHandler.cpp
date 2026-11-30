@@ -1,3 +1,4 @@
+#include <TransactionManager.hpp>
 #include <ModelCreationUtil.hpp>
 #include <utility>
 #include "SlicingHandler.hpp"
@@ -34,7 +35,6 @@ REGISTER_INTERACTION_ACTION(
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
 #include "Foundation/Log.h"
-#include "MenuData.hpp"
 #include "AIDescriptorHelper.hpp"
 #include "ScopedTransactionContextMetadata.hpp"
 #include "NotificationManager.h"
@@ -96,6 +96,11 @@ SlicingHandler::SlicingHandler(QObject* parent)
     connect(bridge, &SlicingHandlerBridge::clearDebugActorsRequested,
             this, &SlicingHandler::clearDebugActors,
             Qt::UniqueConnection);
+    connect(SlicingPreviewBridge::instance(), &SlicingPreviewBridge::sourceGeometryInvalidated,
+            this, [](qulonglong modelId, qulonglong bed, bool wholeBed) {
+        SliceSettingsBridge::instance()->markNeedsReslice();
+        LOG_INFO("CAD geometry invalidated slice scope={} model={} bed={}", wholeBed ? "plate" : "model", modelId, bed);
+    });
 }
 
 SlicingHandler::~SlicingHandler() {
@@ -139,6 +144,12 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         actionCode == "model.sliceAll" ||
         actionCode == "slicing.reslice" ||
         actionCode == "support.manual.slice") {
+        if (TransactionManager::instance().recoveryRequired()) {
+            context->setError(ActionErrorCode::SystemUnavailable,
+                tr("Reopen the application to recover the document before slicing."));
+            setActive(false);
+            return;
+        }
         if (m_slicePending || (m_taskWatcher && m_taskWatcher->isRunning())) {
             const QString message = QStringLiteral("A slicing task is already running");
             if (m_context) {
@@ -825,8 +836,11 @@ void SlicingHandler::performSlice() {
     m_pendingOutput->name = m_modelName;
     m_pendingOutput->sourceScope = m_sliceSourceScope;
     m_pendingOutput->sourceModelId = m_sliceSourceModelId;
-    for (const auto& source : session->sources)
+    for (const auto& source : session->sources) {
         m_pendingOutput->sourceModelIds.emplace_back(source.modelId);
+        if (source.cadGeometryRevision)
+            m_pendingOutput->cadGeometry.push_back({DBInstanceID(source.modelId), *source.cadGeometryRevision});
+    }
     m_pendingOutput->printBedId = m_slicePrintBedId;
     m_pendingOutput->displayModelId = m_sliceSourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel
         ? int(m_sliceSourceModelId.getValue()) : int(DBInstanceID(m_modelId).getValue());
@@ -1115,7 +1129,8 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
 
 void SlicingHandler::createToolpathPreview() {
     if (!m_success || !m_pendingOutput) return;
-    auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
+    auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview),
+        m_publicationEpoch);
     m_success = published.accepted;
     if (!m_success) { m_errorMessage = published.error; return; }
     m_sliceWarnings = m_pendingOutput->warnings;

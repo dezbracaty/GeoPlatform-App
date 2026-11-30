@@ -2,7 +2,7 @@
 
 #include <QFileInfo>
 
-enum class ImportFileFormat { Unsupported, Stl, GCode, ThreeMf };
+enum class ImportFileFormat { Unsupported, Stl, GCode, ThreeMf, Step };
 
 // Product import policy only; callers validate local paths and readability.
 inline ImportFileFormat classifyImportFile(const QString& path) {
@@ -13,5 +13,8 @@ inline ImportFileFormat classifyImportFile(const QString& path) {
         return ImportFileFormat::GCode;
     if (suffix.compare(QStringLiteral("3mf"), Qt::CaseInsensitive) == 0)
         return ImportFileFormat::ThreeMf;
+    if (suffix.compare(QStringLiteral("step"), Qt::CaseInsensitive) == 0 ||
+        suffix.compare(QStringLiteral("stp"), Qt::CaseInsensitive) == 0)
+        return ImportFileFormat::Step;
     return ImportFileFormat::Unsupported;
 }

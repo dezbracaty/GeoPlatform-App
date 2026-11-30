@@ -4,6 +4,8 @@
 #include <DocumentManager.hpp>
 #include <QQmlEngine>
 #include <QJSEngine>
+#include <Foundation/Log.h>
+#include <stdexcept>
 
 UndoRedoManager* UndoRedoManager::s_instance = nullptr;
 
@@ -82,6 +84,30 @@ QString UndoRedoManager::redoDescription() const {
     return m_redoDescription;
 }
 
+namespace {
+bool replayHistory(bool undo) {
+    auto& history = TransactionManager::instance();
+    const auto summary = undo ? history.getUndoTransactionSummary() : history.getRedoTransactionSummary();
+    const auto action = summary.metadata.find("actionCode");
+    if (action == summary.metadata.end() ||
+        (action->second != "import_step" && action->second != "edit.cadPoint"))
+        return undo ? history.undo() : history.redo();
+
+    auto* document = DocumentManager::instance();
+    DocumentManager::ImportPublication publication(*document);
+    try {
+        const bool replayed = undo ? history.undo() : history.redo();
+        document->rebuildRelationsFromReferenceFields();
+        publication.drainNotifications();
+        return replayed;
+    } catch (...) {
+        publication.requireRecovery();
+        LOG_ERROR("CAD history replay failed; document recovery is required");
+        throw;
+    }
+}
+}
+
 void UndoRedoManager::undo() {
     if (!TransactionManager::instance().canUndo()) {
         return;
@@ -89,7 +115,7 @@ void UndoRedoManager::undo() {
 
     QString description = m_undoDescription;
 
-    if (TransactionManager::instance().undo()) {
+    if (replayHistory(true)) {
         // 通知DocumentManager刷新渲染
         DocumentManager::instance()->flushPendingChanges();
 
@@ -105,7 +131,7 @@ void UndoRedoManager::redo() {
 
     QString description = m_redoDescription;
 
-    if (TransactionManager::instance().redo()) {
+    if (replayHistory(false)) {
         // 通知DocumentManager刷新渲染
         DocumentManager::instance()->flushPendingChanges();
 

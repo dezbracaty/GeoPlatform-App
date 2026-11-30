@@ -1,3 +1,4 @@
+#include <ModelFileController.hpp>
 #include "ExternalOpenCoordinator.hpp"
 #include "LocalInstanceEndpoint.hpp"
 #include "StartupCoordinator.hpp"
@@ -28,7 +29,7 @@ void ExternalOpenCoordinator::initialize(StartupCoordinator* startup, QQmlApplic
     connect(startup, &StartupCoordinator::changed, this, [this] { if (m_startup->stopped()) stop(); });
     connect(qApp, &QCoreApplication::aboutToQuit, this, &ExternalOpenCoordinator::stop, Qt::DirectConnection);
     if (m_dedicated) return;
-    connect(ActionManager::getInstance(), &ActionManager::invocationCompleted, this,
+    connect(ModelFileController::instance(), &ModelFileController::localImportCompleted, this,
         [this](const QString& id, const QVariantMap& outcome) {
             if (m_stopped || !m_current || id != m_invocation) return;
             if (outcome.contains("released") && !outcome.value("released").toBool()) {
@@ -103,13 +104,11 @@ void ExternalOpenCoordinator::pump() {
 }
 
 void ExternalOpenCoordinator::importFile(const QString& file) {
-    const auto receipt = ActionManager::getInstance()->invokeActionWithReceipt("file.import", {{"filePath", file}});
-    const auto imported = receipt.value("result").toMap().value("importOutcome").toMap();
-    if (!receipt.value("accepted").toBool() || !receipt.value("success").toBool() || !imported.value("success").toBool()) {
-        const auto error = receipt.value("error").toString();
-        finish(error.isEmpty() ? imported.value("error").toString() : error);
-    } else if (imported.value("pending").toBool()) {
-        m_invocation = imported.value("invocationId").toString();
+    const auto receipt = ModelFileController::instance()->importLocal("file.import", {{"filePath", file}});
+    if (!receipt.value("accepted").toBool() || !receipt.value("success").toBool()) {
+        finish(receipt.value("error").toString());
+    } else if (receipt.value("pending").toBool()) {
+        m_invocation = receipt.value("invocationId").toString();
     } else finish();
 }
 

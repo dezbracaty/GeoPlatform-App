@@ -2,6 +2,9 @@
 #include <QObject>
 #include <QVariantList>
 #include <QQmlEngine>
+#include <QHash>
+#include <QSet>
+#include <optional>
 
 // UI projection and current editable-project location. Geometry remains in DB;
 // writing and its terminal result belong to ModelFileExportHandler.
@@ -20,10 +23,23 @@ public:
     bool canSaveProject() const;
     Q_INVOKABLE QVariantList exportTargets(const QString& scope) const;
     void setProjectPath(const QString& path);
+    Q_INVOKABLE QVariantMap importLocal(const QString& action, const QVariantMap& parameters);
 signals:
     void projectFileChanged();
     void capabilitiesChanged();
+    void localImportCompleted(const QString& requestId, const QVariantMap& outcome);
+    void stepImportCompleted(const QVariantMap& outcome);
 private:
     ModelFileController();
+    QVariantMap dispatchImport(const QString& action, const QVariantMap& parameters);
+    struct DeferredOpen {
+        QString action;
+        QVariantMap parameters;
+        QString waitingFor;
+        QString requestId;
+    };
+    std::optional<DeferredOpen> m_deferredOpen;
+    QHash<QString, QString> m_deferredInvocations;
+    QSet<QString> m_localStepInvocations;
     QString m_projectPath;
 };

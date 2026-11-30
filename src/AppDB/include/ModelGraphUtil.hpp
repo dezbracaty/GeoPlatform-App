@@ -1,5 +1,7 @@
 #pragma once
 
+#include <map>
+
 #include <ModelPartDB.hpp>
 #include <Geometry.hpp>
 
@@ -46,6 +48,7 @@ public:
         int defaultFilamentSlot{1};
         ModelFilamentBindingMode filamentBindingMode{
             ModelFilamentBindingMode::InheritProjectDefault};
+        std::string inputKey;
     };
 
     struct ObjectCreateInfo {
@@ -68,6 +71,7 @@ public:
         std::vector<std::shared_ptr<ModelPartDB>> parts;
         std::shared_ptr<ModelInstanceDB> instance;
         std::string error;
+        std::map<std::string, std::shared_ptr<ModelPartDB>> partsByInputKey;
 
         explicit operator bool() const noexcept {
             return object && !parts.empty();

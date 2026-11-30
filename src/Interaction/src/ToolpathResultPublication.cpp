@@ -17,6 +17,10 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
     if (!output || prepared.cancelled || !bridge->acceptsPublication(epoch)) {
         result.error = QStringLiteral("Task cancelled or superseded"); return result;
     }
+    if (!output->sourceGeometryMatches()) {
+        result.error = QStringLiteral("CAD geometry changed during slicing. Slice again.");
+        return result;
+    }
     const bool modelSlice = output->sourceScope == ToolpathPreviewSourceScope::SingleModel ||
         output->sourceScope == ToolpathPreviewSourceScope::Plate;
     if (modelSlice && !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId)) {
@@ -105,6 +109,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
                 mayDegrade = false;
             }
             if (!bridge->acceptsPublication(epoch)) throw std::runtime_error("Task cancelled or superseded");
+            if (!output->sourceGeometryMatches()) throw std::runtime_error("CAD geometry changed during slicing. Slice again.");
             if (!output->validate(&result.error)) throw std::runtime_error(result.error.toStdString());
             if (modelSlice && (!ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId) ||
                 (candidate && !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))))

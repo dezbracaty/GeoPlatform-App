@@ -11,6 +11,7 @@ class PrintBedDB;
 namespace ModelCreationUtil {
 std::shared_ptr<PrintBedDB> resolvePrintBed(const QVariant& requestedId = {});
 DBInstanceID activeSlicingConfigId();
+Transform placementForBounds(const ActorDB::BoundingBox& bounds, const PrintBedDB& bed);
 ModelGraphUtil::CreateResult createModel(
     const ModelLoaderUtil::LoadResult& mesh,
     ModelGraphUtil::ObjectCreateInfo object,

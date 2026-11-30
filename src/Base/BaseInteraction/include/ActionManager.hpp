@@ -84,6 +84,7 @@ public:
 
     // Unified exit path for the current exclusive handler.
     void deactivateActiveHandler();
+    bool hasExclusiveHandler() const { return bool(m_activeHandler); }
 
     // Environment is supplied by the Interaction layer so BaseInteraction
     // does not depend on the UI environment implementation.
@@ -98,6 +99,7 @@ public:
     void cleanupBeforeShutdown();
 
 signals:
+    void exclusiveHandlerChanged();
     void actionTriggered(const QString& actionCode);
     void actionCompleted(const QString& actionCode, bool success);
     void invocationCompleted(const QString& invocationId, const QVariantMap& outcome);

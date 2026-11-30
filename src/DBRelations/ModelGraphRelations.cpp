@@ -2,6 +2,7 @@
 
 #include "DBRelationsRegistration.hpp"
 #include <ActorDB.hpp>
+#include <CadAssemblyDB.hpp>
 #include <DBRelationRegistry.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
@@ -100,6 +101,10 @@ void registerRelations() {
     auto* document = DocumentManager::instance();
     if (!document) return;
     auto& registry = DBRelationRegistry::instance();
+    document->registerOwnershipRelation(
+        TypeID::MODEL_OBJECT_DB, TypeID::CAD_ASSEMBLY_DB,
+        CadAssemblyDB::kOwnerRelation, false,
+        DBRelationDeletePolicy::CascadeDelete);
     document->registerOwnershipRelation(
         TypeID::MODEL_OBJECT_DB, TypeID::MODEL_PART_DB,
         ModelPartDB::kObjectRelation, true,

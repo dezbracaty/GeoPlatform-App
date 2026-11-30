@@ -51,6 +51,12 @@ bool startDefaultInteractionHandlers() {
                 "InteractionRuntime: failed to activate default camera handler");
             return;
         }
+        // Exclusive tools still have first refusal. CAD markers must have
+        // first refusal within the default model interaction layer.
+        if (!actionManager->triggerAction("interaction.cadPoints")) {
+            LOG_ERROR("InteractionRuntime: failed to activate CAD control points");
+            return;
+        }
         if (!actionManager->triggerAction("interaction.model")) {
             LOG_ERROR(
                 "InteractionRuntime: failed to activate model interaction handler");

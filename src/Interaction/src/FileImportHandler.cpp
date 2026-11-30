@@ -24,7 +24,7 @@ const QHash<QString, QVariantMap>& FileImportHandler::aiDescriptorTable() const 
             {"x", "number", false}, {"y", "number", false}, {"z", "number", false},
             {"position", "object", false}, {"color", "string", false}});
         for (const auto* action : {"file.import", "import_model", "model.library.import"}) {
-            auto descriptor = makeDescriptor(action, "Import File", "Import STL, 3MF models/projects or G-code through the application import workflow.",
+            auto descriptor = makeDescriptor(action, "Import File", "Import STEP, STL, 3MF models/projects or G-code through the application import workflow.",
                 "write", schema, {"import", "file"});
             // Routing completes synchronously; importOutcome identifies the concrete task.
             descriptor.insert("async", false);
@@ -84,17 +84,18 @@ void FileImportHandler::onEnter(std::shared_ptr<ActionContext> context) {
     const auto format = classifyImportFile(file.absoluteFilePath());
     if (format == ImportFileFormat::Unsupported) {
         context->setError(ActionErrorCode::InvalidParams,
-                          tr("Unsupported file format: %1. Supported files: STL, 3MF and G-code.")
+                          tr("Unsupported file format: %1. Supported files: STEP, STL, 3MF and G-code.")
                               .arg(suffix));
         return;
     }
     const bool isGCode = format == ImportFileFormat::GCode;
     if (isGCode && context->getActionCode() != "file.import") {
-        context->setError(ActionErrorCode::InvalidParams,tr("Model import accepts STL or 3MF files."));
+        context->setError(ActionErrorCode::InvalidParams,tr("Model import accepts STEP, STL or 3MF files."));
         return;
     }
     const QString importer = isGCode ? "load_gcode_file" :
-        format == ImportFileFormat::ThreeMf ? "project.import" : "import_mesh";
+        format == ImportFileFormat::ThreeMf ? "project.import" :
+        format == ImportFileFormat::Step ? "import_step" : "import_mesh";
     if (isGCode && !params.contains("confirm")) {
         params.insert("confirm", true);
     }

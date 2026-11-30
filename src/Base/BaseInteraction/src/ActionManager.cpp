@@ -236,7 +236,7 @@ ActionManager::~ActionManager() {
         if (m_activeHandler->isActive()) {
             m_activeHandler->onExit();
         }
-        m_activeHandler.reset();
+        setActiveHandler({});
     }
 
     // 清理暂停的 handler
@@ -287,7 +287,7 @@ void ActionManager::cleanupBeforeShutdown() {
         if (m_activeHandler->isActive()) {
             m_activeHandler->onExit();
         }
-        m_activeHandler.reset();
+        setActiveHandler({});
     }
 
     // 清理暂停的 handler
@@ -513,7 +513,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
             LOG_DEBUG("Terminating persistent handler '{}' to execute new action '{}'",
                      m_activeHandler->metaObject()->className(), actionCode.toStdString());
             m_activeHandler->onExit();
-            m_activeHandler = nullptr;
+            setActiveHandler({});
         } else {
             LOG_DEBUG("Cannot trigger action while another handler is active: {}", actionCode.toStdString());
             setOutcome(buildActionOutcome(invokeSeq,
@@ -587,7 +587,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
 
     // 只有 Exclusive handler 才占用 active slot
     if (isExclusiveHandler) {
-        m_activeHandler = handler;
+        setActiveHandler(handler);
     }
 
     // 调用Handler
@@ -712,7 +712,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                 // Handler已经自己完成并调用了onExit，直接清理
                 LOG_DEBUG("Handler completed synchronously, cleaning up immediately");
                 if (nativeTracked) handler->onExit();
-                if (m_activeHandler == handler) m_activeHandler.reset();
+                if (m_activeHandler == handler) setActiveHandler({});
                 setOutcome(buildActionOutcome(invokeSeq,
                                                          actionCode,
                                                          true,
@@ -758,7 +758,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                         // Handler同步完成，调用onExit然后清理
                         LOG_INFO("⏳ Timer cleanup: calling onExit and clearing activeHandler");
                         handler->onExit();
-                        m_activeHandler = nullptr;
+                        setActiveHandler({});
                         emit actionCompleted(actionCode, !context->hasError());
                     } else {
                         LOG_INFO("⏳ Timer cleanup: handler already cleaned up or different handler active");
@@ -772,7 +772,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
     } catch (const std::exception& e) {
         if (nativeTracked) handler->onExit();
         if (isExclusiveHandler && m_activeHandler == handler) {
-            m_activeHandler = previousActiveHandler;
+            setActiveHandler(previousActiveHandler);
         }
 
         LOG_WARN("💥 Handler execution failed: {}", e.what());
@@ -1069,7 +1069,7 @@ void ActionManager::onHandlerInvocationCompleted(const QString& invocationId,
         if (m_handlerGenerations.value(pending.handler.get()) == pending.generation) {
             if (m_activeHandler == pending.handler && !pending.handler->isActive()) {
                 pending.handler->onExit();
-                if (m_activeHandler == pending.handler) m_activeHandler.reset();
+                if (m_activeHandler == pending.handler) setActiveHandler({});
                 emit actionCompleted(QString::fromLatin1(pending.handler->metaObject()->className()),
                                      outcome.value("success").toBool());
             } else if (m_activeHandler == pending.handler || m_suspendedHandler == pending.handler) {
@@ -1185,16 +1185,10 @@ void ActionManager::addMiddlewareHandler(HandlerPtr handler) {
 }
 
 void ActionManager::setActiveHandler(HandlerPtr handler) {
-    if (m_activeHandler) {
-        m_activeHandler->onExit();
-    }
-
-    m_activeHandler = handler;
-
-    if (m_activeHandler) {
-        auto context = std::make_shared<ActionContext>();
-        m_activeHandler->onEnter(context);
-    }
+    const bool wasExclusive = hasExclusiveHandler();
+    m_activeHandler = std::move(handler);
+    if (hasExclusiveHandler() != wasExclusive)
+        emit exclusiveHandlerChanged();
 }
 
 bool ActionManager::canRunHandler(const HandlerPtr& handler) const {
@@ -1255,7 +1249,7 @@ void ActionManager::setEnvironment(const QString& environment) {
             if (handler->isActive()) {
                 m_environmentSuspendedHandlers.insert(handler.get());
             } else if (m_activeHandler == handler) {
-                m_activeHandler.reset();
+                setActiveHandler({});
             }
         } else if (supported && suspendedByEnvironment) {
             m_environmentSuspendedHandlers.erase(handler.get());
@@ -1459,7 +1453,7 @@ void ActionManager::deactivateActiveHandler() {
     if (m_activeHandler->isActive()) {
         m_activeHandler->onExit();
     }
-    m_activeHandler.reset();
+    setActiveHandler({});
 }
 
 void ActionManager::onHandlerRequestExit() {
@@ -1516,7 +1510,7 @@ void ActionManager::onHandlerRequestBackground() {
 
     // 将Handler移到暂停状态（保持Handler实例，不删除）
     m_suspendedHandler = m_activeHandler;
-    m_activeHandler = nullptr; // 清空活跃状态，但Handler实例保存在m_suspendedHandler中
+    setActiveHandler({}); // 清空活跃状态，但Handler实例保存在m_suspendedHandler中
 }
 
 void ActionManager::onHandlerRequestResume() {
@@ -1533,7 +1527,7 @@ void ActionManager::onHandlerRequestResume() {
     LOG_INFO("Handler requesting resume: {}", m_suspendedHandler->metaObject()->className());
 
     // 将暂停的Handler恢复为活跃状态
-    m_activeHandler = m_suspendedHandler;
+    setActiveHandler(m_suspendedHandler);
     m_suspendedHandler = nullptr; // 清空暂停状态，Handler实例转移到m_activeHandler
 
     // 调用Handler的resume方法
@@ -1557,7 +1551,7 @@ void ActionManager::checkActiveHandlerCompletion() {
 
             // 调用Handler的onExit，但保持Handler实例在缓存中（由Registry管理）
             m_activeHandler->onExit();
-            m_activeHandler = nullptr; // 清空活跃状态，Handler返回Registry缓存
+            setActiveHandler({}); // 清空活跃状态，Handler返回Registry缓存
 
             LOG_INFO("Background handler completed and cleaned up: {}", actionCode.toStdString());
             emit actionCompleted(actionCode, success);

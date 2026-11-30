@@ -586,7 +586,10 @@ void ProjectImportHandler::commit() {
                 transaction.commit(); // Finish the moved-from current transaction.
             }
             durable = true;
-            if (opening) ModelFileController::instance()->setProjectPath(m_path);
+            if (opening) {
+                document->advanceProjectGeneration();
+                ModelFileController::instance()->setProjectPath(m_path);
+            }
             m_completion.insert("objectIds",created);
             if (!created.empty()) { m_completion.insert("objectId",created.front()); m_completion.insert("modelId",created.front()); }
             if (configurationChanged)

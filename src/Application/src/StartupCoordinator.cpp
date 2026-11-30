@@ -166,7 +166,7 @@ QString StartupCoordinator::admissionError(const QString& code, bool ai) const {
     if (!stopped() && !ai) {
         static const QSet<QString> bootstrap{
             "scene.init", "scene.theme.set", "camera.panRotate",
-            "interaction.model", "preview.inspect", "screenshot.capture"};
+            "interaction.model", "interaction.cadPoints", "preview.inspect", "screenshot.capture"};
         if (bootstrap.contains(code)) return {};
     }
     return tr("Application is not ready (%1): %2").arg(m_stage, m_text);

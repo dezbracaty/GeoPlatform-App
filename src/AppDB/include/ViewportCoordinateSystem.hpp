@@ -23,6 +23,10 @@ struct WorldRay {
 class ViewportProjectionSnapshot {
 public:
     bool isValid() const noexcept;
+    bool operator==(const ViewportProjectionSnapshot& other) const noexcept {
+        return m_viewMatrix == other.m_viewMatrix && m_projectionMatrix == other.m_projectionMatrix &&
+               m_physicalViewportSize == other.m_physicalViewportSize && m_devicePixelRatio == other.m_devicePixelRatio;
+    }
     Vector4 clipFromWorld(const Vector3& worldPos) const;
     Vector2 logicalSize() const;
 

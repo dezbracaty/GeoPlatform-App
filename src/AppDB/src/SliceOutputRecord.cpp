@@ -1,7 +1,10 @@
 #include "SliceOutputRecord.hpp"
+#include <DocumentManager.hpp>
+#include <ModelInstanceDB.hpp>
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <algorithm>
 
 namespace GPlatform {
 TemporaryPrintOutput::TemporaryPrintOutput(QString filePath)
@@ -53,5 +56,13 @@ bool SliceOutputRecord::validate(QString* error) {
         package.path.clear(); // Keep its lease until this record releases it.
     }
     return true;
+}
+
+bool SliceOutputRecord::sourceGeometryMatches() const {
+    return std::all_of(cadGeometry.begin(), cadGeometry.end(), [&](const auto& source) {
+        const auto instance = DocumentManager::instance()->getDB<ModelInstanceDB>(source.instanceId);
+        return instance && instance->getParentPrintBedDBId() == printBedId &&
+            instance->geometryRevision() == source.revision;
+    });
 }
 }

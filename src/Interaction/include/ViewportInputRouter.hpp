@@ -55,9 +55,11 @@ public:
         Qt::MouseEventSource source = Qt::MouseEventNotSynthesized);
 
     Q_INVOKABLE void pushPointerExited(qulonglong viewId) { emit pointerExited(viewId); }
+    Q_INVOKABLE void pushPointerCanceled(qulonglong viewId) { emit pointerCanceled(viewId); }
 
 signals:
     void pointerExited(qulonglong viewId);
+    void pointerCanceled(qulonglong viewId);
 
 public:
     QPointF pointerPosition(std::uint64_t viewId) const;

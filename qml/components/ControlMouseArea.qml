@@ -61,6 +61,14 @@ MouseArea {
             ViewportInputRouter.pushPointerExited(rendererItem.viewId);
         parent.focus = false;
     }
+    onActiveFocusChanged: {
+        if (!activeFocus && rendererItem && rendererItem.viewId)
+            ViewportInputRouter.pushPointerCanceled(rendererItem.viewId);
+    }
+    onCanceled: {
+        if (rendererItem && rendererItem.viewId)
+            ViewportInputRouter.pushPointerCanceled(rendererItem.viewId);
+    }
     onPositionChanged: function (mouse) {
         pushMouseEvent(mouse, "move");
     }

@@ -53,6 +53,7 @@ QStringList ApplicationHelper::takeRestartArguments() {
 void ApplicationHelper::prepareForExit() {
     if (m_shutdownPrepared) return;
     m_shutdownPrepared = true;
+    DocumentManager::instance()->advanceProjectGeneration();
     auto* preview = SlicingPreviewBridge::instance();
     preview->beginShutdown();
     cleanupHandlers();

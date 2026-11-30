@@ -143,6 +143,32 @@ public:
     std::vector<DependencyRelationEdge> getDependencyRelationEdges() const;
     void rebuildRelationsFromReferenceFields();
 
+    // One document-thread publication or replay. Retains registered objects
+    // until the caller has drained notifications, including rollback records.
+    class ImportPublication {
+    public:
+        explicit ImportPublication(DocumentManager& document);
+        ~ImportPublication();
+        ImportPublication(const ImportPublication&) = delete;
+        ImportPublication& operator=(const ImportPublication&) = delete;
+
+        void drainNotifications();
+        void compensateRegistration();
+        bool matchesBefore() const;
+        const std::string& observerError() const;
+        void requireRecovery();
+        void refreshHistoryState();
+
+    private:
+        friend class DocumentManager;
+        struct State;
+        static thread_local State* s_active;
+        std::unique_ptr<State> m_state;
+    };
+
+    std::uint64_t projectGeneration() const noexcept { return m_projectGeneration; }
+    void advanceProjectGeneration() noexcept { ++m_projectGeneration; }
+
     /**
      * @brief 类型安全的获取DB实例
      * @tparam T 目标DB类型
@@ -441,6 +467,8 @@ private:
     mutable std::shared_mutex m_ownershipMutex;
     std::unordered_map<DBInstanceID, std::vector<DependencyRelationEdge>> m_dependencyRelationsBySource;
     mutable std::shared_mutex m_dependencyRelationMutex;
+    std::uint64_t m_projectGeneration{0};
+    std::unique_ptr<ImportPublication::State> m_recoveryPublication;
     bool m_applyingTransactionLifecycle = false;
     bool m_applyingOwnershipTransaction = false;
     bool m_applyingDependencyRelationTransaction = false;
@@ -530,3 +558,10 @@ private:
                                         const std::string& fieldName) const;
     void detachDependencyRelationsForInstance(const DBInstanceID& id, bool recordTransaction);
 };
+
+#ifdef GPLATFORM_STEP_CONTRACT_CHECKS
+namespace DocumentPublicationTest {
+enum class FaultPoint { RegistrationInserted, CompensatingRegistration };
+void setFaultHook(std::function<void(FaultPoint)> hook);
+}
+#endif

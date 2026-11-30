@@ -11,13 +11,17 @@
 #include <QUuid>
 
 namespace {
+bool externalFormat(ImportFileFormat format) {
+    return format == ImportFileFormat::Stl || format == ImportFileFormat::ThreeMf ||
+        format == ImportFileFormat::GCode;
+}
 bool safeName(const QString& name) {
     static const QRegularExpression bad(R"([\x00-\x1f\x7f/\\:<>"|?*])");
     static const QRegularExpression reserved(R"(^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$))",
                                              QRegularExpression::CaseInsensitiveOption);
     return !name.isEmpty() && name.toUtf8().size() <= 255 &&
         !name.endsWith('.') && !name.endsWith(' ') && !bad.match(name).hasMatch() &&
-        !reserved.match(name).hasMatch() && classifyImportFile(name) != ImportFileFormat::Unsupported;
+        !reserved.match(name).hasMatch() && externalFormat(classifyImportFile(name));
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 }
@@ -56,9 +60,9 @@ bool parseExternalUrl(const QUrl& url, ExternalOpenRequest& request, QString& er
     if (pathFormat != ImportFileFormat::Unsupported && classifyImportFile(name) != pathFormat)
         return fail("The download filename and URL have conflicting formats");
     // An opaque endpoint needs an explicit filename. Never infer a mesh format.
-    if (pathFormat == ImportFileFormat::Unsupported && !seen.contains("name"))
+    if (!externalFormat(pathFormat) && !seen.contains("name"))
         return fail("This download address requires an explicit filename");
-    if (pathFormat == ImportFileFormat::Unsupported && !QFileInfo(pathName).suffix().isEmpty())
+    if (!externalFormat(pathFormat) && !QFileInfo(pathName).suffix().isEmpty())
         return fail("Unsupported model format in the download address");
     request = {newId(), {}, download, name};
     return true;
@@ -78,7 +82,7 @@ bool parseExternalFile(const QString& input, const QString& workingDirectory,
         return false;
     }
     const QString absolute = QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(path));
-    if (classifyImportFile(absolute) == ImportFileFormat::Unsupported) {
+    if (!externalFormat(classifyImportFile(absolute))) {
         error = "Supported files: STL, 3MF and G-code";
         return false;
     }

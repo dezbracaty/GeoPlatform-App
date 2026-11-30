@@ -70,6 +70,36 @@ Item {
                 }
             }
 
+            Loader {
+                anchors.fill: threadRenderer
+                z: 1
+                active: root.renderActive && root.workspaceName !== "slicing"
+                sourceComponent: Item {
+                    clip: true
+
+                    CadPointOverlay {
+                        id: cadPoints
+                        viewId: threadRenderer.viewId
+                    }
+
+                    Repeater {
+                        model: cadPoints.markers
+                        delegate: Rectangle {
+                            required property var modelData
+                            objectName: "print.viewport.cadPoint." + modelData.occurrenceId + "." + modelData.sourceVertex
+                            x: modelData.position.x - width / 2
+                            y: modelData.position.y - height / 2
+                            width: cadPoints.markerDiameter
+                            height: width
+                            radius: width / 2
+                            color: root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
+                            border.color: "white"
+                            border.width: 1
+                        }
+                    }
+                }
+            }
+
             // UI 层
             Loader {
                 id: centralFragmentLoader
@@ -88,7 +118,7 @@ Item {
                 property string dragFileType: ""  // "model" or "gcode"
 
                 // 支持的文件扩展名
-                property var modelExtensions: ["stl", "3mf"]
+                property var modelExtensions: ["stl", "3mf", "step", "stp"]
                 property var gcodeExtensions: ["gcode"]
 
                 // 检查文件类型
@@ -139,10 +169,11 @@ Item {
                         for (var i = 0; i < urls.length; i++) {
                             var fileType = getFileType(urls[i])
                             if (fileType !== "") {
-                                if (ActionManager.triggerAction("file.import", {filePath: urls[i]}))
+                                var outcome = ModelFileController.importLocal("file.import", {filePath: urls[i]})
+                                if (outcome.accepted && outcome.success)
                                     accepted = true
                                 else
-                                    console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
+                                    NotificationManager.showWarning(qsTr("Cannot import file"), outcome.error || qsTr("Import could not start."))
                             }
                         }
                         drop.accepted = accepted

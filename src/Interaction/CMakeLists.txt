@@ -43,6 +43,15 @@ set(INTERACTION_SOURCES
     src/UnifiedModelImportHandler.cpp
     src/ProjectImportHandler.cpp
     src/FileImportHandler.cpp
+    src/CadPointControlHandler.cpp
+    src/CadPointOverlay.cpp
+    src/CadPointEdit.cpp
+    src/CadPointEdit.hpp
+    src/CadPrismEdit.cpp
+    src/CadPrismEdit.hpp
+    src/StepImportHandler.cpp
+    src/StepImportReader.cpp
+    src/StepImportReader.hpp
     src/GCodeImportHandler.cpp
     src/ToolpathPreviewPreparation.cpp
     src/ToolpathResultPublication.cpp
@@ -105,6 +114,9 @@ set(INTERACTION_HEADERS
     include/UnifiedModelImportHandler.hpp
     include/ProjectImportHandler.hpp
     include/FileImportHandler.hpp
+    include/CadPointControlHandler.hpp
+    include/CadPointOverlay.hpp
+    include/StepImportHandler.hpp
     include/GCodeImportHandler.hpp
     include/ToolpathPreviewPreparation.hpp
     include/ToolpathResultPublication.hpp
@@ -218,6 +230,14 @@ target_link_libraries(Interaction
         GPlatform::UI # Public MenuData declarations and their binary implementation
         Slicing      # Slicing job service and libslicer adapter contract
 )
+
+# The STEP adapter is private to App; the slicer and AppDB never consume XDE.
+foreach(_occt TKDESTEP TKXSBase TKXCAF TKLCAF TKCDF TKBRep TKTopAlgo TKG3d TKMath TKernel TKMesh TKPrim TKBO)
+    if(NOT TARGET ${_occt})
+        message(FATAL_ERROR "STEP import requires the Open CASCADE target ${_occt}")
+    endif()
+    target_link_libraries(Interaction PRIVATE ${_occt})
+endforeach()
 
 # 设置属性
 set_target_properties(Interaction PROPERTIES

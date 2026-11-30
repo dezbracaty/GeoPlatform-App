@@ -3,6 +3,7 @@
 #include <libslicer/Library.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@ struct SliceSessionSourceRevision {
     std::uint64_t modelId{0};
     std::uint64_t meshRevision{0};
     int surfaceColorRevision{0};
+    std::optional<std::uint64_t> cadGeometryRevision;
 };
 
 // Immutable value captured at the user-visible slice boundary. Worker code

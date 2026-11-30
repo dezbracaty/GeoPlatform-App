@@ -24,12 +24,18 @@ struct SliceOutputArtifact {
 };
 
 struct SliceOutputRecord {
+    struct GeometrySource {
+        DBInstanceID instanceId;
+        std::uint64_t revision{};
+    };
+
     SliceOutputArtifact gcode, package;
     QString name;
     ToolpathPreviewSourceScope sourceScope = ToolpathPreviewSourceScope::ImportedGCode;
     DBInstanceID printBedId{INVALID_DB_ID}, sourceModelId{INVALID_DB_ID};
     // Immutable provenance from the exact slice request, not the current bed contents.
     std::vector<DBInstanceID> sourceModelIds;
+    std::vector<GeometrySource> cadGeometry;
     int displayModelId = -1;
     ToolpathPreviewStats stats;
     bool geometryAvailable = false;
@@ -47,6 +53,7 @@ struct SliceOutputRecord {
         const QString& packagePath, bool temporaryPackage,
         const std::shared_ptr<const SliceOutputRecord>& previous = {});
     bool validate(QString* error = nullptr);
+    bool sourceGeometryMatches() const;
     static bool readable(const QString& path);
     static QString fileIdentity(const QString& path);
 };

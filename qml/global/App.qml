@@ -38,8 +38,8 @@ Starter {
         var filters = actionCode === "import_stl"
                 ? [qsTr("STL Files (*.stl)")]
                 : actionCode === "project.import" ? [qsTr("3MF Files (*.3mf)")]
-                : [qsTr("Supported Files (*.stl *.3mf *.gcode)"),
-                   qsTr("STL Files (*.stl)"), qsTr("3MF Files (*.3mf)"), qsTr("GCode Files (*.gcode)")]
+                : [qsTr("Supported Files (*.step *.stp *.stl *.3mf *.gcode)"),
+                   qsTr("STEP Files (*.step *.stp)"), qsTr("STL Files (*.stl)"), qsTr("3MF Files (*.3mf)"), qsTr("GCode Files (*.gcode)")]
         var requestId = FilePicker.openFile(Object.assign(SettingsHelper.getImportFileDialogState(), {
             title: actionCode === "import_stl" ? qsTr("Import STL") : actionCode === "project.import" ? qsTr("Open 3MF") : qsTr("Import File"),
             nameFilters: filters, parentWindow: parentWindow
@@ -101,12 +101,28 @@ Starter {
             delete starter.pendingModelFiles[requestId]
             if (!urls || urls.length === 0) return
             request.params.filePath = urls[0]
-            if (!ActionManager.triggerAction(request.actionCode, request.params))
-                console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
+            if (request.actionCode === "import_stl") {
+                if (!ActionManager.triggerAction(request.actionCode, request.params))
+                    console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
+            } else {
+                var result = ModelFileController.importLocal(request.actionCode, request.params)
+                if (!result.accepted || !result.success)
+                    NotificationManager.showWarning(qsTr("Cannot import file"), result.error || qsTr("Import could not start."))
+            }
         }
         function onRejected(requestId) {
             delete starter.pendingModelExports[requestId]
             delete starter.pendingModelFiles[requestId]
+        }
+    }
+
+    Connections {
+        target: ModelFileController
+        function onStepImportCompleted(outcome) {
+            if (!outcome.success && outcome.status !== "cancelled")
+                NotificationManager.showWarning(qsTr("Cannot import STEP"), outcome.error || qsTr("STEP import failed."))
+            else if (outcome.result && outcome.result.publicationWarning)
+                NotificationManager.showWarning(qsTr("STEP imported"), outcome.result.publicationWarning)
         }
     }
 
