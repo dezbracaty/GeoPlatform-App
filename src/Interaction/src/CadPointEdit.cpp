@@ -1,5 +1,5 @@
 #include "CadPointEdit.hpp"
-#include "CadPrismEdit.hpp"
+#include "CadFaceEdit.hpp"
 
 #include <DocumentManager.hpp>
 #include <ModelGraphUtil.hpp>
@@ -46,8 +46,9 @@ QString failureMessage() {
 
 } // namespace
 
-std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& instance,
-    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex) {
+std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex) {
+    if (!instance || !version || faceIndex <= 0) return {};
     const auto leaf = findLeaf(*version, bindingKey);
     if (leaf == version->bindings.end()) return {};
     const auto* definition = version->definitionFor(*leaf);
@@ -61,7 +62,7 @@ std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& i
     const auto mesh = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
     if (!mesh || geometry->getDBInstanceID() != leaf->geometryId ||
         CadAssemblyDB::fingerprint(mesh) != leaf->meshFingerprint) return {};
-    auto operation = CadPrismEdit::makeOperation(*definition, sourceVertex);
+    auto operation = CadFaceEdit::makeOperation(*definition, faceIndex, version->meshSettings);
     if (!operation) return {};
     auto edit = std::make_shared<Capture>();
     edit->projectGeneration = document->projectGeneration();
@@ -74,16 +75,12 @@ std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& i
     edit->geometryRevision = mesh.revision();
     edit->occurrenceId = leaf->occurrenceId;
     edit->bindingKey = bindingKey;
-    edit->sourceVertex = sourceVertex;
+    edit->faceIndex = faceIndex;
+    edit->operation = std::move(operation);
     edit->version = std::move(version);
     edit->definition = definition;
-    edit->operation = std::move(operation);
     edit->instanceTransform = instance->getTransformMatrix().cast<double>();
     edit->partTransform = part->getLocalTransform().getMatrix().cast<double>();
-    edit->definitionToWorld = edit->instanceTransform * edit->partTransform * leaf->definitionToPart;
-    if (!edit->definitionToWorld.allFinite() ||
-        !edit->definitionToWorld.fullPivLu().isInvertible()) return {};
-    edit->worldToDefinition = edit->definitionToWorld.inverse();
     return edit;
 }
 
@@ -127,14 +124,11 @@ std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
 
 vtkSmartPointer<vtkPolyData> previewGeometry(
     const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
-    const ViewportProjectionSnapshot& projection, const std::optional<Eigen::Vector3d>& marker,
-    double markerRadius) {
+    const ViewportProjectionSnapshot& projection) {
     if (!projection.isValid()) return {};
     using Color = std::array<unsigned char, 4>;
     constexpr Color edgeColor{0, 120, 212, 248};
-    constexpr Color invalidColor{196, 43, 28, 248};
     constexpr Color wallColor{20, 148, 247, 132};
-    constexpr Color ringColor{255, 255, 255, 252};
     constexpr float depthBias = 6.e-7f;
     vtkNew<vtkPoints> points;
     points->SetDataTypeToDouble();
@@ -171,7 +165,6 @@ vtkSmartPointer<vtkPolyData> previewGeometry(
             const auto world = worldPoint(local);
             points->InsertNextPoint(world.x, world.y, world.z);
         }
-        // The edit preview supplies planar convex faces, so a triangle fan preserves each face.
         for (vtkIdType i = 0; i < surface->GetNumberOfPolys(); ++i) {
             vtkIdType count{};
             const vtkIdType* ids{};
@@ -180,7 +173,6 @@ vtkSmartPointer<vtkPolyData> previewGeometry(
         }
     }
 
-    const auto color = preview.valid ? edgeColor : invalidColor;
     // Both backends consume the same triangles. Offset across the projected edge and
     // back-project at each endpoint to keep a two-logical-pixel stroke at any zoom.
     for (const auto& edge : preview.outline) {
@@ -195,26 +187,8 @@ vtkSmartPointer<vtkPolyData> previewGeometry(
         const auto a1 = insertAtPixel(start + halfWidth, a->z - depthBias);
         const auto b0 = insertAtPixel(end - halfWidth, b->z - depthBias);
         const auto b1 = insertAtPixel(end + halfWidth, b->z - depthBias);
-        triangle(a0, a1, b0, color);
-        triangle(b0, a1, b1, color);
-    }
-
-    if (auto screen = marker ? pointOnScreen(*marker) : std::nullopt) {
-        const QPointF center(screen->x, screen->y);
-        const auto disk = [&](double radius, float depth, const Color& fill) {
-            constexpr int segments = 16;
-            constexpr double step = 6.283185307179586 / segments;
-            const auto middle = insertAtPixel(center, depth);
-            const auto first = points->GetNumberOfPoints();
-            for (int i = 0; i < segments; ++i) {
-                const auto angle = i * step;
-                insertAtPixel(center + QPointF(radius * std::cos(angle), radius * std::sin(angle)), depth);
-            }
-            for (int i = 0; i < segments; ++i)
-                triangle(middle, first + (i + 1) % segments, first + i, fill);
-        };
-        disk(markerRadius, screen->z - 2 * depthBias, ringColor);
-        disk(markerRadius - 2., screen->z - 3 * depthBias, color);
+        triangle(a0, a1, b0, edgeColor);
+        triangle(b0, a1, b1, edgeColor);
     }
 
     if (!polygons->GetNumberOfCells()) return {};
@@ -244,12 +218,6 @@ bool stillCurrent(const Capture& edit) {
         part->getLocalTransform().getMatrix().cast<double>() == edit.partTransform;
 }
 
-Values valuesFromWorld(const Capture& edit, const Vector3& world) {
-    const Eigen::Vector4d local = edit.worldToDefinition * Eigen::Vector4d(world.x, world.y, world.z, 1.);
-    if (!local.allFinite()) return {};
-    return edit.operation->fromLocalPosition(local.head<3>());
-}
-
 Values initialValues(const Operation& operation) {
     Values values;
     for (const auto& field : operation.fields()) values.insert(field.id, field.value);
@@ -276,8 +244,8 @@ bool publish(const Capture& edit, Result result, QString& error) {
     try {
         publication = std::make_unique<DocumentManager::ImportPublication>(*document);
         if (!stillCurrent(edit)) throw std::runtime_error("The CAD model changed during the edit.");
-        const ScopedTransactionContextMetadata scope("edit.cadPoint", {});
-        history.beginTransaction("Move CAD control point");
+        const ScopedTransactionContextMetadata scope("edit.cadGeometry", {});
+        history.beginTransaction(edit.operation->label().toStdString());
         if (!history.isInTransaction()) throw std::runtime_error("Cannot start the CAD edit transaction.");
         const auto unique = ModelGraphUtil::ensureUniqueObjectForInstance(edit.instanceId);
         const auto partId = unique.mapPart(edit.partId);
@@ -341,9 +309,9 @@ bool publish(const Capture& edit, Result result, QString& error) {
             error += QStringLiteral("\n") + failureMessage();
         }
         if (!error.isEmpty()) LOG_WARN("CAD edit committed with a publication warning: {}", error.toStdString());
-        LOG_INFO("CAD control point committed instance={} occurrence={} sourceProduct={} sourceVertex={} workingDefinition={} meshSha256={}",
-            edit.instanceId.getValue(), edit.occurrenceId, edit.definition->productDefinition,
-            edit.sourceVertex, workingId.toStdString(), editedMeshFingerprint.toHex().toStdString());
+        LOG_INFO("CAD face edit committed operation={} instance={} occurrence={} face={} workingDefinition={} meshSha256={}",
+            edit.operation->id().toStdString(), edit.instanceId.getValue(), edit.occurrenceId,
+            edit.faceIndex, workingId.toStdString(), editedMeshFingerprint.toHex().toStdString());
     }
     return committed;
 }

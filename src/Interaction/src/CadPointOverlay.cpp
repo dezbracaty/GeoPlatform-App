@@ -69,12 +69,11 @@ void CadPointOverlay::clear() {
     publishHover(nullptr);
 }
 
-void CadPointOverlay::publish(const PointId* selected, const PointId* hovered, bool drawingDragMarker) {
+void CadPointOverlay::publish(const PointId* selected, const PointId* hovered) {
     QVariantList markers;
     markers.reserve(m_points.size());
     for (const auto& point : m_points) {
         const bool isSelected = selected && *selected == point.id;
-        if (isSelected && drawingDragMarker) continue;
         markers.append(QVariantMap{{"position", point.position}, {"selected", isSelected},
             {"hovered", hovered && *hovered == point.id}, {"sourceVertex", point.id.sourceVertex},
             {"occurrenceId", QString::fromStdString(point.id.occurrenceId)},
@@ -163,7 +162,7 @@ void CadPointOverlay::project(const ModelInstanceDB& instance, const ModelObject
                                 static_cast<float>(worldPoint.z())};
             const auto position = visiblePosition(m_projection, world);
             if (!position || occluded(visibleModels, m_projection, world, *position)) continue;
-            m_points.push_back({{leaf.occurrenceId, leaf.solidIndex, point.sourceVertex}, world, *position, xyz, partName});
+            m_points.push_back({{leaf.occurrenceId, leaf.solidIndex, point.sourceVertex}, *position, xyz, partName});
         }
     }
 }

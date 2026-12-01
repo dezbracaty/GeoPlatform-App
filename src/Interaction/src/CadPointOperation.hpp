@@ -17,18 +17,18 @@ struct Field {
     double value{};
 };
 
-struct Preview {
-    bool valid{};
-    vtkSmartPointer<vtkPolyData> surface;
-    std::vector<std::array<Eigen::Vector3d, 2>> outline;
-    std::optional<Eigen::Vector3d> marker;
-    QString error;
-};
-
 struct Result {
     std::shared_ptr<const CadAssemblyDB::Definition> definition;
     vtkSmartPointer<vtkPolyData> mesh;
     QString error;
+};
+
+struct Preview {
+    bool valid{};
+    vtkSmartPointer<vtkPolyData> surface;
+    std::vector<std::array<Eigen::Vector3d, 2>> outline;
+    QString error;
+    std::shared_ptr<const Result> prepared;
 };
 
 // An operation owns the meaning of its parameters. The input handlers and
@@ -36,15 +36,13 @@ struct Result {
 class Operation {
 public:
     virtual ~Operation() = default;
+    virtual QString id() const = 0;
     virtual QString label() const = 0;
-    virtual QString constraintDescription() const = 0;
     virtual const std::vector<Field>& fields() const = 0;
-    virtual Values fromLocalPosition(const Eigen::Vector3d& position) const = 0;
     virtual bool isUnchanged(const Values& values) const = 0;
-    virtual Preview preview(const Values& values) const = 0;
-    virtual Result rebuild(const CadAssemblyDB::Definition& definition, const Values& values,
-                           const std::atomic_bool& cancelled,
-                           const CadAssemblyDB::MeshSettings& settings) const = 0;
+    virtual Preview selectionRegion() const = 0;
+    virtual Preview preparePreview(const CadAssemblyDB::Definition&, const Values&,
+                                   const std::atomic_bool&) const = 0;
 };
 
 } // namespace CadPointEdit

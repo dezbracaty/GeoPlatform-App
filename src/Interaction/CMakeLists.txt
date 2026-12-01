@@ -48,8 +48,8 @@ set(INTERACTION_SOURCES
     src/CadPointEdit.cpp
     src/CadPointEdit.hpp
     src/CadPointOperation.hpp
-    src/CadPrismEdit.cpp
-    src/CadPrismEdit.hpp
+    src/CadFaceEdit.cpp
+    src/CadFaceEdit.hpp
     src/StepImportHandler.cpp
     src/StepImportOptions.hpp
     src/StepImportReader.cpp
@@ -234,7 +234,7 @@ target_link_libraries(Interaction
 )
 
 # The STEP adapter is private to App; the slicer and AppDB never consume XDE.
-foreach(_occt TKDESTEP TKXSBase TKXCAF TKLCAF TKCDF TKBRep TKTopAlgo TKG3d TKMath TKernel TKMesh TKPrim TKBO)
+foreach(_occt TKDESTEP TKXSBase TKXCAF TKLCAF TKCDF TKBRep TKTopAlgo TKG3d TKMath TKernel TKMesh TKPrim TKBO TKOffset)
     if(NOT TARGET ${_occt})
         message(FATAL_ERROR "STEP import requires the Open CASCADE target ${_occt}")
     endif()

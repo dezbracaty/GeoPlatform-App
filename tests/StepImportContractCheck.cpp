@@ -1,13 +1,12 @@
 #include "ActionHandlerRegistry.hpp"
 #include "ActionManager.hpp"
 #include "CadAssemblyDB.hpp"
+#include "CadFaceEdit.hpp"
 #include "CadPointEdit.hpp"
-#include "CadPrismEdit.hpp"
 #include "CameraDB.hpp"
 #include "TempDBScope.hpp"
 #include "ViewportCoordinateSystem.hpp"
 #include <vtkCellData.h>
-#include <vtkStaticCellLocator.h>
 #include "DBCopyService.hpp"
 #include "DBRelationsRegistration.hpp"
 #include "DocumentManager.hpp"
@@ -40,9 +39,9 @@
 #include <GProp_GProps.hxx>
 #include <StepData_ConfParameters.hxx>
 #include <STEPControl_Writer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopLoc_Location.hxx>
-#include <gp_Ax1.hxx>
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -170,6 +169,95 @@ CadAssemblyDB::VersionPtr verifyBinding(const std::shared_ptr<ModelInstanceDB>& 
     return version;
 }
 
+void checkFaceEdits(const QString& platePath) {
+    QTemporaryDir scratch;
+    require(scratch.isValid(), "cannot create a STEP fixture directory");
+    const auto plate = instance(importFile(platePath.isEmpty() ? fixture(scratch) : platePath));
+    auto version = verifyBinding(plate);
+    const auto pointId = [](const auto& definition, const auto& predicate) {
+        const auto it = std::find_if(definition.points.begin(), definition.points.end(),
+            [&](const auto& point) { return predicate(point.localMm); });
+        require(it != definition.points.end(), "required STEP source point is missing");
+        return it->sourceVertex;
+    };
+    const auto pick = [](const auto& model, const auto& version, const Eigen::Vector3d& from,
+                         const Eigen::Vector3d& direction, const QString& kind) {
+        const auto& leaf = version->bindings.front();
+        const auto* definition = version->definitionFor(leaf);
+        const int face = CadFaceEdit::pickFace(*definition, from, direction);
+        const auto captured = CadPointEdit::captureFace(model, version, leaf.key(), face);
+        require(captured && captured->operation->id() == kind, "required face operation not offered");
+        return captured;
+    };
+    const std::atomic_bool cancelled{false};
+    const auto commit = [&](const auto& captured, const CadPointEdit::Values& values) {
+        const auto preview = captured->operation->preparePreview(*captured->definition, values, cancelled);
+        require(preview.valid && preview.prepared, qPrintable(preview.error));
+        QString error;
+        require(CadPointEdit::publish(*captured, *preview.prepared, error), qPrintable(error));
+    };
+    const auto& source = version->definitions->front();
+    const int seam = pointId(source, [](const auto& p) {
+        return std::abs(p[2] - 5) < 1e-6 && std::abs(std::hypot(p[0] - 40, p[1] - 20) - 3) < 1e-6;
+    });
+    const int corner = pointId(source, [](const auto& p) {
+        return p == std::array<double, 3>{0, 0, 5};
+    });
+    const auto atBore = Eigen::Vector3d{40, 20, 4};
+    const auto radius = pick(plate, version, atBore, Eigen::Vector3d::UnitX(), QStringLiteral("holeDiameter"));
+    const auto preview = [&](const auto& edit, const CadPointEdit::Values& values) {
+        return edit->operation->preparePreview(*edit->definition, values, cancelled);
+    };
+    const auto diameterPreview = preview(radius, {{"diameter", 10}});
+    require(diameterPreview.valid && diameterPreview.prepared && diameterPreview.surface &&
+        radius->operation->selectionRegion().surface &&
+        !preview(radius, {{"diameter", 100}}).valid,
+        qPrintable(QStringLiteral("through-hole selection or preview failed: ") + diameterPreview.error));
+    commit(radius, {{"diameter", 10}});
+
+    const auto enlarged = verifyBinding(plate);
+    const auto& upper = *enlarged->definitionFor(enlarged->bindings.front());
+    require(BRepClass3d_SolidClassifier(*upper.localShape, gp_Pnt(44, 20, 2.5), 1e-6).State() == TopAbs_OUT,
+        "radius commit did not enlarge the through-hole");
+    require(pointId(upper, [](const auto& p) {
+        return std::abs(p[2] - 5) < 1e-6 && std::abs(std::hypot(p[0] - 40, p[1] - 20) - 5) < 1e-6;
+    }) == seam, "radius commit did not preserve the source seam identity");
+
+    const auto reduced = pick(plate, enlarged, atBore, Eigen::Vector3d::UnitX(), QStringLiteral("holeDiameter"));
+    commit(reduced, {{"diameter", 4}});
+    const auto shrunk = verifyBinding(plate);
+    const auto& smaller = *shrunk->definitionFor(shrunk->bindings.front());
+    require(BRepClass3d_SolidClassifier(*smaller.localShape, gp_Pnt(43, 20, 2.5), 1e-6).State() == TopAbs_IN &&
+        BRepClass3d_SolidClassifier(*smaller.localShape, gp_Pnt(41, 20, 2.5), 1e-6).State() == TopAbs_OUT,
+        "reducing the diameter did not add material and keep a through-hole");
+    DocumentManager::instance()->undo();
+    require(verifyBinding(plate) == enlarged, "diameter undo lost the original geometry version");
+    const auto cap = pick(plate, enlarged, {10, 10, 30}, -Eigen::Vector3d::UnitZ(), QStringLiteral("faceOffset"));
+    const auto capPreview = preview(cap, {{"offset", 2}});
+    require(capPreview.valid && capPreview.surface && capPreview.surface->GetNumberOfPolys() > 0 &&
+        !preview(cap, {{"offset", -5}}).valid,
+        qPrintable(QStringLiteral("face offset preview failed: ") + capPreview.error));
+    commit(cap, {{"offset", 2}});
+    const auto thickened = verifyBinding(plate);
+    const auto& thicker = *thickened->definitionFor(thickened->bindings.front());
+    require(pointId(thicker, [](const auto& p) { return p == std::array<double, 3>{0, 0, 7}; }) == corner &&
+        BRepClass3d_SolidClassifier(*thicker.localShape, gp_Pnt(40, 20, 6), 1e-6).State() == TopAbs_OUT &&
+        BRepClass3d_SolidClassifier(*thicker.localShape, gp_Pnt(10, 10, 6), 1e-6).State() == TopAbs_IN,
+        "cap offset lost the selected vertex, solid, or through-hole");
+    DocumentManager::instance()->undo();
+    require(verifyBinding(plate) == enlarged, "undo did not restore the pre-offset definition");
+    DocumentManager::instance()->redo();
+    require(verifyBinding(plate) == thickened, "redo did not restore the offset definition");
+    const auto side = pick(plate, thickened, {90, 10, 3}, -Eigen::Vector3d::UnitX(), QStringLiteral("faceOffset"));
+    commit(side, {{"offset", -2}});
+    const auto shortened = verifyBinding(plate);
+    const auto& narrower = *shortened->definitionFor(shortened->bindings.front());
+    require(BRepClass3d_SolidClassifier(*narrower.localShape, gp_Pnt(79, 10, 3), 1e-6).State() == TopAbs_OUT &&
+        BRepClass3d_SolidClassifier(*narrower.localShape, gp_Pnt(77, 10, 3), 1e-6).State() == TopAbs_IN &&
+        BRepClass3d_SolidClassifier(*narrower.localShape, gp_Pnt(40, 20, 3), 1e-6).State() == TopAbs_OUT,
+        "inward side-face offset did not shorten the plate and preserve its through-hole");
+}
+
 void requireEmpty(DocumentManager& doc, std::size_t objectCount, const char* phase) {
     auto& history = TransactionManager::instance();
     const auto objectIds = doc.getAllDBInstanceIds();
@@ -184,7 +272,7 @@ void requireEmpty(DocumentManager& doc, std::size_t objectCount, const char* pha
     }
 }
 
-void checkPointEdit(const QString& path) {
+void checkCadEditPublication(const QString& path) {
     auto* document = DocumentManager::instance();
     auto& history = TransactionManager::instance();
     const auto model = instance(importFile(path, false, false,
@@ -199,74 +287,19 @@ void checkPointEdit(const QString& path) {
     const auto sibling = ModelGraphUtil::createInstance(model->object()->getDBInstanceID(),
         {Transform{}, model->getParentPrintBedDBId(), true, 0, model->getSlicingConfigDBId()});
     require(sibling && sibling->object() == model->object(), "fixture does not share an object");
-    const auto edit = CadPointEdit::capture(model, source, binding.occurrenceId, corner->sourceVertex);
-    require(!!edit, "mounting plate corner has no constraint plan");
-    const auto plan = CadPrismEdit::prepare(definition, corner->sourceVertex).value();
+    const auto face = CadFaceEdit::pickFace(definition, {10, 10, 25}, -Eigen::Vector3d::UnitZ());
+    const auto edit = CadPointEdit::captureFace(model, source, binding.key(), face);
+    require(edit && edit->operation->id() == QStringLiteral("faceOffset"), "selected face is not editable");
     const auto& operation = *edit->operation;
-    require(operation.fields().size() == 2 && operation.fields()[0].id == "x" &&
-        operation.fields()[1].id == "y" && CadPointEdit::initialValues(operation).value("x") == 0.,
-        "the plate operation must describe its two editable coordinates");
-    const CadPointEdit::Values numericValues{{"x", -12}, {"y", -3}};
-    const auto numericPreview = operation.preview(numericValues);
-    const Eigen::Vector3d typedTarget(-12, -3, 5);
-    require(numericPreview.valid && numericPreview.marker && numericPreview.marker->isApprox(typedTarget) &&
-        operation.fromLocalPosition(typedTarget) == numericValues,
-        "numeric and spatial editing must resolve to the same section coordinate");
-    require(!operation.preview({{"x", 70}, {"y", 35}}).valid &&
-        !operation.preview({{"x", 0}, {"y", 0}, {"z", 4}}).valid &&
-        !operation.preview({{"x", std::numeric_limits<double>::quiet_NaN()}, {"y", 0}}).valid,
-        "the operation accepted impossible geometry or a field outside its schema");
+    const CadPointEdit::Values values{{"offset", 2}};
+    const std::atomic_bool cancelled{false};
+    const auto preview = operation.preparePreview(definition, values, cancelled);
+    require(preview.valid && preview.surface && preview.prepared && !preview.outline.empty(),
+        qPrintable(QStringLiteral("cannot prepare the edited face: ") + preview.error));
     require(operation.isUnchanged(CadPointEdit::initialValues(operation)) &&
-        operation.isUnchanged({{"x", -1e-8}, {"y", 0}}) &&
-        !operation.isUnchanged(numericValues),
-        "only motion above the CAD position tolerance should create an edit");
-
-    auto distant = definition;
-    gp_Trsf translation;
-    translation.SetTranslation(gp_Vec(1000, 0, 0));
-    distant.localShape = std::make_shared<const TopoDS_Shape>(
-        definition.localShape->Moved(TopLoc_Location(translation)));
-    for (auto& point : distant.points) point.localMm[0] += 1000;
-    const auto distantOperation = CadPrismEdit::makeOperation(distant, corner->sourceVertex);
-    require(distantOperation && distantOperation->isUnchanged({{"x", 1000.00002}, {"y", 0}}) &&
-        !distantOperation->isUnchanged({{"x", 1000.0002}, {"y", 0}}),
-        "moving a remote local corner must change the printable vertex position");
-
-    auto inward = definition;
-    inward.localShape = std::make_shared<const TopoDS_Shape>(definition.localShape->Reversed());
-    const auto inwardOperation = CadPrismEdit::makeOperation(inward, corner->sourceVertex);
-    require(inwardOperation && inwardOperation->preview(numericValues).valid,
-        "the inward plate corner must remain editable");
-    const std::atomic_bool notCancelled{false};
-    const auto repaired = inwardOperation->rebuild(inward, numericValues, notCancelled, source->meshSettings);
-    require(repaired.definition && repaired.mesh && repaired.error.isEmpty(),
-        "rebuilding an inward plate must use an outward working copy");
-    const auto movedSourcePoint = std::find_if(repaired.definition->points.begin(),
-        repaired.definition->points.end(), [&](const auto& point) {
-            return point.sourceVertex == corner->sourceVertex;
-        });
-    require(movedSourcePoint != repaired.definition->points.end() &&
-        movedSourcePoint->localMm == std::array<double, 3>{-12, -3, 5} &&
-        inward.localShape->Orientation() == TopAbs_REVERSED,
-        "editing the inward plate must preserve source point identity and orientation");
-
-    auto tilted = definition;
-    gp_Trsf tilt;
-    tilt.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), .4);
-    tilted.localShape = std::make_shared<const TopoDS_Shape>(definition.localShape->Moved(TopLoc_Location(tilt)));
-    for (auto& point : tilted.points) {
-        const auto& local = point.localMm;
-        const auto moved = gp_Pnt(local[0], local[1], local[2]).Transformed(tilt);
-        point.localMm = {moved.X(), moved.Y(), moved.Z()};
-    }
-    const auto tiltedOperation = CadPrismEdit::makeOperation(tilted, corner->sourceVertex);
-    require(tiltedOperation && tiltedOperation->fields()[0].id == "u" &&
-        tiltedOperation->fields()[1].id == "v", "an inclined section should expose local U/V parameters");
-    const auto tiltedTarget = gp_Pnt(-12, -3, 5).Transformed(tilt);
-    const Eigen::Vector3d tiltedXYZ(tiltedTarget.X(), tiltedTarget.Y(), tiltedTarget.Z());
-    const auto tiltedPreview = tiltedOperation->preview(tiltedOperation->fromLocalPosition(tiltedXYZ));
-    require(tiltedPreview.valid && tiltedPreview.marker && tiltedPreview.marker->isApprox(tiltedXYZ),
-        "inclined section parameters must reproduce the same point as the drag position");
+        !operation.isUnchanged(values) &&
+        !operation.preparePreview(definition, {{"offset", -5}}, cancelled).valid,
+        "face offset accepted a collapse or lost its numerical no-op rule");
 
     const Eigen::Vector3d selected(0, 0, 5);
     const auto related = CadPointEdit::relatedEdges(definition, *corner, source->meshSettings.linearDeflectionMm);
@@ -278,40 +311,12 @@ void checkPointEdit(const QString& path) {
         return std::abs(p[2] - 5) < 1e-6 && std::abs(std::hypot(p[0] - 40, p[1] - 20) - 3) < 1e-6;
     });
     require(seam != definition.points.end(), "missing through-hole edge vertex");
-    require(!CadPointEdit::capture(model, source, binding.occurrenceId, seam->sourceVertex),
-        "an unsupported through-hole seam should stay read-only");
     const auto seamEdges = CadPointEdit::relatedEdges(definition, *seam, source->meshSettings.linearDeflectionMm);
     require(seamEdges.size() > 3 && std::all_of(seamEdges.begin(), seamEdges.end(), [](const auto& segment) {
         return std::all_of(segment.begin(), segment.end(), [](const auto& p) {
             return std::abs(std::hypot(p.x() - 40, p.y() - 20) - 3) < 1e-6;
         });
     }), "read-only curved vertex should show its own curved and seam edges");
-
-    const auto invalidPreview = CadPrismEdit::preview(plan, {70, 35, 5});
-    require(!invalidPreview.valid && !invalidPreview.surface && !invalidPreview.outline.empty(),
-        "invalid target should only show its affected outline");
-    const auto dragPreview = CadPrismEdit::preview(plan, {-12, -3, 5});
-    require(dragPreview.valid && dragPreview.surface && dragPreview.surface->GetNumberOfPolys() == 2 &&
-        dragPreview.outline.size() == 5, "live preview must only contain the changed walls and their moving edges");
-    double previewBounds[6];
-    dragPreview.surface->GetBounds(previewBounds);
-    require(std::abs(previewBounds[0] + 12) < 1e-6 && std::abs(previewBounds[2] + 3) < 1e-6 &&
-        std::abs(previewBounds[4]) < 1e-6 && std::abs(previewBounds[5] - 5) < 1e-6,
-        "preview geometry did not follow both ends of the corner");
-    vtkNew<vtkStaticCellLocator> previewLocator;
-    previewLocator->SetDataSet(dragPreview.surface);
-    previewLocator->BuildLocator();
-    const auto hasSurface = [&](const std::array<double, 3>& start, const std::array<double, 3>& end) {
-        double fraction{}, position[3], coordinates[3];
-        int subId{};
-        return previewLocator->IntersectWithLine(start.data(), end.data(), 1e-6, fraction, position,
-            coordinates, subId) != 0;
-    };
-    require(hasSurface({-6, -10, 2.5}, {-6, 40, 2.5}) &&
-        !hasSurface({36, 20, 2.5}, {44, 20, 2.5}) &&
-        !hasSurface({79, 20, 2.5}, {81, 20, 2.5}) &&
-        !hasSurface({40, 10, -1}, {40, 10, 6}),
-        "preview includes faces outside the affected corner or lost a moving wall");
 
     {
         TransientUpdateGuard transient;
@@ -326,54 +331,40 @@ void checkPointEdit(const QString& path) {
         viewport.setDevicePixelRatio(2.);
         viewport.setActiveCamera(camera);
         const auto projection = viewport.projectionSnapshot();
-        for (const Eigen::Vector3d& target : {Eigen::Vector3d(-4, -2, 5), Eigen::Vector3d(-12, -3, 5),
-                                              Eigen::Vector3d(-5, -8, 5)}) {
-            const auto moving = operation.preview(operation.fromLocalPosition(target));
-            const auto mesh = CadPointEdit::previewGeometry(moving, CadAssemblyDB::Matrix::Identity(),
-                projection, target, 6.5);
-            require(moving.valid && mesh && mesh->GetNumberOfPolys() == 46,
-                "a preview publication must contain the two walls, five edge strokes, and the moving marker");
-            const auto* colors = mesh->GetCellData()->GetScalars();
-            require(colors && colors->GetNumberOfTuples() == mesh->GetNumberOfPolys(),
-                "preview faces, strokes, and marker lost their materials");
-            const auto projectVertex = [&](vtkIdType id) {
-                double v[3];
-                mesh->GetPoint(id, v);
-                return projection.screenFromWorld(Vector3(float(v[0]), float(v[1]), float(v[2])));
-            };
-            vtkIdType count{};
-            const vtkIdType* ids{};
-            mesh->GetCellPoints(4, count, ids);
-            const auto a = projectVertex(ids[0]), b = projectVertex(ids[1]);
-            require(count == 3 && std::abs(std::hypot(a.x - b.x, a.y - b.y) - 2.) < .03,
-                "stroke width must use logical pixels");
-            mesh->GetCellPoints(14, count, ids);
-            const auto center = projectVertex(ids[0]);
-            const auto expected = projection.screenFromWorld(Vector3(float(target.x()), float(target.y()), float(target.z())));
-            require(std::hypot(center.x - expected.x, center.y - expected.y) < .03,
-                "moving marker must be built at the same target as the preview walls and strokes");
-        }
+        CadPointEdit::Preview highlight;
+        highlight.outline = {related.front()};
+        const auto mesh = CadPointEdit::previewGeometry(highlight, CadAssemblyDB::Matrix::Identity(), projection);
+        require(mesh && mesh->GetNumberOfPolys() == 2 && mesh->GetCellData()->GetScalars() &&
+                mesh->GetCellData()->GetScalars()->GetNumberOfTuples() == mesh->GetNumberOfPolys(),
+            "a related edge must produce two colored triangles");
+        const auto project = [&](vtkIdType id) {
+            double p[3];
+            mesh->GetPoint(id, p);
+            return projection.screenFromWorld(Vector3(float(p[0]), float(p[1]), float(p[2])));
+        };
+        const auto a = project(0), b = project(1);
+        require(std::abs(std::hypot(a.x - b.x, a.y - b.y) - 2.) < .03,
+            "highlight stroke width must use logical pixels");
     }
 
-    std::atomic_bool cancelled{false};
-    const auto bad = operation.rebuild(definition, {{"x", 70}, {"y", 35}}, cancelled, source->meshSettings);
-    require(!bad.definition && !bad.error.isEmpty(), "self-intersecting edit accepted");
-    auto result = operation.rebuild(definition, numericValues, cancelled, source->meshSettings);
-    require(result.definition && result.mesh, qPrintable(result.error));
-    const auto coarse = operation.rebuild(definition, numericValues, cancelled, {0.1, 1.0});
-    require(coarse.mesh && result.mesh->GetNumberOfPolys() > coarse.mesh->GetNumberOfPolys(),
+    const auto result = *preview.prepared;
+    const auto coarseOperation = CadFaceEdit::makeOperation(definition, face, {0.1, 1.0});
+    require(bool(coarseOperation), "coarse mesh face is not editable");
+    const auto coarse = coarseOperation->preparePreview(definition, values, cancelled);
+    require(coarse.prepared && result.mesh->GetNumberOfPolys() > coarse.prepared->mesh->GetNumberOfPolys(),
         "the through-hole did not use the captured CAD mesh precision during a rebuild");
     const auto& original = *definition.localShape;
     const auto& revised = *result.definition->localShape;
     GProp_GProps originalProperties, revisedProperties;
     BRepGProp::VolumeProperties(original, originalProperties);
     BRepGProp::VolumeProperties(revised, revisedProperties);
+    const double expectedAddedVolume = (80 * 40 - 9 * std::acos(-1.)) * 2;
     require(BRepCheck_Analyzer(revised).IsValid() &&
-        std::abs((revisedProperties.Mass() - originalProperties.Mass()) - 1800) < 1e-4,
+        std::abs(revisedProperties.Mass() - originalProperties.Mass() - expectedAddedVolume) < 1e-4,
         "edited CAD solid has the wrong volume");
-    require(BRepClass3d_SolidClassifier(revised, gp_Pnt(40, 20, 2.5), 1e-7).State() == TopAbs_OUT &&
-        BRepClass3d_SolidClassifier(revised, gp_Pnt(-5, 0, 2.5), 1e-7).State() == TopAbs_IN &&
-        BRepClass3d_SolidClassifier(original, gp_Pnt(-5, 0, 2.5), 1e-7).State() == TopAbs_OUT,
+    require(BRepClass3d_SolidClassifier(revised, gp_Pnt(40, 20, 6), 1e-7).State() == TopAbs_OUT &&
+        BRepClass3d_SolidClassifier(revised, gp_Pnt(10, 10, 6), 1e-7).State() == TopAbs_IN &&
+        BRepClass3d_SolidClassifier(original, gp_Pnt(10, 10, 6), 1e-7).State() == TopAbs_OUT,
         "original solid or preserved through-hole geometry changed");
 
     auto output = std::make_shared<GPlatform::SliceOutputRecord>();
@@ -441,11 +432,11 @@ void checkPointEdit(const QString& path) {
     require(verifyBinding(model) == changed && verifyBinding(sibling) == source &&
         !output->sourceGeometryMatches(), "redo did not restore edited CAD/mesh");
     requireRetiredOutput(originalArtifacts);
-    const auto again = CadPointEdit::capture(model, changed, binding.occurrenceId, corner->sourceVertex);
-    require(again && CadPointEdit::initialValues(*again->operation) == numericValues &&
-        again->operation->rebuild(*again->definition, again->operation->fromLocalPosition({-13, -4, 5}),
-            cancelled, again->version->meshSettings).definition,
-        "working shape lost the source point mapping for a second edit");
+    const auto updatedFace = CadFaceEdit::pickFace(*changed->definitionFor(changed->bindings.front()),
+        {10, 10, 25}, -Eigen::Vector3d::UnitZ());
+    const auto again = CadPointEdit::captureFace(model, changed, binding.key(), updatedFace);
+    require(again && again->operation->preparePreview(*again->definition, {{"offset", 1}}, cancelled).prepared,
+        "working shape lost the selected face for a second edit");
 
     QFile gcode(outputs.filePath("part-transform.gcode"));
     require(gcode.open(QIODevice::WriteOnly) && gcode.write("G90\nG1 X1 Y2\n") > 0,
@@ -465,7 +456,7 @@ void checkPointEdit(const QString& path) {
         !bridge->canExportPrintOutput("gcode"), "part transform left stale output export enabled");
     QCoreApplication::processEvents();
     require(!bridge->currentOutput(), "part transform did not retire stale preview output");
-    std::cout << "CAD point edit changed the valid B-Rep and mesh, preserved the hole, isolated the shared instance, and replayed both versions\n";
+    std::cout << "CAD face edit changed the valid B-Rep and mesh, preserved the hole, isolated the shared instance, and replayed both versions\n";
 }
 
 void checkSharedLeafEdit(const QString& path) {
@@ -480,18 +471,14 @@ void checkSharedLeafEdit(const QString& path) {
     require(handles.size() == 2 && source->definitionFor(*handles[0]) == source->definitionFor(*handles[1]),
         "cabinet handles do not share a source definition");
     const auto& definition = *source->definitionFor(*handles[0]);
-    const auto point = std::find_if(definition.points.begin(), definition.points.end(), [](const auto& value) {
-        return value.localMm == std::array<double, 3>{0, 0, 3};
-    });
-    require(point != definition.points.end(), "missing cabinet handle corner");
-    const auto edit = CadPointEdit::capture(model, source, handles[0]->occurrenceId, point->sourceVertex);
-    require(!!edit, "cabinet corner has no constraint plan");
+    const auto face = CadFaceEdit::pickFace(definition, {1, 1, 20}, -Eigen::Vector3d::UnitZ());
+    const auto edit = CadPointEdit::captureFace(model, source, handles[0]->key(), face);
+    require(bool(edit), "cabinet handle face is not editable");
     std::atomic_bool cancelled{false};
-    auto rebuilt = edit->operation->rebuild(definition, edit->operation->fromLocalPosition({-2, -0.5, 3}),
-        cancelled, source->meshSettings);
-    require(rebuilt.definition && rebuilt.mesh, qPrintable(rebuilt.error));
+    const auto preview = edit->operation->preparePreview(definition, {{"offset", 1}}, cancelled);
+    require(preview.valid && preview.prepared, qPrintable(preview.error));
     QString error;
-    require(CadPointEdit::publish(*edit, rebuilt, error), qPrintable(error));
+    require(CadPointEdit::publish(*edit, *preview.prepared, error), qPrintable(error));
     const auto changed = cad->read();
     const auto& edited = changed->bindings[handles[0] - source->bindings.data()];
     const auto& sibling = changed->bindings[handles[1] - source->bindings.data()];
@@ -686,23 +673,24 @@ void checkMeshOptions(const QDir& output) {
         "split lost solid source identities, geometry positions or vertices");
     const auto sibling = ModelGraphUtil::createInstance(split->object()->getDBInstanceID(),
         {Transform{}, split->getParentPrintBedDBId(), true, 0, split->getSlicingConfigDBId()});
-    const auto point = std::find_if(firstDef.points.begin(), firstDef.points.end(),
-        [](const auto& point) { return point.localMm == std::array<double, 3>{0, 0, 4}; });
-    require(sibling && point != firstDef.points.end(), "could not stage split part edit");
-    const auto edit = CadPointEdit::capture(split, source, first.key(), point->sourceVertex);
-    require(edit && !CadPointEdit::capture(split, source, second.key(), point->sourceVertex),
-        "split point misplaced or visible in the other body's binding");
+    require(bool(sibling), "could not stage split part edit");
+    const Eigen::Vector3d pickOrigin(10, 15, 20);
+    const Eigen::Vector3d pickDirection = -Eigen::Vector3d::UnitZ();
+    const auto face = CadFaceEdit::pickFace(firstDef, pickOrigin, pickDirection);
+    const auto edit = CadPointEdit::captureFace(split, source, first.key(), face);
+    require(edit && CadFaceEdit::pickFace(secondDef, pickOrigin, pickDirection) == 0,
+        "split face misplaced or visible in the other body's binding");
     const std::atomic_bool cancelled{false};
-    const auto rebuilt = edit->operation->rebuild(firstDef, edit->operation->fromLocalPosition({-2, -1, 4}),
-        cancelled, source->meshSettings);
+    const auto preview = edit->operation->preparePreview(firstDef, {{"offset", 1}}, cancelled);
+    require(preview.valid && preview.prepared, qPrintable(preview.error));
     QString error;
-    require(CadPointEdit::publish(*edit, rebuilt, error), qPrintable(error));
+    require(CadPointEdit::publish(*edit, *preview.prepared, error), qPrintable(error));
     const auto changed = cadFor(split)->read();
     const auto& editedPart = changed->bindings.front();
     const auto& otherPart = changed->bindings.back();
     require(cadFor(sibling)->read() == source && split->object() != sibling->object() &&
         changed->definitions == source->definitions && changed->occurrences == source->occurrences &&
-        changed->definitionFor(editedPart) == rebuilt.definition.get() &&
+        changed->definitionFor(editedPart) == preview.prepared->definition.get() &&
         changed->definitionFor(otherPart) == &secondDef && editedPart.meshFingerprint != first.meshFingerprint &&
         otherPart.geometryId != second.geometryId && otherPart.meshFingerprint == second.meshFingerprint &&
         CadAssemblyDB::fingerprint(doc->getDB<ModelGeometryDB>(otherPart.geometryId)->read()) == second.meshFingerprint,
@@ -757,6 +745,10 @@ int main(int argc, char** argv) {
         SliceSettingsBridge::instance();
         history.clear();
         const auto arguments = app.arguments();
+        if (arguments.size() >= 2 && arguments[1] == "--face-edit") {
+            checkFaceEdits(arguments.value(2));
+            return 0;
+        }
         if (arguments.size() >= 2 && arguments[1] == "--mesh-options") {
             QTemporaryDir temporary;
             const QDir output(arguments.size() == 3 ? arguments[2] : temporary.path());
@@ -795,7 +787,7 @@ int main(int argc, char** argv) {
         QTemporaryDir directory;
         const auto path = fixture(directory);
         if (arguments.contains("--edit")) {
-            checkPointEdit(path);
+            checkCadEditPublication(path);
             return 0;
         }
         using Fault = Publication::FaultPoint;

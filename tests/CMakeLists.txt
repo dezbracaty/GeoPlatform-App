@@ -30,10 +30,11 @@ if(GPLATFORM_BUILD_TESTS)
         Interaction TKDESTEP TKPrim TKBO TKBRep TKG3d TKMath)
     add_test(NAME StepImportContractCheck COMMAND StepImportContractCheck)
     add_test(NAME StepImportRecoveryGateCheck COMMAND StepImportContractCheck --unrecoverable)
-    add_test(NAME CadPointEditContractCheck COMMAND StepImportContractCheck --edit)
+    add_test(NAME CadEditPublicationContractCheck COMMAND StepImportContractCheck --edit)
+    add_test(NAME CadFaceEditContractCheck COMMAND StepImportContractCheck --face-edit)
     add_test(NAME StepMeshOptionsContractCheck COMMAND StepImportContractCheck --mesh-options)
     set(_step_checks StepImportContractCheck StepImportRecoveryGateCheck
-        CadPointEditContractCheck StepMeshOptionsContractCheck)
+        CadEditPublicationContractCheck CadFaceEditContractCheck StepMeshOptionsContractCheck)
     set_tests_properties(${_step_checks} PROPERTIES TIMEOUT 45)
     if(WIN32)
         set_tests_properties(${_step_checks} PROPERTIES

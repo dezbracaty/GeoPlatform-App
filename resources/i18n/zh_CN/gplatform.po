@@ -4773,35 +4773,23 @@ msgstr "STEP 网格设置要求线偏差为 0.001–0.100 mm、角偏差为 0.01
 msgid "CAD control point"
 msgstr "CAD 控制点"
 
+msgid "CAD through-hole"
+msgstr "CAD 通孔"
+
+msgid "CAD plane"
+msgstr "CAD 平面"
+
+msgid "Plane offset"
+msgstr "平面偏移"
+
 msgid "%1 · STEP #%2"
 msgstr "%1 · STEP #%2"
 
 msgid "Local XYZ (mm)  %1"
 msgstr "局部 XYZ（mm）  %1"
 
-msgid "Editable in section plane (normal %1)"
-msgstr "可在截面内移动（法向 %1）"
-
 msgid "Read-only vertex"
 msgstr "只读顶点"
-
-msgid "Preview ΔXYZ (mm)  %1"
-msgstr "预览位移 ΔXYZ（mm）  %1"
-
-msgid "This position would intersect an edge or hole, or collapse the outline."
-msgstr "此位置会与边或孔相交，或导致轮廓退化。"
-
-msgid "Move section corner"
-msgstr "移动截面角"
-
-msgid "%1 is fixed. The opposite corner moves with this point."
-msgstr "%1 固定，另一端的角点会随动。"
-
-msgid "U and V are measured in the local section plane. The opposite corner moves with this point."
-msgstr "U 和 V 是局部截面坐标，另一端的角点会随动。"
-
-msgid "Enter a valid value for every field."
-msgstr "请为每个字段输入有效值。"
 
 msgid "Enter a valid number for %1."
 msgstr "请为 %1 输入有效数字。"
@@ -4814,3 +4802,12 @@ msgstr "编辑期间 CAD 模型已发生变化。"
 
 msgid "Apply"
 msgstr "应用"
+
+msgid "Hole diameter"
+msgstr "孔径"
+
+msgid "Enter a positive hole diameter."
+msgstr "请输入大于零的孔径。"
+
+msgid "Enter a valid plane offset."
+msgstr "请输入有效的面偏移量。"

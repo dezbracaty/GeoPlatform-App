@@ -90,7 +90,7 @@ bool replayHistory(bool undo) {
     const auto summary = undo ? history.getUndoTransactionSummary() : history.getRedoTransactionSummary();
     const auto action = summary.metadata.find("actionCode");
     if (action == summary.metadata.end() ||
-        (action->second != "import_step" && action->second != "edit.cadPoint"))
+        (action->second != "import_step" && action->second != "edit.cadGeometry"))
         return undo ? history.undo() : history.redo();
 
     auto* document = DocumentManager::instance();

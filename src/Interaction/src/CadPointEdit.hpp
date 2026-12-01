@@ -16,23 +16,21 @@ struct Capture {
     std::uint64_t geometryRevision{};
     std::string occurrenceId;
     std::string bindingKey;
-    int sourceVertex{};
+    int faceIndex{};
     CadAssemblyDB::VersionPtr version;
     const CadAssemblyDB::Definition* definition{};
     std::shared_ptr<const Operation> operation;
-    CadAssemblyDB::Matrix instanceTransform, partTransform, definitionToWorld, worldToDefinition;
+    CadAssemblyDB::Matrix instanceTransform, partTransform;
 };
 
-std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& instance,
-    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex);
+std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex);
 std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
     const CadAssemblyDB::Definition& definition, const CadAssemblyDB::Point& point, double deflectionMm);
 vtkSmartPointer<vtkPolyData> previewGeometry(
     const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
-    const ViewportProjectionSnapshot& projection, const std::optional<Eigen::Vector3d>& marker,
-    double markerRadius);
+    const ViewportProjectionSnapshot& projection);
 bool stillCurrent(const Capture& capture);
-Values valuesFromWorld(const Capture& capture, const Vector3& world);
 Values initialValues(const Operation& operation);
 bool publish(const Capture& capture, Result result, QString& error);
 

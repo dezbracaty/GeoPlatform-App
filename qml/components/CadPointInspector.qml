@@ -11,6 +11,7 @@ ColumnLayout {
     readonly property var point: editor ? editor.inspection : ({})
     readonly property bool active: point.active === true
     readonly property bool editable: active && point.editable === true
+    readonly property bool selectingPoint: point.sourceVertex > 0
     property string objectPrefix: "print.configuration.cadPoint"
     objectName: objectPrefix
     visible: active
@@ -31,17 +32,20 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
-        text: qsTr("CAD control point")
+        text: root.point.operationId === "holeDiameter" ? qsTr("CAD through-hole")
+            : root.point.operationId === "faceOffset" ? qsTr("CAD plane") : qsTr("CAD control point")
         font: Typography.bodyStrong
     }
     Label {
         Layout.fillWidth: true
-        text: root.active ? qsTr("%1 · STEP #%2").arg(root.point.partName).arg(root.point.sourceVertex) : ""
+        text: !root.active ? "" : root.selectingPoint
+            ? qsTr("%1 · STEP #%2").arg(root.point.partName).arg(root.point.sourceVertex) : root.point.partName
         wrapMode: Text.Wrap
     }
     Label {
         objectName: root.objectPrefix + ".position"
         Layout.fillWidth: true
+        visible: root.selectingPoint
         text: root.point.position ? qsTr("Local XYZ (mm)  %1")
             .arg([root.point.position.x, root.point.position.y, root.point.position.z].map(
                 value => Number(value).toLocaleString(Qt.locale(), "f", 2)).join(" / ")) : ""
@@ -68,12 +72,8 @@ ColumnLayout {
                 compact: true
                 draftText: root.point.texts ? root.point.texts[modelData.id] || "" : ""
                 editorLabel: modelData.label
-                enabled: !root.point.busy
                 onDraftEdited: text => root.editor.setDraftText(root.point.token, modelData.id, text)
-                onSubmitRequested: {
-                    if (root.point.canApply === true)
-                        root.editor.applyDraft(root.point.token)
-                }
+                onSubmitRequested: root.editor.applyDraft(root.point.token)
                 onCancelRequested: {
                     if (root.point.draftActive)
                         root.editor.cancelDraft(root.point.token)

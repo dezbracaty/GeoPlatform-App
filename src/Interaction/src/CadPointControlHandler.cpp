@@ -1,5 +1,6 @@
 #include "CadPointControlHandler.hpp"
 #include "CadPointEdit.hpp"
+#include "CadFaceEdit.hpp"
 #include "InteractionRegistration.hpp"
 #include "ViewportInputRouter.hpp"
 
@@ -7,12 +8,10 @@
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
 #include <ModelObjectDB.hpp>
-#include <NotificationManager.h>
 #include <SelectionBridge.hpp>
 #include <MaterialDB.hpp>
 #include <ModelPartDB.hpp>
 #include <TransientPolyDataActorDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <QGuiApplication>
 #include <QLocale>
@@ -28,22 +27,13 @@
 
 REGISTER_PERSISTENT_INTERACTION_ACTION(CadPointControlHandler, "interaction.cadPoints")
 
-namespace {
-void reportEditFailure(const QString& error) {
-    LOG_WARN("CAD control point edit rejected: {}", error.toStdString());
-    NotificationManager::instance()->showError(QObject::tr("CAD control point"), error);
-}
-}
-
 CadPointControlHandler::CadPointControlHandler(QObject* parent) : IActionHandlerBase(parent) {
-    // Sample fast pointer input at display cadence. Release flushes the exact last target.
-    m_previewTimer.setSingleShot(true);
-    m_previewTimer.setTimerType(Qt::PreciseTimer);
-    m_previewTimer.setInterval(16);
-    connect(&m_previewTimer, &QTimer::timeout, this, &CadPointControlHandler::publishDragPreview);
     connect(ViewportInputRouter::getInstance(), &ViewportInputRouter::pointerExited,
             this, [this](qulonglong viewId) {
-        if (isCurrentView(viewId)) updateHover(std::nullopt);
+        if (isCurrentView(viewId)) {
+            m_faceClick.reset();
+            updateHover(std::nullopt);
+        }
     });
     connect(SelectionBridge::instance(), &SelectionBridge::activeTargetChanged,
             this, &CadPointControlHandler::selectionChanged);
@@ -52,23 +42,20 @@ CadPointControlHandler::CadPointControlHandler(QObject* parent) : IActionHandler
     connect(ViewportInputRouter::getInstance(), &ViewportInputRouter::pointerCanceled,
             this, [this](qulonglong viewId) {
         if (isCurrentView(viewId)) {
+            m_faceClick.reset();
             updateHover(std::nullopt);
-            cancelDrag();
-            if (!m_pendingFromPanel) cancelPendingEdit();
         }
     });
     if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(app, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
             if (state != Qt::ApplicationActive) {
+                m_faceClick.reset();
                 updateHover(std::nullopt);
-                cancelDrag();
-                if (!m_pendingFromPanel) cancelPendingEdit();
             }
         });
         connect(app, &QGuiApplication::focusWindowChanged, this, [this] {
+            m_faceClick.reset();
             updateHover(std::nullopt);
-            cancelDrag();
-            if (!m_pendingFromPanel) cancelPendingEdit();
         });
     }
 
@@ -96,7 +83,6 @@ CadPointControlHandler::CadPointControlHandler(QObject* parent) : IActionHandler
 
 CadPointControlHandler::~CadPointControlHandler() {
     clearInspection();
-    if (m_pendingEdit) m_pendingEdit->store(true);
     auto* document = DocumentManager::instance();
     document->removeChangeListener(m_changeListener);
     document->removeActiveWindowListener(m_windowListener);
@@ -128,9 +114,8 @@ void CadPointControlHandler::detachOverlay(CadPointOverlay& overlay) {
     const auto it = m_overlays.find(overlay.m_viewId);
     if (it != m_overlays.end() && it->second == &overlay) m_overlays.erase(it);
     if (m_overlay == &overlay) {
+        m_faceClick.reset();
         clearInspection();
-        cancelPendingEdit();
-        m_drag.reset();
         m_overlay = nullptr;
         syncView();
     }
@@ -145,18 +130,16 @@ void CadPointControlHandler::syncView() {
         if (it != m_overlays.end()) overlay = it->second;
     }
     if (m_overlay == overlay) return;
+    m_faceClick.reset();
     clearInspection();
-    cancelPendingEdit();
-    m_drag.reset();
     if (m_overlay) m_overlay->clear();
     m_overlay = overlay;
     scheduleRefresh();
 }
 
 void CadPointControlHandler::selectionChanged() {
+    m_faceClick.reset();
     clearInspection();
-    cancelPendingEdit();
-    m_drag.reset();
     if (m_overlay) m_overlay->clear();
     scheduleRefresh();
 }
@@ -190,23 +173,11 @@ std::optional<CadPointControlHandler::Target> CadPointControlHandler::refresh() 
     auto target = selectedCad();
     if (!target) {
         clearInspection();
-        cancelPendingEdit();
-        m_drag.reset();
         m_overlay->clear();
         return std::nullopt;
     }
     const auto previousProjection = m_overlay->m_projection;
     m_overlay->project(*target->instance, *target->object, *target->version);
-    if (m_drag) {
-        const bool sourceStillVisible = std::any_of(
-            m_overlay->m_points.begin(), m_overlay->m_points.end(), [this](const auto& point) {
-                return point.id == m_drag->pointId && point.world == m_drag->anchor;
-            });
-        if (!sourceStillVisible || !(m_overlay->m_projection == m_drag->projection) ||
-            target->version != m_drag->version ||
-            target->instance != m_drag->instance.lock() ||
-            (m_drag->edit && !CadPointEdit::stillCurrent(*m_drag->edit))) cancelDrag();
-    }
     if (m_inspection) {
         if (m_inspection->instanceId != target->instance->getDBInstanceID()) {
             clearInspection();
@@ -216,7 +187,8 @@ std::optional<CadPointControlHandler::Target> CadPointControlHandler::refresh() 
                     && leaf.solidIndex == m_inspection->id.solidIndex; });
             const auto part = binding == target->version->bindings.end() ? nullptr
                 : DocumentManager::instance()->getDB<ModelPartDB>(binding->partId);
-            if (!part) {
+            if (!part || (m_inspection->id.sourceVertex == 0 &&
+                          target->version != m_inspection->version)) {
                 clearInspection();
             } else if (target->version != m_inspection->version ||
                        !(target->instance->getTransformMatrix().cast<double>() *
@@ -224,8 +196,8 @@ std::optional<CadPointControlHandler::Target> CadPointControlHandler::refresh() 
                          binding->definitionToPart).isApprox(m_inspection->toWorld, 1e-12) ||
                        (m_inspection->edit && !CadPointEdit::stillCurrent(*m_inspection->edit))) {
                 const auto id = m_inspection->id;
-                cancelPendingEdit();
-                inspect(*target, id);
+                if (id.sourceVertex) inspect(*target, id);
+                else clearInspection();
             }
         }
     }
@@ -265,22 +237,77 @@ void CadPointControlHandler::inspect(const Target& target, const CadPointOverlay
         clearInspection();
         return;
     }
-    const auto edit = CadPointEdit::capture(target.instance, target.version, key, id.sourceVertex);
     auto edges = CadPointEdit::relatedEdges(*definition, *point, target.version->meshSettings.linearDeflectionMm);
     m_inspection = Inspection{id, QString::number(++m_nextInspection), target.instance->getDBInstanceID(), target.version, toWorld,
-        {p[0], p[1], p[2]}, QString::fromStdString(part->getDisplayName()), edit, std::move(edges)};
+        {p[0], p[1], p[2]}, QString::fromStdString(part->getDisplayName()), {}, std::move(edges), {}};
     m_draft.reset();
-    m_previewValues.reset();
-    m_preview.reset();
-    updatePresentation();
+    setPreview(std::nullopt);
+}
+
+bool CadPointControlHandler::inspectFace(const Target& target, const QPointF& position) {
+    if (!m_overlay->m_projection.isValid()) return false;
+    const auto ray = m_overlay->m_projection.rayFromScreen(position);
+    const auto hit = target.instance->intersectWorldRay(ray.origin, ray.direction);
+    if (!hit) return false;
+    auto* document = DocumentManager::instance();
+    for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+        if (model && model != target.instance && model->isVisible() &&
+            model->intersectWorldRay(ray.origin, ray.direction, hit->worldDistance)) return false;
+    }
+
+    const auto leaf = std::find_if(target.version->bindings.begin(), target.version->bindings.end(),
+        [&hit](const auto& binding) { return binding.valid && binding.partId == hit->partId; });
+    if (leaf == target.version->bindings.end()) return false;
+    const auto part = document->getDB<ModelPartDB>(leaf->partId);
+    const auto* definition = target.version->definitionFor(*leaf);
+    if (!part || !definition) return false;
+    const CadAssemblyDB::Matrix toWorld = target.instance->getTransformMatrix().cast<double>() *
+        part->getLocalTransform().getMatrix().cast<double>() * leaf->definitionToPart;
+    if (!toWorld.allFinite() || !toWorld.fullPivLu().isInvertible()) return false;
+    const CadAssemblyDB::Matrix fromWorld = toWorld.inverse();
+    const Eigen::Vector4d origin = fromWorld * Eigen::Vector4d(ray.origin.x, ray.origin.y, ray.origin.z, 1.);
+    const Eigen::Vector4d direction = fromWorld * Eigen::Vector4d(ray.direction.x, ray.direction.y, ray.direction.z, 0.);
+    const auto faceIndex = CadFaceEdit::pickFace(*definition, origin.head<3>(), direction.head<3>());
+    auto edit = CadPointEdit::captureFace(target.instance, target.version, leaf->key(), faceIndex);
+    if (!edit) return false;
+    if (m_inspection && m_inspection->edit && m_inspection->version == target.version &&
+        m_inspection->edit->bindingKey == leaf->key() && m_inspection->edit->faceIndex == faceIndex)
+        return true;
+    auto selected = std::make_unique<CadPointEdit::Preview>(edit->operation->selectionRegion());
+    if (!selected->valid) return false;
+    m_inspection = Inspection{{leaf->occurrenceId, leaf->solidIndex, 0}, QString::number(++m_nextInspection),
+        target.instance->getDBInstanceID(), target.version, toWorld, Eigen::Vector3d::Zero(),
+        QString::fromStdString(part->getDisplayName()), std::move(edit), {}, std::move(selected)};
+    m_draft.reset();
+    setPreview(std::nullopt);
+    return true;
+}
+
+void CadPointControlHandler::finishFaceClick(const MouseInputEvent& input) {
+    if (input.event->button() != Qt::LeftButton) return;
+    const auto click = std::exchange(m_faceClick, std::nullopt);
+    if (!click || !isCurrentView(input.viewId) || input.event->modifiers() != Qt::NoModifier) return;
+    const auto position = input.event->position();
+    if ((position - click->pressPosition).manhattanLength() >= QGuiApplication::styleHints()->startDragDistance())
+        return;
+    const auto target = refresh();
+    if (!target || target->instance->getDBInstanceID() != click->instanceId) return;
+    if (inspectFace(*target, position)) {
+        emit m_overlay->coordinateFocusRequested(m_inspection->token);
+    } else {
+        clearInspection();
+        publish();
+    }
 }
 
 void CadPointControlHandler::clearInspection() {
+    if (m_facePreviewJob) m_facePreviewJob->store(true);
+    m_applyAfterPreview = false;
     m_inspection.reset();
     m_draft.reset();
     m_previewValues.reset();
     m_preview.reset();
-    m_previewTimer.stop();
     m_hoverPosition.reset();
     m_hoverPoint.reset();
     TransientUpdateGuard guard;
@@ -293,11 +320,11 @@ void CadPointControlHandler::updatePresentation() {
     const auto& inspection = *m_inspection;
     CadPointEdit::Preview selection;
     selection.valid = true;
-    if (!m_preview) selection.outline = inspection.relatedEdges;
-    const auto& preview = m_preview ? *m_preview : selection;
+    selection.outline = inspection.relatedEdges;
+    const auto& preview = m_preview && (m_preview->valid || !inspection.region) ? *m_preview
+        : inspection.region ? *inspection.region : selection;
     auto geometry = CadPointEdit::previewGeometry(preview, inspection.toWorld,
-        m_overlay->m_projection, preview.marker,
-        m_overlay->markerDiameter() * 1.45 / 2);
+        m_overlay->m_projection);
 
     TransientUpdateGuard guard;
     if (!geometry) {
@@ -315,20 +342,44 @@ void CadPointControlHandler::updatePresentation() {
             material->setLighting(false);
         }
     }
-    // Publish the changed faces, their strokes, and the moving marker as one mesh.
+    // Publish faces and strokes as one renderer update.
     m_previewActor->setGeometry(std::move(geometry));
     if (!m_previewActor->isVisible()) m_previewActor->setVisible(true);
 }
 
 void CadPointControlHandler::setPreview(std::optional<CadPointEdit::Values> values) {
+    if (m_facePreviewJob) m_facePreviewJob->store(true);
+    m_applyAfterPreview = false;
     m_previewValues = std::move(values);
     m_preview.reset();
-    if (m_inspection && m_inspection->edit && m_previewValues) {
-        m_preview = std::make_unique<CadPointEdit::Preview>(
-            m_inspection->edit->operation->preview(*m_previewValues));
-    }
+    startFacePreview();
     updatePresentation();
     publish();
+}
+
+void CadPointControlHandler::startFacePreview() {
+    if (m_facePreviewJob || !m_inspection || !m_inspection->edit || !m_previewValues) return;
+    const auto capture = m_inspection->edit;
+    const auto cancelled = std::make_shared<std::atomic_bool>(false);
+    m_facePreviewJob = cancelled;
+    auto* watcher = new QFutureWatcher<CadPointEdit::Preview>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, capture, cancelled] {
+        watcher->deleteLater();
+        m_facePreviewJob.reset();
+        if (cancelled->load()) {
+            startFacePreview();
+            return;
+        }
+        if (!m_inspection || m_inspection->edit != capture || !CadPointEdit::stillCurrent(*capture)) return;
+        m_preview = std::make_unique<CadPointEdit::Preview>(watcher->result());
+        updatePresentation();
+        publish();
+        if (std::exchange(m_applyAfterPreview, false) && m_inspection)
+            applyDraft(m_inspection->token);
+    });
+    watcher->setFuture(QtConcurrent::run([capture, values = *m_previewValues, cancelled] {
+        return capture->operation->preparePreview(*capture->definition, values, *cancelled);
+    }));
 }
 
 void CadPointControlHandler::publish() {
@@ -336,28 +387,23 @@ void CadPointControlHandler::publish() {
     const auto* hovered = m_hoverPoint && m_hoverPosition ? hitPoint(*m_hoverPosition) : nullptr;
     m_overlay->publishHover(hovered);
     m_overlay->publish(m_inspection ? &m_inspection->id : nullptr,
-        m_hoverPoint ? &*m_hoverPoint : nullptr, m_preview && m_preview->marker);
+        m_hoverPoint ? &*m_hoverPoint : nullptr);
     if (!m_inspection) {
         m_overlay->publishInspection({});
         return;
     }
     const auto& inspection = *m_inspection;
-    const auto toQml = [](const Eigen::Vector3d& point) {
-        return QVector3D(point.x(), point.y(), point.z());
-    };
-    const auto current = m_preview && m_preview->marker ? *m_preview->marker : inspection.position;
+    const auto& position = inspection.position;
     QVariantMap parameters{{"active", true}, {"token", inspection.token}, {"partName", inspection.partName},
         {"sourceVertex", inspection.id.sourceVertex}, {"editable", bool(inspection.edit)},
-        {"position", QVariant::fromValue(toQml(inspection.position))}, {"previewing", bool(m_preview)},
-        {"busy", bool(m_pendingEdit)}, {"draftActive", bool(m_draft)}};
-    if (m_preview)
-        parameters.insert("delta", QVariant::fromValue(toQml(current - inspection.position)));
+        {"draftActive", bool(m_draft)}};
+    if (inspection.id.sourceVertex)
+        parameters.insert("position", QVariant::fromValue(QVector3D(position.x(), position.y(), position.z())));
 
     QVariantList fields;
     if (inspection.edit) {
         const auto& operation = *inspection.edit->operation;
-        parameters.insert("operation", operation.label());
-        parameters.insert("constraint", operation.constraintDescription());
+        parameters.insert("operationId", operation.id());
         QVariantMap texts;
         QLocale locale;
         locale.setNumberOptions(locale.numberOptions() | QLocale::OmitGroupSeparator);
@@ -373,8 +419,6 @@ void CadPointControlHandler::publish() {
     const auto error = m_draft && !m_draft->error.isEmpty() ? m_draft->error
         : m_preview ? m_preview->error : QString{};
     parameters.insert("error", error);
-    parameters.insert("canApply", m_draft && m_draft->values && m_preview && m_preview->valid &&
-        error.isEmpty() && !m_pendingEdit && !m_drag);
     m_overlay->publishInspection(std::move(parameters), std::move(fields));
 }
 
@@ -383,7 +427,7 @@ bool CadPointControlHandler::matchesInspection(const QString& token) const {
 }
 
 void CadPointControlHandler::setDraftText(const QString& token, const QString& id, const QString& text) {
-    if (!matchesInspection(token) || !m_inspection->edit || m_drag || m_pendingEdit || text.size() > 64) return;
+    if (!matchesInspection(token) || !m_inspection->edit || text.size() > 64) return;
     const auto& edit = *m_inspection->edit;
     if (!CadPointEdit::stillCurrent(edit)) {
         refresh();
@@ -394,7 +438,6 @@ void CadPointControlHandler::setDraftText(const QString& token, const QString& i
     if (!m_draft) m_draft.emplace();
     auto& draft = *m_draft;
     draft.texts.insert(id, text);
-    draft.values.reset();
     draft.error.clear();
 
     QLocale locale;
@@ -416,20 +459,38 @@ void CadPointControlHandler::setDraftText(const QString& token, const QString& i
         setPreview(std::nullopt);
         return;
     }
-    draft.values = values;
     setPreview(std::move(values));
 }
 
 void CadPointControlHandler::applyDraft(const QString& token) {
-    if (!matchesInspection(token) || !m_inspection->edit || m_drag || m_pendingEdit ||
-        !m_draft || !m_draft->values || !m_draft->error.isEmpty() || !m_preview || !m_preview->valid) return;
-    executeEdit(m_inspection->edit, *m_draft->values, true);
+    if (!matchesInspection(token) || !m_inspection->edit ||
+        !m_draft || !m_previewValues || !m_draft->error.isEmpty()) return;
+    if (!m_preview) {
+        m_applyAfterPreview = true;
+        return;
+    }
+    if (!m_preview->valid || !m_preview->prepared) return;
+
+    // Geometry and mesh were both built by the worker that supplied the preview.
+    const auto edit = m_inspection->edit;
+    const auto result = m_preview->prepared;
+    const auto appliedToken = token;
+    QString error;
+    if (!CadPointEdit::publish(*edit, *result, error)) {
+        if (matchesInspection(appliedToken) && m_draft) {
+            m_draft->error = error;
+            publish();
+        }
+        return;
+    }
+    if (matchesInspection(appliedToken)) clearInspection();
+    scheduleRefresh();
 }
 
 bool CadPointControlHandler::cancelDraft() {
     if (!m_draft) return false;
     m_draft.reset();
-    if (!m_pendingFromPanel || !cancelPendingEdit()) setPreview(std::nullopt);
+    setPreview(std::nullopt);
     return true;
 }
 
@@ -439,85 +500,6 @@ void CadPointControlHandler::updateHover(std::optional<QPointF> position) {
     const auto next = point ? std::optional(point->id) : std::nullopt;
     if (m_hoverPoint == next) return;
     m_hoverPoint = next;
-    publish();
-}
-
-bool CadPointControlHandler::cancelDrag() {
-    if (!m_drag) return false;
-    m_previewTimer.stop();
-    const bool preservesDraft = m_drag->preservesDraft;
-    m_drag.reset();
-    if (!preservesDraft) setPreview(std::nullopt);
-    return true;
-}
-
-bool CadPointControlHandler::cancelPendingEdit() {
-    if (!m_pendingEdit) return false;
-    m_pendingEdit->store(true);
-    m_pendingEdit.reset();
-    m_pendingFromPanel = false;
-    setPreview(std::nullopt);
-    return true;
-}
-
-void CadPointControlHandler::executeEdit(std::shared_ptr<const CadPointEdit::Capture> capture,
-    const CadPointEdit::Values& values, bool fromPanel) {
-    if (capture->operation->isUnchanged(values)) {
-        setPreview(std::nullopt);
-        return;
-    }
-    if (!CadPointEdit::stillCurrent(*capture)) {
-        m_draft.reset();
-        setPreview(std::nullopt);
-        scheduleRefresh();
-        reportEditFailure(tr("The CAD model changed during the edit."));
-        return;
-    }
-    if (m_preview && !m_preview->valid) {
-        const auto error = m_preview->error;
-        if (fromPanel && m_draft) {
-            m_draft->error = error;
-            publish();
-        } else {
-            setPreview(std::nullopt);
-            reportEditFailure(error);
-        }
-        return;
-    }
-
-    const auto cancelled = std::make_shared<std::atomic_bool>(false);
-    m_pendingEdit = cancelled;
-    m_pendingFromPanel = fromPanel;
-    auto* watcher = new QFutureWatcher<CadPointEdit::Result>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this,
-        [this, watcher, cancelled, capture, fromPanel] {
-            watcher->deleteLater();
-            if (m_pendingEdit != cancelled) return;
-            m_pendingEdit.reset();
-            m_pendingFromPanel = false;
-            const auto result = watcher->result();
-            QString error = result.error;
-            const bool committed = result.definition && result.mesh && CadPointEdit::publish(*capture, result, error);
-            if (!committed) {
-                if (error.isEmpty()) error = tr("The CAD shape could not be rebuilt.");
-                if (fromPanel && m_draft) {
-                    m_draft->error = error;
-                    publish();
-                } else {
-                    setPreview(std::nullopt);
-                    reportEditFailure(error);
-                }
-                return;
-            }
-            m_draft.reset();
-            m_previewValues.reset();
-            m_preview.reset();
-            scheduleRefresh();
-        });
-    watcher->setFuture(QtConcurrent::run([capture = std::move(capture), values, cancelled] {
-        return capture->operation->rebuild(*capture->definition, values, *cancelled,
-                                            capture->version->meshSettings);
-    }));
     publish();
 }
 
@@ -544,7 +526,7 @@ const CadPointOverlay::Point* CadPointControlHandler::hitPoint(const QPointF& po
 }
 
 bool CadPointControlHandler::onMousePressEvent(const MouseInputEvent& input) {
-    cancelDrag();
+    m_faceClick.reset();
     if (!isCurrentView(input.viewId)) return false;
     updateHover(std::nullopt);
     if (input.event->button() != Qt::LeftButton ||
@@ -554,9 +536,8 @@ bool CadPointControlHandler::onMousePressEvent(const MouseInputEvent& input) {
     const auto position = input.event->position();
     const auto* displayed = hitPoint(position);
     if (!displayed) {
-        clearInspection();
-        cancelPendingEdit();
-        publish();
+        if (const auto target = selectedCad())
+            m_faceClick = FaceClick{position, target->instance->getDBInstanceID()};
         return false;
     }
     const auto displayedId = displayed->id;
@@ -567,88 +548,34 @@ bool CadPointControlHandler::onMousePressEvent(const MouseInputEvent& input) {
     const auto* current = hitPoint(position);
     if (!current || !(current->id == displayedId)) return false;
 
-    // Keep an in-progress draft across a click on its marker. A draft
-    // equivalent to the original coordinates can give way to a new drag.
-    const bool preservesDraft = m_inspection && m_inspection->id == current->id && m_draft &&
-        (m_draft->values || !m_draft->error.isEmpty());
-    if (!preservesDraft) {
-        cancelPendingEdit();
-        inspect(*target, current->id);
-        if (!m_inspection) return false;
-        publish();
-    }
-    m_drag = Drag{target->instance, target->version, current->id,
-                  current->world, std::nullopt, position, m_overlay->m_projection,
-                  m_inspection->edit, preservesDraft};
-    return true;
+    inspect(*target, current->id);
+    return bool(m_inspection);
 }
 
 bool CadPointControlHandler::onMouseMoveEvent(const MouseInputEvent& input) {
-    if (!m_drag) {
-        if (isCurrentView(input.viewId)) {
-            if (m_refreshScheduled) refresh();
-            updateHover(input.event->buttons() == Qt::NoButton && !m_pendingEdit
-                ? std::optional(input.event->position()) : std::nullopt);
-        }
-        return false;
+    if (m_faceClick && (!isCurrentView(input.viewId) ||
+        (input.event->position() - m_faceClick->pressPosition).manhattanLength() >=
+            QGuiApplication::styleHints()->startDragDistance())) m_faceClick.reset();
+    if (isCurrentView(input.viewId)) {
+        if (m_refreshScheduled) refresh();
+        updateHover(input.event->buttons() == Qt::NoButton
+            ? std::optional(input.event->position()) : std::nullopt);
     }
-    if (!isCurrentView(input.viewId) || !input.event->buttons().testFlag(Qt::LeftButton)) {
-        cancelDrag();
-        return false;
-    }
-    updateDragTarget(input.event->position());
-    if (m_drag && m_drag->values && !m_previewTimer.isActive()) m_previewTimer.start();
-    return true;
-}
-
-void CadPointControlHandler::updateDragTarget(const QPointF& position) {
-    if (m_refreshScheduled) refresh();
-    if (!m_drag) return;
-    const auto screenDelta = position - m_drag->pressPosition;
-    const auto threshold = QGuiApplication::styleHints()->startDragDistance();
-    m_drag->moved |= QPointF::dotProduct(screenDelta, screenDelta) >= threshold * threshold;
-    if (!m_drag->moved || !m_drag->edit || m_drag->preservesDraft) return;
-    const auto offset = m_drag->projection.worldDeltaFromScreenDrag(
-        m_drag->pressPosition, position, m_drag->anchor);
-    auto values = CadPointEdit::valuesFromWorld(*m_drag->edit, m_drag->anchor + offset);
-    m_drag->values = values.isEmpty() ? std::nullopt : std::optional(std::move(values));
-}
-
-void CadPointControlHandler::publishDragPreview() {
-    if (m_refreshScheduled) refresh();
-    if (!m_drag || !m_drag->values || m_previewValues == m_drag->values) return;
-    setPreview(m_drag->values);
+    return false;
 }
 
 bool CadPointControlHandler::onMouseReleaseEvent(const MouseInputEvent& input) {
-    if (!m_drag || input.event->button() != Qt::LeftButton) return false;
-    const bool sameView = isCurrentView(input.viewId);
-    if (sameView) updateDragTarget(input.event->position());
-    m_previewTimer.stop();
-    if (!sameView) {
-        cancelDrag();
-        return false;
-    }
-    if (m_drag && m_drag->moved && m_drag->edit && !m_drag->values) {
-        cancelDrag();
-        return true;
-    }
-    publishDragPreview();
-    auto drag = std::exchange(m_drag, std::nullopt);
-    if (drag && drag->moved && drag->values)
-        executeEdit(std::move(drag->edit), *drag->values, false);
-    else if (drag && !drag->moved && drag->edit && m_inspection && isCurrentView(input.viewId))
-        emit m_overlay->coordinateFocusRequested(m_inspection->token);
-    return sameView;
+    finishFaceClick(input);
+    return false; // Preserve the normal model selection/drag release.
 }
 
 bool CadPointControlHandler::onKeyPressEvent(const KeyInputEvent& input) {
     return input.event->key() == Qt::Key_Escape && isCurrentView(input.viewId) &&
-        (cancelDrag() || cancelDraft() || cancelPendingEdit());
+        cancelDraft();
 }
 
 bool CadPointControlHandler::onWheelEvent(const WheelInputEvent&) {
+    m_faceClick.reset();
     updateHover(std::nullopt);
-    cancelDrag();
     return false;
 }

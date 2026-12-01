@@ -61,7 +61,6 @@ private:
 
     struct Point {
         PointId id;
-        Vector3 world;
         QPointF position;
         std::array<double, 3> localMm;
         QString partName;
@@ -75,8 +74,7 @@ private:
 
     void project(const ModelInstanceDB& instance, const ModelObjectDB& object,
                  const CadAssemblyDB::Version& version);
-    void publish(const PointId* selected = nullptr, const PointId* hovered = nullptr,
-                 bool drawingDragMarker = false);
+    void publish(const PointId* selected = nullptr, const PointId* hovered = nullptr);
     void publishInspection(QVariantMap inspection, QVariantList fields = {});
     void publishHover(const Point* point);
     void clear();
