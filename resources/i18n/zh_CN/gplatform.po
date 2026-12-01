@@ -4811,3 +4811,30 @@ msgstr "请输入大于零的孔径。"
 
 msgid "Enter a valid plane offset."
 msgstr "请输入有效的面偏移量。"
+
+msgid "Move CAD vertex"
+msgstr "移动 CAD 顶点"
+
+msgid "Enter valid X, Y and Z coordinates."
+msgstr "请输入有效的 X、Y、Z 坐标。"
+
+msgid "This move would take a face with inner boundaries off its plane."
+msgstr "此移动会使带内边界的面偏离原平面。"
+
+msgid "The move would collapse an adjacent edge."
+msgstr "此移动会使相邻边退化。"
+
+msgid "The move would make the solid self-intersect."
+msgstr "此移动会使实体自相交。"
+
+msgid "This boundary cannot be rebuilt as an editable planar or bilinear face."
+msgstr "此边界无法重建为可继续编辑的平面或双线性曲面。"
+
+msgid "The move would change the face boundaries or holes."
+msgstr "此移动会改变面的边界或孔。"
+
+msgid "The move would change the edge-to-face connections."
+msgstr "此移动会改变边与面的连接关系。"
+
+msgid "The move would change an untouched curved boundary."
+msgstr "此移动会改变未参与编辑的曲线边界。"

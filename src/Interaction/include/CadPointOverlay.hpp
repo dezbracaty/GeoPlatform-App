@@ -74,7 +74,7 @@ private:
 
     void project(const ModelInstanceDB& instance, const ModelObjectDB& object,
                  const CadAssemblyDB::Version& version);
-    void publish(const PointId* selected = nullptr, const PointId* hovered = nullptr);
+    void publish(const PointId* selected = nullptr, const PointId* hovered = nullptr, bool replacingMarker = false);
     void publishInspection(QVariantMap inspection, QVariantList fields = {});
     void publishHover(const Point* point);
     void clear();

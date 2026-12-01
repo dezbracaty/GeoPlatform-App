@@ -69,11 +69,12 @@ void CadPointOverlay::clear() {
     publishHover(nullptr);
 }
 
-void CadPointOverlay::publish(const PointId* selected, const PointId* hovered) {
+void CadPointOverlay::publish(const PointId* selected, const PointId* hovered, bool replacingMarker) {
     QVariantList markers;
     markers.reserve(m_points.size());
     for (const auto& point : m_points) {
         const bool isSelected = selected && *selected == point.id;
+        if (isSelected && replacingMarker) continue;
         markers.append(QVariantMap{{"position", point.position}, {"selected", isSelected},
             {"hovered", hovered && *hovered == point.id}, {"sourceVertex", point.id.sourceVertex},
             {"occurrenceId", QString::fromStdString(point.id.occurrenceId)},

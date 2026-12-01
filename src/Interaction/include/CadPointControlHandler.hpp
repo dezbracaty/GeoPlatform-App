@@ -58,8 +58,10 @@ private:
     };
 
     struct Draft {
+        QMap<QString, double> base;
         QVariantMap texts;
         QString error;
+        bool fromDrag = false;
     };
 
     void attachOverlay(CadPointOverlay& overlay);
@@ -76,9 +78,13 @@ private:
     void updatePresentation();
     void setPreview(std::optional<QMap<QString, double>> values);
     void setDraftText(const QString& token, const QString& id, const QString& text);
-    void startFacePreview();
+    void startPreview();
+    enum class CommitTrigger { Editor, Drag };
     void applyDraft(const QString& token);
+    void applyEdit(const QString& token, CommitTrigger trigger);
     bool cancelDraft();
+    bool cancelDrag();
+    void updateDrag(const QPointF& position);
     bool matchesInspection(const QString& token) const;
     void publish();
     void updateHover(std::optional<QPointF> position);
@@ -96,10 +102,18 @@ private:
     };
     std::optional<FaceClick> m_faceClick;
     std::optional<Inspection> m_inspection;
-    std::shared_ptr<std::atomic_bool> m_facePreviewJob;
-    bool m_applyAfterPreview{};
+    struct Drag {
+        QPointF press;
+        ViewportProjectionSnapshot projection;
+        Vector3 anchor;
+        bool moved{};
+    };
+    std::optional<Drag> m_drag;
+    std::shared_ptr<std::atomic_bool> m_previewJob;
+    std::optional<CommitTrigger> m_pendingCommit;
     std::optional<Draft> m_draft;
     std::optional<QMap<QString, double>> m_previewValues;
+    std::optional<QMap<QString, double>> m_completedValues;
     std::unique_ptr<CadPointEdit::Preview> m_preview;
     qulonglong m_nextInspection{};
     std::optional<QPointF> m_hoverPosition;

@@ -29,6 +29,7 @@ struct Preview {
     std::vector<std::array<Eigen::Vector3d, 2>> outline;
     QString error;
     std::shared_ptr<const Result> prepared;
+    std::optional<Eigen::Vector3d> marker;
 };
 
 // An operation owns the meaning of its parameters. The input handlers and
@@ -39,6 +40,7 @@ public:
     virtual QString id() const = 0;
     virtual QString label() const = 0;
     virtual const std::vector<Field>& fields() const = 0;
+    virtual Values fromLocalPosition(const Eigen::Vector3d&) const { return {}; }
     virtual bool isUnchanged(const Values& values) const = 0;
     virtual Preview selectionRegion() const = 0;
     virtual Preview preparePreview(const CadAssemblyDB::Definition&, const Values&,

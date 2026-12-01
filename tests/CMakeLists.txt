@@ -31,10 +31,11 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME StepImportContractCheck COMMAND StepImportContractCheck)
     add_test(NAME StepImportRecoveryGateCheck COMMAND StepImportContractCheck --unrecoverable)
     add_test(NAME CadEditPublicationContractCheck COMMAND StepImportContractCheck --edit)
+    add_test(NAME CadVertexEditContractCheck COMMAND StepImportContractCheck --vertex-edit)
     add_test(NAME CadFaceEditContractCheck COMMAND StepImportContractCheck --face-edit)
     add_test(NAME StepMeshOptionsContractCheck COMMAND StepImportContractCheck --mesh-options)
     set(_step_checks StepImportContractCheck StepImportRecoveryGateCheck
-        CadEditPublicationContractCheck CadFaceEditContractCheck StepMeshOptionsContractCheck)
+        CadEditPublicationContractCheck CadFaceEditContractCheck CadVertexEditContractCheck StepMeshOptionsContractCheck)
     set_tests_properties(${_step_checks} PROPERTIES TIMEOUT 45)
     if(WIN32)
         set_tests_properties(${_step_checks} PROPERTIES

@@ -1,5 +1,7 @@
 #include "CadPointEdit.hpp"
 #include "CadFaceEdit.hpp"
+#include "CadEditGeometry.hpp"
+#include "CadVertexEdit.hpp"
 
 #include <DocumentManager.hpp>
 #include <ModelGraphUtil.hpp>
@@ -11,9 +13,6 @@
 #include <TransactionManager.hpp>
 
 #include "Foundation/Log.h"
-#include <BRepAdaptor_Curve.hxx>
-#include <BRep_Tool.hxx>
-#include <GCPnts_QuasiUniformDeflection.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -44,11 +43,9 @@ QString failureMessage() {
     catch (...) { return QStringLiteral("Unexpected CAD publication failure."); }
 }
 
-} // namespace
-
-std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB>& instance,
-    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex) {
-    if (!instance || !version || faceIndex <= 0) return {};
+std::shared_ptr<const Capture> captureTarget(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex, int sourceVertex) {
+    if (!instance || !version) return {};
     const auto leaf = findLeaf(*version, bindingKey);
     if (leaf == version->bindings.end()) return {};
     const auto* definition = version->definitionFor(*leaf);
@@ -62,7 +59,9 @@ std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB
     const auto mesh = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
     if (!mesh || geometry->getDBInstanceID() != leaf->geometryId ||
         CadAssemblyDB::fingerprint(mesh) != leaf->meshFingerprint) return {};
-    auto operation = CadFaceEdit::makeOperation(*definition, faceIndex, version->meshSettings);
+    auto operation = sourceVertex
+        ? CadVertexEdit::makeOperation(*definition, sourceVertex, version->meshSettings)
+        : CadFaceEdit::makeOperation(*definition, faceIndex, version->meshSettings);
     if (!operation) return {};
     auto edit = std::make_shared<Capture>();
     edit->projectGeneration = document->projectGeneration();
@@ -76,12 +75,27 @@ std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB
     edit->occurrenceId = leaf->occurrenceId;
     edit->bindingKey = bindingKey;
     edit->faceIndex = faceIndex;
+    edit->sourceVertex = sourceVertex;
     edit->operation = std::move(operation);
     edit->version = std::move(version);
     edit->definition = definition;
     edit->instanceTransform = instance->getTransformMatrix().cast<double>();
     edit->partTransform = part->getLocalTransform().getMatrix().cast<double>();
     return edit;
+}
+
+} // namespace
+
+std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex) {
+    if (faceIndex <= 0) return {};
+    return captureTarget(instance, std::move(version), bindingKey, faceIndex, 0);
+}
+
+std::shared_ptr<const Capture> captureVertex(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex) {
+    if (sourceVertex <= 0) return {};
+    return captureTarget(instance, std::move(version), bindingKey, 0, sourceVertex);
 }
 
 std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
@@ -96,35 +110,12 @@ std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
     TopExp::MapShapesAndUniqueAncestors(*definition.localShape, TopAbs_VERTEX, TopAbs_EDGE, neighbors);
     if (!neighbors.Contains(vertex)) return {};
 
-    std::vector<std::array<Eigen::Vector3d, 2>> segments;
-    const auto append = [&](const gp_Pnt& a, const gp_Pnt& b) {
-        const Eigen::Vector3d from(a.X(), a.Y(), a.Z()), to(b.X(), b.Y(), b.Z());
-        if (from.allFinite() && to.allFinite() && from != to) segments.push_back({from, to});
-    };
-    for (const auto& shape : neighbors.FindFromKey(vertex)) {
-        try {
-            const auto edge = TopoDS::Edge(shape);
-            if (BRep_Tool::Degenerated(edge)) continue;
-            const BRepAdaptor_Curve curve(edge);
-            if (!std::isfinite(curve.FirstParameter()) || !std::isfinite(curve.LastParameter())) continue;
-            if (curve.GetType() == GeomAbs_Line) {
-                append(curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter()));
-                continue;
-            }
-            const GCPnts_QuasiUniformDeflection sampled(curve, deflectionMm);
-            if (sampled.IsDone())
-                for (int i = 2; i <= sampled.NbPoints(); ++i)
-                    append(sampled.Value(i - 1), sampled.Value(i));
-        } catch (const Standard_Failure&) {
-            // An edge without a usable curve contributes no display geometry.
-        }
-    }
-    return segments;
+    return CadEditGeometry::sampleEdges(neighbors.FindFromKey(vertex), deflectionMm);
 }
 
 vtkSmartPointer<vtkPolyData> previewGeometry(
     const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
-    const ViewportProjectionSnapshot& projection) {
+    const ViewportProjectionSnapshot& projection, double markerRadius) {
     if (!projection.isValid()) return {};
     using Color = std::array<unsigned char, 4>;
     constexpr Color edgeColor{0, 120, 212, 248};
@@ -191,6 +182,23 @@ vtkSmartPointer<vtkPolyData> previewGeometry(
         triangle(b0, a1, b1, edgeColor);
     }
 
+    if (const auto screen = preview.marker ? pointOnScreen(*preview.marker) : std::nullopt) {
+        const QPointF center(screen->x, screen->y);
+        constexpr int segments = 16;
+        const auto disk = [&](double radius, float depth, const Color& color) {
+            const auto mid = insertAtPixel(center, depth);
+            const auto first = points->GetNumberOfPoints();
+            for (int i = 0; i < segments; ++i) {
+                const double angle = 6.283185307179586 * i / segments;
+                insertAtPixel(center + QPointF(radius * std::cos(angle), radius * std::sin(angle)), depth);
+            }
+            for (int i = 0; i < segments; ++i)
+                triangle(mid, first + (i + 1) % segments, first + i, color);
+        };
+        disk(markerRadius, screen->z - 2 * depthBias, Color{255, 255, 255, 252});
+        disk(markerRadius - 2., screen->z - 3 * depthBias, edgeColor);
+    }
+
     if (!polygons->GetNumberOfCells()) return {};
     auto geometry = vtkSmartPointer<vtkPolyData>::New();
     geometry->SetPoints(points);
@@ -239,6 +247,17 @@ bool publish(const Capture& edit, Result result, QString& error) {
     std::unique_ptr<DocumentManager::ImportPublication> publication;
     const auto before = history.getUndoTransactionSummary().id;
     const auto workingId = result.definition->workingDefinitionId.toString(QUuid::WithoutBraces);
+    std::optional<std::array<double, 3>> target;
+    if (edit.sourceVertex) {
+        const auto& points = result.definition->points;
+        const auto point = std::find_if(points.begin(), points.end(),
+            [&](const auto& candidate) { return candidate.sourceVertex == edit.sourceVertex; });
+        if (point == points.end()) {
+            error = QStringLiteral("The CAD edit lost the selected source vertex.");
+            return false;
+        }
+        target = point->localMm;
+    }
     QByteArray editedMeshFingerprint;
     bool committed = false;
     try {
@@ -309,9 +328,14 @@ bool publish(const Capture& edit, Result result, QString& error) {
             error += QStringLiteral("\n") + failureMessage();
         }
         if (!error.isEmpty()) LOG_WARN("CAD edit committed with a publication warning: {}", error.toStdString());
-        LOG_INFO("CAD face edit committed operation={} instance={} occurrence={} face={} workingDefinition={} meshSha256={}",
-            edit.operation->id().toStdString(), edit.instanceId.getValue(), edit.occurrenceId,
-            edit.faceIndex, workingId.toStdString(), editedMeshFingerprint.toHex().toStdString());
+        if (target)
+            LOG_INFO("CAD vertex edit committed instance={} occurrence={} sourceVertex={} targetMm=({:.9f},{:.9f},{:.9f}) meshSha256={}",
+                edit.instanceId.getValue(), edit.occurrenceId, edit.sourceVertex,
+                (*target)[0], (*target)[1], (*target)[2], editedMeshFingerprint.toHex().toStdString());
+        else
+            LOG_INFO("CAD face edit committed operation={} instance={} occurrence={} face={} workingDefinition={} meshSha256={}",
+                edit.operation->id().toStdString(), edit.instanceId.getValue(), edit.occurrenceId,
+                edit.faceIndex, workingId.toStdString(), editedMeshFingerprint.toHex().toStdString());
     }
     return committed;
 }

@@ -29,6 +29,11 @@
 #include "ToolpathResultPublication.hpp"
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepLib.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
@@ -41,6 +46,8 @@
 #include <STEPControl_Writer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <TopoDS_Shell.hxx>
+#include <TopoDS_Solid.hxx>
 #include <TopLoc_Location.hxx>
 
 #include <QCoreApplication>
@@ -256,6 +263,131 @@ void checkFaceEdits(const QString& platePath) {
         BRepClass3d_SolidClassifier(*narrower.localShape, gp_Pnt(77, 10, 3), 1e-6).State() == TopAbs_IN &&
         BRepClass3d_SolidClassifier(*narrower.localShape, gp_Pnt(40, 20, 3), 1e-6).State() == TopAbs_OUT,
         "inward side-face offset did not shorten the plate and preserve its through-hole");
+}
+
+void checkVertexEdits(const QString& platePath) {
+    QTemporaryDir directory;
+    require(directory.isValid(), "cannot create vertex edit fixture directory");
+    const auto plate = instance(importFile(platePath.isEmpty() ? fixture(directory) : platePath));
+    const auto source = verifyBinding(plate);
+    const auto& binding = source->bindings.front();
+    const auto& definition = *source->definitionFor(binding);
+    const auto sourcePoint = [](const auto& definition, const std::array<double, 3>& xyz) {
+        const auto it = std::find_if(definition.points.begin(), definition.points.end(),
+            [&](const auto& point) { return point.localMm == xyz; });
+        require(it != definition.points.end(), "editable source vertex missing");
+        return it->sourceVertex;
+    };
+
+    const auto vertex = sourcePoint(definition, {0, 0, 5});
+    const auto edit = CadPointEdit::captureVertex(plate, source, binding.key(), vertex);
+    require(edit && edit->operation->id() == "vertex", "the plate corner did not resolve to a vertex operation");
+    const auto& operation = *edit->operation;
+    const auto values = operation.fromLocalPosition({-8, -4, 5});
+    require(operation.fields().size() == 3 && values.value("z") == 5. &&
+        operation.fromLocalPosition({-8, -4, 5.001}) == values &&
+        operation.isUnchanged(CadPointEdit::initialValues(operation)),
+        "vertex drag and numeric entry do not share the local XYZ fields");
+
+    const std::atomic_bool active{false};
+    const std::atomic_bool cancelled{true};
+    const auto offsetHolePlane = operation.preparePreview(definition, {{"x", -8}, {"y", -4}, {"z", 6}}, active);
+    const auto collapse = operation.preparePreview(definition, {{"x", 80}, {"y", 0}, {"z", 5}}, active);
+    require(!offsetHolePlane.valid && !offsetHolePlane.error.isEmpty() && !offsetHolePlane.prepared &&
+        !collapse.valid && !collapse.prepared &&
+        !operation.preparePreview(definition, values, cancelled).prepared,
+        "a failed or cancelled edit produced a committable shape");
+
+    const auto assertMovedOne = [](const auto& before, const auto& after, int selected,
+                                   const Eigen::Vector3d& target) {
+        require(before.points.size() == after.points.size(), "the edit added or removed a STEP source point");
+        for (std::size_t i = 0; i < before.points.size(); ++i) {
+            const auto& original = before.points[i];
+            const auto& edited = after.points[i];
+            const Eigen::Vector3d expected = original.sourceVertex == selected
+                ? target : Eigen::Vector3d(original.localMm.data());
+            require(original.sourceVertex == edited.sourceVertex &&
+                (Eigen::Vector3d(edited.localMm.data()) - expected).norm() < 1e-6,
+                "a non-selected STEP vertex moved or the selected point missed its target");
+        }
+    };
+
+    const auto inward = operation.preparePreview(definition, {{"x", 4}, {"y", 3}, {"z", 5}}, active);
+    require(inward.valid && inward.surface && inward.marker && inward.prepared,
+        qPrintable(QStringLiteral("inward vertex preview failed: ") + inward.error));
+    assertMovedOne(definition, *inward.prepared->definition, vertex, {4, 3, 5});
+    for (const double z : {0.01, 2.5, 4.99}) {
+        require(BRepClass3d_SolidClassifier(*inward.prepared->definition->localShape,
+            gp_Pnt(40, 20, z), 1e-7).State() == TopAbs_OUT,
+            "the through-hole is blocked after the inward vertex move");
+    }
+
+    const auto preview = operation.preparePreview(definition, values, active);
+    require(preview.valid && preview.surface && preview.marker &&
+        preview.prepared && preview.prepared->mesh && preview.outline.size() == 3,
+        qPrintable(QStringLiteral("plate vertex preview failed: ") + preview.error));
+    const auto& revised = *preview.prepared->definition;
+    assertMovedOne(definition, revised, vertex, {-8, -4, 5});
+    require(BRepCheck_Analyzer(*revised.localShape).IsValid() &&
+        BRepClass3d_SolidClassifier(*revised.localShape, gp_Pnt(40, 20, 2.5), 1e-7).State() == TopAbs_OUT &&
+        BRepClass3d_SolidClassifier(*revised.localShape, gp_Pnt(10, 10, 2.5), 1e-7).State() == TopAbs_IN,
+        "single vertex edit opened the solid or altered the through-hole");
+    QString error;
+    require(CadPointEdit::publish(*edit, *preview.prepared, error), qPrintable(error));
+    const auto edited = verifyBinding(plate);
+    const auto bore = CadFaceEdit::pickFace(revised, {40, 20, 2.5}, Eigen::Vector3d::UnitX());
+    const auto diameter = CadPointEdit::captureFace(plate, edited, binding.key(), bore);
+    require(diameter && diameter->operation->id() == "holeDiameter",
+        "the analytically preserved bore could not be picked after vertex edit");
+    const auto enlargedBore = diameter->operation->preparePreview(revised, {{"diameter", 8}}, active);
+    require(enlargedBore.valid && enlargedBore.prepared,
+        qPrintable(QStringLiteral("hole resize after vertex edit failed: ") + enlargedBore.error));
+    require(BRepClass3d_SolidClassifier(*enlargedBore.prepared->definition->localShape,
+        gp_Pnt(43.5, 20, 2.5), 1e-7).State() == TopAbs_OUT,
+        "hole resize after vertex edit failed to expand the bore");
+
+    const auto again = CadPointEdit::captureVertex(plate, edited, binding.key(), vertex);
+    require(bool(again), "the derived vertex cannot be reselected after ruled face reconstruction");
+    const auto next = again->operation->preparePreview(*again->definition,
+        again->operation->fromLocalPosition({-9, -5, 5}), active);
+    require(next.valid && next.prepared, qPrintable(QStringLiteral("second plate vertex edit failed: ") + next.error));
+    assertMovedOne(revised, *next.prepared->definition, vertex, {-9, -5, 5});
+    DocumentManager::instance()->undo();
+    require(verifyBinding(plate) == source, "undo did not restore the original CAD and mesh");
+    DocumentManager::instance()->redo();
+    require(verifyBinding(plate) == edited, "redo did not restore the exact vertex preview");
+
+    // A five-vertex non-prismatic solid exercises the same topology operation
+    // with a true XYZ change and a different incidence degree.
+    const gp_Pnt base[]{{0, 0, 0}, {36, 0, 0}, {29, 24, 0}, {0, 27, 0}};
+    const gp_Pnt apex(11, 13, 22);
+    BRepBuilderAPI_MakePolygon bottom;
+    for (const auto& p : base) bottom.Add(p);
+    bottom.Close();
+    BRepBuilderAPI_Sewing sewing;
+    sewing.Add(BRepBuilderAPI_MakeFace(bottom.Wire()).Face());
+    for (int i = 0; i < 4; ++i) {
+        BRepBuilderAPI_MakePolygon boundary(base[i], base[(i + 1) % 4], apex, true);
+        sewing.Add(BRepBuilderAPI_MakeFace(boundary.Wire()).Face());
+    }
+    sewing.Perform();
+    auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(sewing.SewedShape())).Solid();
+    require(BRepLib::OrientClosedSolid(solid) && BRepCheck_Analyzer(solid).IsValid(), "fixture pyramid is invalid");
+    const auto path = directory.filePath("oblique-pyramid.step");
+    STEPControl_Writer writer;
+    require(writer.Transfer(solid, STEPControl_AsIs) == IFSelect_RetDone &&
+        writer.Write(path.toUtf8().constData()) == IFSelect_RetDone, "cannot export the vertex fixture");
+    const auto pyramid = instance(importFile(path));
+    const auto pyramidVersion = verifyBinding(pyramid);
+    const auto& leaf = pyramidVersion->bindings.front();
+    const auto& pyramidDefinition = *pyramidVersion->definitionFor(leaf);
+    const auto apexId = sourcePoint(pyramidDefinition, {11, 13, 22});
+    const auto apexEdit = CadPointEdit::captureVertex(pyramid, pyramidVersion, leaf.key(), apexId);
+    require(bool(apexEdit), "the four-edge apex did not resolve to the same vertex operation");
+    const auto apexResult = apexEdit->operation->preparePreview(pyramidDefinition, {{"x", 15}, {"y", 9}, {"z", 25}}, active);
+    require(apexResult.valid && apexResult.prepared, qPrintable(apexResult.error));
+    assertMovedOne(pyramidDefinition, *apexResult.prepared->definition, apexId, {15, 9, 25});
+    std::cout << "One vertex moved on the plate and on the oblique pyramid. All other STEP points stayed fixed.\n";
 }
 
 void requireEmpty(DocumentManager& doc, std::size_t objectCount, const char* phase) {
@@ -745,6 +877,10 @@ int main(int argc, char** argv) {
         SliceSettingsBridge::instance();
         history.clear();
         const auto arguments = app.arguments();
+        if (arguments.size() >= 2 && arguments[1] == "--vertex-edit") {
+            checkVertexEdits(arguments.value(2));
+            return 0;
+        }
         if (arguments.size() >= 2 && arguments[1] == "--face-edit") {
             checkFaceEdits(arguments.value(2));
             return 0;

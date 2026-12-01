@@ -17,6 +17,7 @@ struct Capture {
     std::string occurrenceId;
     std::string bindingKey;
     int faceIndex{};
+    int sourceVertex{};
     CadAssemblyDB::VersionPtr version;
     const CadAssemblyDB::Definition* definition{};
     std::shared_ptr<const Operation> operation;
@@ -25,11 +26,13 @@ struct Capture {
 
 std::shared_ptr<const Capture> captureFace(const std::shared_ptr<ModelInstanceDB>& instance,
     CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int faceIndex);
+std::shared_ptr<const Capture> captureVertex(const std::shared_ptr<ModelInstanceDB>& instance,
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex);
 std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
     const CadAssemblyDB::Definition& definition, const CadAssemblyDB::Point& point, double deflectionMm);
 vtkSmartPointer<vtkPolyData> previewGeometry(
     const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
-    const ViewportProjectionSnapshot& projection);
+    const ViewportProjectionSnapshot& projection, double markerRadius = 6.5);
 bool stillCurrent(const Capture& capture);
 Values initialValues(const Operation& operation);
 bool publish(const Capture& capture, Result result, QString& error);

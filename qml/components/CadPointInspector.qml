@@ -74,10 +74,7 @@ ColumnLayout {
                 editorLabel: modelData.label
                 onDraftEdited: text => root.editor.setDraftText(root.point.token, modelData.id, text)
                 onSubmitRequested: root.editor.applyDraft(root.point.token)
-                onCancelRequested: {
-                    if (root.point.draftActive)
-                        root.editor.cancelDraft(root.point.token)
-                }
+                onCancelRequested: root.editor.cancelDraft(root.point.token)
             }
         }
         Label {
