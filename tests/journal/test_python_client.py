@@ -1120,28 +1120,42 @@ class JournalPythonClientCheck(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "must be an object"):
                 load_application_environment(journal)
 
+            from journal_execution_session import JournalExecutionSession
+            desktop = events / "桌面 回放.gpjournal"
+            desktop.write_bytes(journal.read_bytes())
+            result = JournalExecutionSession().run(desktop, output_dir=root / "result")
+            self.assertEqual(result["error"], "Attaching to an existing app requires --port")
+
     def test_attached_session_enters_and_leaves_application_replay(self):
         from journal_execution_session import JournalExecutionSession
-        with tempfile.TemporaryDirectory() as temporary:
-            journal = write_journal(Path(temporary) / "case.json", [
-                JournalSystem.entry("action", {"code": "existing.action"})])
-            client = Mock()
-            client.window_info.return_value = RunnerClient.window_info(None, {})
-            client.paths.return_value = {"recordings": str(Path(temporary) / "recordings"),
-                                         "playbacks": str(Path(temporary) / "playbacks")}
-            with patch("journal_execution_session.JournalSystem", return_value=client), \
-                    patch("journal_execution_session.subprocess.Popen") as launch, \
-                    patch("journal_execution_session.JournalRunner") as runner:
-                runner.return_value.run.return_value = {
-                    "journalPath": str(journal), "journalSha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
-                    "totalEntries": 1, "outputPath": str(Path(temporary) / "run"),
-                    "results": [{"index": 1, "atMs": 0, "kind": "action", "status": "passed"}]}
-                result = JournalExecutionSession().run(journal, port=9999,
-                    startup_timeout=45, output_dir=Path(temporary) / "run")
-                self.assertTrue(result["success"])
-                client.begin_replay.assert_called_once_with(timeout=45, window_profile=WINDOW_PROFILE)
-                client.end_replay.assert_called_once()
-                launch.assert_not_called()
+        for suffix in (".json", ".gpjournal"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                journal = write_journal(root / ("case" + suffix), [
+                    JournalSystem.entry("action", {"code": "existing.action"})])
+                playbacks = root / "application" / "playbacks"
+                output = root / "user" / "run"
+                client = Mock()
+                client.window_info.return_value = RunnerClient.window_info(None, {})
+                client.paths.return_value = {"recordings": str(root / "recordings"), "playbacks": str(playbacks)}
+                client.request.return_value = {"status": "ready", "replayId": "app-reservation"}
+                with patch("journal_execution_session.JournalSystem", return_value=client), \
+                        patch("journal_execution_session.subprocess.Popen") as launch, \
+                        patch("journal_execution_session.JournalRunner") as runner:
+                    runner.return_value.run.return_value = {
+                        "journalPath": str(journal), "journalSha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
+                        "totalEntries": 1, "outputPath": str(output),
+                        "results": [{"index": 1, "atMs": 0, "kind": "action", "status": "passed"}]}
+                    result = JournalExecutionSession().run(journal, port=9999,
+                        startup_timeout=45, output_dir=output)
+                    self.assertTrue(result["success"])
+                    client.begin_replay.assert_called_once_with(timeout=45, window_profile=WINDOW_PROFILE)
+                    client.end_replay.assert_called_once()
+                    launch.assert_not_called()
+                index = output.parent if suffix == ".gpjournal" else playbacks
+                self.assertEqual(json.loads((index / "latest-result.json").read_text())["outputPath"], str(output))
+                if suffix == ".gpjournal":
+                    self.assertFalse(playbacks.exists())
 
     def test_session_uses_existing_identity_handshake_and_only_owns_its_child(self):
         from journal_execution_session import JournalExecutionSession
@@ -1190,6 +1204,27 @@ class JournalPythonClientCheck(unittest.TestCase):
                 self.assertEqual(saved["applicationPath"], result["applicationPath"])
                 self.assertEqual(result["applicationPid"], 123)
                 self.assertEqual(saved["applicationPid"], 123)
+
+    def test_test_launcher_ignores_desktop_slicer_marker(self):
+        from journal_execution_session import JournalExecutionSession
+        marker = "GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG"
+        override = "GPLATFORM_SLICER_CONFIG_DIR"
+        for suffix in (".gpjournal", ".json"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                events = root / "events"
+                events.mkdir()
+                journal = write_journal(events / ("Journal" + suffix), [
+                    JournalSystem.entry("action", {"code": "existing.action"})])
+                (root / "metadata.json").write_text(json.dumps({"applicationEnvironment": {marker: "1"}}))
+                with patch.dict(os.environ, {marker: "1", override: str(root / "explicit")}), \
+                        patch("journal_execution_session.subprocess.Popen", side_effect=OSError("test launch")) as launch:
+                    JournalExecutionSession().run(journal, application=sys.executable,
+                        output_dir=root / "result")
+                environment = launch.call_args.kwargs["env"]
+                self.assertNotIn(marker, environment)
+                self.assertEqual(environment[override], str(root / "explicit"))
+                self.assertEqual(environment["GPLATFORM_JOURNAL_SESSION"], "1")
 
     def test_child_focus_policy_overrides_ambient_settings_and_matches_activation(self):
         from journal_execution_session import JournalExecutionSession

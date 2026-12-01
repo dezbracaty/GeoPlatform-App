@@ -54,7 +54,14 @@
   <div id="record-session" class="record-session" hidden><div class="record-session-top"><div><div class="record-session-title"><h2 id="record-session-name"></h2><span id="record-duration" class="record-timer">00:00</span></div><div class="record-session-state" id="record-session-state"></div></div><div class="record-session-actions"><button id="record-add-point" class="secondary">＋ 添加检查点</button><button id="record-save" class="primary record-save">停止并保存</button></div></div><div class="checkpoint-heading"><span>候选检查点</span><span id="record-point-count">0 项</span></div><div id="record-point-list" class="record-point-list"></div><div class="record-session-foot"><span id="record-save-caption">检查点随本次 Journal 一起保存。</span></div></div>
   <div class="record-candidate-note">录制与检查点均为候选内容，保存不会自动加入正式场景或覆盖验收标准。</div>
  </div>
- <section id="record-detail" class="record-detail" hidden><div class="record-session-top"><div><h2 id="record-detail-name"></h2><p class="intro" id="record-detail-caption"></p></div><button id="record-replay" class="primary">回放检查 ↗</button></div><p class="record-page-note">回放检查会启动独立实例并生成诊断结果；候选记录不会因此成为正式验收通过。</p></section>
+ <section id="record-detail" class="record-detail" hidden>
+  <div class="record-session-top">
+   <div><h2 id="record-detail-name"></h2><p class="intro" id="record-detail-caption"></p></div>
+   <div class="record-session-actions"><a id="record-export" class="secondary" download>导出 .gpjournal</a><button id="record-replay" class="primary">回放检查 ↗</button></div>
+  </div>
+  <p class="record-page-note">引用相对路径的录制，建议把导出的文件与原 Journal.json 放在同一目录。</p>
+  <p class="record-page-note">回放检查会启动独立实例并生成诊断结果；候选记录不会因此成为正式验收通过。</p>
+ </section>
  <section class="recent-recordings" aria-labelledby="recent-recordings-title"><div class="recent-heading"><h2 id="recent-recordings-title">已保存的录制</h2><span class="count" id="record-history-count">0 项</span></div><div id="record-history-list" class="record-history-list"></div></section>
  <p class="record-page-note">录制连接已有应用，回放检查另启独立实例。切换网页页面会保留服务器上的录制状态。</p>
 </div></section>

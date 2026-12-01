@@ -24,6 +24,24 @@ int main(int argc, char** argv) {
         auto parsed = parseStartupInputs({"app", "中文 model.stl", "project.3mf", "--restart"}, "/tmp");
         require(parsed.errors.isEmpty() && parsed.requests.size() == 2 && parsed.restartArguments == QStringList{"--restart"}, "one-shot inputs leaked to restart");
         require(parsed.requests[0].localPath == "/tmp/中文 model.stl", "relative path lost sender cwd");
+        const auto journal = parseStartupInputs({"app", "--", "中文 回放.GPJOURNAL"}, "/tmp");
+        require(journal.requests.size() == 1 && journal.requests[0].inputError.isEmpty() &&
+            journal.requests[0].localPath == "/tmp/中文 回放.GPJOURNAL" && journal.restartArguments.isEmpty(),
+            "local Journal path was lost or leaked to restart");
+        const QString id = "fa9762ec-4bb7-40ba-8b5e-47d60bf26ca5";
+        const auto warm = parseStartupInputs({"app", "--journal-desktop-file", "/tmp/中文 回放.GPJOURNAL",
+            "--journal-desktop-request", id}, "/tmp");
+        require(warm.errors.isEmpty() && warm.dedicatedJournal && warm.requests.isEmpty() &&
+            warm.desktopJournal.localPath == journal.requests[0].localPath && warm.desktopJournal.id == id &&
+            warm.restartArguments.isEmpty(), "dedicated desktop playback became a normal open or a restart input");
+        require(!parseStartupInputs({"app", "--journal-desktop-file", "/tmp/file.gpjournal"}, "/tmp").errors.isEmpty(),
+            "desktop playback without its request id accepted");
+        require(!parseStartupInputs({"app", "--ghost-port", "9999", "--journal-desktop-file", "/tmp/file.gpjournal",
+            "--journal-desktop-request", id}, "/tmp").errors.isEmpty(), "native and RPC playback inputs mixed");
+        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.gpjournal"), request, error),
+            "remote Journal accepted");
+        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2F123&name=a.gpjournal"), request, error),
+            "remote Journal filename accepted");
         const auto mixed = parseStartupInputs({"app", "one.stl", "bad.obj", "two.stl"}, "/tmp");
         require(mixed.errors.isEmpty() && mixed.requests.size() == 3 &&
             !mixed.requests[1].inputError.isEmpty() && mixed.requests[2].inputError.isEmpty(),

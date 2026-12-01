@@ -63,6 +63,11 @@ Root: HKA; Subkey: "Software\Classes\GPlatform.GCode\DefaultIcon"; ValueType: st
 Root: HKA; Subkey: "Software\Classes\GPlatform.GCode\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.gcode\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.GCode"; ValueData: ""
 Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gcode"; ValueData: "GPlatform.GCode"
+Root: HKA; Subkey: "Software\Classes\GPlatform.Journal"; ValueType: string; ValueData: "GPlatform Journal"
+Root: HKA; Subkey: "Software\Classes\GPlatform.Journal\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\GPlatform.Journal\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.gpjournal\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.Journal"; ValueData: ""
+Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gpjournal"; ValueData: "GPlatform.Journal"
 Root: HKA; Subkey: "Software\Classes\gplatform"; ValueType: string; ValueData: "URL:GPlatform Open"
 Root: HKA; Subkey: "Software\Classes\gplatform"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\gplatform\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
@@ -254,6 +259,7 @@ begin
   RemoveOwnedHandler(RootKey, 'GPlatform.STL', 'stl', Expected);
   RemoveOwnedHandler(RootKey, 'GPlatform.3MF', '3mf', Expected);
   RemoveOwnedHandler(RootKey, 'GPlatform.GCode', 'gcode', Expected);
+  RemoveOwnedHandler(RootKey, 'GPlatform.Journal', 'gpjournal', Expected);
   RemoveOwnedHandler(RootKey, 'gplatform', '', Expected);
   if RegQueryStringValue(RootKey, 'Software\GPlatform\Capabilities', 'ApplicationIcon', Icon)
      and (CompareText(Icon, ExpandConstant('{app}\{#MyAppExeName},0')) = 0) then

@@ -16,7 +16,7 @@ import socket
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 import webbrowser
 
 from journal_workbench import JournalWorkbench, WorkbenchError, DEFAULT_PARALLELISM
@@ -142,6 +142,11 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send(200, workbench.state())
             elif parsed.path == '/api/result':
                 self._send(200, workbench.result(value('id')))
+            elif parsed.path == '/api/record/export':
+                name, document = workbench.record_export(value('id'))
+                self._send(200, document, 'application/octet-stream', {
+                    'Content-Disposition': "attachment; filename=Journal.gpjournal; filename*=UTF-8''" + quote(name),
+                })
             elif parsed.path == '/api/artifact':
                 path = workbench.artifact(value('run'), value('path'))
                 image = path.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp')

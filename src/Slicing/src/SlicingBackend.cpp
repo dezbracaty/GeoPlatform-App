@@ -10,6 +10,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <future>
 #include <functional>
 #include <stdexcept>
@@ -88,7 +89,7 @@ public:
     }
 
     std::unique_ptr<libslicer::Library> library;
-    std::unique_ptr<QTemporaryDir> isolatedPresets;
+    std::unique_ptr<QTemporaryDir> temporaryConfiguration;
     std::atomic_bool shutdownRequested{false};
     std::atomic_uint activeLongJobs{0};
     std::atomic_bool projectCommitActive{false};
@@ -120,6 +121,64 @@ private:
 };
 
 namespace {
+
+namespace fs = std::filesystem;
+
+void copyPresetFile(const fs::path& source, const fs::path& destination)
+{
+    fs::copy_file(source, destination);
+    fs::permissions(destination, fs::perms::owner_write, fs::perm_options::add);
+}
+
+void copyPresetTree(const fs::path& source, const fs::path& destination,
+                    std::vector<fs::path>& ancestors)
+{
+    const auto directory = fs::canonical(source);
+    if (std::find(ancestors.begin(), ancestors.end(), directory) != ancestors.end())
+        throw std::runtime_error("A user preset directory links back to an ancestor");
+    ancestors.push_back(directory);
+    fs::create_directory(destination);
+    for (const auto& entry : fs::directory_iterator(directory)) {
+        const auto target = destination / entry.path().filename();
+        // Copy the contents of links so edits in replay cannot reach their targets.
+        if (entry.is_directory())
+            copyPresetTree(entry.path(), target, ancestors);
+        else if (entry.is_regular_file())
+            copyPresetFile(entry.path(), target);
+        else
+            throw std::runtime_error("A user preset entry is not a readable file or directory");
+    }
+    ancestors.pop_back();
+}
+
+std::unique_ptr<QTemporaryDir> makeReplayConfiguration(const QString& sourceDirectory)
+{
+    auto copy = std::make_unique<QTemporaryDir>(
+        QDir::temp().filePath(QStringLiteral("gplatform-journal-slicing-XXXXXX")));
+    if (!copy->isValid())
+        throw std::runtime_error("Cannot create the Journal slicing configuration: " + copy->errorString().toStdString());
+
+    if (!sourceDirectory.isEmpty()) {
+        const auto source = fs::u8path(sourceDirectory.toStdString());
+        const auto target = fs::u8path(copy->path().toStdString());
+        try {
+            const auto selection = source / "selection.conf";
+            if (fs::exists(fs::symlink_status(selection))) {
+                if (!fs::is_regular_file(selection))
+                    throw std::runtime_error("selection.conf is not a readable configuration file");
+                copyPresetFile(selection, target / "selection.conf");
+            }
+            const auto userPresets = source / "user";
+            if (fs::exists(fs::symlink_status(userPresets))) {
+                std::vector<fs::path> ancestors{fs::canonical(target)};
+                copyPresetTree(userPresets, target / "user", ancestors);
+            }
+        } catch (const std::exception& error) {
+            throw std::runtime_error("Cannot copy the Journal slicing configuration: " + std::string(error.what()));
+        }
+    }
+    return copy;
+}
 
 libslicer::SettingsResult unavailableSettingsResult(std::string message)
 {
@@ -165,13 +224,23 @@ SlicingBackend::SlicingBackend()
     std::vector<libslicer::ConfigDiagnostic> diagnostics;
     libslicer::LibraryOptions options;
     const auto overrideDirectory = qEnvironmentVariable("GPLATFORM_SLICER_CONFIG_DIR");
-    if (!overrideDirectory.isEmpty()) {
+    const bool journalSession = qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") != 0;
+    const bool gplatform = QCoreApplication::applicationName() == QStringLiteral("GPlatform");
+    const bool desktopReplay = gplatform && journalSession &&
+        qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG") == 1;
+    if (desktopReplay) {
+        const auto userDirectory = GPlatform::userConfigDirectory();
+        const auto sourceDirectory = !overrideDirectory.isEmpty() ? overrideDirectory
+            : userDirectory.isEmpty() ? QString() : QDir(userDirectory).filePath(QStringLiteral("slicing"));
+        m_impl->temporaryConfiguration = makeReplayConfiguration(sourceDirectory);
+        options.config_directory = m_impl->temporaryConfiguration->path().toStdString();
+        LOG_INFO("SlicingBackend: using session slicing configuration {}", options.config_directory);
+    } else if (!overrideDirectory.isEmpty()) {
         options.config_directory = overrideDirectory.toStdString();
-    } else if (qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") != 0 ||
-               QCoreApplication::applicationName() != QStringLiteral("GPlatform")) {
-        m_impl->isolatedPresets = std::make_unique<QTemporaryDir>();
-        if (m_impl->isolatedPresets->isValid())
-            options.user_preset_directory = m_impl->isolatedPresets->path().toStdString();
+    } else if (journalSession || !gplatform) {
+        m_impl->temporaryConfiguration = std::make_unique<QTemporaryDir>();
+        if (m_impl->temporaryConfiguration->isValid())
+            options.user_preset_directory = m_impl->temporaryConfiguration->path().toStdString();
         else
             LOG_WARN("SlicingBackend: could not create an isolated user preset directory");
     } else if (const auto directory = GPlatform::userConfigDirectory(); !directory.isEmpty()) {
