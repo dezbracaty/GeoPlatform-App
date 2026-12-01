@@ -92,6 +92,7 @@ set(QML_FILES
     qml/dialogs/ThreeMfImportDialog.qml
     qml/dialogs/ExternalDownloadDialog.qml
     qml/dialogs/ImportUnitDialog.qml
+    qml/dialogs/StepImportDialog.qml
     qml/dialogs/ZoomableImageViewer.qml
     qml/dialogs/ModelDetailPopup.qml
     qml/dialogs/PrinterControlPopup.qml
@@ -115,6 +116,7 @@ set(QML_FILES
     qml/components/InspectorRow.qml
     qml/components/InspectorNumberField.qml
     qml/components/FloatingPrintConfiguration.qml
+    qml/components/CadPointInspector.qml
     qml/components/SlicingSettingsContent.qml
     qml/components/ToolpathGCodePanel.qml
     qml/components/ToolpathPreviewLegendPanel.qml

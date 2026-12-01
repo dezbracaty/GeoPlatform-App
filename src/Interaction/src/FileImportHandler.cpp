@@ -21,10 +21,12 @@ const QHash<QString, QVariantMap>& FileImportHandler::aiDescriptorTable() const 
             {"requestId", "string", false},
             {"acceptLegacyInfillRotationFix", "boolean", false}, {"unit", "string", false},
             {"scale", "number", false}, {"name", "string", false}, {"confirm", "boolean", false},
+            {"linearDeflectionMm", "number", false}, {"angularDeflectionRad", "number", false},
+            {"splitCompound", "boolean", false},
             {"x", "number", false}, {"y", "number", false}, {"z", "number", false},
             {"position", "object", false}, {"color", "string", false}});
         for (const auto* action : {"file.import", "import_model", "model.library.import"}) {
-            auto descriptor = makeDescriptor(action, "Import File", "Import STEP, STL, 3MF models/projects or G-code through the application import workflow.",
+            auto descriptor = makeDescriptor(action, "Import File", "Import STEP, STL, 3MF models/projects or G-code. Optional STEP settings are linearDeflectionMm (0.001–0.100, default 0.003), angularDeflectionRad (0.01–1.00, default 0.50) and splitCompound (default false).",
                 "write", schema, {"import", "file"});
             // Routing completes synchronously; importOutcome identifies the concrete task.
             descriptor.insert("async", false);

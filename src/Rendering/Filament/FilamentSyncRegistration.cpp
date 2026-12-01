@@ -14,6 +14,7 @@
 #include <CameraDB.hpp>
 #include <SkyboxDB.hpp>
 #include <ThemeDB.hpp>
+#include <TransientPolyDataActorDB.hpp>
 #include <StudioBackgroundResource.hpp>
 #include <mutex>
 
@@ -37,7 +38,13 @@ void synchronizeDefaultEnvironment(FilamentSceneAdapter& adapter) {
 static void registerFilamentSyncs() {
     auto& factory = FilamentDBSyncFactory::instance();
     factory.registerDBSync(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB,
-                   createFilamentPolyDataDBSync, RendererRoleSets::Prepare);
+        createFilamentPolyDataDBSync, kPrepareRoles,
+        [](const RendererInstanceContext& context,
+           const std::shared_ptr<const AutoRegisterDB>& db) {
+            const auto preview = std::dynamic_pointer_cast<const TransientPolyDataActorDB>(db);
+            return preview && preview->belongsToView(context.windowId) &&
+                (context.role != RendererRole::Realistic || preview->isViewScoped());
+        });
     factory.registerDBSync(
         TypeID::GLB_DB,
         [](DBInstanceID id, FilamentSceneAdapter& adapter) {

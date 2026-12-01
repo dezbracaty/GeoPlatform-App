@@ -1,6 +1,9 @@
 #include "StepImportReader.hpp"
+#include <Foundation/Log.h>
 
 #include <BRepBndLib.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepLib.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -38,6 +41,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Solid.hxx>
 #include <TransferBRep.hxx>
 #include <Transfer_TransientProcess.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
@@ -78,8 +82,9 @@ using Representation = Handle(StepRepr_Representation);
 class Progress final : public Message_ProgressIndicator {
 public:
     explicit Progress(const std::atomic_bool& cancelled) : m_cancelled(cancelled) {}
+    bool isCancelled() const { return m_cancelled.load(); }
 private:
-    Standard_Boolean UserBreak() override { return m_cancelled.load(); }
+    Standard_Boolean UserBreak() override { return isCancelled(); }
     void Show(const Message_ProgressScope&, const Standard_Boolean) override {}
     const std::atomic_bool& m_cancelled;
 };
@@ -91,7 +96,7 @@ struct SourceProduct {
     TDF_Label label;
     TopoDS_Shape localShape;
     TopLoc_Location definitionLocation;
-    vtkSmartPointer<vtkPolyData> mesh;
+    std::vector<vtkSmartPointer<vtkPolyData>> meshes;
 };
 
 Matrix matrix(const TopLoc_Location& located) {
@@ -151,19 +156,51 @@ double lengthFactor(const Representation& representation) {
     return calculator.LengthDone() ? calculator.LengthFactor() : 0;
 }
 
-vtkSmartPointer<vtkPolyData> triangulate(TopoDS_Shape& shape,
-                                        const Handle(Progress)& progress, int entity) {
+void requireSolidFaces(const TopoDS_Shape& shape, int entity) {
+    if (TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More())
+        reject("STEP mesh contains faces outside a solid", entity);
+}
+
+vtkSmartPointer<vtkPolyData> triangulate(const TopoDS_Shape& shape,
+                                        const Handle(Progress)& progress, int entity,
+                                        const CadAssemblyDB::MeshSettings& settings) {
+    requireSolidFaces(shape, entity);
+    // Orient shallow copies for meshing. The source solid and its control
+    // point associations keep the orientation and topology from STEP.
+    BRep_Builder builder;
+    TopoDS_Compound oriented;
+    builder.MakeCompound(oriented);
+    std::size_t reorientedSolids = 0;
+    bool hasSolid = false;
+    for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+        auto solid = TopoDS::Solid(it.Current());
+        if (!BRepLib::OrientClosedSolid(solid))
+            reject("Cannot determine the inside of a STEP solid", entity);
+        if (solid.Orientation() != it.Current().Orientation()) ++reorientedSolids;
+        builder.Add(oriented, solid);
+        hasSolid = true;
+    }
+    if (!hasSolid) reject("STEP mesh has no solid", entity);
+
+    const TopoDS_Shape& meshShape = reorientedSolids ? oriented : shape;
     BRepMesh_IncrementalMesh mesher;
-    mesher.SetShape(shape);
-    mesher.ChangeParameters().Deflection = 0.02;
-    mesher.ChangeParameters().Angle = 0.15;
+    mesher.SetShape(meshShape);
+    mesher.ChangeParameters().Deflection = settings.linearDeflectionMm;
+    mesher.ChangeParameters().Angle = settings.angularDeflectionRad;
     mesher.Perform(progress->Start());
+    if (progress->isCancelled()) reject("STEP import cancelled");
     if (!mesher.IsDone()) reject("STEP meshing failed", entity);
 
     GPlatform::SliceVertexWelder welder(0);
+    struct WeldedPosition {
+        std::array<double, 3> point;
+        bool exactlyCoincident = true;
+    };
+    std::vector<WeldedPosition> weldedPositions;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<int, int>> edgeUses;
     vtkNew<vtkCellArray> cells;
-    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    for (TopExp_Explorer it(meshShape, TopAbs_FACE); it.More(); it.Next()) {
+        if (progress->isCancelled()) reject("STEP import cancelled");
         const auto face = TopoDS::Face(it.Current());
         TopLoc_Location location;
         const auto& mesh = BRep_Tool::Triangulation(face, location);
@@ -177,7 +214,13 @@ vtkSmartPointer<vtkPolyData> triangulate(TopoDS_Shape& shape,
             if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) || !std::isfinite(vertex.z))
                 reject("STEP mesh contains a non-finite vertex", entity);
             coordinates[index] = Eigen::Vector3d(vertex.x, vertex.y, vertex.z);
-            indices[index] = welder.indexFor(vertex);
+            const auto id = welder.indexFor(vertex);
+            indices[index] = id;
+            const std::array<double, 3> original{p.X(), p.Y(), p.Z()};
+            if (id == weldedPositions.size())
+                weldedPositions.push_back({original});
+            else if (weldedPositions[id].point != original)
+                weldedPositions[id].exactlyCoincident = false;
         }
         const auto firstCell = cells->GetNumberOfCells();
         for (int index = 1; index <= mesh->NbTriangles(); ++index) {
@@ -211,9 +254,28 @@ vtkSmartPointer<vtkPolyData> triangulate(TopoDS_Shape& shape,
         if (cells->GetNumberOfCells() == firstCell)
             reject("A STEP face collapsed during slicing weld", entity);
     }
-    if (!cells->GetNumberOfCells() || std::any_of(edgeUses.begin(), edgeUses.end(),
-        [](const auto& edge) { return edge.second.first != 2 || edge.second.second != 0; }))
-        reject("STEP mesh is not closed and consistently oriented after slicing weld", entity);
+    if (!cells->GetNumberOfCells()) reject("STEP solid has no triangles", entity);
+    std::size_t coincidentEdges = 0;
+    for (const auto& [edge, uses] : edgeUses) {
+        const auto [count, direction] = uses;
+        if (direction != 0)
+            reject("STEP mesh has an unpaired oriented edge after slicing weld", entity);
+        if (count == 2) continue;
+        // The slicer's its_face_edge_ids pairs opposite uses even when two
+        // B-Rep edges occupy the same segment. A float-only coincidence may
+        // erase a real gap, so require coincidence before conversion too.
+        if (!weldedPositions[edge.first].exactlyCoincident ||
+            !weldedPositions[edge.second].exactlyCoincident)
+            reject("STEP mesh edges coincide only after conversion to printable coordinates", entity);
+        ++coincidentEdges;
+    }
+    if (coincidentEdges || reorientedSolids) {
+        if (!BRepCheck_Analyzer(meshShape).IsValid())
+            reject("STEP compatibility requires a valid closed B-Rep", entity);
+        if (progress->isCancelled()) reject("STEP import cancelled");
+        LOG_INFO("STEP #{} mesh: {} triangles, {} coincident edges with paired directions, {} reoriented solids",
+                 entity, cells->GetNumberOfCells(), coincidentEdges, reorientedSolids);
+    }
     const auto vertices = welder.takeVertices();
     vtkNew<vtkPoints> points;
     points->SetDataTypeToFloat();
@@ -230,9 +292,10 @@ vtkSmartPointer<vtkPolyData> triangulate(TopoDS_Shape& shape,
 
 class Reader {
 public:
-    explicit Reader(const std::atomic_bool& cancelled)
+    Reader(const std::atomic_bool& cancelled, const CadAssemblyDB::MeshSettings& settings)
         : m_cancelled(cancelled), m_progress(new Progress(cancelled)),
           m_session(new XSControl_WorkSession), m_reader(m_session) {
+        m_result.cad.meshSettings = settings;
         if (!m_session->SelectNorm("STEP")) reject("Open CASCADE STEP protocol is unavailable");
         m_reader.SetColorMode(false);
         m_reader.SetLayerMode(false);
@@ -251,7 +314,7 @@ private:
     }
     void readSourceGraph();
     void verifyDefinition(SourceProduct& product, const TDF_Label& label);
-    std::vector<CadAssemblyDB::Point> sourcePoints(const SourceProduct& product);
+    void bindSourceGeometry(const SourceProduct& product, CadAssemblyDB::Definition& definition);
     void visit(int productId, const TDF_Label& occurrence, const std::optional<std::string>& parent,
                int root, std::vector<int> path, std::set<int>& ancestors,
                const TopLoc_Location& parentLocation, TopoDS_Compound& rebuilt);
@@ -327,13 +390,35 @@ void Reader::verifyDefinition(SourceProduct& product, const TDF_Label& label) {
     product.localShape = definitionShape.Located(TopLoc_Location());
 }
 
-std::vector<CadAssemblyDB::Point> Reader::sourcePoints(const SourceProduct& product) {
+void Reader::bindSourceGeometry(const SourceProduct& product, CadAssemblyDB::Definition& definition) {
     TopTools_IndexedMapOfShape vertices, solids;
     TopExp::MapShapes(product.localShape, TopAbs_VERTEX, vertices);
     TopExp::MapShapes(product.localShape, TopAbs_SOLID, solids);
     if (solids.IsEmpty()) reject("STEP leaf has no printable solid", id(product.entity));
-    std::set<int> matchedSolids;
-    std::map<int, CadAssemblyDB::Point> points;
+    std::map<int, std::set<int>> matchedSolids;
+    using Points = std::map<int, CadAssemblyDB::Point>;
+    Points points;
+    std::vector<Points> splitPoints(definition.solids.size());
+    struct SolidVertex { std::size_t solid; int vertex; };
+    std::vector<std::vector<SolidVertex>> solidVertices;
+    if (!definition.solids.empty()) {
+        solidVertices.resize(vertices.Extent() + 1);
+        for (std::size_t index = 0; index < definition.solids.size(); ++index) {
+            TopTools_IndexedMapOfShape localVertices;
+            TopExp::MapShapes(*definition.solids[index].localShape, TopAbs_VERTEX, localVertices);
+            for (int vertex = 1; vertex <= localVertices.Extent(); ++vertex) {
+                const int parentVertex = vertices.FindIndex(localVertices(vertex));
+                if (!parentVertex) reject("STEP solid vertex is absent from its source definition", id(product.entity));
+                solidVertices[parentVertex].push_back({index, vertex});
+            }
+        }
+    }
+    const auto addPoint = [](Points& target, int entityId, const gp_Pnt& p, int position) {
+        const auto [item, inserted] = target.emplace(entityId,
+            CadAssemblyDB::Point{entityId, {p.X(), p.Y(), p.Z()}, position});
+        if (!inserted && item->second.topologyVertex != position)
+            item->second.topologyVertex = 0;
+    };
     std::set<int> seenRepresentations;
     auto representations = product.representations;
     const auto& graph = m_session->Graph();
@@ -365,7 +450,8 @@ std::vector<CadAssemblyDB::Point> Reader::sourcePoints(const SourceProduct& prod
                 for (TopExp_Explorer solidsInItem(result, TopAbs_SOLID);
                      solidsInItem.More(); solidsInItem.Next()) {
                     for (int solid = 1; solid <= solids.Extent(); ++solid)
-                        if (solids(solid).IsPartner(solidsInItem.Current())) matchedSolids.insert(solid);
+                        if (solids(solid).IsPartner(solidsInItem.Current()))
+                            matchedSolids[solid].insert(id(source));
                 }
             }
             pending.push_back(source);
@@ -393,10 +479,10 @@ std::vector<CadAssemblyDB::Point> Reader::sourcePoints(const SourceProduct& prod
                         if (!vertex.IsPartner(found)) continue;
                         const auto p = BRep_Tool::Pnt(vertex);
                         if (p.Distance(expected) <= 1e-6) {
-                            const auto [item, inserted] = points.emplace(entityId,
-                                CadAssemblyDB::Point{entityId, {p.X(), p.Y(), p.Z()}, position});
-                            if (!inserted && item->second.topologyVertex != position)
-                                item->second.topologyVertex = 0;
+                            addPoint(points, entityId, p, position);
+                            if (!solidVertices.empty())
+                                for (const auto& member : solidVertices[position])
+                                    addPoint(splitPoints[member.solid], entityId, p, member.vertex);
                         }
                     }
                 }
@@ -408,9 +494,13 @@ std::vector<CadAssemblyDB::Point> Reader::sourcePoints(const SourceProduct& prod
     }
     if (static_cast<int>(matchedSolids.size()) != solids.Extent())
         reject("XDE solid has no proven source representation", id(product.entity));
-    std::vector<CadAssemblyDB::Point> result;
-    for (const auto& entry : points) result.push_back(entry.second);
-    return result;
+    for (const auto& entry : points) definition.points.push_back(entry.second);
+    for (std::size_t i = 0; i < definition.solids.size(); ++i) {
+        auto& solid = definition.solids[i];
+        const auto& sourceEntities = matchedSolids.at(solids.FindIndex(*solid.localShape));
+        solid.sourceSolidEntities.assign(sourceEntities.begin(), sourceEntities.end());
+        for (const auto& entry : splitPoints[i]) solid.points.push_back(entry.second);
+    }
 }
 
 void Reader::visit(int productId, const TDF_Label& occurrence,
@@ -439,9 +529,26 @@ void Reader::visit(int productId, const TDF_Label& occurrence,
         payload.name = name(definition, "STEP #" + std::to_string(productId));
         payload.assembly = assembly;
         if (!assembly) {
-            payload.points = sourcePoints(product);
-            product.mesh = triangulate(product.localShape, m_progress, productId);
+            const auto& settings = m_result.cad.meshSettings;
+            if (settings.splitCompound && (product.localShape.ShapeType() == TopAbs_COMPOUND ||
+                                           product.localShape.ShapeType() == TopAbs_COMPSOLID)) {
+                requireSolidFaces(product.localShape, productId);
+                for (TopExp_Explorer it(product.localShape, TopAbs_SOLID); it.More(); it.Next()) {
+                    checkCancelled();
+                    auto& solid = payload.solids.emplace_back();
+                    solid.productDefinition = productId;
+                    solid.name = payload.name + "-SOLID-" + std::to_string(payload.solids.size());
+                    solid.localShape = std::make_shared<const TopoDS_Shape>(it.Current());
+                }
+                if (payload.solids.size() == 1) payload.solids.clear();
+            }
             payload.localShape = std::make_shared<const TopoDS_Shape>(product.localShape);
+            bindSourceGeometry(product, payload);
+            if (payload.solids.empty())
+                product.meshes.push_back(triangulate(product.localShape, m_progress, productId, settings));
+            else
+                for (const auto& solid : payload.solids)
+                    product.meshes.push_back(triangulate(*solid.localShape, m_progress, productId, settings));
         }
         m_definitions.emplace(productId, std::move(payload));
     }
@@ -453,14 +560,19 @@ void Reader::visit(int productId, const TDF_Label& occurrence,
     if (!assembly) {
         const auto positioned = product.localShape.Located(cumulative);
         BRep_Builder().Add(rebuilt, positioned);
-        ModelGraphUtil::PartCreateInfo part;
-        part.name = occurrenceName;
-        part.geometry = product.mesh;
-        part.localTransform.setMatrix(matrix(cumulative).cast<float>());
-        if (!part.localTransform.getMatrix().allFinite())
+        const auto placement = matrix(cumulative).cast<float>().eval();
+        if (!placement.allFinite())
             reject("STEP placement exceeds printable coordinate range", productId);
-        part.orderIndex = static_cast<int>(m_result.leaves.size());
-        m_result.leaves.push_back({key, std::move(part)});
+        const bool split = !m_definitions.at(productId).solids.empty();
+        for (std::size_t index = 0; index < product.meshes.size(); ++index) {
+            checkCancelled();
+            ModelGraphUtil::PartCreateInfo part;
+            part.name = split ? occurrenceName + "-SOLID-" + std::to_string(index + 1) : occurrenceName;
+            part.geometry = product.meshes[index];
+            part.localTransform.setMatrix(placement);
+            part.orderIndex = static_cast<int>(m_result.leaves.size());
+            m_result.leaves.push_back({key, split ? index + 1 : 0, std::move(part)});
+        }
     } else {
         TDF_LabelSequence actual;
         XCAFDoc_ShapeTool::GetComponents(definition, actual, false);
@@ -617,14 +729,18 @@ Prepared Reader::prepare(const QString& path) {
 }
 } // namespace
 
-vtkSmartPointer<vtkPolyData> meshSolid(TopoDS_Shape& shape, const std::atomic_bool& cancelled) {
-    return triangulate(shape, new Progress(cancelled), 0);
+vtkSmartPointer<vtkPolyData> meshSolid(const TopoDS_Shape& shape, const std::atomic_bool& cancelled,
+                                      const CadAssemblyDB::MeshSettings& settings) {
+    if (!settings.isValid()) reject("Invalid STEP mesh settings");
+    return triangulate(shape, new Progress(cancelled), 0, settings);
 }
 
-Prepared read(const QString& path, const std::atomic_bool& cancelled) {
+Prepared read(const QString& path, const std::atomic_bool& cancelled,
+              const CadAssemblyDB::MeshSettings& settings) {
     Prepared result;
     try {
-        return Reader(cancelled).prepare(path);
+        if (!settings.isValid()) reject("Invalid STEP mesh settings");
+        return Reader(cancelled, settings).prepare(path);
     } catch (const Standard_Failure& error) {
         result.error = QString::fromUtf8(error.GetMessageString());
         if (result.error.isEmpty()) result.error = QStringLiteral("Open CASCADE STEP transfer failed");

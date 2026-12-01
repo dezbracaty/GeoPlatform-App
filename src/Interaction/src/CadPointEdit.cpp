@@ -1,4 +1,5 @@
 #include "CadPointEdit.hpp"
+#include "CadPrismEdit.hpp"
 
 #include <DocumentManager.hpp>
 #include <ModelGraphUtil.hpp>
@@ -10,16 +11,31 @@
 #include <TransactionManager.hpp>
 
 #include "Foundation/Log.h"
+#include <BRepAdaptor_Curve.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_QuasiUniformDeflection.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
+#include <cmath>
+#include <ViewportCoordinateSystem.hpp>
+#include <vtkCellArray.h>
+#include <vtkCellData.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkUnsignedCharArray.h>
 #include <algorithm>
 #include <stdexcept>
 
 namespace CadPointEdit {
 namespace {
 
-auto findLeaf(const CadAssemblyDB::Version& version, const std::string& occurrenceId) {
+auto findLeaf(const CadAssemblyDB::Version& version, const std::string& bindingKey) {
     return std::find_if(version.bindings.begin(), version.bindings.end(),
-        [&](const auto& leaf) { return leaf.occurrenceId == occurrenceId && leaf.valid; });
+        [&](const auto& leaf) { return leaf.valid && leaf.key() == bindingKey; });
 }
 
 QString failureMessage() {
@@ -31,8 +47,8 @@ QString failureMessage() {
 } // namespace
 
 std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& instance,
-    CadAssemblyDB::VersionPtr version, const std::string& occurrenceId, int sourceVertex) {
-    const auto leaf = findLeaf(*version, occurrenceId);
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex) {
+    const auto leaf = findLeaf(*version, bindingKey);
     if (leaf == version->bindings.end()) return {};
     const auto* definition = version->definitionFor(*leaf);
     if (!definition) return {};
@@ -45,8 +61,8 @@ std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& i
     const auto mesh = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
     if (!mesh || geometry->getDBInstanceID() != leaf->geometryId ||
         CadAssemblyDB::fingerprint(mesh) != leaf->meshFingerprint) return {};
-    const auto plan = CadPrismEdit::prepare(*definition, sourceVertex);
-    if (!plan) return {};
+    auto operation = CadPrismEdit::makeOperation(*definition, sourceVertex);
+    if (!operation) return {};
     auto edit = std::make_shared<Capture>();
     edit->projectGeneration = document->projectGeneration();
     edit->instance = instance;
@@ -56,11 +72,12 @@ std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& i
     edit->geometryId = leaf->geometryId;
     edit->bedId = instance->getParentPrintBedDBId();
     edit->geometryRevision = mesh.revision();
-    edit->occurrenceId = occurrenceId;
+    edit->occurrenceId = leaf->occurrenceId;
+    edit->bindingKey = bindingKey;
     edit->sourceVertex = sourceVertex;
     edit->version = std::move(version);
     edit->definition = definition;
-    edit->plan = *plan;
+    edit->operation = std::move(operation);
     edit->instanceTransform = instance->getTransformMatrix().cast<double>();
     edit->partTransform = part->getLocalTransform().getMatrix().cast<double>();
     edit->definitionToWorld = edit->instanceTransform * edit->partTransform * leaf->definitionToPart;
@@ -68,6 +85,144 @@ std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& i
         !edit->definitionToWorld.fullPivLu().isInvertible()) return {};
     edit->worldToDefinition = edit->definitionToWorld.inverse();
     return edit;
+}
+
+std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
+    const CadAssemblyDB::Definition& definition, const CadAssemblyDB::Point& point, double deflectionMm) {
+    if (!definition.localShape || point.topologyVertex <= 0) return {};
+    TopTools_IndexedMapOfShape vertices;
+    TopExp::MapShapes(*definition.localShape, TopAbs_VERTEX, vertices);
+    if (point.topologyVertex > vertices.Extent()) return {};
+
+    const auto& vertex = vertices(point.topologyVertex);
+    TopTools_IndexedDataMapOfShapeListOfShape neighbors;
+    TopExp::MapShapesAndUniqueAncestors(*definition.localShape, TopAbs_VERTEX, TopAbs_EDGE, neighbors);
+    if (!neighbors.Contains(vertex)) return {};
+
+    std::vector<std::array<Eigen::Vector3d, 2>> segments;
+    const auto append = [&](const gp_Pnt& a, const gp_Pnt& b) {
+        const Eigen::Vector3d from(a.X(), a.Y(), a.Z()), to(b.X(), b.Y(), b.Z());
+        if (from.allFinite() && to.allFinite() && from != to) segments.push_back({from, to});
+    };
+    for (const auto& shape : neighbors.FindFromKey(vertex)) {
+        try {
+            const auto edge = TopoDS::Edge(shape);
+            if (BRep_Tool::Degenerated(edge)) continue;
+            const BRepAdaptor_Curve curve(edge);
+            if (!std::isfinite(curve.FirstParameter()) || !std::isfinite(curve.LastParameter())) continue;
+            if (curve.GetType() == GeomAbs_Line) {
+                append(curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter()));
+                continue;
+            }
+            const GCPnts_QuasiUniformDeflection sampled(curve, deflectionMm);
+            if (sampled.IsDone())
+                for (int i = 2; i <= sampled.NbPoints(); ++i)
+                    append(sampled.Value(i - 1), sampled.Value(i));
+        } catch (const Standard_Failure&) {
+            // An edge without a usable curve contributes no display geometry.
+        }
+    }
+    return segments;
+}
+
+vtkSmartPointer<vtkPolyData> previewGeometry(
+    const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
+    const ViewportProjectionSnapshot& projection, const std::optional<Eigen::Vector3d>& marker,
+    double markerRadius) {
+    if (!projection.isValid()) return {};
+    using Color = std::array<unsigned char, 4>;
+    constexpr Color edgeColor{0, 120, 212, 248};
+    constexpr Color invalidColor{196, 43, 28, 248};
+    constexpr Color wallColor{20, 148, 247, 132};
+    constexpr Color ringColor{255, 255, 255, 252};
+    constexpr float depthBias = 6.e-7f;
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    vtkNew<vtkCellArray> polygons;
+    vtkNew<vtkUnsignedCharArray> colors;
+    colors->SetNumberOfComponents(4);
+
+    const auto worldPoint = [&](const Eigen::Vector3d& local) {
+        const Eigen::Vector3d world = (toWorld * local.homogeneous()).head<3>();
+        return Vector3(float(world.x()), float(world.y()), float(world.z()));
+    };
+    const auto pointOnScreen = [&](const Eigen::Vector3d& local) -> std::optional<Vector3> {
+        const auto world = worldPoint(local);
+        if (projection.clipFromWorld(world).w <= 0) return std::nullopt;
+        const auto screen = projection.screenFromWorld(world);
+        if (!(std::isfinite(screen.x) && std::isfinite(screen.y) &&
+              screen.z >= 0 && screen.z <= 1)) return std::nullopt;
+        return screen;
+    };
+    const auto insertAtPixel = [&](const QPointF& position, float depth) {
+        const auto world = projection.worldFromScreen(position, std::max(0.f, depth));
+        return points->InsertNextPoint(world.x, world.y, world.z);
+    };
+    const auto triangle = [&](vtkIdType a, vtkIdType b, vtkIdType c, const Color& color) {
+        const vtkIdType ids[]{a, b, c};
+        polygons->InsertNextCell(3, ids);
+        colors->InsertNextTypedTuple(color.data());
+    };
+
+    if (const auto& surface = preview.surface) {
+        for (vtkIdType i = 0; i < surface->GetNumberOfPoints(); ++i) {
+            Eigen::Vector3d local;
+            surface->GetPoint(i, local.data());
+            const auto world = worldPoint(local);
+            points->InsertNextPoint(world.x, world.y, world.z);
+        }
+        // The edit preview supplies planar convex faces, so a triangle fan preserves each face.
+        for (vtkIdType i = 0; i < surface->GetNumberOfPolys(); ++i) {
+            vtkIdType count{};
+            const vtkIdType* ids{};
+            surface->GetPolys()->GetCellAtId(i, count, ids);
+            for (vtkIdType j = 2; j < count; ++j) triangle(ids[0], ids[j - 1], ids[j], wallColor);
+        }
+    }
+
+    const auto color = preview.valid ? edgeColor : invalidColor;
+    // Both backends consume the same triangles. Offset across the projected edge and
+    // back-project at each endpoint to keep a two-logical-pixel stroke at any zoom.
+    for (const auto& edge : preview.outline) {
+        const auto a = pointOnScreen(edge[0]), b = pointOnScreen(edge[1]);
+        if (!a || !b) continue;
+        const QPointF start(a->x, a->y), end(b->x, b->y);
+        const auto delta = end - start;
+        const auto length = std::hypot(delta.x(), delta.y());
+        if (length < 0.01) continue;
+        const QPointF halfWidth(-delta.y() / length, delta.x() / length);
+        const auto a0 = insertAtPixel(start - halfWidth, a->z - depthBias);
+        const auto a1 = insertAtPixel(start + halfWidth, a->z - depthBias);
+        const auto b0 = insertAtPixel(end - halfWidth, b->z - depthBias);
+        const auto b1 = insertAtPixel(end + halfWidth, b->z - depthBias);
+        triangle(a0, a1, b0, color);
+        triangle(b0, a1, b1, color);
+    }
+
+    if (auto screen = marker ? pointOnScreen(*marker) : std::nullopt) {
+        const QPointF center(screen->x, screen->y);
+        const auto disk = [&](double radius, float depth, const Color& fill) {
+            constexpr int segments = 16;
+            constexpr double step = 6.283185307179586 / segments;
+            const auto middle = insertAtPixel(center, depth);
+            const auto first = points->GetNumberOfPoints();
+            for (int i = 0; i < segments; ++i) {
+                const auto angle = i * step;
+                insertAtPixel(center + QPointF(radius * std::cos(angle), radius * std::sin(angle)), depth);
+            }
+            for (int i = 0; i < segments; ++i)
+                triangle(middle, first + (i + 1) % segments, first + i, fill);
+        };
+        disk(markerRadius, screen->z - 2 * depthBias, ringColor);
+        disk(markerRadius - 2., screen->z - 3 * depthBias, color);
+    }
+
+    if (!polygons->GetNumberOfCells()) return {};
+    auto geometry = vtkSmartPointer<vtkPolyData>::New();
+    geometry->SetPoints(points);
+    geometry->SetPolys(polygons);
+    geometry->GetCellData()->SetScalars(colors);
+    return geometry;
 }
 
 bool stillCurrent(const Capture& edit) {
@@ -89,18 +244,19 @@ bool stillCurrent(const Capture& edit) {
         part->getLocalTransform().getMatrix().cast<double>() == edit.partTransform;
 }
 
-Eigen::Vector3d constrainedTarget(const Capture& edit, const Vector3& world) {
-    const Eigen::Vector4d local = edit.worldToDefinition * Eigen::Vector4d(world.x, world.y, world.z, 1);
-    const Eigen::Vector3d delta = local.head<3>() - edit.plan.anchor;
-    return edit.plan.anchor + delta - edit.plan.normal * delta.dot(edit.plan.normal);
+Values valuesFromWorld(const Capture& edit, const Vector3& world) {
+    const Eigen::Vector4d local = edit.worldToDefinition * Eigen::Vector4d(world.x, world.y, world.z, 1.);
+    if (!local.allFinite()) return {};
+    return edit.operation->fromLocalPosition(local.head<3>());
 }
 
-Vector3 previewWorld(const Capture& edit, const Eigen::Vector3d& target) {
-    const Eigen::Vector4d world = edit.definitionToWorld * target.homogeneous();
-    return {float(world.x()), float(world.y()), float(world.z())};
+Values initialValues(const Operation& operation) {
+    Values values;
+    for (const auto& field : operation.fields()) values.insert(field.id, field.value);
+    return values;
 }
 
-bool publish(const Capture& edit, CadPrismEdit::Result result, QString& error) {
+bool publish(const Capture& edit, Result result, QString& error) {
     if (!result.definition || !result.mesh) {
         error = result.error.isEmpty() ? QStringLiteral("No valid CAD edit was prepared.") : result.error;
         return false;
@@ -130,7 +286,7 @@ bool publish(const Capture& edit, CadPrismEdit::Result result, QString& error) {
         if (!version || !partId.isValid())
             throw std::runtime_error(unique.error.empty() ? "Cannot isolate the edited CAD instance." : unique.error);
 
-        const auto leaf = findLeaf(*version, edit.occurrenceId);
+        const auto leaf = findLeaf(*version, edit.bindingKey);
         if (leaf == version->bindings.end() || leaf->partId != partId)
             throw std::runtime_error("Cannot resolve the target CAD leaf after isolation.");
         auto updated = std::make_shared<CadAssemblyDB::Version>(*version);

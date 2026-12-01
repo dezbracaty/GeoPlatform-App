@@ -11,6 +11,7 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLib.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
@@ -29,8 +30,15 @@
 #include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
 
+#include <vtkCellArray.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+
+#include <QCoreApplication>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace CadPrismEdit {
@@ -224,8 +232,8 @@ void verifyPrism(const Profile& profile) {
     const auto reconstructed = sweep(profile);
     // Boolean operations act on independent topology, even when the input
     // definition is shared across occurrences or stored in undo history.
-    const auto original = BRepBuilderAPI_Copy(profile.original, true, false).Shape();
-    if (!BRepCheck_Analyzer(original, true).IsValid())
+    auto original = TopoDS::Solid(BRepBuilderAPI_Copy(profile.original, true, false).Shape());
+    if (!BRepLib::OrientClosedSolid(original) || !BRepCheck_Analyzer(original, true).IsValid())
         throw std::runtime_error("The source CAD body is invalid.");
     const auto sourceVolume = volume(original);
     TopTools_ListOfShape arguments, tools;
@@ -286,8 +294,47 @@ std::optional<Plan> prepare(const CadAssemblyDB::Definition& definition, int sou
     }
 }
 
+Preview preview(const Plan& plan, const Eigen::Vector3d& target) {
+    Preview result;
+    const Eigen::Vector3d delta = target - plan.anchor;
+    if (!delta.allFinite() || std::abs(delta.dot(plan.normal)) > kTolerance) return result;
+
+    auto profile = *plan.profile;
+    profile.corners[profile.movedCorner].Translate(gp_Vec(delta.x(), delta.y(), delta.z()));
+    result.valid = validSection(profile);
+    const auto count = profile.corners.size();
+    const auto corner = profile.movedCorner;
+    const Eigen::Vector3d extrusion = plan.normal * profile.height;
+    const Eigen::Vector3d moved = vector(profile.corners[corner]);
+    const Eigen::Vector3d previous = vector(profile.corners[(corner + count - 1) % count]);
+    const Eigen::Vector3d next = vector(profile.corners[(corner + 1) % count]);
+    result.outline = {{previous, moved}, {moved, next}, {moved, moved + extrusion},
+                      {previous + extrusion, moved + extrusion}, {moved + extrusion, next + extrusion}};
+    if (!result.valid) return result;
+
+    // Only the two walls meeting at the moving corner change their surface.
+    // The caps keep their planes; their changed boundary edges are in outline.
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    vtkNew<vtkCellArray> cells;
+    const auto append = [&](const Eigen::Vector3d& p) {
+        return points->InsertNextPoint(p.x(), p.y(), p.z());
+    };
+    const auto wall = [&](const Eigen::Vector3d& a, const Eigen::Vector3d& b) {
+        const vtkIdType quad[] = {append(a), append(b), append(b + extrusion), append(a + extrusion)};
+        cells->InsertNextCell(4, quad);
+    };
+    wall(previous, moved);
+    wall(moved, next);
+    result.surface = vtkSmartPointer<vtkPolyData>::New();
+    result.surface->SetPoints(points);
+    result.surface->SetPolys(cells);
+    return result;
+}
+
 Result rebuild(const CadAssemblyDB::Definition& definition, const Plan& plan,
-               const Eigen::Vector3d& target, const std::atomic_bool& cancelled) {
+               const Eigen::Vector3d& target, const std::atomic_bool& cancelled,
+               const CadAssemblyDB::MeshSettings& settings) {
     try {
         const Eigen::Vector3d delta = target - plan.anchor;
         if (!delta.allFinite() || std::abs(delta.dot(plan.normal)) > kTolerance)
@@ -322,7 +369,7 @@ Result rebuild(const CadAssemblyDB::Definition& definition, const Plan& plan,
             const auto actual = BRep_Tool::Pnt(TopoDS::Vertex(vertices(point.topologyVertex)));
             point.localMm = {actual.X(), actual.Y(), actual.Z()};
         }
-        auto mesh = StepImport::meshSolid(shape, cancelled);
+        auto mesh = StepImport::meshSolid(shape, cancelled, settings);
         if (cancelled.load()) return {};
         edited->localShape = std::make_shared<const TopoDS_Shape>(shape);
         edited->workingDefinitionId = QUuid::createUuid();
@@ -332,6 +379,120 @@ Result rebuild(const CadAssemblyDB::Definition& definition, const Plan& plan,
     } catch (const std::exception& error) {
         return {{}, {}, QString::fromUtf8(error.what())};
     }
+}
+
+namespace {
+
+class SectionCornerOperation final : public CadPointEdit::Operation {
+public:
+    explicit SectionCornerOperation(Plan plan) : m_plan(std::move(plan)) {
+        using Eigen::Vector3d;
+        Eigen::Index lockedAxis{};
+        m_plan.normal.cwiseAbs().maxCoeff(&lockedAxis);
+        const auto translate = [](const char* text) { return QCoreApplication::translate("CadPointEdit", text); };
+        if (m_plan.normal.cross(Vector3d::Unit(lockedAxis)).norm() < 1.e-10) {
+            const std::array<QString, 3> axisNames{QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("Z")};
+            std::size_t field = 0;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (axis == lockedAxis) continue;
+                m_axes[field++] = Vector3d::Unit(axis);
+                const auto& name = axisNames[axis];
+                m_fields.push_back({name.toLower(), name, QStringLiteral("mm"), m_plan.anchor[axis]});
+            }
+            m_constraint = translate("%1 is fixed. The opposite corner moves with this point.").arg(axisNames[lockedAxis]);
+        } else {
+            Eigen::Index referenceAxis{};
+            m_plan.normal.cwiseAbs().minCoeff(&referenceAxis);
+            const auto reference = Vector3d::Unit(referenceAxis);
+            const Vector3d normal = m_plan.normal[lockedAxis] < 0 ? -m_plan.normal : m_plan.normal;
+            m_axes[0] = (reference - normal * reference.dot(normal)).normalized();
+            m_axes[1] = normal.cross(m_axes[0]).normalized();
+            m_fields.push_back({QStringLiteral("u"), QStringLiteral("U"), QStringLiteral("mm"), m_plan.anchor.dot(m_axes[0])});
+            m_fields.push_back({QStringLiteral("v"), QStringLiteral("V"), QStringLiteral("mm"), m_plan.anchor.dot(m_axes[1])});
+            m_constraint = translate("U and V are measured in the local section plane. The opposite corner moves with this point.");
+        }
+    }
+
+    QString label() const override {
+        return QCoreApplication::translate("CadPointEdit", "Move section corner");
+    }
+    QString constraintDescription() const override { return m_constraint; }
+    const std::vector<CadPointEdit::Field>& fields() const override { return m_fields; }
+
+    CadPointEdit::Values fromLocalPosition(const Eigen::Vector3d& point) const override {
+        return {{m_fields[0].id, point.dot(m_axes[0])}, {m_fields[1].id, point.dot(m_axes[1])}};
+    }
+
+    bool isUnchanged(const CadPointEdit::Values& values) const override {
+        const auto point = target(values);
+        if (!point) return false;
+        const Eigen::Vector3d offset = *point - m_plan.anchor;
+        if (offset.norm() <= kTolerance) return true;
+
+        // Both ends of the edited extrusion edge enter the printable mesh
+        // as float vertices, before the occurrence and bed transforms.
+        const auto& profile = *m_plan.profile;
+        const Eigen::Vector3d corner = vector(profile.corners[profile.movedCorner]);
+        const Eigen::Vector3d paired = corner + m_plan.normal * profile.height;
+        return corner.cast<float>() == (corner + offset).cast<float>() &&
+            paired.cast<float>() == (paired + offset).cast<float>();
+    }
+
+    Preview preview(const CadPointEdit::Values& values) const override {
+        const auto point = target(values);
+        if (!point) {
+            Preview result;
+            result.error = QCoreApplication::translate("CadPointEdit", "Enter a valid value for every field.");
+            return result;
+        }
+        Preview result;
+        try {
+            result = CadPrismEdit::preview(m_plan, *point);
+        } catch (const Standard_Failure&) {
+            result.valid = false;
+        }
+        result.marker = *point;
+        if (!result.valid) {
+            result.error = QCoreApplication::translate("CadPointEdit",
+                "This position would intersect an edge or hole, or collapse the outline.");
+        }
+        return result;
+    }
+
+    Result rebuild(const CadAssemblyDB::Definition& definition, const CadPointEdit::Values& values,
+                   const std::atomic_bool& cancelled, const CadAssemblyDB::MeshSettings& settings) const override {
+        const auto point = target(values);
+        if (!point)
+            return {{}, {}, QCoreApplication::translate("CadPointEdit", "Enter a valid value for every field.")};
+        return CadPrismEdit::rebuild(definition, m_plan, *point, cancelled, settings);
+    }
+
+private:
+    std::optional<Eigen::Vector3d> target(const CadPointEdit::Values& values) const {
+        if (values.size() != qsizetype(m_fields.size())) return std::nullopt;
+        Eigen::Vector3d point = m_plan.anchor;
+        for (std::size_t i = 0; i < m_fields.size(); ++i) {
+            const auto found = values.constFind(m_fields[i].id);
+            if (found == values.cend() || !std::isfinite(*found)) return std::nullopt;
+            point += m_axes[i] * (*found - m_fields[i].value);
+        }
+        if (!point.allFinite() || point.cwiseAbs().maxCoeff() > std::numeric_limits<float>::max())
+            return std::nullopt;
+        return point;
+    }
+
+    Plan m_plan;
+    std::array<Eigen::Vector3d, 2> m_axes;
+    std::vector<CadPointEdit::Field> m_fields;
+    QString m_constraint;
+};
+
+} // namespace
+
+std::shared_ptr<const CadPointEdit::Operation> makeOperation(
+    const CadAssemblyDB::Definition& definition, int sourceVertex) {
+    auto plan = prepare(definition, sourceVertex);
+    return plan ? std::make_shared<SectionCornerOperation>(std::move(*plan)) : nullptr;
 }
 
 } // namespace CadPrismEdit

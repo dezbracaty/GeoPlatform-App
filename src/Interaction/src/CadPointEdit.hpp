@@ -1,9 +1,10 @@
 #pragma once
 
-#include "CadPrismEdit.hpp"
+#include "CadPointOperation.hpp"
 
 class ModelInstanceDB;
 class ModelPartDB;
+class ViewportProjectionSnapshot;
 
 namespace CadPointEdit {
 
@@ -14,18 +15,25 @@ struct Capture {
     DBInstanceID instanceId, partId, geometryId, bedId;
     std::uint64_t geometryRevision{};
     std::string occurrenceId;
+    std::string bindingKey;
     int sourceVertex{};
     CadAssemblyDB::VersionPtr version;
     const CadAssemblyDB::Definition* definition{};
-    CadPrismEdit::Plan plan;
+    std::shared_ptr<const Operation> operation;
     CadAssemblyDB::Matrix instanceTransform, partTransform, definitionToWorld, worldToDefinition;
 };
 
 std::shared_ptr<const Capture> capture(const std::shared_ptr<ModelInstanceDB>& instance,
-    CadAssemblyDB::VersionPtr version, const std::string& occurrenceId, int sourceVertex);
+    CadAssemblyDB::VersionPtr version, const std::string& bindingKey, int sourceVertex);
+std::vector<std::array<Eigen::Vector3d, 2>> relatedEdges(
+    const CadAssemblyDB::Definition& definition, const CadAssemblyDB::Point& point, double deflectionMm);
+vtkSmartPointer<vtkPolyData> previewGeometry(
+    const Preview& preview, const CadAssemblyDB::Matrix& toWorld,
+    const ViewportProjectionSnapshot& projection, const std::optional<Eigen::Vector3d>& marker,
+    double markerRadius);
 bool stillCurrent(const Capture& capture);
-Eigen::Vector3d constrainedTarget(const Capture& capture, const Vector3& world);
-Vector3 previewWorld(const Capture& capture, const Eigen::Vector3d& target);
-bool publish(const Capture& capture, CadPrismEdit::Result result, QString& error);
+Values valuesFromWorld(const Capture& capture, const Vector3& world);
+Values initialValues(const Operation& operation);
+bool publish(const Capture& capture, Result result, QString& error);
 
 } // namespace CadPointEdit

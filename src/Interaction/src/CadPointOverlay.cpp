@@ -9,6 +9,7 @@
 #include <WindowDB.hpp>
 
 #include <QVariantMap>
+#include <QVector3D>
 
 #include <algorithm>
 #include <cmath>
@@ -64,24 +65,60 @@ void CadPointOverlay::clear() {
     m_points.clear();
     m_fingerprints.clear();
     publish();
+    publishInspection({});
+    publishHover(nullptr);
 }
 
-void CadPointOverlay::publish(const PointId* previewId, const Vector3& previewWorld) {
+void CadPointOverlay::publish(const PointId* selected, const PointId* hovered, bool drawingDragMarker) {
     QVariantList markers;
     markers.reserve(m_points.size());
     for (const auto& point : m_points) {
-        QPointF position = point.position;
-        if (previewId && *previewId == point.id) {
-            const auto preview = visiblePosition(m_projection, previewWorld);
-            if (!preview) continue;
-            position = *preview;
-        }
-        markers.append(QVariantMap{{"position", position}, {"sourceVertex", point.id.sourceVertex},
-            {"occurrenceId", QString::fromStdString(point.id.occurrenceId)}});
+        const bool isSelected = selected && *selected == point.id;
+        if (isSelected && drawingDragMarker) continue;
+        markers.append(QVariantMap{{"position", point.position}, {"selected", isSelected},
+            {"hovered", hovered && *hovered == point.id}, {"sourceVertex", point.id.sourceVertex},
+            {"occurrenceId", QString::fromStdString(point.id.occurrenceId)},
+            {"solidIndex", static_cast<qulonglong>(point.id.solidIndex)}});
     }
     if (markers == m_markers) return;
     m_markers = std::move(markers);
     emit markersChanged();
+}
+
+void CadPointOverlay::publishInspection(QVariantMap inspection, QVariantList fields) {
+    if (m_editFields != fields) {
+        m_editFields = std::move(fields);
+        emit editFieldsChanged();
+    }
+    if (m_inspection != inspection) {
+        m_inspection = std::move(inspection);
+        emit inspectionChanged();
+    }
+}
+
+void CadPointOverlay::publishHover(const Point* point) {
+    QVariantMap hover;
+    if (point) {
+        const auto& p = point->localMm;
+        hover = {{"active", true}, {"anchor", point->position}, {"partName", point->partName},
+            {"sourceVertex", point->id.sourceVertex}, {"position", QVariant::fromValue(QVector3D(p[0], p[1], p[2]))}};
+    }
+    if (m_hover == hover) return;
+    m_hover = std::move(hover);
+    emit hoverChanged();
+}
+
+void CadPointOverlay::setDraftText(const QString& token, const QString& id, const QString& text) {
+    if (m_handler && m_handler->m_overlay == this) m_handler->setDraftText(token, id, text);
+}
+
+void CadPointOverlay::applyDraft(const QString& token) {
+    if (m_handler && m_handler->m_overlay == this) m_handler->applyDraft(token);
+}
+
+void CadPointOverlay::cancelDraft(const QString& token) {
+    if (m_handler && m_handler->m_overlay == this && m_handler->matchesInspection(token))
+        m_handler->cancelDraft();
 }
 
 void CadPointOverlay::project(const ModelInstanceDB& instance, const ModelObjectDB& object,
@@ -117,6 +154,7 @@ void CadPointOverlay::project(const ModelInstanceDB& instance, const ModelObject
 
         const CadAssemblyDB::Matrix toWorld = instance.getTransformMatrix().cast<double>() *
             part->getLocalTransform().getMatrix().cast<double>() * leaf.definitionToPart;
+        const auto partName = QString::fromStdString(part->getDisplayName());
         for (const auto& point : definition->points) {
             const auto& xyz = point.localMm;
             const Eigen::Vector4d worldPoint = toWorld * Eigen::Vector4d(xyz[0], xyz[1], xyz[2], 1);
@@ -125,7 +163,7 @@ void CadPointOverlay::project(const ModelInstanceDB& instance, const ModelObject
                                 static_cast<float>(worldPoint.z())};
             const auto position = visiblePosition(m_projection, world);
             if (!position || occluded(visibleModels, m_projection, world, *position)) continue;
-            m_points.push_back({{leaf.occurrenceId, point.sourceVertex}, world, *position});
+            m_points.push_back({{leaf.occurrenceId, leaf.solidIndex, point.sourceVertex}, world, *position, xyz, partName});
         }
     }
 }

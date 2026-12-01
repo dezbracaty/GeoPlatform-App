@@ -1,8 +1,9 @@
 #pragma once
 
-#include "CadAssemblyDB.hpp"
+#include "CadPointOperation.hpp"
 
 #include <atomic>
+#include <array>
 
 namespace CadPrismEdit {
 
@@ -14,14 +15,15 @@ struct Plan {
     Eigen::Vector3d anchor;
 };
 
-struct Result {
-    std::shared_ptr<const CadAssemblyDB::Definition> definition;
-    vtkSmartPointer<vtkPolyData> mesh;
-    QString error;
-};
+using CadPointEdit::Preview;
+using CadPointEdit::Result;
 
+std::shared_ptr<const CadPointEdit::Operation> makeOperation(
+    const CadAssemblyDB::Definition& definition, int sourceVertex);
 std::optional<Plan> prepare(const CadAssemblyDB::Definition& definition, int sourceVertex);
+Preview preview(const Plan& plan, const Eigen::Vector3d& target);
 Result rebuild(const CadAssemblyDB::Definition& definition, const Plan& plan,
-               const Eigen::Vector3d& target, const std::atomic_bool& cancelled);
+               const Eigen::Vector3d& target, const std::atomic_bool& cancelled,
+               const CadAssemblyDB::MeshSettings& settings);
 
 } // namespace CadPrismEdit

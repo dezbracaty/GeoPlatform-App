@@ -64,8 +64,9 @@ void TransientPolyDataActorDBSync::createActor() {
     if (!db) return;
     m_actor = vtkSmartPointer<vtkActor>::New();
     auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-    mapper->SetInputData(db->getGeometry());
-    configureScalars(mapper, db->getGeometry(), db->usesCellColors());
+    const auto geometry = db->getGeometry();
+    mapper->SetInputData(geometry);
+    configureScalars(mapper, geometry, db->usesCellColors());
     m_actor->SetMapper(mapper);
     applyMaterialFromDB();
     applyTransformFromDB();
@@ -101,6 +102,10 @@ void TransientPolyDataActorDBSync::onRenderingContextApplied(const RenderingCont
     configureDepth(m_actor);
 }
 
-REGISTER_VTK_DBSYNC(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB,
-                        TransientPolyDataActorDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+REGISTER_VTK_DBSYNC_FILTERED(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB,
+    TransientPolyDataActorDBSync, GPlatform::Rendering::RendererRoleSets::Prepare,
+    [](const GPlatform::Rendering::RendererInstanceContext& context,
+       const std::shared_ptr<const AutoRegisterDB>& db) {
+        const auto preview = std::dynamic_pointer_cast<const TransientPolyDataActorDB>(db);
+        return preview && preview->belongsToView(context.windowId);
+    })

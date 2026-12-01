@@ -116,6 +116,11 @@ public:
 
     Q_INVOKABLE QVariantMap getImportFileDialogState();
     Q_INVOKABLE void saveImportFileDialogState(const QVariantMap& state);
+    Q_INVOKABLE QVariantMap getStepMeshOptions() { return get("importFile/stepMeshOptions").toMap(); }
+    Q_INVOKABLE void saveStepMeshOptions(const QVariantMap& options) {
+        save("importFile/stepMeshOptions", options);
+        m_settings->sync();
+    }
 
 signals:
     void printGuideHandledChanged();

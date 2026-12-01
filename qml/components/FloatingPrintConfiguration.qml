@@ -11,6 +11,19 @@ PanelSurface {
     objectName: "print.configuration.panel"
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Slice Settings")
+    property var cadPointEditor
+    readonly property var cadPoint: cadPointEditor ? cadPointEditor.inspection : ({})
+    readonly property bool cadPointActive: cadPoint.active === true
+    onCadPointActiveChanged: {
+        if (cadPointActive) {
+            localModelId = ""
+            showObjects()
+            Qt.callLater(function() {
+                if (cadPointActive)
+                    objectsScroll.contentItem.contentY = 0
+            })
+        }
+    }
     property bool shown: true
     property bool collapsed: false
     property bool filamentsCollapsed: false
@@ -687,6 +700,10 @@ PanelSurface {
             ColumnLayout {
                 width: objectsScroll.availableWidth
                 spacing: 12
+                CadPointInspector {
+                    Layout.fillWidth: true
+                    editor: root.cadPointEditor
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     Label {

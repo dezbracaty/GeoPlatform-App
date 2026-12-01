@@ -47,9 +47,11 @@ set(INTERACTION_SOURCES
     src/CadPointOverlay.cpp
     src/CadPointEdit.cpp
     src/CadPointEdit.hpp
+    src/CadPointOperation.hpp
     src/CadPrismEdit.cpp
     src/CadPrismEdit.hpp
     src/StepImportHandler.cpp
+    src/StepImportOptions.hpp
     src/StepImportReader.cpp
     src/StepImportReader.hpp
     src/GCodeImportHandler.cpp

@@ -20,6 +20,23 @@ public:
     static constexpr const char* kOwnerRelation = "model.object.cadAssembly";
     using Matrix = Eigen::Matrix4d;
 
+    struct MeshSettings {
+        static constexpr double minLinearDeflectionMm = 0.001;
+        static constexpr double maxLinearDeflectionMm = 0.100;
+        static constexpr double minAngularDeflectionRad = 0.01;
+        static constexpr double maxAngularDeflectionRad = 1.00;
+        double linearDeflectionMm{0.003};
+        double angularDeflectionRad{0.50};
+        bool splitCompound{};
+
+        bool isValid() const {
+            return linearDeflectionMm >= minLinearDeflectionMm &&
+                linearDeflectionMm <= maxLinearDeflectionMm &&
+                angularDeflectionRad >= minAngularDeflectionRad &&
+                angularDeflectionRad <= maxAngularDeflectionRad;
+        }
+    };
+
     struct Source {
         QByteArray bytes;
         QByteArray sha256;
@@ -39,6 +56,10 @@ public:
         std::shared_ptr<const TopoDS_Shape> localShape;
         std::vector<Point> points;
         QUuid workingDefinitionId;
+        // A split leaf keeps its original source definition and occurrence.
+        // Solid definitions use the same local frame and their own topology.
+        std::vector<Definition> solids;
+        std::vector<int> sourceSolidEntities;
     };
     struct Occurrence {
         std::string id;
@@ -58,6 +79,10 @@ public:
         QByteArray meshFingerprint;
         bool valid{};
         std::shared_ptr<const Definition> workingDefinition;
+        std::size_t solidIndex{}; // One-based in the source definition, zero for the whole leaf.
+
+        static std::string keyFor(const std::string& occurrenceId, std::size_t solidIndex);
+        std::string key() const { return keyFor(occurrenceId, solidIndex); }
     };
     struct Version {
         QUuid assemblyUuid;
@@ -65,6 +90,7 @@ public:
         std::shared_ptr<const std::vector<Definition>> definitions;
         std::shared_ptr<const std::vector<Occurrence>> occurrences;
         std::vector<Binding> bindings;
+        MeshSettings meshSettings;
         const Definition* definitionFor(const Binding& binding) const;
     };
     using VersionPtr = std::shared_ptr<const Version>;

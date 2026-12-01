@@ -1118,6 +1118,7 @@ ContentPage {
     FloatingPrintConfiguration {
         id: printConfiguration
         boundsItem: root
+        cadPointEditor: preparePage.cadPointEditor
         workspaceReady: root.dockReady && StartupState.ready && root.activePageName === "prepare"
         onAddModelRequested: Global.starter.chooseModel({})
         onPresetSaveRequested: (domain, slot, sourceName, duplicate) =>

@@ -18,6 +18,10 @@ const trans::Prop& versionProperty() {
 }
 }
 
+std::string CadAssemblyDB::Binding::keyFor(const std::string& occurrenceId, std::size_t solidIndex) {
+    return solidIndex ? occurrenceId + "/solid/" + std::to_string(solidIndex) : occurrenceId;
+}
+
 const CadAssemblyDB::Definition* CadAssemblyDB::Version::definitionFor(const Binding& binding) const {
     if (binding.workingDefinition) return binding.workingDefinition.get();
     if (!occurrences || !definitions) return nullptr;
@@ -26,7 +30,10 @@ const CadAssemblyDB::Definition* CadAssemblyDB::Version::definitionFor(const Bin
     if (occurrence == occurrences->end()) return nullptr;
     const auto definition = std::find_if(definitions->begin(), definitions->end(),
         [&](const auto& item) { return item.productDefinition == occurrence->productDefinition; });
-    return definition != definitions->end() ? &*definition : nullptr;
+    if (definition == definitions->end()) return nullptr;
+    if (!binding.solidIndex) return &*definition;
+    return binding.solidIndex <= definition->solids.size()
+        ? &definition->solids[binding.solidIndex - 1] : nullptr;
 }
 
 CadAssemblyDB::VersionPtr CadAssemblyDB::read() const {
@@ -124,7 +131,7 @@ std::vector<DBRelationRef> CadAssemblyDB::reportRelations() const {
     if (const auto version = read()) {
         for (const auto& leaf : version->bindings)
             if (leaf.valid && leaf.partId.isValid())
-                result.push_back({leaf.occurrenceId, leaf.partId});
+                result.push_back({leaf.key(), leaf.partId});
     }
     return result;
 }
@@ -142,7 +149,7 @@ bool CadAssemblyDB::replaceRelations(
     for (const auto& replacement : replacements) {
         const auto leaf = std::find_if(next->bindings.begin(), next->bindings.end(),
             [&](const Binding& binding) {
-                return binding.occurrenceId == replacement.relationName;
+                return binding.key() == replacement.relationName;
             });
         const auto part = document->getDB<ModelPartDB>(replacement.newTargetId);
         const auto geometry = part ? part->geometry() : nullptr;
@@ -151,14 +158,14 @@ bool CadAssemblyDB::replaceRelations(
             replacement.oldTargetId == replacement.newTargetId ||
             !geometry || document->getOwner(replacement.newTargetId) != owner ||
             document->getOwner(geometry->getDBInstanceID()) != replacement.newTargetId ||
-            !leaves.insert(leaf->occurrenceId).second ||
+            !leaves.insert(replacement.relationName).second ||
             !parts.insert(replacement.newTargetId.getValue()).second)
             return false;
         leaf->partId = replacement.newTargetId;
         leaf->geometryId = geometry->getDBInstanceID();
     }
     if (std::any_of(next->bindings.begin(), next->bindings.end(),
-        [&](const Binding& leaf) { return leaf.valid && !leaves.count(leaf.occurrenceId); }))
+        [&](const Binding& leaf) { return leaf.valid && !leaves.count(leaf.key()); }))
         return false;
     publish(std::move(next));
     return true;

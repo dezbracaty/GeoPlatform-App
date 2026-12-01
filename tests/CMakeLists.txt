@@ -4,6 +4,44 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+add_executable(FileImportRoutingCheck FileImportRoutingCheck.cpp)
+target_compile_features(FileImportRoutingCheck PRIVATE cxx_std_17)
+target_compile_definitions(FileImportRoutingCheck PRIVATE
+    FILE_IMPORT_MENU_CONFIG="${PROJECT_SOURCE_DIR}/config/app_menus.json")
+target_link_libraries(FileImportRoutingCheck PRIVATE Interaction)
+add_test(NAME FileImportRoutingCheck COMMAND FileImportRoutingCheck)
+
+if(WIN32)
+    set_tests_properties(FileImportRoutingCheck PROPERTIES
+        ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endif()
+
+# SDK packaging also enables App ABI checks. Fault injection belongs to the
+# explicit source test configuration only.
+if(GPLATFORM_BUILD_TESTS)
+    target_compile_definitions(Document PRIVATE GPLATFORM_STEP_CONTRACT_CHECKS)
+    add_executable(StepImportContractCheck StepImportContractCheck.cpp)
+    target_compile_features(StepImportContractCheck PRIVATE cxx_std_17)
+    target_compile_definitions(StepImportContractCheck PRIVATE GPLATFORM_STEP_CONTRACT_CHECKS)
+    target_include_directories(StepImportContractCheck PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/Interaction/src")
+    target_link_libraries(StepImportContractCheck PRIVATE
+        Interaction TKDESTEP TKPrim TKBO TKBRep TKG3d TKMath)
+    add_test(NAME StepImportContractCheck COMMAND StepImportContractCheck)
+    add_test(NAME StepImportRecoveryGateCheck COMMAND StepImportContractCheck --unrecoverable)
+    add_test(NAME CadPointEditContractCheck COMMAND StepImportContractCheck --edit)
+    add_test(NAME StepMeshOptionsContractCheck COMMAND StepImportContractCheck --mesh-options)
+    set(_step_checks StepImportContractCheck StepImportRecoveryGateCheck
+        CadPointEditContractCheck StepMeshOptionsContractCheck)
+    set_tests_properties(${_step_checks} PROPERTIES TIMEOUT 45)
+    if(WIN32)
+        set_tests_properties(${_step_checks} PROPERTIES
+            ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    endif()
+endif()
+
 add_executable(TrackedImportCompletionCheck TrackedImportCompletionCheck.cpp)
 target_link_libraries(TrackedImportCompletionCheck PRIVATE BaseInteraction Qt6::Gui)
 add_test(NAME TrackedImportCompletionCheck COMMAND TrackedImportCompletionCheck)
@@ -133,6 +171,9 @@ if(TARGET gplatform_libslicer_install)
     endif()
     if(TARGET Model3MFIntegrationCheck)
         add_dependencies(Model3MFIntegrationCheck "${_app_test_libslicer_resources}")
+    endif()
+    if(TARGET StepImportContractCheck)
+        add_dependencies(StepImportContractCheck "${_app_test_libslicer_resources}")
     endif()
     add_dependencies(FloatingPrintConfigurationCheck "${_app_test_libslicer_resources}")
 endif()

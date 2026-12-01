@@ -105,7 +105,7 @@ Starter {
                 if (!ActionManager.triggerAction(request.actionCode, request.params))
                     console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
             } else {
-                var result = ModelFileController.importLocal(request.actionCode, request.params)
+                var result = ModelFileController.importFromUi(request.actionCode, request.params)
                 if (!result.accepted || !result.success)
                     NotificationManager.showWarning(qsTr("Cannot import file"), result.error || qsTr("Import could not start."))
             }

@@ -8,6 +8,8 @@
 #include <Eigen/LU>
 #include <algorithm>
 #include <any>
+#include <atomic>
+#include <mutex>
 #include <cmath>
 
 /**
@@ -17,15 +19,25 @@
  */
 class TransientPolyDataActorDB : public ActorDB {
 public:
+    TransientPolyDataActorDB() = default;
+    explicit TransientPolyDataActorDB(DBInstanceID ownerView) : m_ownerView(ownerView) {}
+
+    bool isViewScoped() const { return m_ownerView.isValid(); }
+
+    bool belongsToView(DBInstanceID view) const {
+        return !m_ownerView.isValid() || m_ownerView == view;
+    }
+
     TypeID getTypeID() const override {
         return TypeID::TRANSIENT_POLY_DATA_ACTOR_DB;
     }
 
     BoundingBox localBounds() const override {
         BoundingBox box;
-        if (!m_geometry || m_geometry->GetNumberOfPoints() == 0) return box;
+        const auto geometry = getGeometry();
+        if (!geometry || geometry->GetNumberOfPoints() == 0) return box;
         double bounds[6];
-        m_geometry->GetBounds(bounds);
+        geometry->GetBounds(bounds);
         box.min = {static_cast<float>(bounds[0]), static_cast<float>(bounds[2]),
                    static_cast<float>(bounds[4])};
         box.max = {static_cast<float>(bounds[1]), static_cast<float>(bounds[3]),
@@ -38,7 +50,10 @@ public:
     // Acceleration is prepared when geometry or Pickable changes, never by the query.
     std::optional<PickHit> intersectPickRay(const Vector3& origin, const Vector3& direction,
                                          float maxDistance) const override {
-        const auto locator = m_pickLocator;
+        const auto locator = [this] {
+            std::lock_guard lock(m_geometryMutex);
+            return m_pickLocator;
+        }();
         if (!isPickable() || !locator || maxDistance <= 0 || std::isnan(maxDistance))
             return std::nullopt;
         const auto matrix = getTransformMatrix();
@@ -86,42 +101,47 @@ public:
 
     std::shared_ptr<AutoRegisterDB> clone() const override {
         auto lock = getSharedLock();
-        auto copy = trans::TransDB::create<TransientPolyDataActorDB>();
+        auto copy = trans::TransDB::create<TransientPolyDataActorDB>(m_ownerView);
         copy->setPickable(isPickable());
-        copy->setGeometry(m_geometry);
+        copy->setGeometry(getGeometry());
         copy->copyTransformFrom(*this);
         copy->setVisible(isVisible());
         copy->setDragable(isDragable());
         copy->setOpacity(getOpacity());
-        copy->setUseCellColors(m_useCellColors);
-        copy->setDrawOnTop(m_drawOnTop);
+        copy->setUseCellColors(usesCellColors());
+        copy->setDrawOnTop(drawsOnTop());
         return copy;
     }
 
     void setGeometry(vtkSmartPointer<vtkPolyData> geometry) {
-        m_geometry = std::move(geometry);
-        m_pickLocator = nullptr;
-        preparePickLocator(isPickable());
+        const bool pickable = isPickable();
+        {
+            std::lock_guard lock(m_geometryMutex);
+            m_geometry = std::move(geometry);
+            m_pickLocator = nullptr;
+            preparePickLocator(pickable);
+        }
         notifyGeometryChange();
     }
 
-    vtkSmartPointer<vtkPolyData> getGeometry() const { return m_geometry; }
+    vtkSmartPointer<vtkPolyData> getGeometry() const {
+        std::lock_guard lock(m_geometryMutex);
+        return m_geometry;
+    }
 
     void setUseCellColors(bool enabled) {
-        if (m_useCellColors == enabled) return;
-        m_useCellColors = enabled;
+        if (m_useCellColors.exchange(enabled) == enabled) return;
         notifyGeometryChange();
     }
-    bool usesCellColors() const { return m_useCellColors; }
+    bool usesCellColors() const { return m_useCellColors.load(); }
 
     // Interaction gizmos may intentionally cover scene geometry, matching
     // Orca's cleared-depth gizmo pass. Ordinary previews keep scene occlusion.
     void setDrawOnTop(bool enabled) {
-        if (m_drawOnTop == enabled) return;
-        m_drawOnTop = enabled;
+        if (m_drawOnTop.exchange(enabled) == enabled) return;
         notifyGeometryChange();
     }
-    bool drawsOnTop() const { return m_drawOnTop; }
+    bool drawsOnTop() const { return m_drawOnTop.load(); }
 
 protected:
     void setPropertyImpl(const trans::Prop& prop, const std::any& value) override {
@@ -129,6 +149,7 @@ protected:
             // Use the existing property write path so ActorDB callers and property
             // actions also prepare the cache before publishing the change.
             if (const auto* enabled = std::any_cast<bool>(&value)) {
+                std::lock_guard lock(m_geometryMutex);
                 preparePickLocator(*enabled);
             }
         }
@@ -136,6 +157,7 @@ protected:
     }
 
 private:
+    // Callers hold m_geometryMutex while replacing the locator and its geometry.
     void preparePickLocator(bool enabled) {
         if (!enabled || !m_geometry || m_geometry->GetNumberOfCells() == 0) {
             m_pickLocator = nullptr;
@@ -148,8 +170,11 @@ private:
         m_pickLocator = std::move(locator);
     }
 
+    const DBInstanceID m_ownerView{};
+    // Render threads retain a complete immutable mesh while the UI publishes its replacement.
+    mutable std::mutex m_geometryMutex;
     vtkSmartPointer<vtkPolyData> m_geometry;
     vtkSmartPointer<vtkStaticCellLocator> m_pickLocator;
-    bool m_useCellColors{false};
-    bool m_drawOnTop{false};
+    std::atomic_bool m_useCellColors{false};
+    std::atomic_bool m_drawOnTop{false};
 };

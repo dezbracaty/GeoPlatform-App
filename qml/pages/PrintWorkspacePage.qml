@@ -20,6 +20,7 @@ Item {
     property bool initializeScene: false
     property alias renderer: threadRenderer
     readonly property var workspaceContent: centralFragmentLoader.item
+    readonly property var cadPointEditor: cadLayer.item ? cadLayer.item.editor : null
     required property QtObject workspaceContext
     signal workspaceRequested(string workspaceName)
 
@@ -71,15 +72,48 @@ Item {
             }
 
             Loader {
+                id: cadLayer
                 anchors.fill: threadRenderer
                 z: 1
                 active: root.renderActive && root.workspaceName !== "slicing"
                 sourceComponent: Item {
                     clip: true
+                    readonly property alias editor: cadPoints
 
                     CadPointOverlay {
                         id: cadPoints
                         viewId: threadRenderer.viewId
+                    }
+
+                    PanelSurface {
+                        id: cadHover
+                        objectName: "print.viewport.cadPoint.hover"
+                        blocksPointerInput: false
+                        readonly property var point: cadPoints.hover
+                        visible: point.active === true
+                        width: Math.min(276, parent.width)
+                        height: hoverText.implicitHeight + 16
+                        x: point.anchor ? Math.max(0, Math.min(parent.width - width, point.anchor.x + 13)) : 0
+                        y: point.anchor ? Math.max(0, Math.min(parent.height - height, point.anchor.y - height - 10)) : 0
+                        z: 3
+                        surfaceRadius: 6
+                        radius: surfaceRadius
+                        color: root.SmoothUI.theme.res.cardBackgroundColor
+                        border.width: 1
+                        border.color: root.SmoothUI.theme.res.surfaceStrokeColorDefault
+                        Label {
+                            id: hoverText
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 8
+                            text: cadHover.visible ? qsTr("%1 · STEP #%2").arg(cadHover.point.partName)
+                                .arg(cadHover.point.sourceVertex) + "\n" + qsTr("Local XYZ (mm)  %1").arg(
+                                    [cadHover.point.position.x, cadHover.point.position.y, cadHover.point.position.z].map(
+                                        value => Number(value).toLocaleString(Qt.locale(), "f", 2)).join(" / ")) : ""
+                            wrapMode: Text.Wrap
+                            font: Typography.caption
+                        }
                     }
 
                     Repeater {
@@ -93,8 +127,10 @@ Item {
                             height: width
                             radius: width / 2
                             color: root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
+                            scale: modelData.selected ? 1.45 : modelData.hovered ? 1.2 : 1
+                            z: modelData.selected ? 2 : modelData.hovered ? 1 : 0
                             border.color: "white"
-                            border.width: 1
+                            border.width: modelData.selected ? 2 : modelData.hovered ? 1.5 : 1
                         }
                     }
                 }
@@ -169,7 +205,7 @@ Item {
                         for (var i = 0; i < urls.length; i++) {
                             var fileType = getFileType(urls[i])
                             if (fileType !== "") {
-                                var outcome = ModelFileController.importLocal("file.import", {filePath: urls[i]})
+                                var outcome = ModelFileController.importFromUi("file.import", {filePath: urls[i]})
                                 if (outcome.accepted && outcome.success)
                                     accepted = true
                                 else

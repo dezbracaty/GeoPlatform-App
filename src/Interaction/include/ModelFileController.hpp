@@ -3,6 +3,7 @@
 #include <QVariantList>
 #include <QQmlEngine>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 #include <optional>
 
@@ -24,11 +25,14 @@ public:
     Q_INVOKABLE QVariantList exportTargets(const QString& scope) const;
     void setProjectPath(const QString& path);
     Q_INVOKABLE QVariantMap importLocal(const QString& action, const QVariantMap& parameters);
+    Q_INVOKABLE QVariantMap importFromUi(const QString& action, const QVariantMap& parameters);
 signals:
     void projectFileChanged();
     void capabilitiesChanged();
     void localImportCompleted(const QString& requestId, const QVariantMap& outcome);
     void stepImportCompleted(const QVariantMap& outcome);
+private slots:
+    void resolveStepOptions(const QVariant& decision);
 private:
     ModelFileController();
     QVariantMap dispatchImport(const QString& action, const QVariantMap& parameters);
@@ -39,6 +43,13 @@ private:
         QString requestId;
     };
     std::optional<DeferredOpen> m_deferredOpen;
+    struct StepConfirmation {
+        QPointer<QObject> dialog;
+        QString requestId;
+        QVariantMap parameters;
+        std::uint64_t generation;
+    };
+    std::optional<StepConfirmation> m_stepConfirmation;
     QHash<QString, QString> m_deferredInvocations;
     QSet<QString> m_localStepInvocations;
     QString m_projectPath;

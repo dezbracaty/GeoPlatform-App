@@ -1,5 +1,6 @@
 #include "StepImportHandler.hpp"
 #include "StepImportReader.hpp"
+#include "StepImportOptions.hpp"
 #include "ImportFileFormat.hpp"
 #include "InteractionRegistration.hpp"
 #include "ModelCreationUtil.hpp"
@@ -19,6 +20,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QtConcurrent/QtConcurrentRun>
+#include <vtkPolyData.h>
 #include <stdexcept>
 
 REGISTER_INTERACTION_ACTION(StepImportHandler, "import_step")
@@ -36,6 +38,7 @@ QString exceptionMessage() {
 struct StepImportHandler::Operation {
     QString id;
     QString path;
+    CadAssemblyDB::MeshSettings settings;
     DBInstanceID bed;
     std::uint64_t generation{};
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
@@ -72,11 +75,18 @@ bool StepImportHandler::onInitialize() {
         m_context->setError(ActionErrorCode::InvalidParams, tr("A readable local STEP file and a print bed are required."));
         return false;
     }
+    const auto settings = StepImport::settingsFromParams(getParams());
+    if (!settings) {
+        m_context->setError(ActionErrorCode::InvalidParams,
+            tr("STEP mesh settings require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and a boolean split option."));
+        return false;
+    }
     m_operation = std::make_unique<Operation>();
     m_operation->id = m_context->getInvocationId();
     if (m_operation->id.isEmpty())
         m_operation->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_operation->path = path;
+    m_operation->settings = *settings;
     m_operation->bed = bed->getDBInstanceID();
     m_operation->generation = DocumentManager::instance()->projectGeneration();
     activeImport = this;
@@ -98,8 +108,9 @@ void StepImportHandler::onBackgroundStarted() {
     });
     const auto path = m_operation->path;
     const auto cancellation = m_operation->cancelled;
-    watcher->setFuture(QtConcurrent::run([path, cancellation] {
-        return StepImport::read(path, *cancellation);
+    const auto settings = m_operation->settings;
+    watcher->setFuture(QtConcurrent::run([path, cancellation, settings] {
+        return StepImport::read(path, *cancellation, settings);
     }));
 }
 
@@ -135,8 +146,10 @@ void StepImportHandler::onBackgroundCompleted() {
         if (!history.isInTransaction()) throw std::runtime_error("Could not begin STEP transaction");
 
         std::vector<ModelGraphUtil::PartCreateInfo> parts;
+        qlonglong triangleCount = 0;
         for (auto& leaf : op.input.leaves) {
-            leaf.part.inputKey = leaf.occurrenceId;
+            leaf.part.inputKey = CadAssemblyDB::Binding::keyFor(leaf.occurrenceId, leaf.solidIndex);
+            triangleCount += leaf.part.geometry->GetNumberOfPolys();
             parts.push_back(std::move(leaf.part));
         }
         const auto graph = ModelGraphUtil::createObject(
@@ -147,13 +160,16 @@ void StepImportHandler::onBackgroundCompleted() {
                 ModelCreationUtil::activeSlicingConfigId()});
         if (!graph || !graph.instance) throw std::runtime_error(graph.error);
 
-        for (const auto& [key, part] : graph.partsByInputKey) {
+        for (const auto& leaf : op.input.leaves) {
+            const auto key = CadAssemblyDB::Binding::keyFor(leaf.occurrenceId, leaf.solidIndex);
+            const auto& part = graph.partsByInputKey.at(key);
             const auto geometry = part->geometry();
             if (!geometry) throw std::runtime_error("STEP part has no geometry binding");
             auto fingerprint = CadAssemblyDB::fingerprint(geometry->read());
             if (fingerprint.isEmpty()) throw std::runtime_error("Cannot fingerprint STEP geometry");
-            op.input.cad.bindings.push_back({key, QUuid::createUuid(), part->getDBInstanceID(),
-                geometry->getDBInstanceID(), CadAssemblyDB::Matrix::Identity(), std::move(fingerprint), true});
+            op.input.cad.bindings.push_back({leaf.occurrenceId, QUuid::createUuid(), part->getDBInstanceID(),
+                geometry->getDBInstanceID(), CadAssemblyDB::Matrix::Identity(), std::move(fingerprint),
+                true, {}, leaf.solidIndex});
         }
         if (op.input.cad.bindings.size() != op.input.leaves.size())
             throw std::runtime_error("Incomplete STEP part bindings");
@@ -170,7 +186,9 @@ void StepImportHandler::onBackgroundCompleted() {
         const auto instance = QString::number(graph.instance->getDBInstanceID().getValue());
         op.result = {{"success", true}, {"objectId", instance}, {"instanceId", instance},
             {"dimensionsMm", QVariantList{size.x, size.y, size.z}}, {"pointCount", pointCount},
-            {"sourceSha256", hash}, {"printBedId", QString::number(op.bed.getValue())}};
+            {"sourceSha256", hash}, {"printBedId", QString::number(op.bed.getValue())},
+            {"partCount", static_cast<qlonglong>(op.input.leaves.size())},
+            {"triangleCount", triangleCount}, {"meshSettings", StepImport::settingsParams(op.settings)}};
         publication->drainNotifications();
         if (!publication->observerError().empty())
             throw std::runtime_error(publication->observerError());

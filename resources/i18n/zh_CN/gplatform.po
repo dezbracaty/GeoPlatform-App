@@ -4739,3 +4739,78 @@ msgstr "查看操作详情"
 
 msgid "Waiting for operation results…"
 msgstr "正在等待操作结果…"
+
+msgid "STEP import options"
+msgstr "STEP 导入选项"
+
+msgid "Linear deflection (mm)"
+msgstr "线偏差（mm）"
+
+msgid "Angular deflection (rad)"
+msgstr "角偏差（rad）"
+
+msgid "Split compound solids into separate parts"
+msgstr "将复合形体中的实体拆分为独立部件"
+
+msgid "Enter a linear deflection of %1–%2 mm and an angular deflection of %3–%4 rad."
+msgstr "请输入 %1–%2 mm 的线偏差及 %3–%4 rad 的角偏差。"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Another file import is in progress."
+msgstr "正在导入另一个文件。"
+
+msgid "Cannot open the STEP import options."
+msgstr "无法打开 STEP 导入选项。"
+
+msgid "Invalid STEP mesh settings."
+msgstr "STEP 网格设置无效。"
+
+msgid "STEP mesh settings require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and a boolean split option."
+msgstr "STEP 网格设置要求线偏差为 0.001–0.100 mm、角偏差为 0.01–1.00 rad，并指定是否拆分。"
+
+msgid "CAD control point"
+msgstr "CAD 控制点"
+
+msgid "%1 · STEP #%2"
+msgstr "%1 · STEP #%2"
+
+msgid "Local XYZ (mm)  %1"
+msgstr "局部 XYZ（mm）  %1"
+
+msgid "Editable in section plane (normal %1)"
+msgstr "可在截面内移动（法向 %1）"
+
+msgid "Read-only vertex"
+msgstr "只读顶点"
+
+msgid "Preview ΔXYZ (mm)  %1"
+msgstr "预览位移 ΔXYZ（mm）  %1"
+
+msgid "This position would intersect an edge or hole, or collapse the outline."
+msgstr "此位置会与边或孔相交，或导致轮廓退化。"
+
+msgid "Move section corner"
+msgstr "移动截面角"
+
+msgid "%1 is fixed. The opposite corner moves with this point."
+msgstr "%1 固定，另一端的角点会随动。"
+
+msgid "U and V are measured in the local section plane. The opposite corner moves with this point."
+msgstr "U 和 V 是局部截面坐标，另一端的角点会随动。"
+
+msgid "Enter a valid value for every field."
+msgstr "请为每个字段输入有效值。"
+
+msgid "Enter a valid number for %1."
+msgstr "请为 %1 输入有效数字。"
+
+msgid "Applying…"
+msgstr "正在应用…"
+
+msgid "The CAD model changed during the edit."
+msgstr "编辑期间 CAD 模型已发生变化。"
+
+msgid "Apply"
+msgstr "应用"
