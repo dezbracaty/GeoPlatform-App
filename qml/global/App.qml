@@ -121,8 +121,11 @@ Starter {
         function onStepImportCompleted(outcome) {
             if (!outcome.success && outcome.status !== "cancelled")
                 NotificationManager.showWarning(qsTr("Cannot import STEP"), outcome.error || qsTr("STEP import failed."))
-            else if (outcome.result && outcome.result.publicationWarning)
-                NotificationManager.showWarning(qsTr("STEP imported"), outcome.result.publicationWarning)
+            else if (outcome.success && outcome.result) {
+                var warnings = [outcome.result.surfaceWarning, outcome.result.publicationWarning].filter(Boolean)
+                if (warnings.length > 0)
+                    NotificationManager.showWarning(qsTr("STEP imported"), warnings.join("\n"))
+            }
         }
     }
 

@@ -211,7 +211,7 @@ QVariantMap ModelFileController::importFromUi(const QString& action, const QVari
         QUrl(QStringLiteral("qrc:/qt/qml/GPlatform/qml/dialogs/StepImportDialog.qml")));
     auto* dialog = component.createWithInitialProperties({
         {"hostItem", QVariant::fromValue(window->contentItem())}, {"fileName", file.fileName()},
-        {"defaults", StepImport::settingsParams({})},
+        {"defaults", StepImport::optionsParams({})},
         {"linearMin", Settings::minLinearDeflectionMm}, {"linearMax", Settings::maxLinearDeflectionMm},
         {"angularMin", Settings::minAngularDeflectionRad}, {"angularMax", Settings::maxAngularDeflectionRad}});
     if (!dialog) {
@@ -244,11 +244,11 @@ void ModelFileController::resolveStepOptions(const QVariant& decision) {
     const auto request = std::exchange(m_stepConfirmation, std::nullopt);
     const auto values = decision.toMap();
     const bool confirmed = !values.isEmpty();
-    const auto settings = StepImport::settingsFromParams(values);
+    const auto settings = StepImport::optionsFromParams(values);
     if (auto* dialog = request->dialog.data()) {
         disconnect(dialog, nullptr, this, nullptr);
         if (confirmed && settings)
-            QMetaObject::invokeMethod(dialog, "rememberOptions", Q_ARG(QVariant, QVariant(StepImport::settingsParams(*settings))));
+            QMetaObject::invokeMethod(dialog, "rememberOptions", Q_ARG(QVariant, QVariant(StepImport::optionsParams(*settings))));
         QMetaObject::invokeMethod(dialog, "close");
         dialog->deleteLater();
     }
@@ -261,7 +261,7 @@ void ModelFileController::resolveStepOptions(const QVariant& decision) {
     QVariantMap outcome;
     if (settings) {
         auto params = request->parameters;
-        params.insert(StepImport::settingsParams(*settings));
+        params.insert(StepImport::optionsParams(*settings));
         outcome = importLocal("file.import", params);
         if (outcome.value("pending").toBool()) {
             m_deferredInvocations.insert(outcome.value("invocationId").toString(), request->requestId);

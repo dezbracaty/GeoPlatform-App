@@ -32,7 +32,11 @@ ContentDialog {
     }
 
     function rememberOptions(options) {
-        SettingsHelper.saveStepMeshOptions(options)
+        SettingsHelper.saveStepMeshOptions({
+            linearDeflectionMm: options.linearDeflectionMm,
+            angularDeflectionRad: options.angularDeflectionRad,
+            splitCompound: options.splitCompound
+        })
     }
 
     function formatted(value, minimum, maximum, fallback, decimals) {
@@ -108,6 +112,12 @@ ContentDialog {
             objectName: "import.step.split"
             text: qsTr("Split compound solids into separate parts")
         }
+        CheckBox {
+            id: closedSolidsInput
+            objectName: "import.step.closedSolidsOnly"
+            text: qsTr("Import closed solids only")
+            checked: dialog.defaults.closedSolidsOnly
+        }
     }
 
     footer: DialogButtonBox {
@@ -125,7 +135,8 @@ ContentDialog {
             onClicked: dialog.finish({
                 linearDeflectionMm: Number.fromLocaleString(Qt.locale(), linearInput.text),
                 angularDeflectionRad: Number.fromLocaleString(Qt.locale(), angularInput.text),
-                splitCompound: splitInput.checked
+                splitCompound: splitInput.checked,
+                closedSolidsOnly: closedSolidsInput.checked
             })
         }
     }

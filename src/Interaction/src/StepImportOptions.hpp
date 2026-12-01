@@ -5,8 +5,13 @@
 #include <QVariantMap>
 
 namespace StepImport {
-inline std::optional<CadAssemblyDB::MeshSettings> settingsFromParams(const QVariantMap& params) {
-    CadAssemblyDB::MeshSettings settings;
+struct Options {
+    CadAssemblyDB::MeshSettings mesh;
+    bool closedSolidsOnly{};
+};
+
+inline std::optional<Options> optionsFromParams(const QVariantMap& params) {
+    Options options;
     const auto readNumber = [&params](const char* key, double& value) {
         const auto it = params.constFind(QLatin1String(key));
         if (it == params.cend()) return true;
@@ -23,21 +28,26 @@ inline std::optional<CadAssemblyDB::MeshSettings> settingsFromParams(const QVari
             return false;
         }
     };
-    if (!readNumber("linearDeflectionMm", settings.linearDeflectionMm) ||
-        !readNumber("angularDeflectionRad", settings.angularDeflectionRad))
+    const auto readBool = [&params](const char* key, bool& value) {
+        const auto it = params.constFind(QLatin1String(key));
+        if (it == params.cend()) return true;
+        if (it->typeId() != QMetaType::Bool) return false;
+        value = it->toBool();
+        return true;
+    };
+    if (!readNumber("linearDeflectionMm", options.mesh.linearDeflectionMm) ||
+        !readNumber("angularDeflectionRad", options.mesh.angularDeflectionRad) ||
+        !readBool("splitCompound", options.mesh.splitCompound) ||
+        !readBool("closedSolidsOnly", options.closedSolidsOnly) || !options.mesh.isValid())
         return std::nullopt;
-    const auto split = params.constFind(QStringLiteral("splitCompound"));
-    if (split != params.cend()) {
-        if (split->typeId() != QMetaType::Bool) return std::nullopt;
-        settings.splitCompound = split->toBool();
-    }
-    if (!settings.isValid()) return std::nullopt;
-    return settings;
+    return options;
 }
 
-inline QVariantMap settingsParams(const CadAssemblyDB::MeshSettings& settings) {
+inline QVariantMap optionsParams(const Options& options) {
+    const auto& settings = options.mesh;
     return {{"linearDeflectionMm", settings.linearDeflectionMm},
             {"angularDeflectionRad", settings.angularDeflectionRad},
-            {"splitCompound", settings.splitCompound}};
+            {"splitCompound", settings.splitCompound},
+            {"closedSolidsOnly", options.closedSolidsOnly}};
 }
 }

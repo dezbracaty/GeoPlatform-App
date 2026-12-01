@@ -49,6 +49,7 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <TopLoc_Location.hxx>
+#include <gp_Pln.hxx>
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -730,7 +731,7 @@ void checkMeshOptions(const QDir& output) {
         QVariantMap{{"linearDeflectionMm", 0.0009}}, QVariantMap{{"linearDeflectionMm", "0.003"}},
         QVariantMap{{"angularDeflectionRad", 1.01}}, QVariantMap{{"angularDeflectionRad", std::numeric_limits<double>::quiet_NaN()}},
         QVariantMap{{"angularDeflectionRad", true}}, QVariantMap{{"splitCompound", 1}},
-        QVariantMap{{"splitCompound", QVariant{}}}};
+        QVariantMap{{"splitCompound", QVariant{}}}, QVariantMap{{"closedSolidsOnly", "true"}}};
     for (auto params : invalidSettings) {
         params.insert("filePath", compoundPath);
         const auto receipt = actions->invokeActionWithReceipt("file.import", params);
@@ -857,6 +858,312 @@ void checkMeshOptions(const QDir& output) {
 }
 } // namespace
 
+namespace {
+void checkCompatibility(const QDir& output) {
+    auto* doc = DocumentManager::instance();
+    const auto empty = doc->getAllDBInstanceIds().size();
+    const auto undoImport = [&] {
+        doc->undo();
+        TransactionManager::instance().clear();
+        requireEmpty(*doc, empty, "STEP compatibility undo");
+    };
+    const auto writeBytes = [&](const QString& file, const QByteArray& bytes) {
+        const auto path = output.filePath(file);
+        QFile fixture(path);
+        require(fixture.open(QIODevice::WriteOnly) && fixture.write(bytes) == bytes.size(),
+            "could not write derived STEP fixture");
+        return path;
+    };
+    const auto first = BRepPrimAPI_MakeBox(20, 30, 4).Shape();
+    QFile control(writeOptionFixture(output.filePath("radian-box.step"), first));
+    require(control.open(QIODevice::ReadOnly), "could not read STEP unit fixture");
+    const auto base = QString::fromLatin1(control.readAll());
+    const QRegularExpression angle(R"(#(\d+)\s*=\s*\(\s*NAMED_UNIT\(\*\)\s*PLANE_ANGLE_UNIT\(\)\s*SI_UNIT\(\$,\.RADIAN\.\)\s*\);)");
+    const auto angleMatch = angle.match(base);
+    require(angleMatch.hasMatch() && base.contains("ENDSEC;\nEND-ISO-10303-21;"),
+        "STEP unit fixture has unexpected syntax");
+    const auto degreeFixture = [&](const QString& dimensions, const QString& factor, const QString& radian) {
+        auto value = base;
+        value.replace(angleMatch.capturedStart(), angleMatch.capturedLength(),
+            "#" + angleMatch.captured(1) + "=(CONVERSION_BASED_UNIT('DEGREE',#900001)"
+            "NAMED_UNIT(" + dimensions + ")PLANE_ANGLE_UNIT());");
+        value.insert(value.lastIndexOf("ENDSEC;"),
+            "#900001=PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(" + factor + ")," + radian + ");\n"
+            "#900002=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n");
+        return value.toLatin1();
+    };
+    const auto degree = degreeFixture("*", "1.745329251994E-2", "#900002");
+    const auto recovered = instance(importFile(writeBytes("degree-box.step", degree)));
+    const auto source = verifyBinding(recovered);
+    require(source->source->bytes == degree && source->definitions->front().points.size() == 8 &&
+        checkClosedMesh(recovered->parts().front(), {0, 20, 0, 30, 0, 4}, 1e-6) == 12,
+        "recovered unit changed the original source or printable solid");
+    undoImport();
+
+    const auto rejectFixture = [&](const QString& path, const QVariantMap& options, const QString& error) {
+        auto* preview = SlicingPreviewBridge::instance();
+        const auto epoch = preview->publicationEpoch();
+        const auto outputBefore = preview->currentOutput();
+        const bool geometryBefore = preview->geometryAvailable();
+        const auto outcome = importFile(path, false, false, options);
+        require(!outcome.value("success").toBool() && outcome.value("error").toString().contains(error),
+            qPrintable("unexpected STEP compatibility result: " + outcome.value("error").toString()));
+        requireEmpty(*doc, empty, "rejected STEP compatibility fixture");
+        require(StepImportHandler::pendingInvocation().isEmpty() && preview->publicationEpoch() == epoch &&
+            preview->currentOutput() == outputBefore && preview->geometryAvailable() == geometryBefore,
+            "failed STEP changed the pending import or slicing state");
+    };
+    const QVariantMap closed{{"closedSolidsOnly", true}};
+    const QRegularExpression millimetres(
+        R"(#(\d+)\s*=\s*\(\s*LENGTH_UNIT\(\)\s*NAMED_UNIT\(\*\)\s*SI_UNIT\(\.MILLI\.,\.METRE\.\)\s*\);)");
+    const auto degreeText = QString::fromLatin1(degree);
+    const auto mm = millimetres.match(degreeText);
+    require(mm.hasMatch(), "STEP unit fixture has no millimetre unit");
+    const auto length = "#" + mm.captured(1);
+    const QRegularExpression assignment(R"(GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\()" + length + ",");
+    require(assignment.match(degreeText).hasMatch(), "STEP unit fixture has no length assignment");
+    auto conflict = degreeText;
+    conflict.replace(assignment, "GLOBAL_UNIT_ASSIGNED_CONTEXT((" + length + ",#900003,");
+    conflict.insert(conflict.lastIndexOf("ENDSEC;"),
+        "#900003=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));\n");
+    rejectFixture(writeBytes("conflicting-length.step", conflict.toLatin1()), closed, "STEP length unit");
+    auto missing = degreeText;
+    missing.replace(assignment, "GLOBAL_UNIT_ASSIGNED_CONTEXT((");
+    rejectFixture(writeBytes("missing-length.step", missing.toLatin1()), closed, "STEP length unit");
+    auto wrongSI = degreeText;
+    wrongSI.replace(mm.capturedStart(), mm.capturedLength(),
+        length + "=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.RADIAN.));");
+    rejectFixture(writeBytes("radian-as-length.step", wrongSI.toLatin1()), closed, "STEP length unit");
+
+    auto metres = degreeText;
+    metres.replace(mm.capturedStart(), mm.capturedLength(),
+        length + "=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));");
+    const auto metre = instance(importFile(writeBytes("metre-box.step", metres.toLatin1())));
+    require(verifyBinding(metre)->definitions->front().points.size() == 8 &&
+        checkClosedMesh(metre->parts().front(), {0, 20000, 0, 30000, 0, 4000}, 1e-6) == 12,
+        "metre conversion changed mesh dimensions or source bindings");
+    undoImport();
+
+    auto inches = degreeText;
+    inches.replace(mm.capturedStart(), mm.capturedLength(),
+        length + "=(CONVERSION_BASED_UNIT('INCH',#900004)LENGTH_UNIT()NAMED_UNIT(#900005));");
+    inches.insert(inches.lastIndexOf("ENDSEC;"),
+        "#900003=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
+        "#900004=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900003);\n"
+        "#900005=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n");
+    const QString lengthMeasure = "LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900003)";
+    require(inches.contains(lengthMeasure), "missing inch conversion measure fixture");
+    const auto withMeasure = [&](const QString& measure) {
+        auto fixture = inches;
+        return fixture.replace(lengthMeasure, measure).toLatin1();
+    };
+    rejectFixture(writeBytes("angle-as-length-value.step",
+        withMeasure("LENGTH_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(25.4),#900003)")), closed, "STEP length unit");
+    rejectFixture(writeBytes("positive-ratio-as-length-value.step",
+        withMeasure("LENGTH_MEASURE_WITH_UNIT(POSITIVE_RATIO_MEASURE(25.4),#900003)")), closed, "STEP length unit");
+    const auto verifyInches = [&](const QString& file, const QByteArray& bytes) {
+        const auto inch = instance(importFile(writeBytes(file, bytes)));
+        const auto cad = verifyBinding(inch);
+        const auto& points = cad->definitions->front().points;
+        require(cad->source->bytes == bytes && points.size() == 8 &&
+            checkClosedMesh(inch->parts().front(), {0, 508, 0, 762, 0, 101.6}, 2e-5) == 12,
+            "inch conversion changed mesh dimensions or source bindings");
+        for (double x : {0.0, 508.0})
+            for (double y : {0.0, 762.0})
+                for (double z : {0.0, 101.6}) {
+                    require(std::any_of(points.begin(), points.end(), [&](const auto& point) {
+                        return point.sourceVertex > 0 && std::abs(point.localMm[0] - x) < 1e-6 &&
+                            std::abs(point.localMm[1] - y) < 1e-6 && std::abs(point.localMm[2] - z) < 1e-6;
+                    }), "inch conversion did not scale a source vertex to millimetres");
+                }
+        undoImport();
+    };
+    for (const QString scalarType : {"LENGTH_MEASURE", "POSITIVE_LENGTH_MEASURE"}) {
+        const auto suffix = "-" + scalarType.toLower() + ".step";
+        const auto scalarAndUnit = scalarType + "(25.4),#900003";
+        const auto lengthFactor = withMeasure("LENGTH_MEASURE_WITH_UNIT(" + scalarAndUnit + ")");
+        for (const QString type : {"PLANE_ANGLE", "SOLID_ANGLE", "MASS", "TIME", "RATIO"}) {
+            const auto bytes = withMeasure(type + "_MEASURE_WITH_UNIT(" + scalarAndUnit + ")");
+            rejectFixture(writeBytes(type.toLower() + "-as-length-factor" + suffix, bytes), closed, "STEP length unit");
+        }
+        for (const QString number : {"0.0", "-25.4", "1.0E+999"}) {
+            const auto bytes = withMeasure("LENGTH_MEASURE_WITH_UNIT(" + scalarType + "(" + number + "),#900003)");
+            rejectFixture(writeBytes("invalid-scale-" + number + suffix, bytes), closed, "STEP length unit");
+        }
+        auto wrongBase = lengthFactor;
+        wrongBase.replace("#900003=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));",
+                          "#900003=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));");
+        rejectFixture(writeBytes("wrong-length-base" + suffix, wrongBase), closed, "STEP length unit");
+        auto wrongDimension = lengthFactor;
+        wrongDimension.replace("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)",
+                               "DIMENSIONAL_EXPONENTS(1.,1.,0.,0.,0.,0.,0.)");
+        rejectFixture(writeBytes("wrong-length-dimension" + suffix, wrongDimension), closed, "STEP length unit");
+        verifyInches("inch-box" + suffix, lengthFactor);
+        verifyInches("inch-generic-measure" + suffix, withMeasure("MEASURE_WITH_UNIT(" + scalarAndUnit + ")"));
+        verifyInches("inch-uncertainty-measure" + suffix,
+            withMeasure("UNCERTAINTY_MEASURE_WITH_UNIT(" + scalarAndUnit + ",'','')"));
+    }
+    rejectFixture(writeBytes("wrong-dimensions.step", degreeFixture("42", "1.745329251994E-2", "#900002")),
+        closed, "Unresolved or invalid STEP entity");
+    rejectFixture(writeBytes("wrong-factor.step", degreeFixture("*", "1.", "#900002")),
+        closed, "Unresolved or invalid STEP entity");
+    rejectFixture(writeBytes("missing-radian.step", degreeFixture("*", "1.745329251994E-2", "#900003")),
+        closed, "Invalid STEP model");
+    auto wrongGeometry = degree;
+    require(wrongGeometry.contains("CARTESIAN_POINT('',("), "missing source point for corrupt fixture");
+    wrongGeometry.replace("CARTESIAN_POINT('',(", "CARTESIAN_POINT($,(");
+    rejectFixture(writeBytes("bad-geometry.step", wrongGeometry), closed, "Unresolved or invalid STEP entity");
+
+    BRep_Builder builder;
+    TopoDS_Compound mixed;
+    builder.MakeCompound(mixed);
+    builder.Add(mixed, first);
+    gp_Trsf placement;
+    placement.SetTranslation(gp_Vec(43, -8, 2));
+    builder.Add(mixed, BRepPrimAPI_MakeBox(12, 9, 6).Shape().Moved(TopLoc_Location(placement)));
+    const auto surface = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(60, 0, 20), gp_Dir(0, 0, 1)), 0, 8, 0, 5).Shape();
+    builder.Add(mixed, surface);
+    const auto mixedPath = writeOptionFixture(output.filePath("mixed-product.step"), mixed);
+    rejectFixture(mixedPath, {}, "surface geometry outside solids");
+    rejectFixture(mixedPath, {{"splitCompound", true}}, "surface geometry outside solids");
+    const auto accepted = importFile(mixedPath, false, false, closed);
+    const auto model = instance(accepted);
+    const auto cad = verifyBinding(model);
+    const auto details = accepted.value("result").toMap();
+    require(details.value("excludedSurfaceFaces").toInt() == 1 &&
+        !details.value("surfaceWarning").toString().isEmpty() &&
+        details.value("meshSettings").toMap().value("closedSolidsOnly").toBool() &&
+        cad->definitions->front().points.size() == 16 &&
+        checkClosedMesh(model->parts().front(), {0, 55, -8, 30, 0, 8}, 1e-6) == 24,
+        "mixed leaf did not retain only the two source solids, points, and bounds");
+    undoImport();
+    const QVariantMap both{{"closedSolidsOnly", true}, {"splitCompound", true}};
+    const auto split = instance(importFile(mixedPath, false, false, both));
+    const auto splitCad = CadAssemblyDB::forObject(split->object()->getDBInstanceID())->read();
+    require(split->parts().size() == 2 && splitCad->bindings.size() == 2 &&
+        splitCad->source->sha256 == cad->source->sha256 &&
+        std::all_of(splitCad->bindings.begin(), splitCad->bindings.end(), [&](const auto& binding) {
+            const auto* def = splitCad->definitionFor(binding);
+            return binding.solidIndex > 0 && def && def->points.size() == 8 && def->sourceSolidEntities.size() == 1;
+        }), "closed-only import changed split solid bindings");
+    undoImport();
+
+    QFile mixedFixture(mixedPath);
+    require(mixedFixture.open(QIODevice::ReadOnly), "could not read mixed STEP fixture");
+    const auto mixedText = QString::fromLatin1(mixedFixture.readAll());
+    const QRegularExpression openShell(R"(OPEN_SHELL\('',\((#\d+)\)\))");
+    const auto open = openShell.match(mixedText);
+    require(open.hasMatch(), "missing independent open shell fixture");
+    auto falseClosure = mixedText;
+    falseClosure.replace(open.capturedStart(), open.capturedLength(), "CLOSED_SHELL('',(" + open.captured(1) + "))");
+    rejectFixture(writeBytes("false-closed-shell.step", falseClosure.toLatin1()), closed, "Declared closed STEP shell");
+    auto emptyShell = mixedText;
+    emptyShell.replace(open.capturedStart(), open.capturedLength(), "OPEN_SHELL('',())");
+    rejectFixture(writeBytes("empty-open-shell.step", emptyShell.toLatin1()), closed, "STEP");
+    auto emptyBoundary = mixedText;
+    const QRegularExpression surfaceBoundary(R"(SHELL_BASED_SURFACE_MODEL\('',\(#\d+\)\))");
+    require(surfaceBoundary.match(emptyBoundary).hasMatch(), "missing shell-based surface fixture");
+    emptyBoundary.replace(surfaceBoundary, "SHELL_BASED_SURFACE_MODEL('',())");
+    rejectFixture(writeBytes("empty-surface-boundary.step", emptyBoundary.toLatin1()), closed, "STEP surface model");
+    const QRegularExpression representation(
+        R"(#(\d+)\s*=\s*SHAPE_REPRESENTATION\('',\((#\d+),(#\d+,#\d+),(#\d+)\),(#\d+)\);)");
+    const auto representationMatch = representation.match(mixedText);
+    require(representationMatch.hasMatch(), "mixed fixture changed representation layout");
+    const auto rootRep = "#" + representationMatch.captured(1);
+    const auto axis = representationMatch.captured(2);
+    const auto solidItems = representationMatch.captured(3);
+    const auto surfaceItem = representationMatch.captured(4);
+    const auto context = representationMatch.captured(5);
+    auto hybrid = mixedText;
+    hybrid.replace(representationMatch.capturedStart(), representationMatch.capturedLength(), rootRep +
+        "=SHAPE_REPRESENTATION('',(" + axis + ")," + context + ");");
+    hybrid.insert(hybrid.lastIndexOf("ENDSEC;"),
+        "#900101=ADVANCED_BREP_SHAPE_REPRESENTATION('',(" + solidItems + ")," + context + ");\n"
+        "#900102=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(" + surfaceItem + ")," + context + ");\n"
+        "#900103=SHAPE_REPRESENTATION_RELATIONSHIP('',''," + rootRep + ",#900101);\n"
+        "#900104=SHAPE_REPRESENTATION_RELATIONSHIP('',''," + rootRep + ",#900102);\n");
+    const auto hybridPath = writeBytes("related-representations.step", hybrid.toLatin1());
+    rejectFixture(hybridPath, {}, "surface geometry outside solids");
+    const auto linked = instance(importFile(hybridPath, false, false, closed));
+    const auto linkedCad = verifyBinding(linked);
+    require(linkedCad->occurrences->size() == 1 && linkedCad->definitions->front().points.size() == 16 &&
+        checkClosedMesh(linked->parts().front(), {0, 55, -8, 30, 0, 8}, 1e-6) == 24,
+        "related representations did not retain one source product and one closed mesh");
+    undoImport();
+
+    auto mixedUnits = hybrid;
+    const auto secondSolid = solidItems.section(',', 1);
+    mixedUnits.replace("#900101=ADVANCED_BREP_SHAPE_REPRESENTATION('',(" + solidItems + ")," + context + ");",
+                       "#900101=ADVANCED_BREP_SHAPE_REPRESENTATION('',(" + solidItems.section(',', 0, 0) +
+                           ")," + context + ");");
+    mixedUnits.insert(mixedUnits.lastIndexOf("ENDSEC;"),
+        "#900105=ADVANCED_BREP_SHAPE_REPRESENTATION('',(" + secondSolid + "),#900107);\n"
+        "#900106=SHAPE_REPRESENTATION_RELATIONSHIP('',''," + rootRep + ",#900105);\n"
+        "#900107=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#900108,#900109,#900110))"
+        "REPRESENTATION_CONTEXT('inch','3D'));\n"
+        "#900108=(CONVERSION_BASED_UNIT('INCH',#900111)LENGTH_UNIT()NAMED_UNIT(#900112));\n"
+        "#900109=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n"
+        "#900110=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n"
+        "#900111=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#900113);\n"
+        "#900112=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n"
+        "#900113=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
+        "#900114=REPRESENTATION('unrelated',(),#900115);\n"
+        "#900115=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#900109,#900110))"
+        "REPRESENTATION_CONTEXT('unused','3D'));\n");
+    const auto differentUnits = instance(importFile(writeBytes("mixed-units.step", mixedUnits.toLatin1()),
+        false, false, closed));
+    require(verifyBinding(differentUnits)->definitions->front().points.size() == 16 &&
+        checkClosedMesh(differentUnits->parts().front(), {0, 1397, -203.2, 30, 0, 203.2}, 2e-5) == 24,
+        "related millimetre and inch solids did not retain their own dimensions and source points");
+    undoImport();
+
+    auto incompleteSolid = mixedText;
+    const QRegularExpression closedShell(R"(CLOSED_SHELL\('',\((#\d+,))");
+    const auto removedFace = closedShell.match(mixedText);
+    require(removedFace.hasMatch(), "could not find a face to remove from the declared closed shell");
+    incompleteSolid.remove(removedFace.capturedStart(1), removedFace.capturedLength(1));
+    rejectFixture(writeBytes("missing-solid-face.step", incompleteSolid.toLatin1()), closed, "STEP");
+
+    const auto multiRoot = output.filePath("mixed-roots.step");
+    STEPControl_Writer writer;
+    require(writer.Transfer(first, STEPControl_AsIs) == IFSelect_RetDone &&
+        writer.Transfer(surface, STEPControl_AsIs) == IFSelect_RetDone &&
+        writer.Write(multiRoot.toUtf8().constData()) == IFSelect_RetDone, "mixed root fixture STEP write failed");
+    const auto roots = instance(importFile(multiRoot, false, false, closed));
+    const auto rootCad = CadAssemblyDB::forObject(roots->object()->getDBInstanceID())->read();
+    require(roots->parts().size() == 1 && rootCad->definitions->size() == 1 &&
+        rootCad->occurrences->size() == 2 && rootCad->occurrences->back().sourceRoot > 0,
+        "surface-only root left a published CAD leaf or displaced the solid");
+    undoImport();
+
+    const auto assemblyPath = output.filePath("mixed-assembly.step");
+    STEPControl_Writer assemblyWriter;
+    StepData_ConfParameters parameters;
+    parameters.InitFromStatic();
+    parameters.WriteAssembly = StepData_ConfParameters::WriteMode_Assembly_On;
+    require(assemblyWriter.Transfer(mixed, STEPControl_AsIs, parameters) == IFSelect_RetDone &&
+        assemblyWriter.Write(assemblyPath.toUtf8().constData()) == IFSelect_RetDone, "mixed assembly fixture STEP write failed");
+    const auto assembly = instance(importFile(assemblyPath, false, false, closed));
+    const auto assemblyCad = CadAssemblyDB::forObject(assembly->object()->getDBInstanceID())->read();
+    const auto bounds = assembly->object()->localBounds();
+    require(assemblyCad->occurrences->size() == 3 && assemblyCad->definitions->size() == 3 &&
+        assembly->parts().size() == 2 &&
+        bounds.min.x == 0 && bounds.min.y == -8 && bounds.min.z == 0 &&
+        bounds.max.x == 55 && bounds.max.y == 30 && bounds.max.z == 8 &&
+        std::any_of(assemblyCad->occurrences->begin(), assemblyCad->occurrences->end(), [](const auto& occurrence) {
+            return occurrence.sourceUsagePath.size() == 1 &&
+                occurrence.localToParent.col(3).isApprox(Eigen::Vector4d(43, -8, 2, 1));
+        }), "filtering changed assembly placement or retained the surface component");
+    undoImport();
+
+    rejectFixture(writeOptionFixture(output.filePath("surface.step"), surface), closed, "no printable closed solids");
+    const auto cancelled = importFile(mixedPath, true, false, closed);
+    require(!cancelled.value("success").toBool() && cancelled.value("status") == "cancelled",
+        "cancelled closed-solid import published");
+    requireEmpty(*doc, empty, "cancelled mixed STEP");
+}
+}
+
 int main(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication app(argc, argv);
@@ -877,6 +1184,13 @@ int main(int argc, char** argv) {
         SliceSettingsBridge::instance();
         history.clear();
         const auto arguments = app.arguments();
+        if (arguments.size() >= 2 && arguments[1] == "--compatibility") {
+            QTemporaryDir temporary;
+            const QDir output(arguments.size() == 3 ? arguments[2] : temporary.path());
+            require(output.exists(), "STEP fixture output directory does not exist");
+            checkCompatibility(output);
+            return 0;
+        }
         if (arguments.size() >= 2 && arguments[1] == "--vertex-edit") {
             checkVertexEdits(arguments.value(2));
             return 0;

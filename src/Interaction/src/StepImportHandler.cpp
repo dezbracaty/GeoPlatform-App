@@ -38,7 +38,7 @@ QString exceptionMessage() {
 struct StepImportHandler::Operation {
     QString id;
     QString path;
-    CadAssemblyDB::MeshSettings settings;
+    StepImport::Options options;
     DBInstanceID bed;
     std::uint64_t generation{};
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
@@ -75,10 +75,10 @@ bool StepImportHandler::onInitialize() {
         m_context->setError(ActionErrorCode::InvalidParams, tr("A readable local STEP file and a print bed are required."));
         return false;
     }
-    const auto settings = StepImport::settingsFromParams(getParams());
-    if (!settings) {
+    const auto options = StepImport::optionsFromParams(getParams());
+    if (!options) {
         m_context->setError(ActionErrorCode::InvalidParams,
-            tr("STEP mesh settings require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and a boolean split option."));
+            tr("STEP import options require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and checkbox values."));
         return false;
     }
     m_operation = std::make_unique<Operation>();
@@ -86,7 +86,7 @@ bool StepImportHandler::onInitialize() {
     if (m_operation->id.isEmpty())
         m_operation->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_operation->path = path;
-    m_operation->settings = *settings;
+    m_operation->options = *options;
     m_operation->bed = bed->getDBInstanceID();
     m_operation->generation = DocumentManager::instance()->projectGeneration();
     activeImport = this;
@@ -108,9 +108,9 @@ void StepImportHandler::onBackgroundStarted() {
     });
     const auto path = m_operation->path;
     const auto cancellation = m_operation->cancelled;
-    const auto settings = m_operation->settings;
-    watcher->setFuture(QtConcurrent::run([path, cancellation, settings] {
-        return StepImport::read(path, *cancellation, settings);
+    const auto options = m_operation->options;
+    watcher->setFuture(QtConcurrent::run([path, cancellation, options] {
+        return StepImport::read(path, *cancellation, options);
     }));
 }
 
@@ -188,7 +188,12 @@ void StepImportHandler::onBackgroundCompleted() {
             {"dimensionsMm", QVariantList{size.x, size.y, size.z}}, {"pointCount", pointCount},
             {"sourceSha256", hash}, {"printBedId", QString::number(op.bed.getValue())},
             {"partCount", static_cast<qlonglong>(op.input.leaves.size())},
-            {"triangleCount", triangleCount}, {"meshSettings", StepImport::settingsParams(op.settings)}};
+            {"triangleCount", triangleCount}, {"meshSettings", StepImport::optionsParams(op.options)}};
+        if (op.input.excludedSurfaceFaces) {
+            op.result.insert("excludedSurfaceFaces", op.input.excludedSurfaceFaces);
+            op.result.insert("surfaceWarning",
+                tr("Excluded surface geometry (%1 faces outside closed solids).").arg(op.input.excludedSurfaceFaces));
+        }
         publication->drainNotifications();
         if (!publication->observerError().empty())
             throw std::runtime_error(publication->observerError());

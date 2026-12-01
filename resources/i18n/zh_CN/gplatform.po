@@ -4752,6 +4752,21 @@ msgstr "角偏差（rad）"
 msgid "Split compound solids into separate parts"
 msgstr "将复合形体中的实体拆分为独立部件"
 
+msgid "Import closed solids only"
+msgstr "仅导入闭合实体"
+
+msgid "STEP imported"
+msgstr "STEP 已导入"
+
+msgid "Cannot import STEP"
+msgstr "无法导入 STEP"
+
+msgid "Excluded surface geometry (%1 faces outside closed solids)."
+msgstr "已排除曲面几何（%1 个面不属于闭合实体）。"
+
+msgid "STEP contains surface geometry outside solids. Enable Import closed solids only to try importing the solids."
+msgstr "STEP 含有独立于实体的曲面。可启用「仅导入闭合实体」以尝试导入其中的实体。"
+
 msgid "Enter a linear deflection of %1–%2 mm and an angular deflection of %3–%4 rad."
 msgstr "请输入 %1–%2 mm 的线偏差及 %3–%4 rad 的角偏差。"
 
@@ -4767,8 +4782,8 @@ msgstr "无法打开 STEP 导入选项。"
 msgid "Invalid STEP mesh settings."
 msgstr "STEP 网格设置无效。"
 
-msgid "STEP mesh settings require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and a boolean split option."
-msgstr "STEP 网格设置要求线偏差为 0.001–0.100 mm、角偏差为 0.01–1.00 rad，并指定是否拆分。"
+msgid "STEP import options require linear deflection (0.001–0.100 mm), angular deflection (0.01–1.00 rad) and checkbox values."
+msgstr "STEP 导入选项要求线偏差为 0.001–0.100 mm、角偏差为 0.01–1.00 rad，复选框值必须为布尔值。"
 
 msgid "CAD control point"
 msgstr "CAD 控制点"
