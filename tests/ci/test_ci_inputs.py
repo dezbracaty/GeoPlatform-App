@@ -8,6 +8,7 @@ from unittest.mock import patch
 from http.client import IncompleteRead
 from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'scripts/ci'))
+import common
 from common import freeze_candidate, API, APIError, source_app_sha
 SHA='a'*40
 
@@ -110,3 +111,38 @@ class AppCandidateTests(unittest.TestCase):
                 freeze_candidate(api, 'org/App', 'c' * 40, 'org/Host', 'a' * 40)
 
 if __name__=="__main__":unittest.main()
+
+
+class PublishedSDKBranchTests(unittest.TestCase):
+    def test_branch_priority_and_fallback_are_shared_and_frozen_once(self):
+        heads = {'feature/app': 'a'*40, 'feature/override': 'b'*40, 'windows': 'c'*40, 'macos': 'd'*40}
+
+        def select(app_ref, expected_calls, **kwargs):
+            with patch('common.read_remote_head', side_effect=lambda _, name, **kw: heads.get(name, '')) as git:
+                result = common.freeze_published_sdk(None, 'org/SDK', app_ref, **kwargs)
+            self.assertEqual([call.args[1] for call in git.call_args_list], expected_calls)
+            return result
+
+        self.assertEqual(select('feature/app', ['feature/app'], platform='all'),
+                         dict(windows_sdk_sha='a'*40, macos_sdk_sha='a'*40))
+        self.assertEqual(select('feature/app', ['feature/override', 'feature/app'], platform='all',
+                                windows_sdk_ref='feature/override'),
+                         dict(windows_sdk_sha='b'*40, macos_sdk_sha='a'*40))
+        self.assertEqual(select('feature/absent', ['feature/absent', 'windows', 'macos'], platform='all'),
+                         dict(windows_sdk_sha='c'*40, macos_sdk_sha='d'*40))
+        self.assertEqual(select('f'*40, ['macos'], platform='macos'), dict(macos_sdk_sha='d'*40))
+        self.assertEqual(select('f'*40, ['feature/app'], platform='macos', app_branch='feature/app'),
+                         dict(macos_sdk_sha='a'*40))
+
+
+    def test_explicit_missing_branch_and_lookup_errors_cannot_select_platform_default(self):
+        with patch('common.read_remote_head', return_value='') as branch:
+            with self.assertRaisesRegex(RuntimeError, 'does not exist for windows'):
+                common.freeze_published_sdk(None, 'org/SDK', 'feature/app', platform='windows',
+                                            windows_sdk_ref='feature/missing')
+            branch.assert_called_once()
+            self.assertEqual(branch.call_args.args[1], 'feature/missing')
+        with patch('common.read_remote_head', side_effect=RuntimeError('transport failed')) as branch:
+            with self.assertRaisesRegex(RuntimeError, 'transport failed'):
+                common.freeze_published_sdk(None, 'org/SDK', 'feature/app', platform='windows')
+            branch.assert_called_once()

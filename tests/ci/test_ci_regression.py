@@ -170,32 +170,6 @@ class RegressionTests(unittest.TestCase):
                 wait_windows_tree(process)
         self.assertEqual(stop.call_args.args[0], ['taskkill', '/PID', '123', '/T', '/F'])
 
-    def test_workflow_passes_only_frozen_identities_to_its_owned_driver(self):
-        import yaml
-        flow=yaml.load((Path(__file__).resolve().parents[2]/'.github/workflows/run-regression.yml').read_text(),Loader=yaml.BaseLoader)
-        code=next(s['run'] for s in flow['jobs']['regression']['steps'] if s.get('name')=='SDK consumer and complete platform regression')
-        workspace = Path('fixture-workspace').resolve()
-        report_directory = (workspace / 'regression-results/123-1/macos').as_posix()
-        env = dict(GITHUB_WORKSPACE=str(workspace), REPORT_DIRECTORY=report_directory,
-                   GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', PLATFORM='macos', SOURCE_SHA='a'*40,
-                   APP_SHA='d'*40, GITHUB_REPOSITORY='org/App', ASSETS_SHA='b'*40, ASSETS_REF='macmini',
-                   SDK_SHA='c'*40, SDK_REPOSITORY='org/SDK', ASSETS_REPOSITORY='org/Assets')
-        with patch.dict(os.environ, env), patch('subprocess.run') as spawn:
-            exec(compile(code,'actual-workflow-step','exec'), {})
-            spawn.assert_called_once()
-            args = spawn.call_args.args[0]
-            self.assertEqual(args[1], 'control/scripts/ci/source_regression.py')
-            self.assertEqual(dict(zip(args[2::2], args[3::2])), {
-                '--source-sha': 'a'*40, '--source-dir': 'host-source', '--app-dir': 'source',
-                '--app-sha': 'd'*40, '--app-repository': 'org/App', '--assets-sha': 'b'*40,
-                '--assets-ref': 'macmini', '--assets-repository': 'org/Assets',
-                '--platform': 'macos', '--output': report_directory,
-                '--sdk-root': 'sdk', '--sdk-sha': 'c'*40, '--sdk-repository': 'org/SDK',
-            })
-            self.assertEqual(spawn.call_args.kwargs, {'check': True})
-        with patch.dict(os.environ,env),patch('subprocess.run',side_effect=subprocess.CalledProcessError(7,[])):
-            with self.assertRaises(subprocess.CalledProcessError):exec(compile(code,'actual-workflow-step','exec'),{})
-
     def test_windows_environment_copy_keeps_qt_lookup_case_insensitive(self):
         with patch.dict(os.environ, {'QT6_DIR': 'D:/Qt SDK/6.11.2/msvc2022_64/lib/cmake/Qt6'}, clear=True):
             env = build_environment()

@@ -612,5 +612,55 @@ class Updates(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "direct fast-forward"):
             common.push_exact_commit(self.app, self.app_url, "feature/gplatform-ui", base, unrelated)
 
+APP = Path(__file__).resolve().parents[2]
+
+
+def sdk_invocations(qt_dir, platform):
+    from update_sdk import build_sdk_package
+    calls=[]
+    env={'BASELINE':'preserve'}
+    if qt_dir is not None:env['Qt6_DIR']=qt_dir
+    with patch('update_sdk.run',side_effect=lambda args,**kw:calls.append((args,kw))):
+        build_sdk_package(Path('/workspace/source with spaces').resolve(),platform,Path('/owned/package').resolve(),env)
+    return [(args,kw) for args,kw in calls if '--export' not in args]
+
+
+
+class SDKBuildInvocationTests(unittest.TestCase):
+    def test_windows_sdk_invocation_preserves_cmake_arguments_as_environment_data(self):
+        for qt_dir in (None, 'C:/Qt SDK/6.9.3/msvc2022_64/lib/cmake/Qt6'):
+            calls = sdk_invocations(qt_dir, 'windows')
+            self.assertEqual(len(calls), 1)
+            args, kwargs = calls[0]
+            self.assertEqual(args[:3], ['pwsh', '-NoProfile', '-Command'])
+            self.assertEqual(kwargs['cwd'], Path('/workspace/source with spaces').resolve())
+            self.assertEqual(kwargs['env']['BASELINE'], 'preserve')
+            self.assertEqual(kwargs['env']['CI_BUILD_ENTRY'],
+                             str(APP / 'scripts/build.ps1'))
+            self.assertEqual(kwargs['env']['CI_SOURCE_DIR'], str(kwargs['cwd']))
+            self.assertIn('-SourceDir $env:CI_SOURCE_DIR', args[-1])
+            self.assertIn('-Targets gplatform_sdk_artifacts', args[-1])
+            self.assertEqual(json.loads(kwargs['env']['CI_CMAKE_ARGS']),
+                             ['-DGPLATFORM_BUILD_TESTS=OFF', '-DGPLATFORM_BUILD_ORCA_NATIVE_PROBES=OFF'] + (['-DQt6_DIR=' + qt_dir] if qt_dir else []))
+            self.assertNotIn(str(kwargs['cwd']), args[-1])
+            if qt_dir:
+                self.assertNotIn(qt_dir, args[-1])
+
+
+    def test_macos_sdk_configures_both_slots_without_host_tests(self):
+        for qt_dir in (None, '/Applications/Qt SDK/6.11.2/macos/lib/cmake/Qt6'):
+            calls = sdk_invocations(qt_dir, 'macos')
+            self.assertEqual(len(calls), 4)
+            for index, preset in enumerate(('arm_release', 'x86_release')):
+                args, kwargs = calls[index * 2]
+                source = kwargs['cwd']
+                self.assertEqual(args, ['bash', APP / 'scripts/build.sh', '--source-dir', source, '--preset', preset,
+                                       '--configure-only', '--', '-DGPLATFORM_BUILD_TESTS=OFF', '-DGPLATFORM_BUILD_ORCA_NATIVE_PROBES=OFF'] +
+                                 (['-DQt6_DIR=' + qt_dir] if qt_dir else []))
+                self.assertEqual(calls[index * 2 + 1][0],
+                                 ['cmake', '--build', '--preset', preset, '--target', 'gplatform_sdk_artifacts'])
+
+
+
 if __name__ == "__main__":
     unittest.main()
