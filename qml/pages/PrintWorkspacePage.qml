@@ -60,11 +60,9 @@ Item {
                 anchors.fill: parent
                 rendererRole: root.rendererRole
                 renderActive: root.renderActive
-                onViewIdChanged: plateButtons.clearButtonHover()
-
-                function hitsPlateButton(x, y) {
-                    return root.renderActive && hasPresentedFrame && viewId
-                        && PrintBedToolbarInput.containsButton(viewId, Qt.point(x, y))
+                onViewIdChanged: {
+                    plateButtons.clearButtonHover()
+                    plateButtons.clearAddPress()
                 }
 
                 // 鼠标控制区域
@@ -81,6 +79,14 @@ Item {
                     enabled: root.renderActive && threadRenderer.hasPresentedFrame
                     acceptedButtons: Qt.LeftButton
                     property var hoveredViewId: 0
+                    property var addPressViewId: 0
+                    property string addPressBedId: ""
+                    property point addPressPosition
+
+                    function clearAddPress() {
+                        addPressViewId = 0
+                        addPressBedId = ""
+                    }
 
                     function clearButtonHover() {
                         if (hoveredViewId)
@@ -114,10 +120,43 @@ Item {
                     }
                     onPressed: function(mouse) {
                         plateButtons.clearButtonHover()
-                        mouse.accepted = !mouseControl.pressed
-                            && threadRenderer.hitsPlateButton(mouse.x, mouse.y)
-                        if (mouse.accepted)
-                            threadRenderer.activateView()
+                        clearAddPress()
+                        const view = threadRenderer.viewId
+                        const position = Qt.point(mouse.x, mouse.y)
+                        const hit = !mouseControl.pressed && view
+                            ? PrintBedToolbarInput.buttonAt(view, position) : null
+                        mouse.accepted = hit !== null && hit.hit
+                        if (!mouse.accepted)
+                            return
+                        if (hit.addBedId) {
+                            addPressViewId = view
+                            addPressBedId = hit.addBedId
+                            addPressPosition = position
+                        }
+                        threadRenderer.activateView()
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (addPressBedId && PrintBedToolbarInput.exceedsDragThreshold(
+                                addPressPosition, Qt.point(mouse.x, mouse.y)))
+                            clearAddPress()
+                    }
+                    onReleased: function(mouse) {
+                        const view = addPressViewId
+                        const bedId = addPressBedId
+                        clearAddPress()
+                        const position = Qt.point(mouse.x, mouse.y)
+                        if (!enabled || !bedId || threadRenderer.viewId !== view
+                                || PrintBedToolbarInput.exceedsDragThreshold(addPressPosition, position))
+                            return
+                        const hit = PrintBedToolbarInput.buttonAt(view, position)
+                        if (hit.addBedId === bedId)
+                            ActionManager.triggerAction("plate.add", {printBedId: bedId})
+                    }
+                    onExited: clearAddPress()
+                    onCanceled: clearAddPress()
+                    onEnabledChanged: {
+                        if (!enabled)
+                            clearAddPress()
                     }
                 }
             }

@@ -52,7 +52,7 @@
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -145,6 +145,80 @@ std::shared_ptr<GPlatform::SlicingConfigDB> documentConfig() {
     if (configs.empty()) throw std::runtime_error("No project slicing configuration is available");
     return configs.front();
 }
+
+QVariantMap addPrintBed(const QVariant& requestedId) {
+    const auto id = requestedId.toString();
+    bool valid = false;
+    const auto value = id.toLongLong(&valid);
+    if (requestedId.metaType().id() != QMetaType::QString || !valid || value <= 0 ||
+        !std::all_of(id.cbegin(), id.cend(), [](QChar digit) { return digit >= u'0' && digit <= u'9'; }))
+        throw std::runtime_error("A valid printBedId string is required");
+
+    auto& history = TransactionManager::instance();
+    auto* preview = SlicingPreviewBridge::instance();
+    if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() || history.isInTransaction())
+        throw std::runtime_error("Wait for the current operation before adding a print plate");
+
+    const auto source = ModelCreationUtil::resolvePrintBed(requestedId);
+    const auto definition = source ? source->getTemplateDB() : nullptr;
+    if (!definition) throw std::runtime_error("The requested print plate or its template is unavailable");
+    const auto config = documentConfig();
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    if (beds.size() >= 36) throw std::runtime_error("A project can contain up to 36 print plates");
+
+    auto position = PrintBedPlacementUtil::sceneOffset(*source);
+    float right = position.x + source->getOrigin().x + source->getWidth();
+    for (const auto& bed : beds) {
+        const float edge = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).x + bed->getWidth();
+        right = std::max(right, edge);
+    }
+    position.x = right + definition->getWidth() * 0.2f - source->getOrigin().x;
+    const bool activate = !preview->currentOutput();
+
+    auto* document = DocumentManager::instance();
+    // Keep factory-created objects alive through rollback and the document queue flush.
+    std::vector<std::shared_ptr<AutoRegisterDB>> retained;
+    const auto retention = document->addChangeListener([&](const auto& change) {
+        if (change.changeType == ChangeType::OBJECT_CREATED)
+            if (auto db = document->getDBInstance(change.id)) retained.push_back(std::move(db));
+    });
+    const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
+    std::shared_ptr<PrintBedDB> newBed;
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Add Print Plate");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate transaction");
+        newBed = trans::TransDB::create<PrintBedDB>();
+        if (!newBed || document->getDB<PrintBedDB>(newBed->getDBInstanceID()) != newBed)
+            throw std::runtime_error("Cannot create the new print plate");
+        newBed->setTemplateDBId(definition->getDBInstanceID());
+        newBed->setPosition(position);
+        if (activate) config->setActivePrintBedDBId(newBed->getDBInstanceID());
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->rebuildRelationsFromReferenceFields();
+            document->flushPendingChanges();
+            throw;
+        }
+        // A commit observer can throw after the new entry has been installed.
+        transaction.commit(); // Close the moved-from current transaction.
+        LOG_WARN("Print plate added, but a transaction observer failed");
+    }
+
+    try {
+        document->flushPendingChanges();
+        if (activate) SelectionBridge::instance()->clearSelection();
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    } catch (...) {
+        LOG_WARN("Print plate added, but its view could not be refreshed");
+    }
+    return {{"printBedId", newBed->getDBInstanceID().toQString()}, {"activated", activate}};
+}
+
 Transform transform(const std::array<double, 16>& input) {
     Transform result;
     Transform::Matrix4 matrix;
@@ -750,6 +824,8 @@ void ProjectImportHandler::onCleanup() {
 const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() const {
     static const QHash<QString,QVariantMap> descriptors{
         {"project.cancel",makeDescriptor("project.cancel","Cancel Project Import","Cancel the current project preparation or decision.","write",makeInputSchema({}),{"project","cancel"})},
+        {"plate.add",makeDescriptor("plate.add","Add Print Plate","Add an empty print plate using the requested plate's template.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","add"})},
         {"plate.activate",makeDescriptor("plate.activate","Activate Print Plate","Select an existing project print plate.","write",
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
@@ -762,6 +838,10 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
             context->setResult(QVariantMap{{"cancelRequested",true}}); return;
         }
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
+        if (context->getActionCode()=="plate.add") {
+            context->setResult(addPrintBed(context->getParams().value("printBedId")));
+            return;
+        }
         if (context->getActionCode()=="plate.activate") {
             const auto params = context->getParams();
             const auto id = params.value("printBedId").toULongLong();

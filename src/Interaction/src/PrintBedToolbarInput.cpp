@@ -1,9 +1,11 @@
 #include "InteractionRegistration.hpp"
 #include "InteractionRuntime.hpp"
+#include "PanRotateBGHandler.hpp"
 #include "PickService.hpp"
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 
 #include <ViewportCoordinateSystem.hpp>
+#include <QVariantMap>
 #include <cmath>
 #include <limits>
 
@@ -13,8 +15,15 @@ class PrintBedToolbarInput : public QObject {
 public:
     static QObject* create(QQmlEngine*, QJSEngine*) { return new PrintBedToolbarInput; }
 
-    Q_INVOKABLE bool containsButton(qulonglong view, const QPointF& position) const {
-        return targetAt(DBInstanceID(view), position).has_value();
+    Q_INVOKABLE QVariantMap buttonAt(qulonglong view, const QPointF& position) const {
+        const auto target = targetAt(DBInstanceID(view), position);
+        return {{"hit", target.has_value()},
+                {"addBedId", target && target->button == PrintBedToolbar::Button::Add
+                     ? target->bed.toQString() : QString{}}};
+    }
+
+    Q_INVOKABLE bool exceedsDragThreshold(const QPointF& start, const QPointF& current) const {
+        return PanRotateBGHandler::exceedsDragThreshold(start, current);
     }
 
     Q_INVOKABLE bool updateHover(qulonglong view, const QPointF& position) const {
