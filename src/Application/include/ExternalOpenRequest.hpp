@@ -16,12 +16,14 @@ struct ExternalOpenRequest {
 
 struct StartupInputs {
     bool dedicatedJournal{false};
+    ExternalOpenRequest desktopJournal;
     QVector<ExternalOpenRequest> requests;
     QStringList restartArguments; // Excludes executable and one-shot external inputs.
     QStringList errors;
 };
 
 bool parseExternalUrl(const QUrl& url, ExternalOpenRequest& request, QString& error);
+bool isJournalFile(const QString& path);
 bool parseExternalFile(const QString& input, const QString& workingDirectory,
                        ExternalOpenRequest& request, QString& error);
 StartupInputs parseStartupInputs(const QStringList& arguments, const QString& workingDirectory);

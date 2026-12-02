@@ -64,6 +64,10 @@ bool parseExternalUrl(const QUrl& url, ExternalOpenRequest& request, QString& er
     return true;
 }
 
+bool isJournalFile(const QString& path) {
+    return path.endsWith(QStringLiteral(".gpjournal"), Qt::CaseInsensitive);
+}
+
 bool parseExternalFile(const QString& input, const QString& workingDirectory,
                        ExternalOpenRequest& request, QString& error) {
     request = {};
@@ -77,9 +81,13 @@ bool parseExternalFile(const QString& input, const QString& workingDirectory,
         error = "Only local files or GPlatform open links are accepted";
         return false;
     }
+    if (isJournalFile(path)) {
+        request = {newId(), QDir(workingDirectory).absoluteFilePath(path), {}, {}};
+        return true;
+    }
     const QString absolute = QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(path));
     if (classifyImportFile(absolute) == ImportFileFormat::Unsupported) {
-        error = "Supported files: STL, 3MF and G-code";
+        error = "Supported files: STL, 3MF, G-code and GPlatform Journal";
         return false;
     }
     request = {newId(), absolute, {}, {}};
@@ -91,9 +99,16 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
     const QSet<QString> valued{"--ghost-port", "--journal-replay-id", "--ghost-file"};
     const QSet<QString> dedicated{"--ghost-play", "--ghost-record", "--ghost-verify"};
     bool filesOnly = false;
+    QString desktopJournalPath, desktopJournalId;
     for (int i = 1; i < arguments.size(); ++i) {
         const auto value = arguments[i];
-        if (!filesOnly && valued.contains(value)) {
+        if (!filesOnly && (value == "--journal-desktop-file" || value == "--journal-desktop-request")) {
+            auto& argument = value == "--journal-desktop-file" ? desktopJournalPath : desktopJournalId;
+            if (i + 1 >= arguments.size() || !argument.isEmpty() || arguments[i + 1].startsWith("--"))
+                result.errors << "Invalid dedicated desktop Journal arguments";
+            else
+                argument = arguments[++i];
+        } else if (!filesOnly && valued.contains(value)) {
             result.dedicatedJournal = true;
             result.restartArguments << value;
             if (i + 1 < arguments.size()) result.restartArguments << arguments[++i];
@@ -118,6 +133,17 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
                 request.inputError = error;
             }
             result.requests << request;
+        }
+    }
+    if (!desktopJournalPath.isEmpty() || !desktopJournalId.isEmpty()) {
+        QString error;
+        if (result.dedicatedJournal || QUuid(desktopJournalId).isNull() ||
+            !isJournalFile(desktopJournalPath) || !QFileInfo(desktopJournalPath).isAbsolute() ||
+            !parseExternalFile(desktopJournalPath, workingDirectory, result.desktopJournal, error)) {
+            result.errors << "Invalid dedicated desktop Journal file or request identifier";
+        } else {
+            result.desktopJournal.id = QUuid(desktopJournalId).toString(QUuid::WithoutBraces);
+            result.dedicatedJournal = true;
         }
     }
     if (result.dedicatedJournal && !result.requests.isEmpty())

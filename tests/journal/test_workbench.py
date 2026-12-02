@@ -568,6 +568,23 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/config', dict(commandId='one'), auth=True,
             headers={'Origin': 'http://unrelated.example'})[0], 403)
 
+    def test_record_export_preserves_json_and_requires_login(self):
+        session = self.w.repository.recordings / 'session_export'
+        journal = session / 'events/Journal.json'
+        journal.parent.mkdir(parents=True)
+        source = b'{"formatVersion":2,"entries":[{"atMs":0,"kind":"verify.screenshot",' \
+                 b'"payload":{"baseline":"../screenshots/baseline.png","tolerance":1}}]}\n'
+        journal.write_bytes(source)
+        (session / 'metadata.json').write_text('{"name":"回放 样本"}', encoding='utf-8')
+        endpoint = '/api/record/export?id=' + self.w.identity(session)
+        self.assertEqual(self.request('GET', endpoint)[0], 401)
+        code, headers, body = self.request('GET', endpoint, auth=True)
+        self.assertEqual(code, 200)
+        self.assertIn("filename*=UTF-8''%E5%9B%9E%E6%94%BE%20%E6%A0%B7%E6%9C%AC.gpjournal",
+                      headers['Content-Disposition'])
+        self.assertEqual(body, source)
+        self.assertEqual(journal.read_bytes(), source)
+
     def test_short_code_cannot_authorize_api_without_login_and_cookie_survives_reload(self):
         self.assertEqual(self.request('GET', '/api/state', headers={'Authorization': 'Bearer 012345'})[0], 401)
         code, headers, _ = self.request('POST', '/api/login', dict(token='012345'))

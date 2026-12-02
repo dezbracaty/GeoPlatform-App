@@ -491,6 +491,17 @@ class JournalWorkbench:
             self.log('录制已保存，候选尚未批准为标准：' + str(journal))
         self._submit('record-stop', operation, allow_record=True)
 
+    def record_export(self, identifier):
+        self._records()
+        record = self.record_ids.get(identifier)
+        if not record or record.get('error'):
+            raise WorkbenchError('录制不存在或不可读取')
+        journal = record['journal_file'].resolve(strict=True)
+        if not journal.is_relative_to(self.repository.recordings.resolve()):
+            raise WorkbenchError('录制文件不在录制目录内')
+        name = ''.join(ch if ch.isalnum() or ch in ' -_' else '_' for ch in str(record['name']))
+        return (name[:100].strip() or 'Journal') + '.gpjournal', journal.read_bytes()
+
     def record_replay(self, data):
         self._records()
         record = self.record_ids.get(data.get('id'))

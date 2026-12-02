@@ -119,8 +119,13 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     // 2. Create Qt application
     Application app(argc, argv);
     const auto startupInputs = parseStartupInputs(app.arguments(), QDir::currentPath());
+    const bool nativeDesktopReplay = !startupInputs.desktopJournal.localPath.isEmpty();
+    if (nativeDesktopReplay) {
+        qputenv("GPLATFORM_JOURNAL_SESSION", "1");
+        qputenv("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
+    }
     LocalInstanceEndpoint desktopEndpoint;
-    ExternalOpenCoordinator externalOpen(startupInputs.dedicatedJournal);
+    ExternalOpenCoordinator externalOpen(startupInputs.dedicatedJournal, startupInputs.desktopJournal);
     QString externalStartupError = startupInputs.errors.join('\n');
     if (startupInputs.dedicatedJournal && !externalStartupError.isEmpty()) {
         LOG_ERROR("Invalid dedicated Journal inputs: {}", externalStartupError.toStdString());
@@ -134,7 +139,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             }, externalStartupError);
         if (result == LocalInstanceEndpoint::StartResult::Forwarded) return 0;
         if (result == LocalInstanceEndpoint::StartResult::Primary)
-            externalOpen.enqueue(startupInputs.requests, externalStartupError);
+            externalOpen.enqueueStartup(startupInputs.requests, externalStartupError);
         QObject::connect(&desktopEndpoint, &LocalInstanceEndpoint::activationRequested,
                          &externalOpen, &ExternalOpenCoordinator::activate);
     }
@@ -203,6 +208,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     // Providers and listening are still configured only when startup is ready.
     auto* journal = new JournalSystem(&app);
     journal->setStartupReplayId(startupReplayId);
+#else
+    JournalSystem* journal = nullptr;
 #endif
 
     GPlatform::Rendering::configureGraphicsAfterApplication();
@@ -263,7 +270,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(!startupReplayId.isEmpty());
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty());
 #ifdef JOURNALSYSTEM_ENABLED
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         QObject* source, const QString& event) {
@@ -323,7 +330,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
     QQmlApplicationEngine engine;
     externalOpen.initialize(&startup, &engine,
-                            startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint);
+                            startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint, journal);
     const auto cleanupQmlWindows = qScopeGuard([&engine] {
         ApplicationHelper::releaseQmlWindows(engine);
     });
@@ -523,7 +530,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                                          startupReplayId.toStdString());
                             }
                         };
-                        QObject::connect(&startup, &StartupCoordinator::startupReady, journal, startJournal, Qt::SingleShotConnection);
+                        if (!nativeDesktopReplay)
+                            QObject::connect(&startup, &StartupCoordinator::startupReady, journal, startJournal, Qt::SingleShotConnection);
 #endif
 
 

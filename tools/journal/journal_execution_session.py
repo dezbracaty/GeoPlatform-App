@@ -180,9 +180,12 @@ class JournalExecutionSession:
             raise ValueError("native_window requires an owned application and validate=False")
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
+        # Desktop documents have no scenario sidecar. Decide before resolving
+        # symlinks so a document cannot opt in to process environment setup.
+        desktop_document = Path(journal_path).suffix.lower() == ".gpjournal"
         journal_path = Path(journal_path).resolve()
         document = load_journal(journal_path)  # Freeze input before launching.
-        application_environment = load_application_environment(journal_path)
+        application_environment = {} if desktop_document else load_application_environment(journal_path)
         if environment_overrides is not None and not application:
             raise ValueError("environment_overrides requires launching a new test application")
         if application_environment and not application:
@@ -225,6 +228,7 @@ class JournalExecutionSession:
                 if environment_overrides is not None:
                     result["environmentOverrides"] = dict(environment_overrides)
                 environment["GPLATFORM_JOURNAL_SESSION"] = "1"
+                environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
                 if sys.platform == "darwin":
                     # Ignore ambient/scenario focus settings: the batch owns
                     # whether this child may activate the shared desktop.
@@ -272,8 +276,6 @@ class JournalExecutionSession:
                 if not port:
                     raise ValueError("Attaching to an existing app requires --port")
                 client.connect(host, port)
-                # Existing instances enter the same application-owned replay
-                # lifecycle as GUI playback, including its restart/ready barrier.
                 client.begin_replay(timeout=startup_timeout, window_profile=WINDOW_PROFILE)
                 handshake = True
             actual_window = (client.window_info(WINDOW_PROFILE["window"]) if native_window
@@ -380,9 +382,12 @@ class JournalExecutionSession:
                 result["journalPaths"] = paths
             result["port"] = port
             finish_result(result)
-            if paths is not None:
+            if paths is not None and (not desktop_document or output_ready):
                 try:
-                    JournalSessionRepository(playbacks=paths['playbacks']).remember_result(output)
+                    # Desktop replay writes its index alongside the user-data
+                    # results, outside the signed application bundle.
+                    playbacks = output.parent if desktop_document else paths["playbacks"]
+                    JournalSessionRepository(playbacks=playbacks).remember_result(output)
                 except OSError as exc:
                     emit(f'无法记录最近结果入口：{exc}')
             emit(f"执行结果：{result['acceptance']}；报告：{result['reportPath']}")

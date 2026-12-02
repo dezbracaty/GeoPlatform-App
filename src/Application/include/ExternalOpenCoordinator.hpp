@@ -8,15 +8,18 @@ class StartupCoordinator;
 class QQmlApplicationEngine;
 class LocalInstanceEndpoint;
 class DownloadManager;
+class JournalSystem;
 
 class ExternalOpenCoordinator final : public QObject {
     Q_OBJECT
 public:
-    explicit ExternalOpenCoordinator(bool dedicatedJournal, QObject* parent = nullptr);
+    explicit ExternalOpenCoordinator(bool dedicatedJournal, const ExternalOpenRequest& desktopJournal = {},
+                                     QObject* parent = nullptr);
     ~ExternalOpenCoordinator() override;
     void initialize(StartupCoordinator* startup, QQmlApplicationEngine* engine,
-                    LocalInstanceEndpoint* endpoint);
+                    LocalInstanceEndpoint* endpoint, JournalSystem* journal);
     bool enqueue(const QVector<ExternalOpenRequest>& requests, QString& error);
+    bool enqueueStartup(const QVector<ExternalOpenRequest>& requests, QString& error);
     void activate();
     void stop();
 protected:
@@ -26,6 +29,10 @@ private slots:
     void cancelDownload();
 private:
     void importFile(const QString& file);
+    void replayJournal(const QString& file, const QString& startupError = {});
+#ifdef Q_OS_MACOS
+    void forwardJournalFromReplay(const QString& file);
+#endif
     void finish(const QString& error = {});
     void closeDialog();
     void cancelCurrentDownload(const QString& id);
@@ -38,6 +45,10 @@ private:
     QPointer<QQmlApplicationEngine> m_engine;
     QPointer<DownloadManager> m_downloads;
     QPointer<QObject> m_dialog;
+    QPointer<JournalSystem> m_journal;
+    ExternalOpenRequest m_desktopJournal;
+    bool m_nativeReplay{false};
+    QString m_startupJournalRequest;
     LocalInstanceEndpoint* m_endpoint{nullptr};
     QQueue<ExternalOpenRequest> m_queue;
     std::optional<ExternalOpenRequest> m_current;

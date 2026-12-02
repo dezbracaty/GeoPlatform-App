@@ -3,4 +3,5 @@
   <mime-type type="model/stl"><comment>STL model</comment><glob pattern="*.stl"/></mime-type>
   <mime-type type="model/3mf"><comment>3MF project</comment><glob pattern="*.3mf"/></mime-type>
   <mime-type type="text/x.gcode"><comment>G-code toolpath</comment><sub-class-of type="text/plain"/><glob pattern="*.gcode"/></mime-type>
+  <mime-type type="application/vnd.gplatform.journal+json"><comment>GPlatform Journal</comment><sub-class-of type="application/json"/><glob pattern="*.gpjournal"/></mime-type>
 </mime-info>

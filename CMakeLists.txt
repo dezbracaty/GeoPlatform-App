@@ -707,6 +707,7 @@ if (LINUX)
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${DIST_PATH} ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_APP_NAME}
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postinst
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postrm
+        DEPENDS ${PROJECT_NAME}
         COMMENT "LINUX Deploying Qt Dependencies After Build........."
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
