@@ -1,11 +1,15 @@
 #pragma once
 
 #include "StandardActionHandler.hpp"
+#include "TransformHandleHover.hpp"
 #include "PickTypes.hpp"
 #include "Transform.hpp"
 #include <QMouseEvent>
 #include <QPoint>
 #include <memory>
+
+class ActorDB;
+class QVector3D;
 
 /**
  * @brief Handler for interactive rotation of models using ModelOrientationWidget
@@ -51,6 +55,8 @@ protected:
 
 private:
     bool executeAIRotate(std::shared_ptr<ActionContext> context);
+    void refreshNumericRotation();
+    bool applyNumericRotation(int axes, const QVector3D& values);
 
     // Widget部件ID枚举（与ModelOrientationWidgetDBSync保持一致）
     enum PartId {
@@ -88,6 +94,7 @@ private:
     DBInstanceID m_activeModelId;             // 当前活跃的模型ID
     DBInstanceID m_widgetId;                  // 创建的Widget ID
     DBInstanceID m_interactionViewId{INVALID_DB_ID};
+    TransformHandleHover m_handleHover;
 
     // 辅助方法
 
@@ -119,7 +126,7 @@ private:
     /**
      * @brief 执行贴地操作
      */
-    bool performSnapToGround();
+    bool performSnapToGround(ActorDB& actor);
 
     /**
      * @brief 计算旋转角度

@@ -21,12 +21,12 @@
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QPointer>
-#include <QRegularExpression>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QThread>
 
 #include <algorithm>
+#include <unordered_map>
 #include <functional>
 #include <limits>
 #include <utility>
@@ -38,16 +38,44 @@ namespace {
         return result;
     }
 
-    QVariantList printableAreaVariant(const libslicer::MachineVariantOption& variant) {
+    QVariantList areaPointsVariant(const std::vector<libslicer::PrintableAreaPoint>& area) {
         QVariantList points;
-        points.reserve(static_cast<qsizetype>(variant.printable_area.size()));
-        for (const auto& point : variant.printable_area) {
+        points.reserve(static_cast<qsizetype>(area.size()));
+        for (const auto& point : area) {
             points.push_back(QVariantMap{
                 {QStringLiteral("x"), point.x},
                 {QStringLiteral("y"), point.y}
             });
         }
         return points;
+    }
+
+    QVariantList printableAreaVariant(const libslicer::MachineVariantOption& variant) {
+        return areaPointsVariant(variant.printable_area);
+    }
+
+    bool toolAreaSettingsChanged(const std::vector<libslicer::SettingItem>& changed) {
+        return std::any_of(changed.begin(), changed.end(), [](const auto& item) {
+            return item.key == "extruder_printable_area" || item.key == "printable_area" ||
+                item.key == "bed_exclude_area" || item.key == "nozzle_diameter";
+        });
+    }
+
+    QVariantList toolOnlyRegionsVariant(const libslicer::MachineVariantOption& variant) {
+        QVariantList tools;
+        if (variant.tool_only_regions[0].empty() && variant.tool_only_regions[1].empty())
+            return tools;
+        for (const auto& tool : variant.tool_only_regions) {
+            QVariantList regions;
+            for (const auto& region : tool) {
+                QVariantList holes;
+                for (const auto& hole : region.holes)
+                    holes.push_back(QVariant(areaPointsVariant(hole)));
+                regions.push_back(QVariantMap{{"outline", areaPointsVariant(region.outline)}, {"holes", holes}});
+            }
+            tools.push_back(QVariant(regions));
+        }
+        return tools;
     }
 
     std::pair<double, double> printableAreaOrigin(
@@ -92,13 +120,6 @@ namespace {
         }
     }
 
-    QString pageId(QString category) {
-        category = category.trimmed().toLower();
-        category.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")), QStringLiteral("-"));
-        category.remove(QRegularExpression(QStringLiteral("^-+|-+$")));
-        return category.isEmpty() ? QStringLiteral("other") : category;
-    }
-
     int tabOrder(const QString& tab) {
         if (tab == QStringLiteral("process"))
             return 0;
@@ -107,47 +128,6 @@ namespace {
         if (tab == QStringLiteral("printer"))
             return 2;
         return 100;
-    }
-
-    int categoryOrder(const QString& tab, const QString& category) {
-        const QString name = category.trimmed().toLower();
-        if (tab == QStringLiteral("process")) {
-            if (name.contains(QStringLiteral("quality")))
-                return 0;
-            if (name.contains(QStringLiteral("strength")))
-                return 10;
-            if (name.contains(QStringLiteral("continuous fiber")))
-                return 15;
-            if (name.contains(QStringLiteral("speed")))
-                return 20;
-            if (name.contains(QStringLiteral("support")))
-                return 30;
-            if (name.contains(QStringLiteral("skirt")) || name.contains(QStringLiteral("brim")))
-                return 40;
-            if (name.contains(QStringLiteral("flush")))
-                return 50;
-            if (name.contains(QStringLiteral("advanced")))
-                return 90;
-        } else if (tab == QStringLiteral("filament")) {
-            if (name.contains(QStringLiteral("filament")))
-                return 0;
-            if (name.contains(QStringLiteral("temperature")))
-                return 10;
-            if (name.contains(QStringLiteral("cool")))
-                return 20;
-            if (name.contains(QStringLiteral("advanced")))
-                return 90;
-        } else if (tab == QStringLiteral("printer")) {
-            if (name.contains(QStringLiteral("basic")))
-                return 0;
-            if (name.contains(QStringLiteral("machine")))
-                return 10;
-            if (name.contains(QStringLiteral("extruder")))
-                return 20;
-            if (name.contains(QStringLiteral("multi")))
-                return 30;
-        }
-        return 1000;
     }
 
     QString typeName(libslicer::SettingType type) {
@@ -265,83 +245,99 @@ QVariant displaySettingValue(const libslicer::SettingItem& item,
     }
 }
 
-SchemaProjection prepareSchema(const std::vector<libslicer::SettingItem>& items) {
-    SchemaProjection projection;
-    projection.settings.clear();
-    projection.pages.clear();
-    projection.byKey.clear();
-    QHash<QString, QVariantMap> pages;
-    int rowOrder = 0;
-    for (const auto& itemDefinition : items) {
-        if (!itemDefinition.visible || itemDefinition.read_only)
-            continue;
-        const QString key = QString::fromStdString(itemDefinition.key);
-        const QString tab = groupTab(itemDefinition.group);
-        const QString category = itemDefinition.category.empty()
-                                     ? QStringLiteral("Other")
-                                     : QString::fromStdString(itemDefinition.category);
-        const QString page = pageId(category);
-        const QString mode = modeName(itemDefinition.level);
-        QVariantMap item{
-            {QStringLiteral("key"), key},
-            {QStringLiteral("label"), itemDefinition.label.empty() ? key : QString::fromStdString(itemDefinition.label)},
-            {QStringLiteral("description"), QString::fromStdString(itemDefinition.description)},
-            {QStringLiteral("tab"), tab},
-            {QStringLiteral("page"), page},
-            {QStringLiteral("pageTitle"), category},
-            {QStringLiteral("pageOrder"), categoryOrder(tab, category)},
-            {QStringLiteral("section"), page},
-            {QStringLiteral("sectionTitle"), category},
-            {QStringLiteral("sectionOrder"), 0},
-            {QStringLiteral("mode"), mode},
-            {QStringLiteral("type"), typeName(itemDefinition.type)},
-            {QStringLiteral("elementType"), typeName(itemDefinition.element_type)},
-            {QStringLiteral("control"), controlName(itemDefinition)},
-            {QStringLiteral("unit"), QString::fromStdString(itemDefinition.unit)},
-            {QStringLiteral("decimals"), itemDefinition.precision.value_or(
-                                             itemDefinition.type == libslicer::SettingType::Integer ? 0 : 3)},
-            {QStringLiteral("visible"), itemDefinition.visible},
-            {QStringLiteral("enabled"), itemDefinition.enabled},
-            {QStringLiteral("internal"), false},
-            {QStringLiteral("default"), displaySettingValue(itemDefinition, itemDefinition.default_value)},
-            {QStringLiteral("autoInit"), true},
-            {QStringLiteral("rowOrder"), rowOrder++}
-        };
-        if (itemDefinition.minimum)
-            item.insert(QStringLiteral("min"), *itemDefinition.minimum);
-        if (itemDefinition.maximum)
-            item.insert(QStringLiteral("max"), *itemDefinition.maximum);
-        if (itemDefinition.fixed_size)
-            item.insert(QStringLiteral("fixedSize"),
-                        static_cast<qulonglong>(*itemDefinition.fixed_size));
-        if (itemDefinition.step)
-            item.insert(QStringLiteral("step"), *itemDefinition.step);
-        QVariantList options;
-        for (const auto& enumItem : itemDefinition.enum_items) {
-            options.push_back(QVariantMap{{QStringLiteral("value"), QString::fromStdString(enumItem.value)},
-                                          {QStringLiteral("label"), QString::fromStdString(enumItem.label)}});
-        }
-        item.insert(QStringLiteral("options"), options);
-        projection.settings.push_back(item);
-        projection.byKey.insert(key, item);
-
-        const QString pageKey = tab + QStringLiteral("::") + page;
-        if (!pages.contains(pageKey)) {
-            pages.insert(pageKey, QVariantMap{
-                                      {QStringLiteral("tab"), tab},
-                                      {QStringLiteral("page"), page},
-                                      {QStringLiteral("title"), category},
-                                      {QStringLiteral("mode"), mode},
-                                      {QStringLiteral("order"), categoryOrder(tab, category)}
-            });
-        } else if (mode == QStringLiteral("basic")) {
-            auto existing = pages.value(pageKey);
-            existing.insert(QStringLiteral("mode"), QStringLiteral("basic"));
-            pages.insert(pageKey, existing);
-        }
+QVariantMap schemaRow(const libslicer::SettingItem& itemDefinition, const QString& key) {
+    const QString mode = modeName(itemDefinition.level);
+    QVariantMap item{
+        {QStringLiteral("key"), key},
+        {QStringLiteral("label"), itemDefinition.label.empty() ? key : QString::fromStdString(itemDefinition.label)},
+        {QStringLiteral("description"), QString::fromStdString(itemDefinition.description)},
+        {QStringLiteral("mode"), mode},
+        {QStringLiteral("type"), typeName(itemDefinition.type)},
+        {QStringLiteral("elementType"), typeName(itemDefinition.element_type)},
+        {QStringLiteral("control"), controlName(itemDefinition)},
+        {QStringLiteral("unit"), QString::fromStdString(itemDefinition.unit)},
+        {QStringLiteral("decimals"), itemDefinition.precision.value_or(
+                                         itemDefinition.type == libslicer::SettingType::Integer ? 0 : 3)},
+        {QStringLiteral("visible"), itemDefinition.visible},
+        {QStringLiteral("enabled"), itemDefinition.enabled},
+        {QStringLiteral("internal"), false},
+        {QStringLiteral("default"), displaySettingValue(itemDefinition, itemDefinition.default_value)},
+        {QStringLiteral("autoInit"), true}
+    };
+    if (itemDefinition.minimum)
+        item.insert(QStringLiteral("min"), *itemDefinition.minimum);
+    if (itemDefinition.maximum)
+        item.insert(QStringLiteral("max"), *itemDefinition.maximum);
+    if (itemDefinition.fixed_size)
+        item.insert(QStringLiteral("fixedSize"),
+                    static_cast<qulonglong>(*itemDefinition.fixed_size));
+    if (itemDefinition.step)
+        item.insert(QStringLiteral("step"), *itemDefinition.step);
+    QVariantList options;
+    for (const auto& enumItem : itemDefinition.enum_items) {
+        options.push_back(QVariantMap{{QStringLiteral("value"), QString::fromStdString(enumItem.value)},
+                                      {QStringLiteral("label"), QString::fromStdString(enumItem.label)}});
     }
-    for (const auto& page : pages)
-        projection.pages.push_back(page);
+    item.insert(QStringLiteral("options"), options);
+    return item;
+}
+
+SchemaProjection prepareSchema(const std::vector<libslicer::SettingItem>& items, bool includeLocalValues = false) {
+    SchemaProjection projection;
+    std::unordered_map<std::string_view, const libslicer::SettingItem*> definitions;
+    for (const auto& item : items) {
+        if (item.visible && !item.read_only)
+            definitions.emplace(item.key, &item);
+    }
+
+    int pageOrder = 0;
+    for (const auto& page : libslicer::preset_settings_layout()) {
+        const QString tab = groupTab(page.group);
+        const QString pageId = QString::fromStdString(page.id);
+        const QString pageTitle = QString::fromStdString(page.title);
+        const auto firstRow = projection.settings.size();
+        bool hasBasicRow = false;
+        int sectionOrder = 0;
+        for (const auto& section : page.sections) {
+            const QString sectionId = QString::fromStdString(section.id);
+            const QString sectionTitle = QString::fromStdString(section.title);
+            int rowOrder = 0;
+            for (const auto& name : section.keys) {
+                const auto found = definitions.find(name);
+                if (found == definitions.end())
+                    continue;
+                const auto& definition = *found->second;
+                const QString key = QString::fromStdString(name);
+                auto row = schemaRow(definition, key);
+                row.insert(QStringLiteral("tab"), tab);
+                row.insert(QStringLiteral("page"), pageId);
+                row.insert(QStringLiteral("pageTitle"), pageTitle);
+                row.insert(QStringLiteral("pageOrder"), pageOrder);
+                row.insert(QStringLiteral("section"), sectionId);
+                row.insert(QStringLiteral("sectionTitle"), sectionTitle);
+                row.insert(QStringLiteral("sectionOrder"), sectionOrder);
+                row.insert(QStringLiteral("rowOrder"), rowOrder++);
+                if (includeLocalValues) {
+                    row.insert(QStringLiteral("value"), displaySettingValue(definition, definition.value));
+                    row.insert(QStringLiteral("overridden"), definition.overridden);
+                }
+                projection.settings.push_back(row);
+                projection.byKey.insert(key, row);
+                hasBasicRow |= definition.level == libslicer::SettingLevel::Simple;
+            }
+            ++sectionOrder;
+        }
+        if (firstRow != projection.settings.size()) {
+            projection.pages.push_back(QVariantMap{
+                {QStringLiteral("tab"), tab},
+                {QStringLiteral("page"), pageId},
+                {QStringLiteral("title"), pageTitle},
+                {QStringLiteral("mode"), hasBasicRow ? QStringLiteral("basic") : QStringLiteral("advanced")},
+                {QStringLiteral("order"), pageOrder}
+            });
+        }
+        ++pageOrder;
+    }
     return projection;
 }
 }
@@ -378,6 +374,7 @@ SliceSettingsBridge::PreparedConfiguration SliceSettingsBridge::prepareConfigura
             {"width", variant.printable_width}, {"height", variant.printable_depth},
             {"printHeight", variant.printable_height}, {"nozzleDiameter", variant.nozzle_diameter},
             {"x", origin.first}, {"y", origin.second}, {"printableArea", printableAreaVariant(variant)},
+            {"toolOnlyRegions", toolOnlyRegionsVariant(variant)},
             {"physicalToolCount", QVariant::fromValue<qulonglong>(variant.physical_tool_count)},
             {"variableFilamentSlots", variant.variable_filament_slots},
             {"filamentSlotsBoundToPhysicalTools", variant.filament_slots_bound_to_physical_tools},
@@ -570,15 +567,24 @@ bool SliceSettingsBridge::printerPresetModified() const {
     return !m_modifiedPrinterKeys.isEmpty();
 }
 
-void SliceSettingsBridge::refreshPresetState() {
+void SliceSettingsBridge::refreshPresetState(bool refreshToolAreas) {
     if (machinePreparationPending() || m_stopping) return;
     const auto active = GPlatform::SlicingBackend::instance().activeConfigView();
     if (!active) return;
+    const auto machine = refreshToolAreas ? GPlatform::SlicingBackend::instance().activeProjectMachine()
+                                          : std::optional<libslicer::ProjectMachine>{};
+    bool areasChanged = false;
     bool slotsChanged = false;
     bool selectionChanged = false;
     bool schemaChanged = false;
     {
         QWriteLocker locker(&m_lock);
+        if (machine && !m_projectMachine.isEmpty()) {
+            const auto areas = toolOnlyRegionsVariant(machine->variant);
+            areasChanged = m_projectMachine.value("toolOnlyRegions").toList() != areas;
+            if (areasChanged)
+                m_projectMachine.insert("toolOnlyRegions", areas);
+        }
         schemaChanged = applyChangedItemsLocked(active->settings);
         m_modifiedProcessKeys = settingKeys(active->modified_process_keys);
         m_modifiedPrinterKeys = settingKeys(active->modified_printer_keys);
@@ -594,6 +600,7 @@ void SliceSettingsBridge::refreshPresetState() {
         publishActiveSlicingConfig(active->revision, active->filament_slots);
         emit presetSelectionChanged();
     }
+    if (areasChanged) emit machineSelectionChanged();
     if (slotsChanged) emit filamentSlotsChanged();
     if (schemaChanged) emit this->schemaChanged();
 }
@@ -617,6 +624,7 @@ void SliceSettingsBridge::setSettings(const QVariantMap& settings) {
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valuesChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto result = GPlatform::SlicingBackend::instance().applyConfigPatch(patch);
@@ -628,11 +636,12 @@ void SliceSettingsBridge::setSettings(const QVariantMap& settings) {
         }
         valuesChanged = !result.changed_items.empty();
         schemaChanged = applyChangedItemsLocked(result.changed_items);
+        toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
         if (valuesChanged)
             setPendingLocked(&pendingChanged);
     }
     if (valuesChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -660,6 +669,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valueChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto* item = findItemLocked(key.toStdString());
@@ -686,6 +696,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
             } else {
                 valueChanged = !result.changed_items.empty();
                 schemaChanged = applyChangedItemsLocked(result.changed_items);
+                toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
                 const auto* canonical = findItemLocked(key.toStdString());
                 canonicalDisplay = canonical == nullptr ? value
                                                         : displayValueLocked(*canonical, canonical->value);
@@ -705,7 +716,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
     if (valueChanged)
         emit settingChanged(key, canonicalDisplay);
     if (valueChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -733,6 +744,7 @@ void SliceSettingsBridge::removeSetting(const QString& key) {
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valueChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto result = GPlatform::SlicingBackend::instance().resetConfigValue(key.toStdString());
@@ -740,11 +752,12 @@ void SliceSettingsBridge::removeSetting(const QString& key) {
             return;
         valueChanged = !result.changed_items.empty();
         schemaChanged = applyChangedItemsLocked(result.changed_items);
+        toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
         if (valueChanged)
             setPendingLocked(&pendingChanged);
     }
     if (valueChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -1414,19 +1427,7 @@ QVariantList SliceSettingsBridge::localProcessSettings(const QString& modelId, c
     try {
         const auto config = libslicer::Config::for_project_overrides(
             *base, target.plateSemantics(), target.semantics(), target.parentSemantics());
-        const auto items = config.settings();
-        const auto schema = prepareSchema(items);
-        QVariantList rows;
-        for (const auto& item : items) {
-            auto row = schema.byKey.value(QString::fromStdString(item.key));
-            if (row.isEmpty() || item.group != libslicer::SettingGroup::Process)
-                continue;
-            row.insert("value", displaySettingValue(item, item.value));
-            row.insert("overridden", item.overridden);
-            row.insert("enabled", item.enabled && !item.read_only);
-            rows.push_back(row);
-        }
-        return rows;
+        return prepareSchema(config.settings(), true).settings;
     } catch (const std::exception& error) {
         LOG_WARN("Cannot read model slicing settings: {}", error.what());
         return {};
@@ -1506,25 +1507,22 @@ QVariantList SliceSettingsBridge::getTabPages(const QString& tab, bool showAdvan
             {QStringLiteral("order"), page.value(QStringLiteral("order"))}
         });
     }
-    std::sort(pages.begin(), pages.end(), [](const QVariant& left, const QVariant& right) {
-        const auto l = left.toMap();
-        const auto r = right.toMap();
-        if (l.value(QStringLiteral("order")) == r.value(QStringLiteral("order")))
-            return l.value(QStringLiteral("title")).toString() < r.value(QStringLiteral("title")).toString();
-        return l.value(QStringLiteral("order")).toInt() < r.value(QStringLiteral("order")).toInt();
-    });
     return pages;
 }
 
 QVariantList SliceSettingsBridge::getPageSchema(const QString& tab, const QString& page,
                                                 bool showAdvancedMode, const QString& searchText) const {
     QReadLocker locker(&m_lock);
+    QVariantList sections;
     QVariantList rows;
+    QVariantMap section;
+    const QString targetTab = tab.trimmed().toLower();
+    const QString targetPage = page.trimmed().toLower();
     const QString needle = searchText.trimmed().toLower();
     for (const QVariant& value : m_schemaSettings) {
         const QVariantMap definition = value.toMap();
-        if (definition.value(QStringLiteral("tab")).toString() != tab.trimmed().toLower() ||
-            definition.value(QStringLiteral("page")).toString() != page.trimmed().toLower() ||
+        if (definition.value(QStringLiteral("tab")).toString() != targetTab ||
+            definition.value(QStringLiteral("page")).toString() != targetPage ||
             !isVisibleInMode(definition, showAdvancedMode))
             continue;
         const QString label = definition.value(QStringLiteral("label")).toString();
@@ -1534,21 +1532,24 @@ QVariantList SliceSettingsBridge::getPageSchema(const QString& tab, const QStrin
                                  QLatin1Char(' ') + translatedSettingText(description);
         if (!needle.isEmpty() && !haystack.toLower().contains(needle))
             continue;
+        const auto sectionId = definition.value(QStringLiteral("section"));
+        if (section.value(QStringLiteral("id")) != sectionId) {
+            if (!rows.isEmpty()) {
+                section.insert(QStringLiteral("rows"), rows);
+                sections.push_back(section);
+                rows.clear();
+            }
+            section = {{QStringLiteral("id"), sectionId},
+                       {QStringLiteral("title"), definition.value(QStringLiteral("sectionTitle"))},
+                       {QStringLiteral("sectionOrder"), definition.value(QStringLiteral("sectionOrder"))}};
+        }
         rows.push_back(rowForDefinitionLocked(definition));
     }
-    std::sort(rows.begin(), rows.end(), [](const QVariant& left, const QVariant& right) {
-        return left.toMap().value(QStringLiteral("label")).toString() <
-               right.toMap().value(QStringLiteral("label")).toString();
-    });
-    if (rows.isEmpty())
-        return {};
-    const QVariantMap first = rows.first().toMap();
-    return {
-        QVariantMap{{QStringLiteral("id"), first.value(QStringLiteral("section"))},
-                    {QStringLiteral("title"), first.value(QStringLiteral("sectionTitle"))},
-                    {QStringLiteral("sectionOrder"), 0},
-                    {QStringLiteral("rows"), rows}}
-    };
+    if (!rows.isEmpty()) {
+        section.insert(QStringLiteral("rows"), rows);
+        sections.push_back(section);
+    }
+    return sections;
 }
 
 QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchText,
@@ -1608,6 +1609,28 @@ QString SliceSettingsBridge::selectedMachineVariantId() const {
     return QString::fromStdString(m_selection.machine_variant_id);
 }
 
+PrintBedToolRegions SliceSettingsBridge::bedToolRegions(const libslicer::MachineVariantOption& variant) {
+    const auto toPolygon = [](const std::vector<libslicer::PrintableAreaPoint>& points) {
+        Polygon2 polygon;
+        polygon.reserve(points.size());
+        for (const auto& point : points)
+            polygon.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
+        return polygon;
+    };
+
+    PrintBedToolRegions result;
+    for (std::size_t tool = 0; tool < result.size(); ++tool) {
+        for (const auto& source : variant.tool_only_regions[tool]) {
+            auto& region = result[tool].emplace_back();
+            region.reserve(1 + source.holes.size());
+            region.push_back(toPolygon(source.outline));
+            for (const auto& hole : source.holes)
+                region.push_back(toPolygon(hole));
+        }
+    }
+    return result;
+}
+
 QVariantMap SliceSettingsBridge::selectedMachine() const {
     {
         QReadLocker locker(&m_lock);
@@ -1647,6 +1670,7 @@ QVariantMap SliceSettingsBridge::selectedMachine() const {
             {QStringLiteral("x"), originX},
             {QStringLiteral("y"), originY},
             {QStringLiteral("printableArea"), printableAreaVariant(*variant)},
+            {QStringLiteral("toolOnlyRegions"), toolOnlyRegionsVariant(*variant)},
             {QStringLiteral("coverImageUrl"), QUrl::fromLocalFile(QString::fromStdString(machine.cover_image_path))},
             {QStringLiteral("bedModelPath"), QString::fromStdString(machine.bed_model_path)},
             {QStringLiteral("bedTexturePath"), QString::fromStdString(machine.bed_texture_path)}

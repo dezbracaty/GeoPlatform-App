@@ -6,7 +6,6 @@
 #include <vtkPolyData.h>
 #include <vtkProperty.h>
 #include <vtkRenderer.h>
-#include <algorithm>
 
 void SelectionBoxWidgetDBSync::createWidget() {
     const auto widgetDB = documentDB<SelectionBoxWidgetDB>(m_id);
@@ -42,14 +41,11 @@ void SelectionBoxWidgetDBSync::rebuildGeometry(
 
     const Vector3 minimum = widgetDB->getModelBoundsMin();
     const Vector3 maximum = widgetDB->getModelBoundsMax();
-    const Vector3 size(maximum.x - minimum.x,
-                       maximum.y - minimum.y,
-                       maximum.z - minimum.z);
-
-    double segmentLength = std::min({size.x, size.y, size.z}) * 0.15;
-    if (segmentLength <= 1e-6) {
-        segmentLength = std::max({size.x, size.y, size.z, 1.0f}) * 0.05;
-    }
+    // Match Orca's corner brackets so thin geometry keeps visible spans along its long edges.
+    constexpr float cornerFraction = 0.20f;
+    const Vector3 segmentLength((maximum.x - minimum.x) * cornerFraction,
+                                (maximum.y - minimum.y) * cornerFraction,
+                                (maximum.z - minimum.z) * cornerFraction);
 
     auto points = vtkSmartPointer<vtkPoints>::New();
     auto lines = vtkSmartPointer<vtkCellArray>::New();
@@ -67,9 +63,9 @@ void SelectionBoxWidgetDBSync::rebuildGeometry(
                 const double cy = ys[y];
                 const double cz = zs[z];
                 const vtkIdType corner = points->InsertNextPoint(cx, cy, cz);
-                const vtkIdType alongX = points->InsertNextPoint(cx + xDirection * segmentLength, cy, cz);
-                const vtkIdType alongY = points->InsertNextPoint(cx, cy + yDirection * segmentLength, cz);
-                const vtkIdType alongZ = points->InsertNextPoint(cx, cy, cz + zDirection * segmentLength);
+                const vtkIdType alongX = points->InsertNextPoint(cx + xDirection * segmentLength.x, cy, cz);
+                const vtkIdType alongY = points->InsertNextPoint(cx, cy + yDirection * segmentLength.y, cz);
+                const vtkIdType alongZ = points->InsertNextPoint(cx, cy, cz + zDirection * segmentLength.z);
 
                 lines->InsertNextCell(2);
                 lines->InsertCellPoint(corner);

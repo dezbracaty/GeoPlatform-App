@@ -20,6 +20,15 @@ Item {
     readonly property bool renderActive: threadRenderer
                                          ? threadRenderer.renderActive
                                          : false
+    readonly property bool toolPanelVisible: fiberMaskSidebar.visible || cutToolPopup.visible
+                                             || modelColorPaintPopup.visible || modelTransformPopup.visible
+    readonly property bool showModelTransform: renderActive && ModelTransformBridge.mode !== ModelTransformBridge.None
+    onShowModelTransformChanged: {
+        if (showModelTransform)
+            modelTransformPopup.open()
+        else
+            modelTransformPopup.close()
+    }
     onRenderActiveChanged: {
         if (!renderActive && !(Global.mainScreen && Global.mainScreen.userGuide.switchingWorkspace)) {
             const guide = Global.mainScreen ? Global.mainScreen.userGuide : null
@@ -34,6 +43,8 @@ Item {
             FiberMaskBridge.cancel()
         if (!renderActive && CutToolBridge.active)
             CutToolBridge.cancel()
+        if (!renderActive && ModelTransformBridge.mode !== ModelTransformBridge.None)
+            ModelTransformBridge.cancel()
     }
     clip: true
 
@@ -171,6 +182,14 @@ Item {
         gridVisible: centralFragment.gridVisible
         showBedBounds: centralFragment.showBedBounds
 
+        onAnalyzeMeshRequested: {
+            const panel = centralFragment.configurationPanel
+            if (panel && ActionManager.triggerAction("model.analyze_mesh", {
+                    modelId: SelectionBridge.activeInstanceId
+                })) {
+                panel.showObjects()
+            }
+        }
     }
 
     FloatingSettingsPanel {
@@ -212,6 +231,25 @@ Item {
         onClosed: {
             if (CutToolBridge.active)
                 CutToolBridge.cancel()
+        }
+    }
+
+    FloatingSettingsPanel {
+        id: modelTransformPopup
+        objectName: "modelTransformPopup"
+        viewportItem: centralFragment
+        title: ModelTransformBridge.mode === ModelTransformBridge.Move ? qsTr("Move")
+             : ModelTransformBridge.mode === ModelTransformBridge.Rotate ? qsTr("Rotate")
+             : qsTr("Scale")
+        panelWidth: 312
+        panelHeight: ModelTransformBridge.mode === ModelTransformBridge.Scale ? 332 : 282
+        lazyContent: true
+        closePolicy: Popup.NoAutoClose
+        panelContent: Component { ModelTransformPanel {} }
+
+        onAboutToHide: {
+            if (centralFragment.showModelTransform)
+                ModelTransformBridge.cancel()
         }
     }
 
@@ -264,6 +302,8 @@ Item {
             modelColorPaintPopup.open()
         if (CutToolBridge.active)
             cutToolPopup.open()
+        if (showModelTransform)
+            modelTransformPopup.open()
     }
 
     // 快速操作菜单组件 - 使用 SmoothUI.QuickActionMenu 支持多级菜单和搜索过滤

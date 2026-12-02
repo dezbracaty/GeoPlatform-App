@@ -13,6 +13,8 @@ PanelSurface {
     Accessible.name: qsTr("Slice Settings")
     property bool shown: true
     property bool collapsed: false
+    property bool temporarilyCollapsed: false
+    readonly property bool effectiveCollapsed: collapsed || temporarilyCollapsed
     property bool filamentsCollapsed: false
     property string materialError: ""
     property bool positioned: false
@@ -26,7 +28,12 @@ PanelSurface {
         && localModelId === selectedModelId
     onSelectedModelIdChanged: localModelId = ""
     onPageChanged: if (page === 0) localModelId = ""
-    property Item boundsItem: parent
+    required property Item titleRowAnchor
+    required property real leftLimit
+    required property real rightLimit
+    required property real bottomLimit
+    readonly property real maximumX: rightLimit - width
+    readonly property int foldedHeight: 42
     property bool workspaceReady: false
     readonly property var machine: SliceSettingsBridge.selectedMachine
     readonly property var slots: SliceSettingsBridge.filamentSlots
@@ -87,10 +94,10 @@ PanelSurface {
                 presetContextMenu.filamentSlot, presetContextMenu.presetId, true)
         }
     }
-    width: Math.min(344, boundsItem ? Math.max(0, boundsItem.width - 32) : 344)
-    height: collapsed ? 42 : Math.max(42, Math.min(649, boundsItem ? boundsItem.height * 0.726 : 649,
-                                                 boundsItem ? boundsItem.height - 112 - 96 : 649))
-    visible: shown && workspaceReady
+    anchors.top: titleRowAnchor.top
+    width: Math.min(344, Math.max(0, rightLimit - leftLimit))
+    height: effectiveCollapsed ? foldedHeight : Math.max(foldedHeight, bottomLimit - y)
+    visible: shown && workspaceReady && width > 0
     radius: 9
     border.width: 1
     border.color: SmoothUI.dark ? SmoothUI.theme.res.surfaceStrokeColorDefault : "#b9c4d2"
@@ -102,23 +109,23 @@ PanelSurface {
     z: 900
 
     function constrainPosition() {
-        if (!boundsItem || boundsItem.width <= 0 || boundsItem.height <= 0)
+        if (!workspaceReady || width <= 0)
             return;
         if (!positioned) {
-            x = Math.max(16, boundsItem.width - width - 16);
-            y = Math.round(boundsItem.height * 0.141);
+            x = maximumX;
             positioned = true;
         }
-        x = Math.max(16, Math.min(x, Math.max(16, boundsItem.width - width - 16)));
-        y = Math.max(112, Math.min(y, Math.max(112, boundsItem.height - height - 96)));
+        x = Math.max(leftLimit, Math.min(x, maximumX));
     }
     function open() {
         shown = true;
-        collapsed = false;
-        Qt.callLater(constrainPosition);
+        if (!temporarilyCollapsed)
+            collapsed = false;
     }
     function showObjects() {
-        open();
+        shown = true;
+        collapsed = false;
+        localModelId = "";
         page = 1;
     }
     function showGlobalProcess() {
@@ -154,19 +161,10 @@ PanelSurface {
     }
     onVisibleChanged: if (visible)
         Qt.callLater(constrainPosition)
-    onHeightChanged: if (visible)
+    onLeftLimitChanged: if (visible)
         Qt.callLater(constrainPosition)
-    Connections {
-        target: root.boundsItem
-        function onWidthChanged() {
-            if (root.visible)
-                root.constrainPosition();
-        }
-        function onHeightChanged() {
-            if (root.visible)
-                root.constrainPosition();
-        }
-    }
+    onMaximumXChanged: if (visible)
+        Qt.callLater(constrainPosition)
     Rectangle {
         id: header
         anchors.left: parent.left
@@ -177,17 +175,16 @@ PanelSurface {
         color: root.SmoothUI.dark ? root.SmoothUI.theme.res.solidBackgroundFillColorSecondary : "#f7f9fc"
         topLeftRadius: 8
         topRightRadius: 8
-        bottomLeftRadius: root.collapsed ? 8 : 0
-        bottomRightRadius: root.collapsed ? 8 : 0
+        bottomLeftRadius: root.effectiveCollapsed ? 8 : 0
+        bottomRightRadius: root.effectiveCollapsed ? 8 : 0
         MouseArea {
             objectName: "print.configuration.drag"
             anchors.fill: parent
             cursorShape: Qt.OpenHandCursor
             drag.target: root
-            drag.minimumX: 16
-            drag.maximumX: root.boundsItem ? Math.max(16, root.boundsItem.width - root.width - 16) : 16
-            drag.minimumY: 112
-            drag.maximumY: root.boundsItem ? Math.max(112, root.boundsItem.height - root.height - 96) : 112
+            drag.axis: Drag.XAxis
+            drag.minimumX: root.leftLimit
+            drag.maximumX: root.maximumX
             onPressed: root.forceActiveFocus(Qt.MouseFocusReason)
         }
         RowLayout {
@@ -208,7 +205,8 @@ PanelSurface {
             }
             PrintPopoverHeader.PanelFoldButton {
                 objectName: "print.configuration.collapse"
-                folded: root.collapsed
+                folded: root.effectiveCollapsed
+                enabled: !root.temporarilyCollapsed
                 onToggleRequested: {
                     root.forceActiveFocus();
                     root.collapsed = !root.collapsed;
@@ -219,7 +217,7 @@ PanelSurface {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 1
-            visible: !root.collapsed
+            visible: !root.effectiveCollapsed
             color: root.lineColor
         }
     }
@@ -230,7 +228,7 @@ PanelSurface {
         anchors.top: header.bottom
         anchors.bottom: parent.bottom
         anchors.margins: 1
-        visible: !root.collapsed
+        visible: !root.effectiveCollapsed
         spacing: 0
         ColumnLayout {
             Layout.fillWidth: true
@@ -963,10 +961,7 @@ PanelSurface {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         text: qsTr("Edit fiber mask")
-                        onClicked: {
-                            root.hide();
-                            ActionManager.triggerAction("model.fiberMask", {});
-                        }
+                        onClicked: FiberMaskBridge.enterSelectedModel()
                     }
                 }
                 Item {

@@ -24,6 +24,7 @@ public:
     }
 
     void cleanup(const DBInstanceID& id) override;
+    void synchronizeView() override;
 
     bool isWidget() const override {
         return true;
@@ -85,6 +86,5 @@ private:
     static Vector3 grabberPosition(int partId, const ModelScaleWidgetDB& widgetDB);
     static Color colorForPart(int partId, const ModelScaleWidgetDB& widgetDB, bool active);
     static Color hoverColorForPart(int partId, const ModelScaleWidgetDB& widgetDB);
-    static double fixedGrabberWorldSize(const Vector3& position, vtkRenderer* renderer, const ModelScaleWidgetDB& widgetDB);
     vtkActor* getActorForPart(int partId) const;
 };

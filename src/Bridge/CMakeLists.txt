@@ -18,6 +18,7 @@ set(BRIDGE_SOURCES
     src/ModelSettingsBridge.cpp
     src/ModelColorPaintBridge.cpp
     src/CutToolBridge.cpp
+    src/ModelTransformBridge.cpp
     src/FiberMaskBridge.cpp
     src/CameraBridge.cpp
     src/PrintBedPropertyBridge.cpp
@@ -48,6 +49,7 @@ set(BRIDGE_HEADERS
     include/ModelSettingsBridge.hpp
     include/ModelColorPaintBridge.hpp
     include/CutToolBridge.hpp
+    include/ModelTransformBridge.hpp
     include/FiberMaskBridge.hpp
     include/CameraBridge.hpp
     include/PrintBedPropertyBridge.hpp

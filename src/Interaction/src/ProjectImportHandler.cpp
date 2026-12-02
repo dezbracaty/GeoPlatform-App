@@ -612,6 +612,7 @@ std::shared_ptr<PrintBedTemplateDB> projectTemplate(const libslicer::ProjectMach
         }
     }
     value->setPrintableArea(area); value->setOrigin(Vector3(minX,minY,0));
+    value->setToolOnlyRegions(SliceSettingsBridge::bedToolRegions(variant));
     return value;
 }
 }

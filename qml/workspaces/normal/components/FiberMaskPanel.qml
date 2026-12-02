@@ -605,6 +605,7 @@ Item {
             columnSpacing: 8
             rowSpacing: 8
             PanelButton {
+                objectName: "fiberMaskCancelButton"
                 Layout.fillWidth: true
                 text: qsTr("Cancel")
                 onClicked: FiberMaskBridge.cancel()

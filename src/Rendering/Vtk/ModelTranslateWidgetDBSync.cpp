@@ -1,22 +1,17 @@
 #include "ModelTranslateWidgetDBSync.hpp"
 
+#include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include "Foundation/Log.h"
 #include <ModelTranslateWidgetDB.hpp>
-#include <vtkCamera.h>
-#include <vtkCellArray.h>
-#include <vtkMath.h>
-#include <vtkPoints.h>
 #include <vtkProperty.h>
-#include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
-#include <algorithm>
 #include <array>
-#include <cmath>
 
 namespace {
 
 constexpr int kAxisCount = 3;
+namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
 
 Color axisColor(const ModelTranslateWidgetDB& widgetDB, int axis)
 {
@@ -38,102 +33,13 @@ Vector3 axisDirection(int axis)
     }
 }
 
-Vector3 axisPosition(const ModelTranslateWidgetDB& widgetDB, int axis)
+Vector3 axisBoundsEnd(const Vector3& center, const Vector3& maximum, int axis)
 {
     switch (axis) {
-        case 0: return widgetDB.getXArrowPosition();
-        case 1: return widgetDB.getYArrowPosition();
-        case 2: return widgetDB.getZArrowPosition();
-        default: return widgetDB.getWidgetCenter();
+        case 0: return {maximum.x, center.y, center.z};
+        case 1: return {center.x, maximum.y, center.z};
+        default: return {center.x, center.y, maximum.z};
     }
-}
-
-float length(const Vector3& value)
-{
-    return std::sqrt(value.x * value.x + value.y * value.y + value.z * value.z);
-}
-
-Vector3 normalized(const Vector3& value)
-{
-    const float len = length(value);
-    if (len <= 1e-6f) {
-        return Vector3(0.0f, 0.0f, 0.0f);
-    }
-    return Vector3(value.x / len, value.y / len, value.z / len);
-}
-
-double worldUnitsPerPixel(vtkRenderer* renderer, const Vector3& center)
-{
-    if (!renderer) {
-        return 1.0;
-    }
-
-    vtkCamera* camera = renderer->GetActiveCamera();
-    int* size = renderer->GetSize();
-    if (!camera || !size || size[1] <= 0) {
-        return 1.0;
-    }
-
-    if (camera->GetParallelProjection()) {
-        return (2.0 * camera->GetParallelScale()) / static_cast<double>(size[1]);
-    }
-
-    double cameraPosition[3] = {0.0, 0.0, 0.0};
-    camera->GetPosition(cameraPosition);
-    const double centerPoint[3] = {
-        static_cast<double>(center.x),
-        static_cast<double>(center.y),
-        static_cast<double>(center.z)
-    };
-    const double distance = std::sqrt(vtkMath::Distance2BetweenPoints(cameraPosition, centerPoint));
-    const double viewAngleRadians = vtkMath::RadiansFromDegrees(camera->GetViewAngle());
-    const double worldHeight = 2.0 * distance * std::tan(viewAngleRadians * 0.5);
-    return std::max(1e-3, worldHeight / static_cast<double>(size[1]));
-}
-
-void setDashedLine(vtkPolyData* polyData,
-                   const Vector3& start,
-                   const Vector3& end,
-                   double worldPerPixel)
-{
-    if (!polyData) {
-        return;
-    }
-
-    auto points = vtkSmartPointer<vtkPoints>::New();
-    auto lines = vtkSmartPointer<vtkCellArray>::New();
-
-    const Vector3 delta = end - start;
-    const float totalLength = length(delta);
-    if (totalLength <= 1e-6f) {
-        polyData->SetPoints(points);
-        polyData->SetLines(lines);
-        polyData->Modified();
-        return;
-    }
-
-    const Vector3 dir = normalized(delta);
-    const float dashLength = static_cast<float>(std::max(1.0, 9.0 * worldPerPixel));
-    const float gapLength = static_cast<float>(std::max(0.6, 5.0 * worldPerPixel));
-    float cursor = 0.0f;
-
-    while (cursor < totalLength) {
-        const float segmentEnd = std::min(cursor + dashLength, totalLength);
-        const Vector3 p0 = start + dir * cursor;
-        const Vector3 p1 = start + dir * segmentEnd;
-
-        const vtkIdType id0 = points->InsertNextPoint(p0.x, p0.y, p0.z);
-        const vtkIdType id1 = points->InsertNextPoint(p1.x, p1.y, p1.z);
-        lines->InsertNextCell(2);
-        lines->InsertCellPoint(id0);
-        lines->InsertCellPoint(id1);
-
-        cursor = segmentEnd + gapLength;
-    }
-
-    polyData->SetPoints(points);
-    polyData->SetLines(lines);
-    polyData->Modified();
 }
 
 } // namespace
@@ -147,10 +53,6 @@ void ModelTranslateWidgetDBSync::createWidget()
         LOG_ERROR("ModelTranslateWidgetDBSync::createWidget - Failed to get ModelTranslateWidgetDB");
         return;
     }
-
-    m_grabberHeight = 8.0;
-    m_grabberRadius = 3.0;
-    m_connectionLineWidth = 4.0;
 
     createAllAxes(widgetDB);
     updateVisualProperties();
@@ -180,9 +82,9 @@ void ModelTranslateWidgetDBSync::createAllAxes(std::shared_ptr<const ModelTransl
 
 void ModelTranslateWidgetDBSync::createConnectionGeometry(int axis)
 {
-    m_connectionGeometry[axis] = vtkSmartPointer<vtkPolyData>::New();
+    m_connectionSources[axis] = vtkSmartPointer<vtkLineSource>::New();
     m_connectionMappers[axis] = vtkSmartPointer<vtkPolyDataMapper>::New();
-    m_connectionMappers[axis]->SetInputData(m_connectionGeometry[axis]);
+    m_connectionMappers[axis]->SetInputConnection(m_connectionSources[axis]->GetOutputPort());
 
     m_connectionActors[axis] = vtkSmartPointer<vtkActor>::New();
     m_connectionActors[axis]->SetMapper(m_connectionMappers[axis]);
@@ -196,9 +98,7 @@ void ModelTranslateWidgetDBSync::createGrabberGeometry(int axis)
 
     m_grabberSources[axis] = vtkSmartPointer<vtkConeSource>::New();
     m_grabberSources[axis]->SetDirection(direction.x, direction.y, direction.z);
-    m_grabberSources[axis]->SetHeight(m_grabberHeight);
-    m_grabberSources[axis]->SetRadius(m_grabberRadius);
-    m_grabberSources[axis]->SetResolution(m_resolution);
+    m_grabberSources[axis]->SetResolution(Sizing::coneResolution);
 
     m_grabberMappers[axis] = vtkSmartPointer<vtkPolyDataMapper>::New();
     m_grabberMappers[axis]->SetInputConnection(m_grabberSources[axis]->GetOutputPort());
@@ -222,7 +122,7 @@ void ModelTranslateWidgetDBSync::updateVisualProperties()
             auto property = m_connectionActors[axis]->GetProperty();
             property->SetColor(color.r, color.g, color.b);
             property->SetOpacity(1.0);
-            property->SetLineWidth(m_connectionLineWidth);
+            property->SetLineWidth(1.5);
             property->LightingOff();
         }
 
@@ -254,24 +154,33 @@ void ModelTranslateWidgetDBSync::updateAxisPositions(std::shared_ptr<const Model
     }
 
     const Vector3 center = widgetDB->getWidgetCenter();
-    const double worldPerPixel = worldUnitsPerPixel(m_vtkRenderer, center);
-    m_grabberHeight = std::clamp(32.0 * worldPerPixel, 10.0, 24.0);
-    m_grabberRadius = std::clamp(12.0 * worldPerPixel, 3.5, 8.0);
+    const Vector3 maximum = widgetDB->getModelBoundsMax();
+    const auto window = documentDB<WindowDB>(windowId());
 
     for (int axis = 0; axis < kAxisCount; ++axis) {
-        const Vector3 grabberPos = axisPosition(*widgetDB, axis);
+        const Vector3 direction = axisDirection(axis);
+        const Vector3 edge = axisBoundsEnd(center, maximum, axis);
+        const double worldPerPixel = Sizing::worldPerLogicalPixel(m_vtkRenderer, window.get(), edge);
+        if (worldPerPixel <= 0.0) continue;
+        const Vector3 base = edge + direction * static_cast<float>(Sizing::moveGap * worldPerPixel);
+        const double height = Sizing::moveConeHeight * worldPerPixel;
+        const Vector3 midpoint = base + direction * static_cast<float>(height / 2.0);
 
-        if (m_connectionGeometry[axis]) {
-            setDashedLine(m_connectionGeometry[axis], center, grabberPos, worldPerPixel);
+        if (m_connectionSources[axis]) {
+            m_connectionSources[axis]->SetPoint1(center.x, center.y, center.z);
+            m_connectionSources[axis]->SetPoint2(base.x, base.y, base.z);
         }
-
         if (m_grabberSources[axis]) {
-            m_grabberSources[axis]->SetHeight(m_grabberHeight);
-            m_grabberSources[axis]->SetRadius(m_grabberRadius);
-            m_grabberSources[axis]->SetCenter(grabberPos.x, grabberPos.y, grabberPos.z);
-            m_grabberSources[axis]->Modified();
+            m_grabberSources[axis]->SetHeight(height);
+            m_grabberSources[axis]->SetRadius(Sizing::coneRadius * worldPerPixel);
+            m_grabberSources[axis]->SetCenter(midpoint.x, midpoint.y, midpoint.z);
         }
     }
+}
+
+void ModelTranslateWidgetDBSync::synchronizeView()
+{
+    updateAxisPositions(documentDB<ModelTranslateWidgetDB>(m_id));
 }
 
 void ModelTranslateWidgetDBSync::cleanup(const DBInstanceID& id)

@@ -55,7 +55,8 @@ public:
         Inactive,    // 未激活
         Preparing,   // 准备中
         Processing,  // 处理中
-        Ready        // 就绪（完成）
+        Ready,       // 就绪（完成）
+        Cancelling   // 已请求退出，等待后台任务结束
     };
 
     explicit SlicingHandler(QObject* parent = nullptr);
@@ -155,6 +156,7 @@ private:
     void startSliceWorker();
     void queueWaitingSliceCompletion();
     void cancelSliceTask();
+    void finishSlicingExit();
     void clearAllSliceData();
 
     // 切片辅助方法

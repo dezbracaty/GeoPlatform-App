@@ -31,6 +31,7 @@
 #include <QTest>
 #include <QSignalSpy>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -43,6 +44,9 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 namespace {
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
+}
+bool near(qreal actual, qreal expected) {
+    return std::abs(actual - expected) <= 0.5;
 }
 #ifdef GPLATFORM_TEST_RENDER_HOST_COMPONENTS
 void verifyCaptureDispatchesDueAlignment() {
@@ -107,7 +111,6 @@ QQuickItem* find(QQuickItem* parent, const QString& name) {
     return nullptr;
 }
 void verifySectionHeaders(QQuickItem& panel) {
-    const auto near = [](qreal actual, qreal expected) { return std::abs(actual - expected) <= 0.5; };
     for (const QString name : {"details.printer", "filaments.remove", "filaments.add",
                                "filaments.fold", "details.process"}) {
         auto* action = find(&panel, "print.configuration." + name);
@@ -162,19 +165,20 @@ void verifyLayout(QQuickWindow& window, QQuickItem& bounds, QQuickItem& panel) {
     // Check initial placement and resize reactions without repairing them via
     // the component's positioning function in the test.
     logGeometry("nominal-layout", window, bounds, panel);
-    require(std::abs(panel.width()-344) < 1 && std::abs(panel.height()-649) < 1,
-            "Popup does not have reviewed 344 x 649 geometry at the nominal logical viewport");
+    require(near(panel.width(), 344) && near(panel.y(), 64)
+                && near(panel.y() + panel.height(), bounds.height() - 92),
+            "Popup did not extend from the workspace tab row to the command bar inset");
     require(std::abs(panel.x() - (bounds.width()-panel.width()-16)) < 1,
             "Popup is not initially placed on the right with a 16 px margin");
-    for (const QSizeF size : {QSizeF(800, 700), QSizeF(320, 700)}) {
+    for (const QSizeF size : {QSizeF(800, 700), QSizeF(580, 700)}) {
         settle(size, "smaller-layout");
         QTest::qWait(50);
         verifySectionHeaders(panel);
         require(panel.width() > 0 && panel.width() <= 344 && panel.height() > 42 && panel.height() < 649,
                 "Popup did not adapt to the smaller logical viewport");
-        require(panel.x() >= 16 && panel.x()+panel.width() <= bounds.width()-16+1 &&
-                panel.y() >= 0 && panel.y()+panel.height() <= bounds.height()+1,
-                "Popup extends outside the smaller logical viewport");
+        require(panel.x() >= 292 && panel.x()+panel.width() <= bounds.width()-16+1 &&
+                near(panel.y(), 64) && near(panel.y()+panel.height(), bounds.height()-92),
+                "Popup did not stay to the right of the tabs or above the command bar");
     }
     auto* action = find(&panel, "print.configuration.details.printer");
     auto* row = action->parentItem()->parentItem();
@@ -186,6 +190,19 @@ void verifyLayout(QQuickWindow& window, QQuickItem& bounds, QQuickItem& panel) {
                 action->width() < action->implicitWidth(),
             "Long parameter label did not yield space to the section title");
     verifySectionHeaders(panel);
+}
+void verifyHorizontalDrag(QQuickWindow& window, QQuickItem& panel, int direction) {
+    const auto originalPosition = panel.position();
+    auto* handle = find(&panel, "print.configuration.drag");
+    require(handle, "Missing title-bar drag handle");
+    const auto start = handle->mapToScene(QPointF(80, 20)).toPoint();
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(&window, start + QPoint(direction * 25, 10), 20);
+    QTest::mouseMove(&window, start + QPoint(direction * 55, 25), 20);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, start + QPoint(direction * 55, 25));
+    require((panel.x() - originalPosition.x()) * direction > 0
+                && near(panel.y(), originalPosition.y()),
+            "Title-bar mouse drag did not move the popup only horizontally");
 }
 QList<QQuickItem*> findAll(QQuickItem* parent, const QString& name) {
     QList<QQuickItem*> result;
@@ -226,27 +243,90 @@ QJsonArray array(QObject* object, const QString& code) {
     require(!expression.hasError(), qPrintable(expression.error().toString()));
     return QJsonDocument::fromJson(result.toUtf8()).array();
 }
+void verifyPresetSettingsLayout(SliceSettingsBridge* settings) {
+    const auto& layout = libslicer::preset_settings_layout();
+    QHash<QString, libslicer::SettingGroup> keys;
+    QSet<QString> pages;
+    for (const auto& page : layout) {
+        const QString pageId = QString::fromStdString(page.id);
+        const QString pageKey = QString::number(static_cast<int>(page.group)) + '/' + pageId;
+        require(!pages.contains(pageKey) && !page.sections.empty(), qPrintable("Invalid page: " + pageKey));
+        pages.insert(pageKey);
+        QSet<QString> sections;
+        for (const auto& section : page.sections) {
+            const QString id = QString::fromStdString(section.id);
+            require(!sections.contains(id) && !section.keys.empty(), qPrintable("Invalid section: " + pageKey + '/' + id));
+            sections.insert(id);
+            for (const auto& name : section.keys) {
+                const auto key = QString::fromStdString(name);
+                require(!keys.contains(key), qPrintable("Duplicate layout key: " + key));
+                keys.insert(key, page.group);
+            }
+        }
+    }
+    for (const auto& setting : libslicer::Config::defaults().settings()) {
+        const auto key = QString::fromStdString(setting.key);
+        require(keys.contains(key) && keys.value(key) == setting.group, qPrintable("Missing settings placement: " + key));
+    }
+
+    const auto placed = [settings](const char* key, const char* tab, const char* page, const char* section) {
+        const auto row = settings->getSettingSchema(QString::fromLatin1(key));
+        require(row.value("tab") == tab && row.value("page") == page && row.value("section") == section,
+                qPrintable(QStringLiteral("Unexpected settings placement: %1").arg(QString::fromLatin1(key))));
+    };
+    placed("layer_height", "process", "quality", "layer-height");
+    placed("bridge_flow", "process", "quality", "bridging");
+    placed("wall_loops", "process", "strength", "walls");
+    placed("sparse_infill_density", "process", "strength", "infill");
+    placed("enable_prime_tower", "process", "multimaterial", "prime-tower");
+    placed("filament_vendor", "filament", "filament", "basic-information");
+    placed("filament_minimal_purge_on_wipe_tower", "filament", "multimaterial", "wipe-tower-parameters");
+    placed("printable_height", "printer", "basic-information", "printable-space");
+    placed("machine_start_gcode", "printer", "machine-g-code", "machine-start-g-code");
+
+    const auto quality = settings->getPageSchema("process", "quality", true);
+    require(quality.size() > 2 && quality.first().toMap().value("id") == "layer-height" &&
+                quality[1].toMap().value("id") == "line-width", "Process sections have lost native order");
+    const auto heights = quality.first().toMap().value("rows").toList();
+    require(heights.size() == 2 && heights[0].toMap().value("key") == "layer_height" &&
+                heights[1].toMap().value("key") == "initial_layer_print_height", "Layer heights have lost native order");
+
+    const auto search = settings->getGlobalSearchResults("sparse_infill_density", true);
+    require(std::any_of(search.begin(), search.end(), [](const QVariant& result) {
+        const auto row = result.toMap();
+        return row.value("key") == "sparse_infill_density" && row.value("page") == "strength" &&
+            row.value("section") == "infill";
+    }), "Search breadcrumb differs from the process page");
+}
 void verifyCompleteProcessParameters(SliceSettingsBridge* settings, QQuickItem* editor, bool fiber) {
     for (const bool advanced : {false, true}) {
         editor->setProperty("showAdvancedMode", advanced);
-        QSet<QString> expected, actual;
+        const auto actualPages = array(editor, "compactPages.map(page => page.id)");
+        qsizetype pageIndex = 0;
+        QSet<QString> actual;
         for (const auto& page : settings->getTabPages("process", advanced)) {
             const auto id = page.toMap().value("id").toString();
-            if (!fiber && id.contains("continuous-fiber")) continue;
-            for (const auto& section : settings->getPageSchema("process", id, advanced))
-                for (const auto& row : section.toMap().value("rows").toList())
-                    expected.insert(row.toMap().value("key").toString());
-        }
-        for (const auto& category : array(editor, "compactPages.map(function(page) { return page.id })")) {
-            editor->setProperty("compactCategory", category.toString());
-            const auto keys = array(editor, "compactSections.reduce(function(keys, section) { return keys.concat(section.rows.map(function(row) { return row.key })) }, [])");
-            for (const auto& key : keys) {
-                require(!actual.contains(key.toString()), qPrintable("Duplicate process field: " + key.toString()));
-                actual.insert(key.toString());
+            if (!fiber && id == "continuous-fiber") continue;
+            require(pageIndex < actualPages.size() && actualPages[pageIndex] == id,
+                    qPrintable("Compact process page out of order: " + id));
+            ++pageIndex;
+            QJsonArray expectedSections;
+            for (const auto& value : settings->getPageSchema("process", id, advanced)) {
+                const auto section = value.toMap();
+                QJsonArray keys;
+                for (const auto& row : section.value("rows").toList()) {
+                    const auto key = row.toMap().value("key").toString();
+                    require(!actual.contains(key), qPrintable("Duplicate process field: " + key));
+                    actual.insert(key);
+                    keys.append(key);
+                }
+                expectedSections.append(QJsonArray{section.value("id").toString(), keys});
             }
+            editor->setProperty("compactCategory", id);
+            const auto actualSections = array(editor, "compactSections.map(section => [section.id, section.rows.map(row => row.key)])");
+            require(actualSections == expectedSections, qPrintable("Compact process sections differ: " + id));
         }
-        require(actual == expected, qPrintable(QString("Incomplete process parameters: missing=%1 extra=%2")
-                .arg(QStringList((expected-actual).values()).join(','), QStringList((actual-expected).values()).join(','))));
+        require(pageIndex == actualPages.size(), "Unexpected compact process page");
         std::cout << (fiber ? "Fiber" : "PLA") << (advanced ? " advanced: " : " basic: ")
                   << actual.size() << " process fields, complete and unique\n";
     }
@@ -284,12 +364,18 @@ int main(int argc, char** argv) {
             return 0;
         }
 #ifdef GPLATFORM_TEST_RENDER_HOST_COMPONENTS
-        if (!layoutOnly && !presetMarkers && !app.arguments().contains("--setting-rejection"))
+        if (!layoutOnly && !presetMarkers && !app.arguments().contains("--setting-rejection") &&
+            !app.arguments().contains("--settings-layout"))
             verifyCaptureDispatchesDueAlignment();
 #endif
         auto* settings = SliceSettingsBridge::instance();
         const auto initialLayerHeight = settings->getSetting("layer_height").toDouble();
         require(initialLayerHeight > 0, "No real active configuration");
+        if (app.arguments().contains("--settings-layout")) {
+            verifyPresetSettingsLayout(settings);
+            std::cout << "Preset layout coverage, section order and search breadcrumbs passed\n";
+            return 0;
+        }
         auto* document = DocumentManager::instance();
         auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
         require(configs.size() == 1, "Missing active slicing DB");
@@ -305,10 +391,6 @@ int main(int argc, char** argv) {
         engine.addImportPath(QStringLiteral(POPUP_IMPORTS));
         QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/FloatingPrintConfiguration.qml")));
         require(component.isReady(), qPrintable(component.errorString()));
-        std::unique_ptr<QObject> object(component.create());
-        require(object != nullptr, qPrintable(component.errorString()));
-        auto* panel = qobject_cast<QQuickItem*>(object.get());
-        require(panel != nullptr, "Panel did not create an Item");
         QQuickWindow window;
         window.setGeometry(0, 0, 1382, 894);
         // Layout acceptance uses a fixed logical scene, independent of the
@@ -316,15 +398,57 @@ int main(int argc, char** argv) {
         QQuickItem layoutBounds(window.contentItem());
         layoutBounds.setSize(QSizeF(1382, 894));
         auto* bounds = layoutOnly ? &layoutBounds : window.contentItem();
+        // Model the tab row and reserved command-bar space supplied by the print page.
+        QQuickItem titleRowAnchor(bounds);
+        titleRowAnchor.setY(64);
+        std::unique_ptr<QObject> object(component.beginCreate(engine.rootContext()));
+        require(object != nullptr, qPrintable(component.errorString()));
+        auto* panel = qobject_cast<QQuickItem*>(object.get());
+        require(panel != nullptr, "Panel did not create an Item");
         panel->setParentItem(bounds);
-        panel->setProperty("boundsItem", QVariant::fromValue(bounds));
-        panel->setProperty("workspaceReady", true);
+        component.setInitialProperties(panel, {
+            {"titleRowAnchor", QVariant::fromValue(&titleRowAnchor)},
+            {"leftLimit", 292},
+            {"rightLimit", bounds->width() - 16},
+            {"bottomLimit", bounds->height() - 92},
+            {"workspaceReady", true}
+        });
+        component.completeCreate();
+        require(!component.isError(), qPrintable(component.errorString()));
+        QObject::connect(bounds, &QQuickItem::widthChanged, panel, [bounds, panel] {
+            panel->setProperty("rightLimit", bounds->width() - 16);
+        });
+        QObject::connect(bounds, &QQuickItem::heightChanged, panel, [bounds, panel] {
+            panel->setProperty("bottomLimit", bounds->height() - 92);
+        });
         window.show(); window.requestActivate(); QTest::qWait(200);
         logGeometry(layoutOnly ? "layout-initial" : "interaction-initial", window, *bounds, *panel);
         if (layoutOnly) {
             require(settings->setFilamentSlotCount(2), "Cannot create two AD5X slots for layout check");
             QTest::qWait(200);
             verifyLayout(window, *bounds, *panel);
+            const auto expandedHeight = panel->height();
+            const auto position = panel->position();
+            panel->setProperty("temporarilyCollapsed", true);
+            require(near(panel->height(), 42) && panel->position() == position
+                        && !panel->property("collapsed").toBool(),
+                    "Workspace overlay changed the manual fold state or moved the title");
+            panel->setProperty("temporarilyCollapsed", false);
+            require(near(panel->height(), expandedHeight) && panel->position() == position,
+                    "Closing the workspace overlay did not restore the expanded height");
+            panel->setProperty("collapsed", true);
+            panel->setProperty("temporarilyCollapsed", true);
+            panel->setProperty("temporarilyCollapsed", false);
+            require(near(panel->height(), 42) && panel->position() == position,
+                    "Closing the workspace overlay overrode the manual fold");
+            bounds->setSize(QSizeF(800, 700));
+            QTest::qWait(50);
+            verifyHorizontalDrag(window, *panel, 1);
+            panel->setProperty("collapsed", false);
+            verifyHorizontalDrag(window, *panel, -1);
+            titleRowAnchor.setY(80);
+            require(near(panel->y(), 80) && near(panel->y() + panel->height(), bounds->height() - 92),
+                    "Moving the tab row did not update the panel anchor and available height");
             std::cout << "Popup nominal and smaller logical viewport layout passed\n";
             return 0;
         }
@@ -653,15 +777,7 @@ int main(int argc, char** argv) {
         require(!find(panel, "print.configuration.sliceSettingSearchEditor_fiber_width"),
                 "Ordinary-machine search exposed a continuous-fiber editor");
         const auto beforeDrag = GPlatform::SlicingBackend::instance().configSnapshot();
-        const auto originalPosition = panel->position();
-        auto* dragHandle = find(panel, "print.configuration.drag");
-        const auto dragStart = dragHandle->mapToScene(QPointF(80, 20)).toPoint();
-        QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, dragStart);
-        QTest::mouseMove(&window, dragStart + QPoint(-25, 10), 20);
-        QTest::mouseMove(&window, dragStart + QPoint(-55, 25), 20);
-        QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, dragStart + QPoint(-55, 25));
-        require(panel->x() < originalPosition.x() && panel->y() >= originalPosition.y(),
-                "Title-bar mouse drag did not move the popup");
+        verifyHorizontalDrag(window, *panel, -1);
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(200, 300));
         require(panel->isVisible(), "Clicking outside dismissed the nonmodal popup");
         require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == beforeDrag->values(),

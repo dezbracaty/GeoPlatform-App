@@ -49,6 +49,7 @@ set(INTERACTION_SOURCES
     src/LibSlicerToolpathAdapter.cpp
     src/ModelOrientationWidgetHandler.cpp
     src/ModelScaleWidgetHandler.cpp
+    src/TransformHandleHover.cpp
     src/ModelTranslateWidgetHandler.cpp
     src/ModelInteractionHandler.cpp
     src/SceneQueryHandler.cpp
@@ -69,6 +70,7 @@ set(INTERACTION_SOURCES
     src/PrintBedToolbarInput.cpp
     src/ModelColorPaintHandler.cpp
     src/ModelFilamentAssignmentHandler.cpp
+    src/ModelMeshAnalysisHandler.cpp
     src/FiberMaskHandler.cpp
     src/FiberMaskParameters.cpp
     src/CutToolHandler.cpp
@@ -112,6 +114,7 @@ set(INTERACTION_HEADERS
     include/LibSlicerToolpathAdapter.hpp
     include/ModelOrientationWidgetHandler.hpp
     include/ModelScaleWidgetHandler.hpp
+    include/TransformHandleHover.hpp
     include/ModelTranslateWidgetHandler.hpp
     include/ModelInteractionHandler.hpp
     include/SceneQueryHandler.hpp
@@ -132,6 +135,7 @@ set(INTERACTION_HEADERS
     include/SurfaceBrushProjection.hpp
     include/ModelColorPaintHandler.hpp
     include/ModelFilamentAssignmentHandler.hpp
+    include/ModelMeshAnalysisHandler.hpp
     include/FiberMaskHandler.hpp
     include/CutToolHandler.hpp
     include/ModelColorPaintComputeCoordinator.hpp

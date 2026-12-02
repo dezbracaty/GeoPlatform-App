@@ -18,6 +18,8 @@ ToolbarSurface {
     readonly property var guideGroups: [fileGroupButton, viewGroupButton, transformGroupButton,
                                        editGroupButton, sliceGroupButton]
 
+    signal analyzeMeshRequested()
+
     ScrollView {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         anchors.fill: parent
@@ -157,6 +159,8 @@ ToolbarSurface {
             HoverExpandableButton {
                 id: transformGroupButton
                 objectName: "print.toolbar.transform"
+                // Match Orca's approximate visible glyph size in the transform menu.
+                readonly property int toolIconSize: 32
                 icon.name: FluentIcons.graph_Move
                 checked: SelectionBridge.hasTranslateWidget
                          || SelectionBridge.hasOrientationWidget
@@ -166,6 +170,10 @@ ToolbarSurface {
                     {
                         icon: FluentIcons.graph_Move,
                         text: qsTr("Move"),
+                        targetName: "print.toolbar.transform.move",
+                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
+                        iconSize: transformGroupButton.toolIconSize,
+                        active: SelectionBridge.hasTranslateWidget,
                         tooltip: qsTr("Move selected model (Alt+M)"),
                         enabled: SelectionBridge.hasSelection,
                         action: function() {
@@ -181,6 +189,10 @@ ToolbarSurface {
                     {
                         icon: FluentIcons.graph_Rotate,
                         text: qsTr("Rotate"),
+                        targetName: "print.toolbar.transform.rotate",
+                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
+                        iconSize: transformGroupButton.toolIconSize,
+                        active: SelectionBridge.hasOrientationWidget,
                         tooltip: qsTr("Rotate selected model (Alt+R)"),
                         enabled: SelectionBridge.hasSelection,
                         action: function() {
@@ -196,6 +208,10 @@ ToolbarSurface {
                     {
                         icon: FluentIcons.graph_ZoomIn,
                         text: qsTr("Scale"),
+                        targetName: "print.toolbar.transform.scale",
+                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
+                        iconSize: transformGroupButton.toolIconSize,
+                        active: SelectionBridge.hasScaleWidget,
                         tooltip: qsTr("Scale selected model (Alt+S)"),
                         enabled: SelectionBridge.hasSelection,
                         action: function() {
@@ -327,12 +343,13 @@ ToolbarSurface {
                         }
                     },
                     {
+                        targetName: "print.toolbar.edit.analyzeMesh",
                         icon: FluentIcons.graph_Scan,
                         text: qsTr("Analyze Mesh"),
                         tooltip: qsTr("Analyze mesh statistics"),
-                        enabled: SelectionBridge.hasSelection,
+                        enabled: SelectionBridge.activeInstanceId.length > 0,
                         action: function() {
-                            console.log("Analyze Mesh clicked");
+                            leftPrintToolbar.analyzeMeshRequested()
                         }
                     },
                     {

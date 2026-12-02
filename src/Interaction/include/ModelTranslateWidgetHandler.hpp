@@ -1,7 +1,7 @@
 #pragma once
 
 #include "StandardActionHandler.hpp"
-#include "PickTypes.hpp"
+#include "TransformHandleHover.hpp"
 #include "ActorDB.hpp"
 #include <ModelTranslateWidgetDB.hpp>
 #include <DocumentManager.hpp>
@@ -9,6 +9,8 @@
 #include <QPoint>
 #include <memory>
 #include <optional>
+
+class QVector3D;
 
 /**
  * @brief Handler for interactive translation of models using ModelTranslateWidget
@@ -53,6 +55,8 @@ protected:
 
 private:
     bool executeAITranslation(std::shared_ptr<ActionContext> context);
+    void refreshNumericPosition();
+    bool applyNumericPosition(int axes, const QVector3D& values);
 
     // Widget部件ID枚举（与ModelTranslateWidgetDBSync保持一致）
     enum PartId {
@@ -87,9 +91,7 @@ private:
     DBInstanceID m_widgetId;                  // 创建的Widget ID
     DBInstanceID m_interactionViewId{INVALID_DB_ID};
 
-    // Cursor 状态：只在 hover/drag 到 move cone 时覆盖鼠标样式
-    bool m_translateCursorApplied = false;
-    Qt::CursorShape m_translateCursorShape = Qt::ArrowCursor;
+    TransformHandleHover m_handleHover;
 
     // 辅助方法
 
@@ -119,18 +121,6 @@ private:
     void endDrag(bool commit = true);
 
     /**
-     * @brief 当前 Pick 是否命中本 translate widget 的 cone grabber
-     */
-    bool isInteractiveConePick(const PickResult& pickResult) const;
-
-    /**
-     * @brief 根据当前 hover/drag 状态更新鼠标指针
-     */
-    void updateHoverCursor(const PickResult& pickResult);
-    void applyTranslateCursor(Qt::CursorShape shape);
-    void clearTranslateCursor();
-
-    /**
      * @brief 计算移动轴与鼠标射线最近点对应的轴参数
      */
     std::optional<float> calculateAxisParameterFromMouseRay(const QPoint& currentScreenPos) const;
@@ -151,10 +141,6 @@ private:
      */
     void updateWidgetAfterTranslation(const Vector3& newPosition);
 
-    /**
-     * @brief 获取当前的Pick结果
-     */
-    PickResult getCurrentPickResult() const;
 
     /**
      * @brief 根据拖拽部件确定TranslateMode

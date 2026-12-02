@@ -1,6 +1,7 @@
 #include "PrintBedDBSync.hpp"
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 #include "VtkDBSyncFactory.hpp"
+#include <PrintBedTemplateDB.hpp>
 #include "Foundation/Log.h"
 #include <SlicingConfigDB.hpp>
 #include <vtkRenderer.h>
@@ -34,6 +35,8 @@
 #include <QFontMetrics>
 #include <QPainter>
 #include <algorithm>
+#include <vtkContourTriangulator.h>
+#include <vtkVectorText.h>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -449,6 +452,7 @@ void PrintBedDBSync::syncAuxiliaryTransforms() {
     const auto apply = [&](vtkActor* actor) { if (actor) actor->SetUserMatrix(matrix); };
     for (const auto& actor : {m_gridActor,m_majorGridActor,m_bedTextureActor,m_printVolumeActor}) apply(actor);
     for (const auto& actor : m_axisActors) apply(actor);
+    for (const auto& actor : m_toolOnlyActors) apply(actor);
     for (const auto& actor : m_collisionWallActors) apply(actor);
     for (const auto& actor : m_collisionWallBorderActors) apply(actor);
     apply(m_nameActor);
@@ -531,6 +535,18 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
     }
 
     // 选择性几何更新优化
+    if (prop == PrintBedTemplateDB::ToolOnlyRegionsProperty) {
+        if (!m_actor) return;
+        auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
+        dispatchRenderCommand([self](auto*, auto*) {
+            if (const auto bed = self->documentDB<PrintBedDB>(self->m_id)) {
+                self->rebuildToolOnlyAreas(*bed);
+                self->syncAuxiliaryTransforms();
+            }
+        });
+        return;
+    }
+
     UpdateType updateType = determineUpdateType(prop);
     LOG_DEBUG("PrintBedDBSync::updateGeometry - Property: '{}', UpdateType: {}",
               prop, static_cast<int>(updateType));
@@ -570,7 +586,7 @@ bool PrintBedDBSync::isGeometryProperty(std::string_view prop) const {
         prop == "BoundColor" || prop == "LogoTexturePath" ||
         prop == "BedModelPath" || prop == "BedTexturePath" ||
         prop == "BedVendor" || prop == "BedPrinterModel" ||
-        prop == "CollisionMask";
+        prop == "CollisionMask" || prop == PrintBedTemplateDB::ToolOnlyRegionsProperty;
 }
 
 void PrintBedDBSync::reloadBedVisualResources() {
@@ -978,6 +994,7 @@ void PrintBedDBSync::synchronizeView() {
         if (button.actor) button.actor->GetProperty()->SetOpacity(m_viewPolicy.bottom() ? 0.25 : 1.0);
     m_actor->SetVisibility(surfaceVisible);
     if (m_bedTextureActor) m_bedTextureActor->SetVisibility(surfaceVisible && !inactive);
+    for (const auto& actor : m_toolOnlyActors) actor->SetVisibility(surfaceVisible && !inactive);
     for (const auto& grid : {m_gridActor, m_majorGridActor}) {
         if (!grid) continue;
         grid->SetVisibility(bed->getVisible() && bed->getShowGrid());
@@ -1000,6 +1017,7 @@ void PrintBedDBSync::onVisibilityChanged(bool visible) {
         m_printVolumeActor->SetVisibility(vtkVisible);
     }
     if (m_bedTextureActor) m_bedTextureActor->SetVisibility(vtkVisible);
+    for (const auto& actor : m_toolOnlyActors) actor->SetVisibility(visible && !m_viewPolicy.bottom());
     const auto bed = documentDB<PrintBedDB>(m_id);
     const int gridVisible = visible && (!bed || bed->getShowGrid()) ? 1 : 0;
     if (m_gridActor) m_gridActor->SetVisibility(gridVisible);
@@ -1513,7 +1531,105 @@ void PrintBedDBSync::updateBedTextureGeometry(const PrintBedDB& bed) {
     }
 }
 
+void PrintBedDBSync::clearToolOnlyAreas() {
+    if (m_vtkRenderer)
+        for (const auto& actor : m_toolOnlyActors)
+            m_vtkRenderer->RemoveActor(actor);
+    m_toolOnlyActors.clear();
+}
+
+void PrintBedDBSync::rebuildToolOnlyAreas(const PrintBedDB& bed) {
+    clearToolOnlyAreas();
+    const auto definition = bed.getTemplateDB();
+    if (!m_vtkRenderer || !definition) return;
+    const auto regions = definition->getToolOnlyRegions();
+
+    constexpr double colors[2][3] = {{0.25, 0.72, 0.96}, {0.98, 0.63, 0.26}};
+    const auto add = [&](vtkActor* actor) {
+        actor->PickableOff();
+        actor->UseBoundsOff();
+        actor->GetProperty()->LightingOff();
+        actor->SetVisibility(bed.getVisible() && !m_viewPolicy.bottom());
+        m_vtkRenderer->AddActor(actor);
+        m_toolOnlyActors.emplace_back(actor);
+    };
+    for (std::size_t tool = 0; tool < regions.size(); ++tool) {
+        if (regions[tool].empty()) continue;
+        std::array<double, 2> labelCenter{};
+        double largest = 0;
+        auto areas = vtkSmartPointer<vtkAppendPolyData>::New();
+        for (const auto& region : regions[tool]) {
+            auto points = vtkSmartPointer<vtkPoints>::New();
+            auto lines = vtkSmartPointer<vtkCellArray>::New();
+            const auto addRing = [&](const Polygon2& ring) {
+                const auto count = static_cast<vtkIdType>(ring.size());
+                if (count < 3) return;
+                const vtkIdType first = points->GetNumberOfPoints();
+                for (const auto& point : ring)
+                    points->InsertNextPoint(point.x, point.y, kGridZ - 0.04);
+                for (vtkIdType i = 0; i < count; ++i) {
+                    const vtkIdType edge[] = {first + i, first + (i + 1) % count};
+                    lines->InsertNextCell(2, edge);
+                }
+            };
+            for (const auto& ring : region)
+                addRing(ring);
+            auto contours = vtkSmartPointer<vtkPolyData>::New();
+            contours->SetPoints(points);
+            contours->SetLines(lines);
+            auto fill = vtkSmartPointer<vtkContourTriangulator>::New();
+            fill->SetInputData(contours);
+            fill->Update();
+            if (fill->GetTriangulationError()) continue;
+            auto* surface = fill->GetOutput();
+            auto* triangles = surface->GetPolys();
+            triangles->InitTraversal();
+            const vtkIdType* ids = nullptr;
+            vtkIdType size = 0;
+            while (triangles->GetNextCell(size, ids)) {
+                if (size != 3) continue;
+                double a[3], b[3], c[3];
+                surface->GetPoint(ids[0], a);
+                surface->GetPoint(ids[1], b);
+                surface->GetPoint(ids[2], c);
+                const double twiceArea = std::abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+                if (twiceArea > largest) {
+                    largest = twiceArea;
+                    labelCenter = {(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3};
+                }
+            }
+            areas->AddInputData(surface);
+        }
+        if (largest == 0) continue;
+        auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        mapper->SetInputConnection(areas->GetOutputPort());
+        auto area = vtkSmartPointer<vtkActor>::New();
+        area->SetMapper(mapper);
+        area->GetProperty()->SetColor(colors[tool][0], colors[tool][1], colors[tool][2]);
+        area->GetProperty()->SetOpacity(0.30);
+        add(area);
+
+        auto text = vtkSmartPointer<vtkVectorText>::New();
+        const std::string name = "T" + std::to_string(tool);
+        text->SetText(name.c_str());
+        text->Update();
+        double bounds[6];
+        text->GetOutput()->GetBounds(bounds);
+        constexpr double labelScale = 8.0;
+        auto textMapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        textMapper->SetInputConnection(text->GetOutputPort());
+        auto label = vtkSmartPointer<vtkActor>::New();
+        label->SetMapper(textMapper);
+        label->SetScale(labelScale);
+        label->SetPosition(labelCenter[0] - (bounds[0] + bounds[1]) * labelScale / 2,
+                           labelCenter[1] - (bounds[2] + bounds[3]) * labelScale / 2, kGridZ + 0.02);
+        label->GetProperty()->SetColor(colors[tool][0], colors[tool][1], colors[tool][2]);
+        add(label);
+    }
+}
+
 void PrintBedDBSync::clearBedDecorations() {
+    clearToolOnlyAreas();
     if (m_vtkRenderer) {
         if (m_gridActor) m_vtkRenderer->RemoveActor(m_gridActor);
         if (m_majorGridActor) m_vtkRenderer->RemoveActor(m_majorGridActor);
@@ -1561,6 +1677,7 @@ void PrintBedDBSync::rebuildBedDecorations(const PrintBedDB& bed) {
     };
     updateGrid(m_gridActor, false);
     updateGrid(m_majorGridActor, true);
+    rebuildToolOnlyAreas(bed);
     if (m_bedTextureActor) m_bedTextureActor->SetVisibility(bed.getVisible() ? 1 : 0);
     syncAuxiliaryTransforms();
 }

@@ -12,13 +12,14 @@
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
 #include <vtkTransform.h>
-#include <vtkSphereSource.h>
+#include <vtkConeSource.h>
+#include <vtkCubeSource.h>
 
 /**
  * @brief 模型方向控制器Widget的DBSync实现
  *
  * 三个轴向刻度盘和抓手始终显示并保持世界坐标方向；拖动某一轴时，
- * 只有当前轴的指针和圆球沿固定刻度盘旋转。
+ * 只有当前轴的指针和手柄沿固定刻度盘旋转。
  */
 class ModelOrientationWidgetDBSync : public WidgetDBSync {
 public:
@@ -38,6 +39,7 @@ public:
      * 重写基类方法以从主渲染器中移除actors
      */
     void cleanup(const DBInstanceID& id) override;
+    void synchronizeView() override;
 
     // === Widget识别接口重写 ===
 
@@ -131,7 +133,8 @@ private:
     vtkSmartPointer<vtkPolyDataMapper> m_grabberConnectionMappers[3];
     vtkSmartPointer<vtkActor> m_grabberConnectionActors[3];
 
-    vtkSmartPointer<vtkSphereSource> m_grabberSources[3];
+    vtkSmartPointer<vtkCubeSource> m_grabberSources[3];
+    vtkSmartPointer<vtkConeSource> m_grabberArrows[3][2];
     vtkSmartPointer<vtkPolyDataMapper> m_grabberMappers[3];
     vtkSmartPointer<vtkActor> m_grabberActors[3];
 
