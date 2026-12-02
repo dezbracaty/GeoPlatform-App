@@ -1,11 +1,14 @@
 #pragma once
 
 #include "StandardActionHandler.hpp"
+#include "TransformHandleHover.hpp"
 #include "PickTypes.hpp"
 #include "ActorDB.hpp"
 #include <QMouseEvent>
 #include <QPoint>
 #include <memory>
+
+class QVector3D;
 
 /**
  * @brief Handler for interactive scaling of models using ModelScaleWidget
@@ -48,6 +51,8 @@ protected:
 
 private:
     bool executeAIScale(std::shared_ptr<ActionContext> context);
+    void refreshNumericScale();
+    bool applyNumericScale(int axes, const QVector3D& values, bool dimensions, int lockedAxis);
 
     // Widget部件ID枚举（与ModelScaleWidgetDBSync/Orca GLGizmoScale保持一致）
     enum PartId {
@@ -92,6 +97,7 @@ private:
     DBInstanceID m_activeModelId;             // 当前活跃的模型ID
     DBInstanceID m_widgetId;                  // 创建的Widget ID
     DBInstanceID m_interactionViewId{INVALID_DB_ID};
+    TransformHandleHover m_handleHover;
 
     // 辅助方法
 
@@ -146,6 +152,6 @@ private:
     /**
      * @brief Z轴缩放后执行贴地操作，确保模型底部贴合平台
      */
-    bool performSnapToGround();
+    bool performSnapToGround(ActorDB& actor, ActorDB::BoundingBox worldBounds);
 
 };

@@ -49,6 +49,7 @@ set(INTERACTION_SOURCES
     src/LibSlicerToolpathAdapter.cpp
     src/ModelOrientationWidgetHandler.cpp
     src/ModelScaleWidgetHandler.cpp
+    src/TransformHandleHover.cpp
     src/ModelTranslateWidgetHandler.cpp
     src/ModelInteractionHandler.cpp
     src/SceneQueryHandler.cpp
@@ -111,6 +112,7 @@ set(INTERACTION_HEADERS
     include/LibSlicerToolpathAdapter.hpp
     include/ModelOrientationWidgetHandler.hpp
     include/ModelScaleWidgetHandler.hpp
+    include/TransformHandleHover.hpp
     include/ModelTranslateWidgetHandler.hpp
     include/ModelInteractionHandler.hpp
     include/SceneQueryHandler.hpp

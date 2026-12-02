@@ -2556,6 +2556,24 @@ msgstr "缩放"
 msgid "Scale selected model (Alt+S)"
 msgstr "缩放选中的模型 (Alt+S)"
 
+msgid "World coordinates"
+msgstr "世界坐标"
+
+msgid "Scale (%)"
+msgstr "比例 (%)"
+
+msgid "Size (mm)"
+msgstr "尺寸 (mm)"
+
+msgid "Uniform scale"
+msgstr "等比缩放"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Enter a valid value."
+msgstr "请输入有效的数值。"
+
 msgid "Mirror X"
 msgstr "沿 X 轴镜像"
 

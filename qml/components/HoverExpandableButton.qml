@@ -13,7 +13,6 @@ Item {
     property alias icon: mainButton.icon
     property alias checked: mainButton.checked
     property string tooltip: ""
-    property int mainIconSize: 20
 
     // 展开窗口的配置
     property var expandItems: []  // 展开项列表: [{icon, text, action, enabled, shortcut}]
@@ -52,8 +51,8 @@ Item {
                             : highlighted ? SmoothUI.theme.res.textOnAccentFillColorPrimary
                             : SmoothUI.theme.res.textFillColorPrimary
         Accessible.name: root.tooltip
-        icon.width: root.mainIconSize
-        icon.height: root.mainIconSize
+        icon.width: 20
+        icon.height: 20
 
         // Keep explicit activation available for keyboard and touch input.
         onClicked: {

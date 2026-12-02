@@ -14,6 +14,7 @@ REGISTER_INTERACTION_ACTION(ModelScaleWidgetHandler, "model.scale", "model.remov
 #include "Foundation/Log.h"
 #include "ActorDB.hpp"
 #include "SelectionBridge.hpp"
+#include "ModelTransformBridge.hpp"
 #include "TransactionManager.hpp"
 #include "WindowDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
@@ -26,6 +27,8 @@ REGISTER_INTERACTION_ACTION(ModelScaleWidgetHandler, "model.scale", "model.remov
 namespace {
 
 constexpr float kOrcaScaleSnapStep = 0.05f;
+constexpr float kMinScale = 0.001f;
+constexpr float kMaxScale = 1000.0f;
 
 float dotProduct(const Vector3& a, const Vector3& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -82,6 +85,47 @@ void setComponent(Vector3& v, int axis, float value) {
     if (axis == 0) v.x = value;
     else if (axis == 1) v.y = value;
     else v.z = value;
+}
+
+Vector3 worldAxisScale(const Transform::Matrix4& matrix) {
+    return {matrix.block<1, 3>(0, 0).norm(),
+            matrix.block<1, 3>(1, 0).norm(),
+            matrix.block<1, 3>(2, 0).norm()};
+}
+
+bool constrainScaleFactors(Vector3& factors, const Vector3& initial, bool uniform) {
+    if (uniform) {
+        if (std::min({initial.x, initial.y, initial.z}) <= 1e-6f) return false;
+        const float lower = kMinScale / std::min({initial.x, initial.y, initial.z});
+        const float upper = kMaxScale / std::max({initial.x, initial.y, initial.z});
+        if (lower > upper) return false;
+        const float ratio = std::clamp(factors.x, lower, upper);
+        factors = {ratio, ratio, ratio};
+        return true;
+    }
+    for (int i = 0; i < 3; ++i) {
+        const float scale = componentAt(initial, i);
+        if (scale <= 1e-6f) return false;
+        const float factor = componentAt(factors, i);
+        setComponent(factors, i, std::clamp(scale * factor, kMinScale, kMaxScale) / scale);
+    }
+    return true;
+}
+
+Vector3 bottomCenter(const ActorDB::BoundingBox& bounds) {
+    auto center = bounds.getCenter();
+    center.z = bounds.min.z;
+    return center;
+}
+
+Transform::Matrix4 worldScaleDelta(const Vector3& factors, const Vector3& pivot) {
+    Transform::Matrix4 delta = Transform::Matrix4::Identity();
+    for (int i = 0; i < 3; ++i) {
+        const float factor = componentAt(factors, i);
+        delta(i, i) = factor;
+        delta(i, 3) = (1.0f - factor) * componentAt(pivot, i);
+    }
+    return delta;
 }
 
 Vector3 rayPlaneIntersection(const Vector3& rayOrigin,
@@ -150,6 +194,19 @@ ActorDB::BoundingBox transformBounds(const ActorDB::BoundingBox& bounds,
 
 ModelScaleWidgetHandler::ModelScaleWidgetHandler(QObject* parent)
     : StandardActionHandler(parent) {
+    auto* bridge = ModelTransformBridge::instance();
+    connect(bridge, &ModelTransformBridge::refreshRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Scale) refreshNumericScale();
+    });
+    connect(bridge, &ModelTransformBridge::editRequested, this,
+            [this](auto mode, int axes, const QVector3D& values,
+                   bool dimensions, int lockedAxis, bool& accepted) {
+        if (mode == ModelTransformBridge::Scale && isActive())
+            accepted = applyNumericScale(axes, values, dimensions, lockedAxis);
+    });
+    connect(bridge, &ModelTransformBridge::cancelRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Scale && isActive()) emit requestExit();
+    });
 }
 
 ModelScaleWidgetHandler::~ModelScaleWidgetHandler() {
@@ -226,7 +283,9 @@ void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
         m_activeModelId = DBInstanceID();
         StandardActionHandler::onExit();
+        return;
     }
+    ModelTransformBridge::instance()->openSession(ModelTransformBridge::Scale, m_activeModelId);
 }
 
 void ModelScaleWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
@@ -404,6 +463,7 @@ bool ModelScaleWidgetHandler::executeAIScale(std::shared_ptr<ActionContext> cont
 }
 
 void ModelScaleWidgetHandler::onExit() {
+    ModelTransformBridge::instance()->closeSession(ModelTransformBridge::Scale);
     // 如果正在拖拽，先结束拖拽
     if (m_dragState.isDragging) {
         endDrag();
@@ -419,6 +479,59 @@ void ModelScaleWidgetHandler::onExit() {
     m_widgetId = DBInstanceID();
     m_activeModelId = DBInstanceID();
     StandardActionHandler::onExit();
+}
+
+void ModelScaleWidgetHandler::refreshNumericScale() {
+    if (!isActive() || m_dragState.isDragging || !m_widgetId.isValid()) return;
+    const auto actor = DocumentManager::instance()->getDB<ActorDB>(m_activeModelId);
+    if (!actor) return;
+    const auto scale = worldAxisScale(actor->getTransform().getMatrix()) * 100.0f;
+    const auto bounds = actor->worldBounds();
+    const auto size = bounds.valid ? bounds.max - bounds.min : Vector3{};
+    ModelTransformBridge::instance()->projectValues({scale.x, scale.y, scale.z}, {size.x, size.y, size.z});
+}
+
+bool ModelScaleWidgetHandler::applyNumericScale(int axes, const QVector3D& values,
+                                                bool dimensions, int lockedAxis) {
+    if (!isActive() || m_dragState.isDragging) return false;
+    auto* document = DocumentManager::instance();
+    const auto actor = document->getDB<ActorDB>(m_activeModelId);
+    const auto widget = document->getDB<ModelScaleWidgetDB>(m_widgetId);
+    if (!actor || !widget || widget->getLinkedActorID() != m_activeModelId) return false;
+
+    const auto initial = actor->getTransform();
+    const auto bounds = actor->worldBounds();
+    if (!bounds.valid || !initial.getMatrix().allFinite()) return false;
+    const auto initialScale = worldAxisScale(initial.getMatrix());
+    const auto current = dimensions ? bounds.max - bounds.min : initialScale * 100.0f;
+    const bool uniform = lockedAxis >= 0;
+    Vector3 factors(1.0f, 1.0f, 1.0f);
+    for (int axis = 0; axis < 3; ++axis) {
+        if (uniform ? axis != lockedAxis : !(axes & (1 << axis))) continue;
+        const float origin = componentAt(current, axis);
+        if (origin <= 1e-6f || values[axis] <= 0.0f) return false;
+        const float factor = values[axis] / origin;
+        if (!std::isfinite(factor)) return false;
+        if (uniform) factors = {factor, factor, factor};
+        else setComponent(factors, axis, factor);
+    }
+    if (!constrainScaleFactors(factors, initialScale, uniform)) return false;
+    if (factors == Vector3(1.0f, 1.0f, 1.0f)) return true;
+
+    const auto delta = worldScaleDelta(factors, bottomCenter(bounds));
+    const auto candidate = transformBounds(bounds, delta);
+    Transform result;
+    result.setMatrix(delta * initial.getMatrix());
+    if (!candidate.valid || !result.getMatrix().allFinite()) return false;
+
+    TransactionGuard transaction("Scale Model");
+    actor->setTransform(result);
+    if (!performSnapToGround(*actor, candidate)) {
+        transaction.rollback();
+        return false;
+    }
+    transaction.commit();
+    return true;
 }
 
 bool ModelScaleWidgetHandler::createOrGetWidget() {
@@ -489,6 +602,7 @@ bool ModelScaleWidgetHandler::createOrGetWidget() {
 }
 
 void ModelScaleWidgetHandler::deleteModelScaleWidget() {
+    m_handleHover.clear();
     TransientUpdateGuard widgetUpdate;
     ImmediateNotifyGuard widgetNotifications;
     auto docManager = DocumentManager::instance();
@@ -564,6 +678,7 @@ bool ModelScaleWidgetHandler::onMouseMoveEvent(QMouseEvent* event) {
         return true;  // 消费事件
     }
 
+    m_handleHover.request(m_interactionViewId, m_widgetId, *event);
     return false;
 }
 
@@ -573,6 +688,7 @@ bool ModelScaleWidgetHandler::onMouseReleaseEvent(QMouseEvent* event) {
 
     if (m_dragState.isDragging && event->button() == Qt::LeftButton) {
         endDrag();
+        m_handleHover.request(m_interactionViewId, m_widgetId, *event);
         return true;  // 消费事件
     }
 
@@ -626,9 +742,6 @@ bool ModelScaleWidgetHandler::startDrag(const DBInstanceID& widgetId, int handle
     m_dragState.draggedHandle = handleId;
     m_dragState.initialTransform = actor->getTransform();
     const auto& matrix = m_dragState.initialTransform.getMatrix();
-    m_dragState.initialScale = {matrix.block<1,3>(0,0).norm(),
-                                matrix.block<1,3>(1,0).norm(),
-                                matrix.block<1,3>(2,0).norm()};
 
     const auto initialBounds = actor->worldBounds();
     if (!initialBounds.valid || !matrix.allFinite()) {
@@ -637,6 +750,7 @@ bool ModelScaleWidgetHandler::startDrag(const DBInstanceID& widgetId, int handle
         return false;
     }
     m_dragState.initialWorldBounds = initialBounds;
+    m_dragState.initialScale = worldAxisScale(matrix);
     if (!initializeOrcaStartingData(handleId)) {
         m_dragState = DragState();
         return false;
@@ -660,6 +774,7 @@ bool ModelScaleWidgetHandler::startDrag(const DBInstanceID& widgetId, int handle
     // 关键：使用 TransactionManager 开始事务
     TransactionManager::instance().beginTransaction("Scale Model");
     m_dragState.hasActiveTransaction = true;
+    m_handleHover.beginDrag(m_interactionViewId, widgetId, handleId);
 
     LOG_DEBUG("[StartDrag] 拖拽初始化成功 - Handle: {} ({}) 初始缩放: ({},{},{}) 事务已开始",
              handleId,
@@ -704,12 +819,9 @@ void ModelScaleWidgetHandler::updateDrag(const QPoint& currentPos, Qt::KeyboardM
     }
 
     // Limit absolute world-axis magnitudes, without decomposing the affine pose.
-    for (int i = 0; i < 3; ++i) {
-        const float initial = componentAt(m_dragState.initialScale, i);
-        if (initial <= 1e-6f) return;
-        setComponent(factors, i, std::clamp(initial * componentAt(factors, i),
-                                           0.001f, 1000.0f) / initial);
-    }
+    if (!constrainScaleFactors(factors, m_dragState.initialScale,
+                               isUniformScalePart(m_dragState.draggedHandle) && !m_dragState.ctrlDown))
+        return;
 
     if (applyScaleToLinkedActor(factors, pivot)) {
         m_dragState.currentRatio = ratio;
@@ -726,12 +838,15 @@ void ModelScaleWidgetHandler::endDrag(bool commit) {
     if (!m_dragState.isDragging) {
         return;
     }
+    m_handleHover.clear();
 
     const DBInstanceID widgetId = m_dragState.widgetId;
     // 缩放和 transform-only 贴底属于同一次用户操作，应在同一事务中提交。
-    const bool success = commit && performSnapToGround();
-
     auto* docManager = DocumentManager::instance();
+    const auto actor = docManager ? docManager->getDB<ActorDB>(m_dragState.linkedActorId) : nullptr;
+    ActorDB::BoundingBox candidate;
+    const bool success = commit && calculateScaleDragCandidateBounds(actor, &candidate)
+                         && performSnapToGround(*actor, candidate);
     auto widget = docManager
         ? std::dynamic_pointer_cast<ModelScaleWidgetDB>(docManager->getDBInstance(widgetId))
         : nullptr;
@@ -752,6 +867,8 @@ void ModelScaleWidgetHandler::endDrag(bool commit) {
     }
 
     m_dragState = DragState();
+    if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Scale)
+        refreshNumericScale();
 }
 
 float ModelScaleWidgetHandler::calculateOrcaScaleRatio(const QPoint& currentPos, Qt::KeyboardModifiers modifiers) const {
@@ -874,13 +991,7 @@ bool ModelScaleWidgetHandler::applyScaleToLinkedActor(const Vector3& factors, co
     }
 
     // T(pivot) * Dworld * T(-pivot) * initial; no rotation/scale decomposition.
-    Transform::Matrix4 delta = Transform::Matrix4::Identity();
-    for (int i = 0; i < 3; ++i) {
-        const float factor = componentAt(factors, i);
-        if (!std::isfinite(factor) || factor <= 0.0f) return false;
-        delta(i,i) = factor;
-        delta(i,3) = (1.0f-factor) * componentAt(pivot, i);
-    }
+    const auto delta = worldScaleDelta(factors, pivot);
     Transform result;
     result.setMatrix(delta * m_dragState.initialTransform.getMatrix());
     if (!result.getMatrix().allFinite()) return false;
@@ -944,34 +1055,12 @@ bool ModelScaleWidgetHandler::calculateScaleDragCandidateBounds(
     return true;
 }
 
-bool ModelScaleWidgetHandler::performSnapToGround() {
-    if (!m_dragState.isDragging || m_dragState.linkedActorId.getValue() == 0) {
-        return false;
-    }
-
-    auto* docManager = DocumentManager::instance();
-    if (!docManager) {
-        return false;
-    }
-    auto actorInstance = docManager->getDBInstance(m_dragState.linkedActorId);
-    auto actor = std::dynamic_pointer_cast<ActorDB>(actorInstance);
-
-    if (!actor) {
-        LOG_ERROR("Failed to get ActorDB for snap to ground");
-        return false;
-    }
-
-    ActorDB::BoundingBox worldBounds;
-    if (!calculateScaleDragCandidateBounds(actor, &worldBounds)) {
-        LOG_ERROR("ModelScaleWidgetHandler::performSnapToGround - Failed to calculate transform-only bounds");
-        return false;
-    }
-
+bool ModelScaleWidgetHandler::performSnapToGround(ActorDB& actor, ActorDB::BoundingBox worldBounds) {
     if (std::abs(worldBounds.min.z) > 0.001f) {
         const float correction = -worldBounds.min.z;
-        Vector3 position = actor->getPosition();
+        Vector3 position = actor.getPosition();
         position.z += correction;
-        actor->setPosition(position);
+        actor.setPosition(position);
         worldBounds.min.z += correction;
         worldBounds.max.z += correction;
     }

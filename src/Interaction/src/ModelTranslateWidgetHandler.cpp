@@ -11,6 +11,7 @@ REGISTER_INTERACTION_ACTION(
 #include "DocumentManager.hpp"
 #include "WindowDBManager.hpp"
 #include "SelectionBridge.hpp"
+#include "ModelTransformBridge.hpp"
 #include "TransactionManager.hpp"
 #include "WindowDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
@@ -23,8 +24,6 @@ REGISTER_INTERACTION_ACTION(
 #include <vtkRenderWindow.h>
 #include <vtkMatrix4x4.h>
 #include <QVariantList>
-#include <QGuiApplication>
-#include <QCursor>
 #include <algorithm>
 #include <cmath>
 
@@ -33,22 +32,18 @@ using TranslateMode = ModelTranslateWidgetDB::TranslateMode;
 
 ModelTranslateWidgetHandler::ModelTranslateWidgetHandler(QObject* parent)
     : StandardActionHandler(parent) {
-    auto& picks = interactionPickService();
-    connect(&picks, &PickService::pickCompleted,
-            this,
-            [this](const PickSnapshot& snapshot) {
-                if (!isActive() || m_dragState.isDragging ||
-                    snapshot.channel != PickChannel::Hover ||
-                    snapshot.viewId != m_interactionViewId ||
-                    (snapshot.status !=
-                         GPlatform::Rendering::PickStatus::Hit &&
-                     snapshot.status !=
-                         GPlatform::Rendering::PickStatus::Miss)) {
-                    return;
-                }
-                updateHoverCursor(snapshot.result);
-            },
-            Qt::AutoConnection);
+    auto* bridge = ModelTransformBridge::instance();
+    connect(bridge, &ModelTransformBridge::refreshRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Move) refreshNumericPosition();
+    });
+    connect(bridge, &ModelTransformBridge::editRequested, this,
+            [this](auto mode, int axes, const QVector3D& values, bool, int, bool& accepted) {
+        if (mode == ModelTransformBridge::Move && isActive())
+            accepted = applyNumericPosition(axes, values);
+    });
+    connect(bridge, &ModelTransformBridge::cancelRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Move && isActive()) emit requestExit();
+    });
     LOG_DEBUG("ModelTranslateWidgetHandler::ModelTranslateWidgetHandler - Constructor");
 }
 
@@ -109,6 +104,7 @@ void ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context
         return;
     }
 
+    ModelTransformBridge::instance()->openSession(ModelTransformBridge::Move, m_activeModelId);
     LOG_DEBUG("ModelTranslateWidgetHandler::onEnter - Translation mode activated");
 }
 
@@ -280,13 +276,13 @@ bool ModelTranslateWidgetHandler::executeAITranslation(std::shared_ptr<ActionCon
 }
 
 void ModelTranslateWidgetHandler::onExit() {
+    ModelTransformBridge::instance()->closeSession(ModelTransformBridge::Move);
     LOG_INFO("🚪 ModelTranslateWidgetHandler::onExit - Exiting translate mode");
 
     // 如果正在拖拽，结束拖拽
     if (m_dragState.isDragging) {
         endDrag();
     }
-    clearTranslateCursor();
 
     // 删除Widget
     deleteModelTranslateWidget();
@@ -302,6 +298,32 @@ void ModelTranslateWidgetHandler::onExit() {
     StandardActionHandler::onExit();
 
     LOG_DEBUG("ModelTranslateWidgetHandler::onExit - Translation mode deactivated");
+}
+
+void ModelTranslateWidgetHandler::refreshNumericPosition() {
+    if (!isActive() || m_dragState.isDragging || !m_widgetId.isValid()) return;
+    const auto actor = DocumentManager::instance()->getDB<ActorDB>(m_activeModelId);
+    if (!actor) return;
+    const auto position = actor->getPosition();
+    ModelTransformBridge::instance()->projectValues({position.x, position.y, position.z});
+}
+
+bool ModelTranslateWidgetHandler::applyNumericPosition(int axes, const QVector3D& values) {
+    if (!isActive() || m_dragState.isDragging) return false;
+    auto* document = DocumentManager::instance();
+    const auto actor = document->getDB<ActorDB>(m_activeModelId);
+    const auto widget = document->getDB<ModelTranslateWidgetDB>(m_widgetId);
+    if (!actor || !widget || widget->getLinkedActorID() != m_activeModelId) return false;
+
+    const auto current = actor->getPosition();
+    const Vector3 position(axes & 1 ? values.x() : current.x,
+                           axes & 2 ? values.y() : current.y,
+                           axes & 4 ? values.z() : current.z);
+    if (position == current) return true;
+    TransactionGuard transaction("Translate Model");
+    actor->setPosition(position);
+    transaction.commit();
+    return true;
 }
 
 bool ModelTranslateWidgetHandler::onMousePressEvent(QMouseEvent* event) {
@@ -359,24 +381,14 @@ bool ModelTranslateWidgetHandler::onMousePressEvent(QMouseEvent* event) {
         return false;
     }
 
-    applyTranslateCursor(Qt::ClosedHandCursor);
     return true;
 }
 
 bool ModelTranslateWidgetHandler::onMouseMoveEvent(QMouseEvent* event) {
     m_interactionViewId = DBInstanceID(inputViewId());
+    if (!isActive()) return false;
     if (!m_dragState.isDragging) {
-        if (event->buttons() != Qt::NoButton ||
-            !interactionPickService().supportsFeature(
-                m_interactionViewId,
-                GPlatform::Rendering::PickFeature::SubTarget)) {
-            return false;
-        }
-        interactionPickService().requestForView(
-            m_interactionViewId, event->position().toPoint(),
-            PickChannel::Hover,
-            GPlatform::Rendering::PickDetail::Object,
-            PickDelivery::LatestOnly);
+        m_handleHover.request(m_interactionViewId, m_widgetId, *event);
         return false;
     }
 
@@ -392,7 +404,7 @@ bool ModelTranslateWidgetHandler::onMouseReleaseEvent(QMouseEvent* event) {
 
     LOG_INFO("🖱️ ModelTranslateWidgetHandler::onMouseReleaseEvent - Ending drag");
     endDrag();
-    updateHoverCursor(getCurrentPickResult());
+    m_handleHover.request(m_interactionViewId, m_widgetId, *event);
     return true;
 }
 
@@ -460,6 +472,7 @@ bool ModelTranslateWidgetHandler::createOrGetWidget() {
 }
 
 void ModelTranslateWidgetHandler::deleteModelTranslateWidget() {
+    m_handleHover.clear();
     TransientUpdateGuard widgetUpdate;
     ImmediateNotifyGuard widgetNotifications;
     if (m_widgetId.getValue() == 0) {
@@ -548,6 +561,7 @@ bool ModelTranslateWidgetHandler::startDrag(const DBInstanceID& widgetId, int pa
     m_dragState.startProjection = *startProjection;
     m_dragState.currentDisplacement = Vector3(0.0f, 0.0f, 0.0f);
     m_dragState.isDragging = true;
+    m_handleHover.beginDrag(m_interactionViewId, widgetId, partId);
 
     // 🔑 锁定 Pick - 拖动期间不再执行 Pick 操作
 
@@ -604,6 +618,7 @@ void ModelTranslateWidgetHandler::endDrag(bool commit) {
     if (!m_dragState.isDragging) {
         return;
     }
+    m_handleHover.clear();
 
     LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Ending drag operation");
 
@@ -617,6 +632,8 @@ void ModelTranslateWidgetHandler::endDrag(bool commit) {
         if (m_dragState.hasActiveTransaction) TransactionManager::instance().rollbackTransaction();
         m_dragState = DragState();
         if (widget) widget->updateFromLinkedActor();
+        if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Move)
+            refreshNumericPosition();
         return;
     }
     if (widget) {
@@ -645,6 +662,8 @@ void ModelTranslateWidgetHandler::endDrag(bool commit) {
 
     // 重置拖拽状态
     m_dragState.isDragging = false;
+    if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Move)
+        refreshNumericPosition();
 
     LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Drag operation completed");
 }
@@ -764,66 +783,6 @@ void ModelTranslateWidgetHandler::updateWidgetAfterTranslation(const Vector3& ne
         widget->setModelBoundsMax(m_dragState.initialBoundsMax + m_dragState.currentDisplacement);
         widget->updateHandlePositions();
     }
-}
-
-PickResult ModelTranslateWidgetHandler::getCurrentPickResult() const {
-    if (const auto snapshot = interactionPickService().latestForView(
-            m_interactionViewId,
-            PickChannel::Hover,
-            GPlatform::Rendering::PickDetail::Object)) {
-        return snapshot->result;
-    }
-    PickResult empty;
-    return empty;
-}
-
-bool ModelTranslateWidgetHandler::isInteractiveConePick(const PickResult& pickResult) const {
-    if (!pickResult.objectId.isValid() ||
-        !pickResult.subTarget ||
-        pickResult.objectId != m_widgetId) {
-        return false;
-    }
-
-    const int partId = static_cast<int>(*pickResult.subTarget);
-    return partId == X_AXIS || partId == Y_AXIS || partId == Z_AXIS;
-}
-
-void ModelTranslateWidgetHandler::updateHoverCursor(const PickResult& pickResult) {
-    if (m_dragState.isDragging) {
-        applyTranslateCursor(Qt::ClosedHandCursor);
-        return;
-    }
-
-    if (isInteractiveConePick(pickResult)) {
-        applyTranslateCursor(Qt::OpenHandCursor);
-    } else {
-        clearTranslateCursor();
-    }
-}
-
-void ModelTranslateWidgetHandler::applyTranslateCursor(Qt::CursorShape shape) {
-    if (m_translateCursorApplied && m_translateCursorShape == shape) {
-        return;
-    }
-
-    if (m_translateCursorApplied) {
-        QGuiApplication::changeOverrideCursor(QCursor(shape));
-    } else {
-        QGuiApplication::setOverrideCursor(QCursor(shape));
-        m_translateCursorApplied = true;
-    }
-
-    m_translateCursorShape = shape;
-}
-
-void ModelTranslateWidgetHandler::clearTranslateCursor() {
-    if (!m_translateCursorApplied) {
-        return;
-    }
-
-    QGuiApplication::restoreOverrideCursor();
-    m_translateCursorApplied = false;
-    m_translateCursorShape = Qt::ArrowCursor;
 }
 
 TranslateMode ModelTranslateWidgetHandler::getTranslateModeFromPart(int partId) {

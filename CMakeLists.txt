@@ -141,6 +141,7 @@ set(QML_FILES
     qml/workspaces/normal/components/FiberMaskPanel.qml
     qml/workspaces/normal/components/FiberMaskListPanel.qml
     qml/workspaces/normal/components/CutToolPanel.qml
+    qml/workspaces/normal/components/ModelTransformPanel.qml
     qml/workspaces/normal/centralPart.qml
     qml/workspaces/slicing/centralPart.qml
     qml/workspaces/realistic/centralPart.qml
