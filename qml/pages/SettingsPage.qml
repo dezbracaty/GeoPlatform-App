@@ -66,6 +66,21 @@ ScrollablePage {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
             }
+            ColumnLayout {
+                visible: SettingsHelper.displaySyncCompatibilityAvailable
+                Layout.fillWidth: true
+                Switch {
+                    objectName: "settings.displaySyncCompatibility"
+                    text: qsTr("Display sync compatibility")
+                    checked: SettingsHelper.displaySyncCompatibility
+                    onToggled: SettingsHelper.displaySyncCompatibility = checked
+                }
+                Label {
+                    text: qsTr("Enable to restore native vertical sync. Takes effect after restarting the application.")
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                }
+            }
         }
     }
 

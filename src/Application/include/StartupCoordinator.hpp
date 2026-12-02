@@ -86,6 +86,9 @@ private:
     QMetaObject::Connection m_workAreaConnection;
     QSize m_mainMinimumSize;
 #endif
+#ifdef Q_OS_MACOS
+    const bool m_displaySyncCompatibility;
+#endif
     QString m_stage{"Bootstrap"};
     QString m_text;
     QString m_error;

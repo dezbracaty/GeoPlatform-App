@@ -21,8 +21,16 @@
 #include <Foundation/Log.h>
 #include <exception>
 
+#ifdef Q_OS_MACOS
+void configureMacMainWindowSwapInterval(QQuickWindow* window, bool compatibility);
+#endif
+
 StartupCoordinator::StartupCoordinator(bool replayMode, QObject* parent)
-    : QObject(parent), m_replayMode(replayMode) {
+    : QObject(parent)
+#ifdef Q_OS_MACOS
+    , m_displaySyncCompatibility(SettingsHelper::getInstance()->displaySyncCompatibility())
+#endif
+    , m_replayMode(replayMode) {
     using DarkMode = SettingsHelper::DarkMode;
     const auto themeMode = static_cast<DarkMode>(SettingsHelper::getInstance()->getDarkMode());
     const auto windowColor = QGuiApplication::palette().color(QPalette::Window);
@@ -186,6 +194,10 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
     };
     auto* window = qobject_cast<QQuickWindow*>(object);
     if (!window || stopped() || (m_main && m_main != window)) return;
+#ifdef Q_OS_MACOS
+    if (!m_main && SettingsHelper::getInstance()->displaySyncCompatibilityAvailable())
+        configureMacMainWindowSwapInterval(window, m_displaySyncCompatibility);
+#endif
     m_main = window;
 #ifdef Q_OS_WIN
     // FramelessWindow has already added its app bar by this point. Use the

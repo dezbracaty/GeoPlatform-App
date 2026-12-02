@@ -3621,6 +3621,12 @@ msgstr "平滑准备和预览视口中的边缘。倍数仅用于 MSAA。"
 msgid "Last rendered mode — Prepare: %1 · Preview: %2"
 msgstr "最近绘制模式 — 准备：%1 · 预览：%2"
 
+msgid "Display sync compatibility"
+msgstr "兼容显示同步"
+
+msgid "Enable to restore native vertical sync. Takes effect after restarting the application."
+msgstr "开启后恢复原生垂直同步，重启应用后生效。"
+
 msgid "Waiting for viewport"
 msgstr "等待视口绘制"
 

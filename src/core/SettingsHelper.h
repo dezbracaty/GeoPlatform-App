@@ -15,6 +15,9 @@ class SettingsHelper : public QObject {
     QML_ELEMENT
     Q_PROPERTY(bool printGuideHandled READ printGuideHandled NOTIFY printGuideHandledChanged)
     Q_PROPERTY(bool printGuideAutoAttempted READ printGuideAutoAttempted NOTIFY printGuideAutoAttemptedChanged)
+    Q_PROPERTY(bool displaySyncCompatibilityAvailable READ displaySyncCompatibilityAvailable CONSTANT)
+    Q_PROPERTY(bool displaySyncCompatibility READ displaySyncCompatibility
+               WRITE setDisplaySyncCompatibility NOTIFY displaySyncCompatibilityChanged)
 
 private:
     explicit SettingsHelper(QObject* parent = nullptr);
@@ -83,6 +86,10 @@ public:
         m_settings->sync();
     }
 
+    bool displaySyncCompatibilityAvailable() const;
+    bool displaySyncCompatibility();
+    void setDisplaySyncCompatibility(bool enabled);
+
     // Remember last page settings
     Q_INVOKABLE void saveRememberLastPage(bool remember) {
         save("rememberLastPage", remember);
@@ -125,6 +132,7 @@ public:
 signals:
     void printGuideHandledChanged();
     void printGuideAutoAttemptedChanged();
+    void displaySyncCompatibilityChanged();
 
 private:
     void save(const QString& key, QVariant val);
