@@ -242,6 +242,10 @@ public:
                                bool firstLayerInspection,
                                bool timeLapseVideo,
                                bool useMaterialStation);
+    void submitJobWithSource(const QString& filePath, const QString& destinationName,
+        const QString& formatId, bool printNow, bool levelingBeforePrint, bool flowCalibration,
+        bool firstLayerInspection, bool timeLapseVideo, bool useMaterialStation,
+        std::shared_ptr<const void> sourceLease);
     Q_INVOKABLE void pausePrint();
     Q_INVOKABLE void resumePrint();
     Q_INVOKABLE void cancelPrint();

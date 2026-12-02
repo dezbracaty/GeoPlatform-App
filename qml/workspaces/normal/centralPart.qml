@@ -48,6 +48,13 @@ Item {
     property bool gridVisible: true  // Default to true for print bed grid
     property bool snapEnabled: true
     readonly property int objectCount: dbBridge.meshCount
+    readonly property bool hasMultiplePrintBeds: dbBridge.printBeds.length > 1
+    readonly property string activePrintBedId: dbBridge.activePrintBedId
+    readonly property int activePlatePrintableCount: dbBridge.activePlatePrintableCount
+    readonly property string activePlateName: {
+        const plate = dbBridge.printBeds.find(plate => plate.id === activePrintBedId)
+        return plate ? plate.name || qsTr("Plate %1").arg(plate.number) : ""
+    }
     property string currentMode: qsTr("3D Printing")
     property real modelZoom: 100
     property bool showBedBounds: true

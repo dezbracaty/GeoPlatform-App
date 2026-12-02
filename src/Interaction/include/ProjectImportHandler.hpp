@@ -48,7 +48,7 @@ private:
     bool m_pending{false}, m_terminal{false}, m_resuming{false};
 };
 
-// Existing workflow controls: cancellation and active-plate selection.
+// Synchronous project cancellation and print plate controls.
 class ProjectControlHandler final : public StandardActionHandler {
     Q_OBJECT
 public:

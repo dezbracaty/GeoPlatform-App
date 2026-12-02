@@ -30,6 +30,12 @@ msgstr "尚未生成 G-code"
 msgid "No models on the build plate"
 msgstr "打印平台上没有模型"
 
+msgid "No printable models on the current plate"
+msgstr "当前盘没有可打印模型"
+
+msgid "No printable models on the current plate."
+msgstr "当前盘没有可打印模型。"
+
 msgid "Open printer details for more information"
 msgstr "打开打印机详情以查看更多信息"
 
@@ -1754,6 +1760,9 @@ msgstr "开始新打印"
 
 msgid "Start Slicing"
 msgstr "开始切片"
+
+msgid "Slice Current Plate"
+msgstr "切片当前盘"
 
 msgid "Starting device service"
 msgstr "正在启动设备服务"
@@ -3686,6 +3695,9 @@ msgstr "模型对象"
 
 msgid "Current plate"
 msgstr "当前平台"
+
+msgid "Plate %1"
+msgstr "打印盘 %1"
 
 msgid "Select one model to edit its properties"
 msgstr "请选择一个模型以编辑属性"

@@ -290,7 +290,9 @@ Item {
             if (urls && urls.length > 0) {
                 const currentPath = centralFragment.exportFormatId === "gcode-3mf"
                                   ? SlicingPreviewBridge.printPackagePath : SlicingPreviewBridge.printOutputPath
-                if (currentPath === centralFragment.exportSourcePath && !TaskStateNotifier.isBusy)
+                if (centralFragment.exportSourcePath.length > 0
+                        && currentPath === centralFragment.exportSourcePath
+                        && !TaskStateNotifier.isBusy)
                     SlicingPreviewBridge.exportCurrentPrintOutputAs(
                                 centralFragment.exportFormatId,
                                 centralFragment.toLocalFilePath(urls[0]))
@@ -307,6 +309,15 @@ Item {
                 centralFragment.exportFormatId = ""
                 centralFragment.exportSourcePath = ""
             }
+        }
+    }
+
+    Connections {
+        target: SlicingPreviewBridge
+
+        function onPrintOutputPathChanged() {
+            if (centralFragment.exportFileRequestId !== 0)
+                centralFragment.exportSourcePath = ""
         }
     }
 

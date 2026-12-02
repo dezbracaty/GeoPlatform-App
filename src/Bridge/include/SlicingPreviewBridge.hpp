@@ -15,6 +15,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
+
+class MaterialDB;
 
 namespace GPlatform {
     enum class ToolpathPreviewColorMode : int;
@@ -65,9 +68,14 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
     QML_SINGLETON
 
 public:
-    std::shared_ptr<const GPlatform::SliceOutputRecord> currentOutput() const { return m_currentOutput; }
+    std::shared_ptr<const GPlatform::SliceOutputRecord> currentOutput() const;
     std::uint64_t publicationEpoch() const { return m_publicationEpoch.load(); }
-    std::uint64_t beginOutputTask() { return m_shuttingDown.load() ? 0 : ++m_publicationEpoch; }
+    std::uint64_t beginOutputTask();
+    void queueDocumentRecheck(const std::vector<DBInstanceID>& models = {});
+    void notifyDocumentEditFinished();
+    std::shared_ptr<GPlatform::TemporaryPrintOutput> findOutputLease(const QString& path) const;
+    bool retireInvalidOutputForReplacement(std::uint64_t epoch, QString* error);
+    void clearPreviewForAction(const std::function<void()>& settleTask);
     bool acceptsPublication(std::uint64_t epoch) const { return !m_shuttingDown.load() && epoch == publicationEpoch(); }
     void beginShutdown();
     void notifyCalibrationOutputInvalidated();
@@ -127,6 +135,8 @@ public:
     void clearPreviewPreservingModel(int modelId);
 
     Q_INVOKABLE bool canExportPrintOutput(const QString& formatId) const;
+    Q_INVOKABLE bool submitConfirmedPrint(const QString& formatId, const QString& path,
+        const QString& deviceId, const QString& destinationName, bool printNow, bool leveling);
     Q_INVOKABLE bool exportCurrentPrintOutputAs(const QString& formatId, const QString& savePath);
     Q_INVOKABLE QString defaultPrintOutputFileName(const QString& formatId) const;
     Q_INVOKABLE QString defaultExportPrintOutputFileUrl(const QString& formatId) const;
@@ -191,6 +201,8 @@ public:
     void clearAllDBReferences();
 
 signals:
+    void publicationEpochChanged();
+    void documentTransactionSettled();
     void currentLayerChanged();
     void currentStepChanged();
     void totalLayersChanged();
@@ -239,9 +251,27 @@ private:
         const std::shared_ptr<GPlatform::ToolpathPreviewDB>& preview) const;
     QString resolveCurrentPrintOutputPath() const;
     QString resolveCurrentPrintOutputPath(const QString& formatId) const;
-    void clearAllToolpathPreviewsInternal(int preservedModelId);
-    void forgetCurrentOutput();
-    void checkDocumentDeletion(const DocumentManager::ChangeNotification& change);
+    struct RetiredPreview {
+        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview;
+        std::shared_ptr<MaterialDB> material;
+        std::shared_ptr<const GPlatform::SliceOutputRecord> output;
+        bool dataCleared = false;
+    };
+    void clearAllToolpathPreviewsInternal(int preservedModelId, const std::function<void()>& settleTask = {});
+    void forgetCurrentOutput(bool cancelLoad, const std::function<void()>& beforeSignals = {});
+    void retireCurrentOutput(bool clear, const std::function<void()>& beforeSignals = {});
+    void queueRetiredPreview(RetiredPreview retired);
+    bool cleanRetiredPreview(RetiredPreview& retired);
+    void checkDocumentChanges();
+    void advancePublicationEpoch();
+    std::vector<RetiredPreview> m_retiredPreviews;
+    std::vector<std::shared_ptr<const GPlatform::SliceOutputRecord>> m_outputLeaseScopes;
+    std::set<DBInstanceID> m_changedModels;
+    std::set<DBInstanceID> m_deletedPreviews;
+    bool m_checkSources = false;
+    bool m_documentCheckQueued = false;
+    bool m_clearingPreview = false;
+    std::size_t m_committedListenerId = 0;
     DocumentManager::ListenerID m_documentListenerId{0};
     PreparedOutputPublication makeOutputPublication(
         std::shared_ptr<GPlatform::SliceOutputRecord> output,

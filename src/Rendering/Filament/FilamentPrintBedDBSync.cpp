@@ -9,6 +9,7 @@
 #include <IDocumentReadView.hpp>
 #include <PrintBedDB.hpp>
 #include <PrintBedViewPolicy.hpp>
+#include <SlicingConfigDB.hpp>
 #include <filament/Camera.h>
 
 #include <QImageReader>
@@ -271,7 +272,7 @@ bool isPresentationOnly(std::span<const DocumentChange> changes) {
         changes.begin(), changes.end(), [](const DocumentChange& change) {
             if (change.changeType != ChangeType::PROPERTY_CHANGED) return false;
             const std::string_view property(change.propertyName);
-            return property == "Opacity" ||
+            return property == PrintBedDB::kActivePlateAppearance || property == "Opacity" ||
                 property == "Material" || property.starts_with("Material.") ||
                 property == "DiffuseColor" || property == "Roughness" ||
                 property == "Metallic" || property == "RenderingMode" ||
@@ -449,14 +450,15 @@ public:
         // Filament (x, y, z) corresponds to application (x, -z, y).
         const bool changed = m_viewPolicy.update(
             {forward.x, -forward.z, forward.y}, bed->getTransformMatrix());
-        auto& body = *m_renderables[0];
-        if (body.setVisible(bed->getVisible() && !m_viewPolicy.bottom())) {
-            if (m_viewPolicy.bottom() || !bed->getVisible())
-                m_adapter.unbindPickIdentity(body.entityId());
-            else
-                m_adapter.bindPickIdentity(body.entityId(), m_id);
+        const bool surfaceVisible = bed->getVisible() && !m_viewPolicy.bottom();
+        const auto setVisible = [this](FilamentRenderableResource& resource, bool visible) {
+            if (!resource.setVisible(visible)) return;
+            if (visible) m_adapter.bindPickIdentity(resource.entityId(), m_id);
+            else m_adapter.unbindPickIdentity(resource.entityId());
             m_adapter.markPickGeometryChanged();
-        }
+        };
+        setVisible(*m_renderables[0], surfaceVisible);
+        setVisible(*m_renderables[3], surfaceVisible && !bed->hasInactiveAppearance(activePrintBedId()));
         if (changed && m_renderables[1]->valid()) {
             m_renderables[1]->updateMaterials(
                 materialsFor(*bed, m_renderables[1]->materialLabels()));
@@ -466,6 +468,15 @@ public:
     void shutdown() noexcept override { clearRenderable(); }
 
 private:
+    DBInstanceID activePrintBedId() const {
+        const auto document = m_adapter.document();
+        if (!document) return DBInstanceID{};
+        const auto configs = document->getDBs(TypeID::SLICING_CONFIG_DB);
+        const auto config = configs.empty() ? nullptr :
+            std::dynamic_pointer_cast<const SlicingConfigDB>(configs.front());
+        return config ? config->getActivePrintBedDBId() : DBInstanceID{};
+    }
+
     std::shared_ptr<const PrintBedDB> db() const {
         return m_adapter.document()
             ? m_adapter.document()->get<PrintBedDB>(m_id)
@@ -555,13 +566,15 @@ private:
         const std::vector<std::uint32_t>& labels) const {
         std::vector<FilamentMaterialDescriptor> materials;
         materials.reserve(labels.size());
+        const bool inactive = bed.hasInactiveAppearance(activePrintBedId());
         const auto material = bed.getMaterial();
-        const Vector3 bedColor = material
+        const float gray = PrintBedDB::kInactivePlateGray;
+        const Vector3 bedColor = inactive ? Vector3(gray, gray, gray) : (material
             ? material->getDiffuseColor()
             : Vector3(
                   PrintBedViewDefaults::BED_COLOR_R,
                   PrintBedViewDefaults::BED_COLOR_G,
-                  PrintBedViewDefaults::BED_COLOR_B);
+                  PrintBedViewDefaults::BED_COLOR_B));
         for (const std::uint32_t label : labels) {
             const Vector3 authoredColor = label == BedGridLabel
                 ? bed.getGridColor()
@@ -579,7 +592,8 @@ private:
                 parameters.baseColor = bed.getGridColor();
                 parameters.refractive = false;
                 parameters.transparentOverlay = true;
-                parameters.alpha = m_viewPolicy.gridOpacity();
+                parameters.alpha = m_viewPolicy.gridOpacity() *
+                    (inactive ? PrintBedDB::kInactivePlateGridOpacity : 1.0f);
             }
             if (label != CollisionFillLabel && label != CollisionBorderLabel) {
                 materials.push_back(std::move(parameters));
@@ -612,14 +626,15 @@ private:
             clearRenderable();
             return;
         }
-        // Keep surface, grid and collision resources independent. Camera
+        // Keep surface, grid, collision and texture resources independent. Camera
         // movement changes scene membership/materials, never mesh buffers.
         for (std::size_t group = 0; group < m_renderables.size(); ++group) {
             Geometry part;
             part.valid = true;
             std::vector<std::uint32_t> labels;
             for (const auto& primitive : geometry.primitives) {
-                const std::size_t primitiveGroup = primitive.label == BedGridLabel ? 1
+                const std::size_t primitiveGroup = primitive.label == BedTextureLabel ? 3
+                    : primitive.label == BedGridLabel ? 1
                     : ((primitive.label == CollisionFillLabel ||
                         primitive.label == CollisionBorderLabel) ? 2 : 0);
                 if (primitiveGroup != group) continue;
@@ -674,7 +689,7 @@ private:
     DBInstanceID m_id;
     FilamentSceneAdapter& m_adapter;
     PrintBedViewPolicy m_viewPolicy;
-    std::array<std::unique_ptr<FilamentRenderableResource>, 3> m_renderables;
+    std::array<std::unique_ptr<FilamentRenderableResource>, 4> m_renderables;
 
 };
 

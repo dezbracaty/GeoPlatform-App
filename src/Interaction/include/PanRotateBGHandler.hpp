@@ -26,6 +26,8 @@ class PanRotateBGHandler : public IActionHandlerBase {
     Q_OBJECT
 
 public:
+    static bool exceedsDragThreshold(const QPointF& start, const QPointF& current);
+
     /**
      * @brief 构造函数
      */

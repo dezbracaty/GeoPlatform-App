@@ -66,6 +66,7 @@ set(INTERACTION_SOURCES
     src/ManualSupportHandler.cpp
     src/SurfaceBrushCursor.cpp
     src/SurfaceBrushProjection.cpp
+    src/PrintBedToolbarInput.cpp
     src/ModelColorPaintHandler.cpp
     src/ModelFilamentAssignmentHandler.cpp
     src/FiberMaskHandler.cpp
@@ -217,6 +218,8 @@ target_link_libraries(Interaction
         GPlatformServices # Handler-level application services
         GPlatform::UI # Public MenuData declarations and their binary implementation
         Slicing      # Slicing job service and libslicer adapter contract
+    PRIVATE
+        Qt6::Svg
 )
 
 # 设置属性

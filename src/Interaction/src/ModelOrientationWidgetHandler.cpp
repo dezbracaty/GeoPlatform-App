@@ -1,3 +1,4 @@
+#include <SlicingPreviewBridge.hpp>
 #include "ModelOrientationWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -663,7 +664,8 @@ void ModelOrientationWidgetHandler::endDrag(bool commit) {
               docManager->getDBInstance(widgetId))
         : nullptr;
 
-    if (m_dragState.hasActiveTransaction) {
+    const bool editedDocument = m_dragState.hasActiveTransaction;
+    if (editedDocument) {
         if (success && docManager) {
             TransactionManager::instance().commitTransaction();
         } else {
@@ -678,6 +680,7 @@ void ModelOrientationWidgetHandler::endDrag(bool commit) {
     }
 
     m_dragState = DragState();
+    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 ModelOrientationWidgetHandler::RotationSample

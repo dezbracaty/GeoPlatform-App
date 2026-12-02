@@ -4,6 +4,7 @@
 #include "ActorPicking.hpp"
 #include "ToolpathPreviewTypes.hpp"
 #include "GCodeSource.hpp"
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -76,6 +77,8 @@ public:
     // this snapshot on the document thread with the data it was built from.
     static PreparedInspectionGeometry prepareInspectionGeometry(const ToolpathPreviewData& data);
     void setPreviewData(ToolpathPreviewData&& data, PreparedInspectionGeometry&& inspection);
+    bool isRetired() const { return m_retired.load(); }
+    void markRetired() { m_retired.store(true); }
     void clearPreviewData();
     void releasePrintOutputArtifacts();
 
@@ -128,11 +131,13 @@ public:
 
 protected:
     void initializeSubActorProperties() override;
+    void setPropertyImpl(const trans::Prop& prop, const std::any& value) override;
 
 private:
     std::vector<InspectionElement> m_inspectionElements;
     std::shared_ptr<const GCodeSource> m_gcodeSource;
     bool m_suppressPreviewNotifications = false;
+    std::atomic_bool m_retired{false};
     // Monotonic identity for the immutable preview payload. Renderers use this
     // to collapse lifecycle replays of the same PreviewData notification while
     // still rebuilding when a replacement has identical counts and paths.

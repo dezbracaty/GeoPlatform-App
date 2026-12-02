@@ -20,14 +20,7 @@ REGISTER_INTERACTION_ACTION(PanRotateBGHandler, "camera.panRotate")
 #include <optional>
 
 namespace {
-    constexpr qreal kDragThreshold = 4.0;
     constexpr float kTrackpadPixelsPerScrollUnit = 40.0f;
-
-    bool exceedsDragThreshold(const QPointF& start, const QPointF& current) {
-        const QPointF delta = current - start;
-        return delta.x() * delta.x() + delta.y() * delta.y() >=
-            kDragThreshold * kDragThreshold;
-    }
 
     float scrollUnits(const QWheelEvent& event) {
         if (!event.pixelDelta().isNull()) {
@@ -71,6 +64,12 @@ struct PanRotateBGHandler::GestureState {
     Vector3 panAnchor;
     Vector3 appliedPan;
 };
+
+bool PanRotateBGHandler::exceedsDragThreshold(const QPointF& start, const QPointF& current) {
+    constexpr qreal threshold = 4.0;
+    const QPointF delta = current - start;
+    return delta.x() * delta.x() + delta.y() * delta.y() >= threshold * threshold;
+}
 
 PanRotateBGHandler::PanRotateBGHandler(QObject* parent)
     : IActionHandlerBase(parent) {

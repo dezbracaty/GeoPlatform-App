@@ -9,6 +9,7 @@
 #include <SlicingConfigDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include "DBRelationMacros.hpp"
+#include <TransactionManager.hpp>
 #include <cstdint>
 
 namespace GPlatform::DBRelations::PrintBedRelations {
@@ -46,6 +47,26 @@ void observeOwnedModelPlacement(DocumentManager* document) {
     listenerId = document->addChangeListener(
         [](const DocumentManager::ChangeNotification& change) {
             if (change.dbType == TypeID::PRINT_BED_DB) {
+                if (change.changeType == ChangeType::OBJECT_DELETED) {
+                    auto* current = DocumentManager::instance();
+                    const auto configs = current->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+                    const auto config = configs.empty() ? nullptr :
+                        std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+                    if (!config || config->getActivePrintBedDBId().isValid()) return;
+                    DBInstanceID replacement;
+                    for (const auto& entry : current->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+                        const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
+                        if (bed && bed->getTemplateDBId().isValid() &&
+                            (!replacement.isValid() || bed->getDBInstanceID() < replacement)) {
+                            replacement = bed->getDBInstanceID();
+                        }
+                    }
+                    if (replacement.isValid()) {
+                        DerivedUpdateGuard guard;
+                        config->setActivePrintBedDBId(replacement);
+                    }
+                    return;
+                }
                 const bool relevantBedChange =
                     change.changeType == ChangeType::OBJECT_CREATED ||
                     (change.changeType == ChangeType::PROPERTY_CHANGED &&
@@ -140,12 +161,20 @@ void registerRelations() {
             const auto config = context.targetAs<GPlatform::SlicingConfigDB>();
             if (config && !config->getActivePrintBedDBId().isValid())
                 config->setActivePrintBedDBId(context.sourceId);
+            if (const auto bed = context.sourceAs<PrintBedDB>())
+                DocumentManager::instance()->notifyChange(
+                    bed.get(), ChangeType::PROPERTY_CHANGED, PrintBedDB::kActivePlateAppearance);
         },
         [](DBRelationDetachContext& context) {
             const auto config = context.targetAs<GPlatform::SlicingConfigDB>();
             if (config && context.reason == DBRelationDetachReason::SourceDeleted &&
                 config->getActivePrintBedDBId() == context.sourceId)
                 config->setActivePrintBedDBId(DBInstanceID{});
+            if (context.reason == DBRelationDetachReason::ExplicitDetach) {
+                if (const auto bed = context.sourceAs<PrintBedDB>())
+                    DocumentManager::instance()->notifyChange(
+                        bed.get(), ChangeType::PROPERTY_CHANGED, PrintBedDB::kActivePlateAppearance);
+            }
         });
     registry.registerDependencyReference(
         TypeID::SLICING_CONFIG_DB, "ActivePrintBedDBId",

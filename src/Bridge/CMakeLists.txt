@@ -88,6 +88,7 @@ target_link_libraries(Bridge
         GPlatform::ModelSlicingPolicy
         FacetPaintingCore
         DBRelations
+        Printer
         GPlatformServices # Local model library application service
 )
 

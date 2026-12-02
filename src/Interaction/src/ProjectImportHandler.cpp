@@ -9,6 +9,9 @@
 #include <UndoRedoManager.hpp>
 #include <TransactionManager.hpp>
 #include <ModelGraphUtil.hpp>
+#include <MeshConvexHull.hpp>
+#include <Eigen/Geometry>
+#include <limits>
 #include <ModelGeometryDB.hpp>
 #include <ModelObjectDB.hpp>
 #include <ModelPartDB.hpp>
@@ -18,6 +21,7 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
+#include <ToolpathPreviewRelations.hpp>
 #include <MaterialDB.hpp>
 #include <SlicingConfigDB.hpp>
 #include <SliceSettingsBridge.hpp>
@@ -26,6 +30,7 @@
 #include <CameraNavigationController.hpp>
 #include <ActionManager.hpp>
 #include <NotificationManager.h>
+#include <TaskStateNotifier.hpp>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
@@ -48,10 +53,11 @@
 #include <cmath>
 #include <stdexcept>
 #include <condition_variable>
+#include <chrono>
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -144,6 +150,386 @@ std::shared_ptr<GPlatform::SlicingConfigDB> documentConfig() {
     if (configs.empty()) throw std::runtime_error("No project slicing configuration is available");
     return configs.front();
 }
+
+DBInstanceID requiredPrintBedId(const QVariant& requestedId) {
+    const auto id = requestedId.toString();
+    bool valid = false;
+    const auto value = id.toLongLong(&valid);
+    if (requestedId.metaType().id() != QMetaType::QString || !valid || value <= 0 ||
+        !std::all_of(id.cbegin(), id.cend(), [](QChar digit) { return digit >= u'0' && digit <= u'9'; }))
+        throw std::runtime_error("A valid printBedId string is required");
+    return DBInstanceID(value);
+}
+
+void ensurePrintBedEditAvailable(const char* busyMessage) {
+    auto* preview = SlicingPreviewBridge::instance();
+    if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() ||
+        TransactionManager::instance().isInTransaction())
+        throw std::runtime_error(busyMessage);
+}
+
+QVariantMap addPrintBed(const QVariant& requestedId) {
+    requiredPrintBedId(requestedId);
+    ensurePrintBedEditAvailable("Wait for the current operation before adding a print plate");
+
+    auto* preview = SlicingPreviewBridge::instance();
+    const auto source = ModelCreationUtil::resolvePrintBed(requestedId);
+    const auto definition = source ? source->getTemplateDB() : nullptr;
+    if (!definition) throw std::runtime_error("The requested print plate or its template is unavailable");
+    const auto config = documentConfig();
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    if (beds.size() >= 36) throw std::runtime_error("A project can contain up to 36 print plates");
+
+    auto position = PrintBedPlacementUtil::sceneOffset(*source);
+    float right = position.x + source->getOrigin().x + source->getWidth();
+    for (const auto& bed : beds) {
+        const float edge = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).x + bed->getWidth();
+        right = std::max(right, edge);
+    }
+    position.x = right + definition->getWidth() * 0.2f - source->getOrigin().x;
+    const bool activate = !preview->currentOutput();
+
+    auto* document = DocumentManager::instance();
+    // Keep factory-created objects alive through rollback and the document queue flush.
+    std::vector<std::shared_ptr<AutoRegisterDB>> retained;
+    const auto retention = document->addChangeListener([&](const auto& change) {
+        if (change.changeType == ChangeType::OBJECT_CREATED)
+            if (auto db = document->getDBInstance(change.id)) retained.push_back(std::move(db));
+    });
+    const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
+    std::shared_ptr<PrintBedDB> newBed;
+    auto& history = TransactionManager::instance();
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Add Print Plate");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate transaction");
+        newBed = trans::TransDB::create<PrintBedDB>();
+        if (!newBed || document->getDB<PrintBedDB>(newBed->getDBInstanceID()) != newBed)
+            throw std::runtime_error("Cannot create the new print plate");
+        newBed->setTemplateDBId(definition->getDBInstanceID());
+        newBed->setPosition(position);
+        if (activate) config->setActivePrintBedDBId(newBed->getDBInstanceID());
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->rebuildRelationsFromReferenceFields();
+            document->flushPendingChanges();
+            throw;
+        }
+        // A commit observer can throw after the new entry has been installed.
+        transaction.commit(); // Close the moved-from current transaction.
+        LOG_WARN("Print plate added, but a transaction observer failed");
+    }
+
+    try {
+        document->flushPendingChanges();
+        if (activate) SelectionBridge::instance()->clearSelection();
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    } catch (...) {
+        LOG_WARN("Print plate added, but its view could not be refreshed");
+    }
+    return {{"printBedId", newBed->getDBInstanceID().toQString()}, {"activated", activate}};
+}
+
+void rejectPrintBedDeletion(ActionContext& context, const std::exception& error) {
+    const auto message = QString::fromUtf8(error.what());
+    context.setError(ActionErrorCode::ContractValidation, message);
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        NotificationManager::instance()->showWarning(ProjectControlHandler::tr("Print Plates"), message);
+}
+
+bool usablePrintBed(const std::shared_ptr<PrintBedDB>& bed) {
+    return bed && bed->getTemplateDB() && bed->getWidth() > 0.0f && bed->getHeight() > 0.0f;
+}
+
+struct PrintBedDeletion {
+    std::shared_ptr<PrintBedDB> target;
+    std::shared_ptr<GPlatform::SlicingConfigDB> config;
+    DBInstanceID previousActive;
+    DBInstanceID nextActive;
+};
+
+PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
+    if (runtime().busy)
+        throw std::runtime_error("Project import has not reached its terminal published state");
+    ensurePrintBedEditAvailable("Wait for the current operation before deleting a print plate");
+
+    auto* document = DocumentManager::instance();
+    auto target = document->getDB<PrintBedDB>(id);
+    if (!usablePrintBed(target))
+        throw std::runtime_error("The requested print plate or its template is unavailable");
+
+    auto config = documentConfig();
+    const auto previousActive = config->getActivePrintBedDBId();
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    DBInstanceID alternative = INVALID_DB_ID;
+    for (const auto& bed : beds) {
+        const auto candidate = bed->getDBInstanceID();
+        if (candidate == id || !usablePrintBed(bed)) continue;
+        alternative = candidate;
+        if (candidate.getValue() > id.getValue()) break;
+    }
+    if (!alternative.isValid())
+        throw std::runtime_error("The last print plate cannot be deleted");
+    for (const auto& instance : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+        if (instance->getParentPrintBedDBId() == id)
+            throw std::runtime_error("A print plate containing models cannot be deleted");
+    }
+    const auto output = SlicingPreviewBridge::instance()->currentOutput();
+    if ((output && output->printBedId == id) ||
+        !document->getOwnedChildren(id, ToolpathPreviewRelations::PrintBedPreviewsRelation).empty())
+        throw std::runtime_error("A print plate containing toolpaths cannot be deleted");
+
+    const auto nextActive = previousActive == id ? alternative : previousActive;
+    return {std::move(target), std::move(config), previousActive, nextActive};
+}
+
+void refreshAfterPrintBedDeletion(const PrintBedDeletion& deletion) {
+    try {
+        DocumentManager::instance()->flushPendingChanges();
+        if (deletion.previousActive != deletion.nextActive) {
+            TransientUpdateGuard transient;
+            SelectionBridge::instance()->clearSelection();
+        }
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    } catch (...) {
+        LOG_WARN("Print plate deleted, but its view could not be refreshed");
+    }
+}
+
+QVariantMap deletePrintBed(DBInstanceID id) {
+    const auto deletion = validatePrintBedDeletion(id);
+    // The document's Actor ownership unregisters the material. Keep both alive
+    // until the queued deletion or rollback notifications have drained.
+    const auto material = deletion.target->getMaterial();
+    auto* document = DocumentManager::instance();
+    auto& history = TransactionManager::instance();
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Delete Print Plate");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate transaction");
+        if (deletion.previousActive != deletion.nextActive)
+            deletion.config->setActivePrintBedDBId(deletion.nextActive);
+        if (!document->unregisterDBInstance(id))
+            throw std::runtime_error("Cannot remove the requested print plate");
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->rebuildRelationsFromReferenceFields();
+            document->flushPendingChanges();
+            throw;
+        }
+        transaction.commit();
+        LOG_WARN("Print plate deleted, but a transaction observer failed");
+    }
+
+    refreshAfterPrintBedDeletion(deletion);
+    return {{"printBedId", id.toQString()}, {"activePrintBedId", deletion.nextActive.toQString()}};
+}
+
+using Eigen::Matrix3f;
+using Eigen::Vector3f;
+
+std::vector<Vector3f> printablePoints(const ModelInstanceDB& instance,
+                                      const Transform::Matrix4& matrix) {
+    std::vector<Vector3f> points;
+    for (const auto& part : instance.parts()) {
+        if (!part || part->getRole() != static_cast<int>(ModelPartRole::Model)) continue;
+        const auto geometry = part->geometry();
+        const auto read = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
+        if (!read) return {};
+        auto& polyData = const_cast<vtkPolyData&>(read.polyData());
+        const Transform::Matrix4 combined = matrix * part->getLocalTransform().getMatrix();
+        if (!combined.allFinite()) return {};
+        for (vtkIdType index = 0; index < polyData.GetNumberOfPoints(); ++index) {
+            double vertex[3];
+            polyData.GetPoint(index, vertex);
+            const Vector3f point = (combined * Eigen::Vector4f(
+                float(vertex[0]), float(vertex[1]), float(vertex[2]), 1.0f)).head<3>();
+            if (!point.allFinite()) return {};
+            points.push_back(point);
+        }
+    }
+    return points;
+}
+
+Eigen::AlignedBox3f bounds(const std::vector<Vector3f>& points, const Matrix3f& rotation) {
+    Eigen::AlignedBox3f result;
+    for (const auto& point : points) result.extend(rotation * point);
+    return result;
+}
+
+struct FaceGroup {
+    Vector3f normal{Vector3f::Zero()};
+    float area{0.0f};
+};
+
+// Port of the historical auto-orient grouping and scoring. MeshConvexHull
+// already welds hull vertices and supplies outward winding and adjacency.
+std::optional<Matrix3f> chooseRotation(const GPlatform::Geometry::IndexedTriangleMesh& hull) {
+    const auto normals = GPlatform::Geometry::meshFaceNormals(hull);
+    const auto neighbors = GPlatform::Geometry::meshFaceNeighbors(hull);
+    std::vector<bool> grouped(hull.indices.size(), false);
+    std::vector<FaceGroup> groups;
+    std::vector<int> queue;
+    for (std::size_t seed = 0; seed < hull.indices.size(); ++seed) {
+        if (grouped[seed]) continue;
+        grouped[seed] = true;
+        queue.assign(1, static_cast<int>(seed));
+        FaceGroup group;
+        for (std::size_t index = 0; index < queue.size(); ++index) {
+            const int face = queue[index];
+            const auto& vertices = hull.indices[face];
+            const Vector3f first = hull.vertices[vertices[1]] - hull.vertices[vertices[0]];
+            const Vector3f second = hull.vertices[vertices[2]] - hull.vertices[vertices[0]];
+            group.area += 0.5f * first.cross(second).norm();
+            group.normal += normals[face];
+            for (const int neighbor : neighbors[face]) {
+                if (neighbor < 0 || grouped[neighbor] || normals[neighbor].dot(normals[seed]) < 0.9994f)
+                    continue;
+                grouped[neighbor] = true;
+                queue.push_back(neighbor);
+            }
+        }
+        if (group.area >= 5.0f && group.normal.squaredNorm() > 1e-12f)
+            groups.push_back(group);
+    }
+    std::stable_sort(groups.begin(), groups.end(),
+        [](const FaceGroup& a, const FaceGroup& b) { return a.area > b.area; });
+
+    std::optional<Matrix3f> bestRotation;
+    float bestScore = -std::numeric_limits<float>::infinity();
+    for (const auto& group : groups) {
+        const Vector3f down = -Vector3f::UnitZ();
+        const auto normal = group.normal.normalized();
+        // An already downward face needs the exact identity rotation.
+        const Matrix3f rotation = (normal - down).cwiseAbs().maxCoeff() < 1e-6f
+            ? Matrix3f(Matrix3f::Identity())
+            : Eigen::Quaternionf::FromTwoVectors(normal, down).toRotationMatrix();
+        // Hull vertices give the same axis-aligned extrema as the full mesh.
+        const Vector3f size = bounds(hull.vertices, rotation).sizes();
+        const float score = group.area * 8.0f - size.z() * 15.0f
+            - size.x() * size.y() * 0.02f;
+        if (std::isfinite(score) && score > bestScore) {
+            bestScore = score;
+            bestRotation = rotation;
+        }
+    }
+    return bestRotation;
+}
+std::optional<Transform> autoOrientPlacement(const ModelInstanceDB& instance, float groundZ) {
+    const auto original = instance.getTransformMatrix();
+    const Vector3f origin = original.block<3, 1>(0, 3);
+    auto linear = original;
+    linear.block<3, 1>(0, 3).setZero();
+    // Evaluate world-space geometry relative to the instance origin. This
+    // keeps mirrored/nonuniform transforms and avoids distant-plate rounding.
+    const auto points = printablePoints(instance, linear);
+    const auto hull = GPlatform::Geometry::meshConvexHull(points);
+    if (hull.indices.empty()) return {};
+    const auto best = chooseRotation(hull);
+    if (!best || !origin.allFinite() || !std::isfinite(groundZ)) return {};
+
+    const auto before = bounds(hull.vertices, Matrix3f::Identity());
+    const auto after = bounds(hull.vertices, *best);
+    auto adjusted = original;
+    adjusted.block<3, 3>(0, 0) = *best * original.block<3, 3>(0, 0);
+    adjusted(0, 3) += before.center().x() - after.center().x();
+    adjusted(1, 3) += before.center().y() - after.center().y();
+    // Calculate contact from the stored linear matrix. Rotating the sampled
+    // hull separately can round the contact by a float ULP on a repeat click.
+    adjusted(2, 3) = 0.0f;
+    const auto contact = instance.modelPartBoundsAt(adjusted);
+    if (!contact.valid) return {};
+    adjusted(2, 3) = groundZ - contact.min.z;
+    if (!adjusted.allFinite() || std::abs(after.min().z() + adjusted(2, 3) - groundZ) > 0.01f)
+        return {};
+    Transform result;
+    result.setMatrix(adjusted);
+    return result;
+}
+
+
+QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
+    const auto id = requiredPrintBedId(requestedId);
+    ensurePrintBedEditAvailable("Wait for the current operation before orienting models");
+    const auto bed = ModelCreationUtil::resolvePrintBed(requestedId);
+    if (!bed) throw std::runtime_error("The requested print plate is unavailable");
+    const float groundZ = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
+
+    struct Placement {
+        std::shared_ptr<ModelInstanceDB> model;
+        Transform before;
+        Transform after;
+    };
+    std::vector<Placement> placements;
+    int processed = 0;
+    for (const auto& model : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+        if (model->getParentPrintBedDBId() != id || !model->isValid() || !model->getPrintable())
+            continue;
+        ++processed;
+        const auto before = model->getTransform();
+        const auto after = autoOrientPlacement(*model, groundZ);
+        if (!after) throw std::runtime_error("Cannot find a printable orientation for every model on the plate");
+        const auto beforeBounds = model->modelPartBoundsAt(before.getMatrix());
+        const auto afterBounds = model->modelPartBoundsAt(after->getMatrix());
+        const auto center = [](float min, float max) { return (double(min) + max) * 0.5; };
+        if (!beforeBounds.valid || !afterBounds.valid ||
+            !(std::abs(afterBounds.min.z - groundZ) <= 0.01f) ||
+            !(std::abs(center(beforeBounds.min.x, beforeBounds.max.x) -
+                       center(afterBounds.min.x, afterBounds.max.x)) <= 0.01) ||
+            !(std::abs(center(beforeBounds.min.y, beforeBounds.max.y) -
+                       center(afterBounds.min.y, afterBounds.max.y)) <= 0.01) ||
+            !std::isfinite(afterBounds.max.z))
+            throw std::runtime_error("Cannot verify the final placement of every model on the plate");
+        if (before != *after) placements.push_back({model, before, *after});
+    }
+    if (processed == 0) throw std::runtime_error("The requested print plate has no orientable models");
+
+    std::vector<DBInstanceID> changedModels;
+    changedModels.reserve(placements.size());
+    if (!placements.empty()) {
+        auto& history = TransactionManager::instance();
+        const auto previousCommitId = history.getUndoTransactionSummary().id;
+        {
+            TransactionGuard transaction("Auto Orient Print Plate");
+            try {
+                if (!history.isInTransaction())
+                    throw std::runtime_error("Unable to begin the orientation transaction");
+                for (const auto& placement : placements) placement.model->setTransform(placement.after);
+                transaction.commit();
+            } catch (...) {
+                if (history.getUndoTransactionSummary().id == previousCommitId) {
+                    transaction.rollback();
+                    DocumentManager::instance()->flushPendingChanges();
+                    throw;
+                }
+                transaction.commit();
+                LOG_WARN("Print plate oriented, but a transaction observer failed");
+            }
+        }
+        for (const auto& placement : placements) {
+            if (placement.model->getTransform() != placement.before)
+                changedModels.push_back(placement.model->getDBInstanceID());
+        }
+        SlicingPreviewBridge::instance()->queueDocumentRecheck(changedModels);
+    }
+    static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+    if (timing)
+        LOG_INFO("[ORIENT TIMING] transaction ns={} bed={} changed={}",
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count(),
+            id.getValue(), changedModels.size());
+    return {{"printBedId", id.toQString()}, {"processedModels", processed},
+            {"changedModels", int(changedModels.size())}};
+}
+
 Transform transform(const std::array<double, 16>& input) {
     Transform result;
     Transform::Matrix4 matrix;
@@ -749,6 +1135,12 @@ void ProjectImportHandler::onCleanup() {
 const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() const {
     static const QHash<QString,QVariantMap> descriptors{
         {"project.cancel",makeDescriptor("project.cancel","Cancel Project Import","Cancel the current project preparation or decision.","write",makeInputSchema({}),{"project","cancel"})},
+        {"plate.add",makeDescriptor("plate.add","Add Print Plate","Add an empty print plate using the requested plate's template.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","add"})},
+        {"plate.delete",makeDescriptor("plate.delete","Delete Print Plate","Delete an empty print plate from a multi-plate project.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","delete"})},
+        {"model.autoOrient",makeDescriptor("model.autoOrient","Auto Orient Print Plate","Orient the printable models on the specified print plate.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","orient"})},
         {"plate.activate",makeDescriptor("plate.activate","Activate Print Plate","Select an existing project print plate.","write",
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
@@ -761,13 +1153,44 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
             context->setResult(QVariantMap{{"cancelRequested",true}}); return;
         }
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
+        if (context->getActionCode()=="plate.add") {
+            context->setResult(addPrintBed(context->getParams().value("printBedId")));
+            return;
+        }
+        if (context->getActionCode()=="plate.delete") {
+            context->setResult(deletePrintBed(requiredPrintBedId(context->getParams().value("printBedId"))));
+            return;
+        }
+        if (context->getActionCode()=="model.autoOrient") {
+            context->setResult(autoOrientPrintBed(context->getParams().value("printBedId")));
+            return;
+        }
         if (context->getActionCode()=="plate.activate") {
             const auto params = context->getParams();
             const auto id = params.value("printBedId").toULongLong();
-            if (!DocumentManager::instance()->getDB<PrintBedDB>(DBInstanceID(id))) throw std::runtime_error("The requested print plate does not exist");
-            TransientUpdateGuard derived;
-            documentConfig()->setActivePrintBedDBId(DBInstanceID(id));
+            const DBInstanceID bedId(id);
+            if (!ModelCreationUtil::resolvePrintBed(params.value("printBedId", 0)))
+                throw std::runtime_error("The requested print plate does not exist");
+            if (TaskStateNotifier::instance()->isBusy())
+                throw std::runtime_error("Wait for the current task before switching print plates");
+            const auto config = documentConfig();
+            if (config->getActivePrintBedDBId() != bedId) {
+                auto* preview = SlicingPreviewBridge::instance();
+                const auto output = preview->currentOutput();
+                if (output && output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
+                    output->printBedId != bedId) {
+                    preview->clearAllToolpathPreviews();
+                }
+                TransientUpdateGuard derived;
+                config->setActivePrintBedDBId(bedId);
+            }
+            SelectionBridge::instance()->clearSelection();
             context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
         }
-    } catch (const std::exception& error) { context->setError(ActionErrorCode::ContractValidation,QString::fromUtf8(error.what())); }
+    } catch (const std::exception& error) {
+        if (context->getActionCode() == "plate.delete")
+            rejectPrintBedDeletion(*context, error);
+        else
+            context->setError(ActionErrorCode::ContractValidation, QString::fromUtf8(error.what()));
+    }
 }

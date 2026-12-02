@@ -295,9 +295,26 @@ void ToolpathPreviewDB::setPreviewData(ToolpathPreviewData&& data, PreparedInspe
              m_colors.size());
 }
 
+void ToolpathPreviewDB::setPropertyImpl(const trans::Prop& prop, const std::any& value) {
+    if (!isRetired()) {
+        ActorDB::setPropertyImpl(prop, value);
+        return;
+    }
+
+    const std::string_view name = prop.name();
+    const auto installed = name == "Visible" ? std::any(false) :
+        (name == "PreviewArtifactPath" || name == "PrintGCodePath" || name == "PrintGCode3mfPath")
+            ? std::any(std::string{}) : value;
+    // Retiring clearPreviewData publishes one change after all of its writes.
+    // Replay still uses the normal notification path with the clamped values.
+    if (m_suppressPreviewNotifications) trans::TransDB::setPropertyImpl(prop, installed);
+    else ActorDB::setPropertyImpl(prop, installed);
+}
+
 void ToolpathPreviewDB::clearPreviewData() {
     PreviewNotificationSuppressGuard suppressNotifications(m_suppressPreviewNotifications);
 
+    if (isRetired()) setPropertyImpl(PROP_Visible(), false);
     // Clearing a preview is an ownership boundary, not just a data reset.
     releasePrintOutputArtifacts();
     publishSnapGeometry({});

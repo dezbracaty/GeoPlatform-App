@@ -47,10 +47,10 @@ list(REMOVE_DUPLICATES GPLATFORM_QML_IMPORT_ROOTS)
 set(QML_IMPORT_PATH "${GPLATFORM_QML_IMPORT_ROOTS}" CACHE STRING "QML module import roots" FORCE)
 
 if(CMAKE_HOST_WIN32)
-    find_package(Qt6 CONFIG REQUIRED COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets
+    find_package(Qt6 CONFIG REQUIRED COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg
         PATHS "${Qt6_DIR}" NO_DEFAULT_PATH)
 else()
-    find_package(Qt6 COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets REQUIRED)
+    find_package(Qt6 COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg REQUIRED)
 endif()
 
 # Find spdlog package
@@ -209,6 +209,12 @@ endif()
 set(RESOURCES_FILES
     qml/components/CalibrationLabels.js
     res/images/logo.png
+    res/images/print-bed-add.svg
+    res/images/print-bed-delete.svg
+    res/images/print-bed-orient.svg
+    res/images/print-bed-lock.svg
+    res/images/print-bed-edit-name.svg
+    res/images/print-bed-move-front.svg
     res/icons/favicon/favicon.ico
     res/icons/favicon/favicon.png
     qml/js/PrinterManager.js
