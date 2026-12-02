@@ -1151,7 +1151,7 @@ ContentPage {
                         && root.workspaceTabBounds.width > 0
         temporarilyCollapsed: workspaceSceneSettings.visible
                               || !!(preparePage.workspaceContent
-                                    && preparePage.workspaceContent.workspaceOverlayVisible)
+                                    && preparePage.workspaceContent.toolPanelVisible)
         onAddModelRequested: Global.starter.chooseModel({})
         onPresetSaveRequested: (domain, slot, sourceName, duplicate) =>
             presetSaveDialog.showFor(domain, slot, sourceName, duplicate)

@@ -17,7 +17,6 @@ ToolbarSurface {
     property bool showBedBounds: true
     readonly property var guideGroups: [fileGroupButton, viewGroupButton, transformGroupButton,
                                        editGroupButton, sliceGroupButton]
-    readonly property bool menuVisible: guideGroups.some(group => group.menuVisible)
 
     ScrollView {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
