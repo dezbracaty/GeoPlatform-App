@@ -4607,3 +4607,78 @@ msgstr "请为此耗材槽输入一个有效值"
 
 msgid "This filament setting requires an explicit value"
 msgstr "此耗材参数需要明确设定一个值"
+
+msgid "Cut Model"
+msgstr "切割模型"
+
+msgid "Cutting plane"
+msgstr "切割平面"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Planar"
+msgstr "平面"
+
+msgid "Build volume"
+msgstr "模型尺寸"
+
+msgid "Cut position"
+msgstr "切割位置"
+
+msgid "Flip cutting plane"
+msgstr "翻转切割平面"
+
+msgid "Reset cutting plane"
+msgstr "重置切割平面"
+
+msgid "Drag the plane or yellow handle to move it. Drag the red and green handles to rotate it; hold Shift to snap."
+msgstr "拖动切割平面或黄色手柄可移动平面，拖动红色或绿色手柄可旋转平面。按住 Shift 键可吸附。"
+
+msgid "Add connectors"
+msgstr "添加连接件"
+
+msgid "After cut"
+msgstr "切割后"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "Place on cut"
+msgstr "切割面放置到热床"
+
+msgid "Flip"
+msgstr "翻转"
+
+msgid "Upper part"
+msgstr "上半部分"
+
+msgid "Keep upper part"
+msgstr "保留上半部分"
+
+msgid "Place upper part on cut"
+msgstr "将上半部分的切割面放置到热床"
+
+msgid "Flip upper part"
+msgstr "翻转上半部分"
+
+msgid "Lower part"
+msgstr "下半部分"
+
+msgid "Keep lower part"
+msgstr "保留下半部分"
+
+msgid "Place lower part on cut"
+msgstr "将下半部分的切割面放置到热床"
+
+msgid "Flip lower part"
+msgstr "翻转下半部分"
+
+msgid "Cut to parts"
+msgstr "切割为零件"
+
+msgid "Grouping cut sides as parts is not available yet."
+msgstr "暂不支持将切割后的两部分保留为同一模型的独立零件。"
+
+msgid "Perform cut"
+msgstr "执行切割"
