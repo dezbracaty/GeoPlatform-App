@@ -121,32 +121,48 @@ const QHash<QString, QVariantMap>& SlicingHandler::aiDescriptorTable() const {
 }
 
 void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    if (!context) return;
     auto* publication = SlicingPreviewBridge::instance();
     if (!publication->acceptsPublication(publication->publicationEpoch())) {
-        if (context) context->setError(ActionErrorCode::Internal, QStringLiteral("Application is shutting down"));
+        context->setError(ActionErrorCode::Internal, QStringLiteral("Application is shutting down"));
         return;
     }
 
-    // 调用基类实现
-    StandardActionHandler::onEnter(context);
-
-    QString actionCode = getActionCode();
+    const QString actionCode = context->getActionCode();
     LOG_INFO("SlicingHandler: onEnter with actionCode={}", actionCode.toStdString());
 
-    // 根据不同的 actionCode 执行不同操作
-    if (actionCode == "model.slice" ||
-        actionCode == "model.sliceAll" ||
-        actionCode == "slicing.reslice" ||
-        actionCode == "support.manual.slice") {
-        if (m_slicePending || (m_taskWatcher && m_taskWatcher->isRunning())) {
-            const QString message = QStringLiteral("A slicing task is already running");
-            if (m_context) {
-                m_context->setError(ActionErrorCode::Internal, message);
+    // The running slice keeps its ActionContext until the worker has finished.
+    if (actionCode == "slicing.exit") {
+        if (m_state == State::Cancelling) return;
+        if (m_slicePending) {
+            m_state = State::Cancelling;
+            m_taskWatcher->cancel();
+            LOG_INFO("SlicingHandler: Requested cancellation of running slice");
+            if (!m_taskId.isEmpty()) {
+                TaskStateNotifier::instance()->updateDescription(
+                    m_taskId, QStringLiteral("正在取消切片，等待当前操作结束…"));
             }
-            LOG_WARN("SlicingHandler: {}", message.toStdString());
-            return;
+        } else {
+            finishSlicingExit();
+            setActive(false);
         }
+        return;
+    }
 
+    const bool startsSlice = actionCode == "model.slice" ||
+                             actionCode == "model.sliceAll" ||
+                             actionCode == "slicing.reslice" ||
+                             actionCode == "support.manual.slice";
+    if (m_state == State::Cancelling ||
+        (startsSlice && (m_slicePending || m_taskWatcher->isRunning()))) {
+        const QString message = QStringLiteral("A slicing task is already running");
+        context->setError(ActionErrorCode::Internal, message);
+        LOG_WARN("SlicingHandler: {}", message.toStdString());
+        return;
+    }
+
+    StandardActionHandler::onEnter(context);
+    if (startsSlice) {
         // 切片模式
         m_mode = Mode::Slice;
         m_state = State::Preparing;
@@ -281,43 +297,6 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
             }
         }
 
-    } else if (actionCode == "slicing.exit") {
-        // 退出 slicing 环境
-        LOG_INFO("SlicingHandler: Exit slicing environment");
-
-        // 1. 如果有后台切片任务正在运行，取消并等待完成
-        if (m_taskWatcher && m_taskWatcher->isRunning()) {
-            LOG_INFO("SlicingHandler: Cancelling running slice task...");
-            m_taskWatcher->cancel();
-            try { m_taskWatcher->waitForFinished(); } catch (...) {}
-            LOG_INFO("SlicingHandler: Slice task cancelled");
-
-            // 结束 TaskStateNotifier 任务
-            if (!m_taskId.isEmpty()) {
-                TaskStateNotifier::instance()->endTask(m_taskId);
-                m_taskId.clear();
-            }
-        }
-
-        // 2. 停止切片播放（如果有）
-        SlicingPreviewBridge::instance()->stop();
-
-        // 3. 清理切片环境和可视化
-        cleanupSlicingEnvironment();
-
-        // 4. 切换回 normal 环境
-        EnvironmentSwitchHandler::switchEnvironment("normal");
-
-        // 5. 重置状态
-        m_state = State::Inactive;
-        m_mode = Mode::Slice;
-        m_sliceAllMode = false;
-        m_useManualSupportMeshForSlice = false;
-        m_sliceAllTotalCount = 0;
-        m_pendingModelIds.clear();
-
-        // 标记为非活跃，ActionManager 会自动检测并清理
-        setActive(false);
     } else if (actionCode == "slicing.clearAllSliceData") {
         LOG_INFO("SlicingHandler: Clear all slice data");
         clearAllSliceData();
@@ -917,6 +896,19 @@ void SlicingHandler::onTaskCompleted() {
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - m_taskStartTime).count();
     LOG_INFO("[SLICING TIMING] Backend ready task={} elapsed={}ms", m_taskId.toStdString(), duration);
 
+    if (m_state == State::Cancelling) {
+        m_success = false;
+        m_errorMessage = QStringLiteral("Slicing cancelled");
+        if (m_context) m_context->setError(ActionErrorCode::Internal, m_errorMessage);
+        completeInvocation(m_context);
+        const QString taskId = m_taskId;
+        m_taskId.clear();
+        finishSlicingExit();
+        onExit();
+        if (!taskId.isEmpty()) TaskStateNotifier::instance()->endTask(taskId);
+        return;
+    }
+
     if (m_state != State::Processing || (m_taskWatcher && m_taskWatcher->isCanceled()) ||
         !SlicingPreviewBridge::instance()->acceptsPublication(m_publicationEpoch)) {
         m_success = false;
@@ -1014,6 +1006,14 @@ void SlicingHandler::onTaskCompleted() {
         NotificationManager::instance()->notify(completionNotification->title,
             completionNotification->body, completionNotification->severity);
     }
+}
+
+void SlicingHandler::finishSlicingExit() {
+    m_preparedPreview = {};
+    SlicingPreviewBridge::instance()->stop();
+    cleanupSlicingEnvironment();
+    EnvironmentSwitchHandler::switchEnvironment("normal");
+    m_mode = Mode::Slice;
 }
 
 void SlicingHandler::cleanupSlicingEnvironment() {
