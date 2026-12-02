@@ -27,7 +27,7 @@
 
 Build Installer 和 Run Regression 只解析所选平台。显式 SDK ref 优先，接受分支或完整 SHA。未填写时查找与 App 同名的 SDK 分支。仅在确认该分支不存在或 App 只有 SHA 且无分支名时，使用表中的平台默认分支。显式 ref 不存在、选中 SDK 缺槽或不兼容均直接报错。各仓库 ref 在 prepare 冻结为完整 SHA，构建和报告使用实际检出的 SHA。`platform=all` 两平台独立并行，fail-fast=false；Mac 自身两个薄架构遵循现有标准构建顺序。
 
-App 是被测代码的主身份。Build SDK 冻结 App 和 Root，在宿主的 `App/` 检出选定 App。Run Regression 的原生检查使用选定 Root 及其固定 App，Journal 使用独立检出的选定 App。报告分别记录 Root 的 App gitlink 和选定 App SHA。Build Installer 只检出独立 App 和选定 SDK。
+App 是被测代码的主身份。Build SDK 冻结 App 和 Root，在宿主的 `App/` 检出选定 App。Run Regression 在排队前确认 Root 的 App gitlink 等于选定 App SHA，runner 再检查实际 Git tree 和两个 App checkout。发现不一致时，先将匹配的宿主指针送到原 host ref，再选择 Re-run all jobs。Build Installer 只检出独立 App 和已发布 SDK。
 
 现有 SDK format 3 已分别记录 SOURCE_STATE 与 APP_SOURCE_STATE；继续保留真实 producer Root/App HEAD、干净状态、源码 diff 摘要、fork 来源、UI 包与完整 manifest。消费检查保留真实生产来源，以及包完整性、平台、架构、工具链、Qt、依赖和 ABI 校验。选定 SDK 的 producer Root/App SHA 可以与消费候选不同。libslicer 继续从选定 App 固定的 OrcaSlicer 源码编译和部署。
 
@@ -101,7 +101,7 @@ Git 仅在本次进程中使用 `gh auth git-credential` 提供的当前本机�
 
 Windows 生成 AMD64 `.exe` installer，Mac 生成 Universal `.dmg`，all 并行。两平台使用同一个 App SHA 及各自冻结的 SDK。此入口的范围为 App 构建、安装包及启动检查。打包通过不满足 MR 全量门禁。
 
-安装包附件包含 `build-result.json`，以及通过校验时 `package/` 下的安装包和 SHA256 文件。构建或检查失败时只上传已生成的结果 JSON。启动截图、打包诊断文件和完整检查记录留在 Runner 的 `installer-results/<run>-<attempt>/<platform>`，根路径与回归报告一致。只有合格包上传成功才清理本轮的 `package/`；构建、检查或上传失败会保留已有文件。
+安装包附件包含 `build-result.json`，以及通过校验时 `package/` 下的安装包和 SHA256 文件。构建或检查失败时只上传结果 JSON。启动截图、打包诊断和检查记录留在 runner 结果目录。已确认成功上传时清理重复的本地交付包。上传失败时保留原包和错误，供同一 attempt 查证。
 
 正式交付可显式填写已验收的 App 和平台 SDK 完整 SHA。报告记录实际 SDK SHA 与 SDK 中的 producer Root/App。构建、部署和检查使用同一显式 GPLATFORM_SDK_ROOT；产物缺失、来源不一致或不兼容直接失败。
 
@@ -113,7 +113,7 @@ App MR 创建、重新打开、提交更新、转为可审核、变更目标分�
 
 没有手动参数。固定当前 MR head 为 App SHA，宿主从仓库变量 GPLATFORM_HOST_REF 解析，空值默认 feature/gplatform-ui；测试资产默认 macmini/windows。使用 platform=all，直接调用同仓库 run-regression.yml 的 workflow_call。通过其 `app_branch` 参数传入实际 MR 源分支名，用于同名 SDK 选择，App checkout 仍使用完整 head SHA。工作流实现使用审核过的固定版本，被测源码使用准确 MR head，两种身份都报告。
 
-独立的 `CI scripts` job 使用同一 PR 触发条件和准确 head SHA，在 GitHub 托管 Windows runner 运行完整 Python `tests/ci` 和 Node 队列测试，在托管 macOS runner 补跑 Universal、POSIX 和原生构建分支相关用例。脚本测试与产品回归并行，各自报告结果。手动 Run Regression 与 PR 产品回归均在现有 SDK 检查、原生 CTest 和 Journal 验收后报告产品结果。
+独立的 `CI scripts` job 使用同一 PR 触发条件和准确 head SHA，在 GitHub 托管 Windows runner 运行完整 Python `tests/ci`，在托管 macOS runner 补跑 Universal、进程所有权和原生构建分支相关用例。脚本测试与产品回归并行，各自报告结果。手动 Run Regression 与 PR 产品回归均在现有 SDK 检查、原生 CTest 和 Journal 验收后报告产品结果。
 
 新提交只取消本 MR 的旧候选，不影响其他任务；取消负责收尾本任务 owned 进程。两平台所有必需产品检查完整通过才报告产品回归通过。合并保护应绑定 App MR Checks 的当前候选汇总，未核实服务端设置不能声称门禁已生效。
 
@@ -136,17 +136,21 @@ Build Installer 使用选定的已发布 SDK 做消费检查、打包和必要�
 
 ## 仓库配置与执行环境
 
-App 仓库使用 GPLATFORM_HOST_REPOSITORY 指定完整宿主（默认 dezbracaty/GPlatform）；MR 的 GPLATFORM_HOST_REF 默认 feature/gplatform-ui。SDK 仓库地址只从选定 App 提交的 `cmake/sdk-repository.json` 读取，文件仅含 `repository`（GitHub owner/repo），不存版本 pin，也不增加可写仓库参数。测试资产仓库仍从选定 App 的真实子模块声明读取。缺少新 SDK 声明或不符合当前 SDK/Server/构建契约的历史 App 明确失败，不解析旧 SDK gitlink 兜底。
+App 仓库使用 GPLATFORM_HOST_REPOSITORY 指定完整宿主，默认 dezbracaty/GPlatform。MR 的 GPLATFORM_HOST_REF 默认 feature/gplatform-ui。SDK 仓库地址从候选 App 的 `cmake/sdk-repository.json` 读取，文件只声明 GitHub owner/repo。TestAssets 仓库地址由固定 workflow 实现的 `cmake/thirdparty/fetch_test_assets.cmake` 声明。缺少 SDK 声明或不符合现行 SDK、Server 或构建契约的历史 App 会明确失败。
 
 App runner 标签使用 GPLATFORM_WINDOWS_RUNNER_LABELS/GPLATFORM_MACOS_RUNNER_LABELS。Actions 使用源码依赖只读凭据 GPLATFORM_SOURCE_TOKEN 和队列检查凭据 GPLATFORM_WORKFLOW_TOKEN。SDK 发布使用本机现有 gh 身份。
 
 PR 脚本测试用 Python 3.12 安装 `tests/ci/requirements.txt` 和 `tools/requirements.txt`。该 job 使用只读仓库权限，只检出 App 本身，且 checkout 不持久化凭据。产品回归 runner 继续预装 Journal 现有依赖，包括截图验证所需的 Pillow。
 
-App runner 在 `host-source` 检出完整宿主，在 `source` 检出独立 App，并保留经校验的标准 preset 构建目录。独立 App 按标准 preset 增量构建。
+App runner 在登记的工作区中使用 `host-source`、`source` 和 `sdk` 固定检出路径及各自的正式 preset 缓存。托管准备任务冻结 SHA 和 run/attempt，检查所选标签的在线 runner。托管队列任务用同一 attempt 观察启动，等待上限为准备结束后 30 分钟。部分重跑须改用 Re-run all jobs。
 
 回归和 Installer 的 `sdk` 检出保留 Git 和 LFS 对象，按冻结的 SDK SHA 获取所选平台槽位并执行完整校验。
 
-回归报告保留 `regression-results/<run>-<attempt>/<platform>` 布局。Windows 报告位于 `RUNNER_TEMP` 的父目录，Mac 报告位于工作区。平台通过并写入摘要后，Runner 清理本次截图、差异图、原生切片产物及导出，保留平台与 Journal 摘要。Journal 已完整结束时，最终通过的场景（包括复测恢复项）按原策略清理。
+Windows 回归和安装包报告仍位于 `RUNNER_TEMP` 的父目录，使用原 `<type>-results/<run>-<attempt>/windows` 布局。Mac 的统一根为 `~/GPlatformCI/results`。工作结果先写入 `staging/<type>/macos/<origin>/<attempt>`，结算后位于 `<type>/macos/<origin>/attempts/<attempt>`。GitHub 的 origin 为 `gh-<repo-id>-<run-id>`，本地为 `local-<session-id>`。每种任务保留最近两个已结算 run 和各自 attempt，未结算目录继续保留。GitHub 工件仍按七天保留。
+
+Mac 执行器先取得服务配置中的 `GPLATFORM_MACHINE_BUILD_LOCK=~/GPlatformCI/machine-build.lock` 对应的绝对路径，共用物理锁文件贯穿 checkout、构建、桌面使用及校验，锁文件在使用中须保持同一 inode。源码凭据只用于获取冻结输入。上传只读取密封文件，上传前登记状态，完成后写入实际结果与工件 ID、摘要。回归业务状态和上传结果分别报告。原进程或私有 control 消失后，可使用 runner 上审核过的控制版本执行 `run_task.py recover --kind <type> --origin <origin> --attempt <attempt>`。需要验证未知 GitHub 上传时再提供 `--repository <owner/repo>` 和具备读取权限的 `GPLATFORM_WORKFLOW_TOKEN`。证据仍不足时保留原文件。
+
+平台通过并写入摘要后，runner 清理本轮通过场景的中间截图、差异图及临时输出。Journal 完整结束时，最终通过的场景（包括复测恢复项）按现有判定清理。本地工作台按稳定 run ID 读取归档和导出。显式 `--output-root` 用于由上层任务拥有目录的 Server。
 
 最终失败的场景按初轮和各次复测的逐图判定清理。只保留有失败判定且已生成的实际截图，以及该图在本次尝试中的基线副本、差异图和对应的审核证据（存在时）。业务失败但截图均通过的尝试保留 JSON、业务产物和非截图诊断日志。审核异常能从记录定位到具体截图时按同一规则处理。批次审核异常无法定位时保留错误摘要和批次诊断日志，已记录的截图仍按各自的判定处理。中断、未收齐摘要或仍待审核的批次保留现场。单次尝试缺少执行结果时保留该次证据。清理只使用本轮报告目录下的证据。
 
@@ -154,7 +158,7 @@ App runner 在 `host-source` 检出完整宿主，在 `source` 检出独立 App�
 
 两仓 runner 若在同一机器，继续共用现有机器锁，不能并发争抢同一缓存/桌面。迁移需核对 App runner 的正式工具链、宿主源码工作路径和兼容缓存；路径不一致不能手改 CMakeCache 或拼库冒充复用。编译不固定为两路并行；未显式配置 CMAKE_BUILD_PARALLEL_LEVEL 时按现有工具调度。
 
-Windows 故障直接 SSH 或用户授权会话检查，禁止改 workflow/提交/反复 dispatch 下发诊断。全量 Journal 必须从 Server 发起并记录服务地址、6位码、计划与结果。保留用户 WIP、当前验收证据、有效 SDK 槽与兼容依赖缓存。
+Windows 故障直接 SSH 或用户授权会话检查，禁止改 workflow/提交/反复 dispatch 下发诊断。全量 Journal 必须从 Server 发起并记录计划与结果。操作员从当前服务的授权交互入口获取连接码，归档日志过滤连接码。保留用户 WIP、当前验收证据、有效 SDK 槽与兼容依赖缓存。
 
 ## 迁移与旧入口退役
 

@@ -1,4 +1,5 @@
 """Machine-local task owner shared by every browser connected to the workbench."""
+from contextlib import nullcontext
 import copy
 import hashlib
 import json
@@ -30,7 +31,8 @@ class WorkbenchError(ValueError):
 
 
 class JournalWorkbench:
-    def __init__(self, application=None, app_root=None, exports=None, *, assets=None, output_root=None, parallelism=DEFAULT_PARALLELISM):
+    def __init__(self, application=None, app_root=None, exports=None, *, assets=None, output_root=None,
+                 parallelism=DEFAULT_PARALLELISM, archive=None):
         self.parallelism = run_acceptance.validate_parallelism(parallelism)
         self.app_root = Path(app_root or TOOLS.parents[1]).resolve()
         self.assets = Path(assets).resolve() if assets is not None else self.app_root / 'tests/TestAssets'
@@ -40,6 +42,8 @@ class JournalWorkbench:
         self.exports = str(Path(exports).resolve()) if exports else ''
         defaults = JournalSessionRepository.default_paths(self.application or '.')
         self.output_root = Path(output_root).resolve() if output_root else None
+        self.archive = archive
+        self.recording_lease = None
         self.repository = JournalSessionRepository(recordings=defaults['recordings'],
             playbacks=self.output_root or defaults['playbacks'], scenarios=self.assets / 'scenarios')
         self.lock = threading.RLock()
@@ -158,7 +162,10 @@ class JournalWorkbench:
 
     def _history(self):
         rows = []
-        for path in self.repository.result_directories():
+        paths = [(None, path) for path in self.repository.result_directories()]
+        if self.archive:
+            paths.extend(self.archive.history())
+        for identifier, path in paths:
             try:
                 summary_file = path / 'summary.json'
                 summary = json.loads((summary_file if summary_file.is_file() else path / 'execution_result.json').read_text(encoding='utf8'))
@@ -171,7 +178,7 @@ class JournalWorkbench:
                     journal = Path(summary.get('journalPath', '')).resolve()
                     if not (journal.is_relative_to(self.assets / 'scenarios') or journal.is_relative_to(self.repository.recordings.resolve())):
                         continue
-                rows.append(dict(id=self._register_run(path), name=path.name,
+                rows.append(dict(id=identifier or self._register_run(path), name=path.name,
                     status=summary.get('status', summary.get('acceptance', 'not_verified')),
                     createdAt=(summary_file if summary_file.is_file() else path / 'execution_result.json').stat().st_mtime,
                     plannedCases=summary.get('plannedCases', []),
@@ -236,7 +243,10 @@ class JournalWorkbench:
             cases = copy.deepcopy(self.cases)
             # A displayed latest pass must belong to the current binary and case inputs.
             for batch in history:
-                directory = self.run_ids[batch['id']]
+                try:
+                    directory = self.result_directory(batch['id'])
+                except FileNotFoundError:
+                    continue
                 for case in cases:
                     if case['latestStatus'] is not None:
                         continue
@@ -267,14 +277,27 @@ class JournalWorkbench:
                     sessionId=self.identity(self.runner.session_path) if self.runner and self.runner.session_path else None,
                     checkpoints=copy.deepcopy(self.record_points), connectionError=self.connection_error))
 
-    def _session(self, case=None):
+    def _session(self, case=None, *, launch=None):
         def progress(index, total, entry):
             with self.lock:
                 self.task.update(step=index, totalSteps=total, stepKind=entry['kind'])
                 if case is not None:
                     self.task.setdefault('caseProgress', {}).setdefault(case, {}).update(
                         step=index, totalSteps=total, stepKind=entry['kind'])
-        return JournalExecutionSession(cancel_event=self.cancel_event, progress=progress, log=self.log)
+        return JournalExecutionSession(cancel_event=self.cancel_event, progress=progress, log=self.log, launch=launch)
+
+    def _allocate_result(self):
+        if self.archive:
+            return self.archive.allocate()
+        output = self.repository.playbacks / ('session_' + time.strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:8])
+        return None, self._register_run(output), output
+
+    def _result_lease(self, item, output, scope):
+        if item is None:
+            return nullcontext((None, {}))
+        versions = dict(application=self.application, application_sha256=self.application_hash,
+                        assets=str(self.assets), scope=scope)
+        return self.archive.replay(item, output, versions, self.cancel_event)
 
     def run(self, data):
         ids = data.get('cases')
@@ -297,8 +320,7 @@ class JournalWorkbench:
             raise WorkbenchError(str(exc)) from exc
         if jobs > 1 and pause_each:
             raise WorkbenchError('逐项暂停查看请使用串行回放')
-        output = self.repository.playbacks / ('session_' + time.strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:8])
-        identifier = self._register_run(output)
+        item, identifier, output = self._allocate_result()
         args = ['--assets', str(self.assets), '--application', self.application,
             '--cases', 'all' if ids == list(known) else ','.join(ids),
             '--output', str(output), '--jobs', str(jobs), '--recheck-failed-serial']
@@ -325,18 +347,29 @@ class JournalWorkbench:
                         return
                     self.condition.wait(timeout=.25)
         def operation():
-            export_directory = exports
-            if needs_exports and not export_directory:
-                export_directory = tempfile.mkdtemp(prefix='gplatform-journal-exports-')
-            run_args = args + ['--exports', export_directory] if export_directory else args
-            if export_directory:
-                self.log('本次导出目录：' + export_directory)
-            code = run_acceptance.main(run_args, session=self._session(),
-                **({'session_factory': self._session, 'pause_requested': lambda: self.pause_requested} if jobs > 1 else {}),
-                progress=progress, between_cases=boundary)
-            summary = json.loads((output / 'summary.json').read_text(encoding='utf8'))
+            with self._result_lease(item, output, 'all' if ids == list(known) else 'selected') as (env, outcome):
+                export_directory = exports
+                if item and (needs_exports or exports):
+                    export_directory = str(output.parents[1] / 'exports')
+                elif needs_exports and not export_directory:
+                    export_directory = tempfile.mkdtemp(prefix='gplatform-journal-exports-')
+                run_args = args + ['--exports', export_directory] if export_directory else args
+                if export_directory:
+                    self.log('本次导出目录：' + export_directory)
+                launch = self.archive.launch(env) if env else None
+                def session(case=None):
+                    return self._session(case, launch=launch) if launch else self._session(case)
+                code = run_acceptance.main(run_args, session=session(),
+                    **({'session_factory': session, 'pause_requested': lambda: self.pause_requested} if jobs > 1 else {}),
+                    progress=progress, between_cases=boundary)
+                summary = json.loads((output / 'summary.json').read_text(encoding='utf8'))
+                if item and exports:
+                    self.archive.publish_exports(output, Path(exports))
+                outcome['status'] = 'passed' if code == 0 else 'failed'
             with self.lock:
                 self.task['summary'] = summary
+                if item:
+                    self.task['output'] = str(self.archive.directory(identifier))
                 self.task['state'] = ('cancelled' if self.cancel_event.is_set() else 'completed' if code == 0 else 'failed')
                 self.task['error'] = summary.get('cleanupError') or summary.get('error')
         self._submit('regression', operation, plannedCases=ids, total=len(ids),
@@ -406,7 +439,18 @@ class JournalWorkbench:
         with self.lock:
             self._require_connection()
         def operation():
-            path = self.runner.start_recording()
+            if self.archive:
+                lease = self.archive.recording(self.record_port, self.repository.recordings,
+                    lambda: not self._active_recording() and self.client.recording_status().get('recording') is False)
+                lease.__enter__()
+                self.recording_lease = lease
+            try:
+                path = self.runner.start_recording()
+            except Exception:
+                if self.recording_lease:
+                    self.recording_lease.__exit__(*sys.exc_info())
+                    self.recording_lease = None
+                raise
             with self.lock:
                 self.record_name = name.strip() or path.name
                 self.record_started = time.time()
@@ -441,6 +485,9 @@ class JournalWorkbench:
                 raise WorkbenchError('录制名称无效')
         def operation():
             journal = self.runner.stop_recording({'name': name})
+            if self.recording_lease:
+                self.recording_lease.__exit__(None, None, None)
+                self.recording_lease = None
             self.log('录制已保存，候选尚未批准为标准：' + str(journal))
         self._submit('record-stop', operation, allow_record=True)
 
@@ -451,22 +498,31 @@ class JournalWorkbench:
             raise WorkbenchError('录制不存在或不可读取')
         if not self.application or not Path(self.application).is_file():
             raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
-        output = self.repository.playbacks / ('session_' + time.strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:8])
-        identifier = self._register_run(output)
+        item, identifier, output = self._allocate_result()
         def operation():
-            result = self._session().run(record['journal_file'], application=self.application,
-                output_dir=output, startup_timeout=120)
-            self.repository.remember_result(output)
+            with self._result_lease(item, output, 'recording') as (env, outcome):
+                session = self._session(launch=self.archive.launch(env)) if env else self._session()
+                result = session.run(record['journal_file'], application=self.application,
+                    output_dir=output, startup_timeout=120)
+                outcome['status'] = 'failed' if result.get('acceptance') == 'failed' else 'passed'
+                if not item:
+                    self.repository.remember_result(output)
             with self.lock:
                 self.task.update(state='cancelled' if self.cancel_event.is_set() else
                     'failed' if result.get('acceptance') == 'failed' else 'completed',
                     error=result.get('error'), diagnostic=True)
+                if item:
+                    self.task['output'] = str(self.archive.directory(identifier))
         name = record['journal_file'].parent.parent.name
         self._submit('replay', operation, resultId=identifier, output=str(output),
             recordId=data['id'], recordName=record['name'], diagnostic=True,
             plannedCases=[name], total=1, case=name, caseIndex=1)
 
     def result_directory(self, identifier):
+        if self.archive:
+            archived = self.archive.directory(identifier)
+            if archived is not None:
+                return archived
         with self.lock:
             path = self.run_ids.get(identifier)
         if path is None:
@@ -487,6 +543,10 @@ class JournalWorkbench:
         # Validate the same maintained evidence model used by automatic history.
         # This is an explicit view operation and does not grant acceptance.
         ReviewBatch(directory)
+        if self.archive:
+            for identifier, path in self.archive.history():
+                if path == directory:
+                    return dict(id=identifier)
         identifier = self._register_run(directory)
         self.repository.remember_result(directory)
         return dict(id=identifier)
@@ -495,6 +555,9 @@ class JournalWorkbench:
         root = self.result_directory(identifier)
         if not isinstance(relative, str) or '\\' in relative or Path(relative).is_absolute():
             raise WorkbenchError('证据路径无效')
+        if self.archive and relative.startswith('exports/') and self.archive.item(identifier):
+            root = self.archive.exports(identifier)
+            relative = relative.removeprefix('exports/')
         path = (root / relative).resolve()
         if not path.is_relative_to(root) or not path.is_file():
             raise FileNotFoundError('证据不存在')
@@ -524,12 +587,14 @@ class JournalWorkbench:
         rows, cases = [], []
         if model:
             cases = model.document.get('cases', [])
+            item = self.archive.item(identifier) if self.archive else None
+            can_review = item is None or self.archive.reviewable(item)
             for row in model.rows:
                 item = copy.deepcopy(row)
                 for key in ('expected', 'actual', 'diff', 'rawDiff'):
                     path = model.path(row, key)
                     item[key + 'URL'] = self._url(identifier, root, path) if path else None
-                item.update(canReview=model.can_review(row), decision=model.decision(row))
+                item.update(canReview=can_review and model.can_review(row), decision=model.decision(row))
                 rows.append(item)
         directories = [(c['id'], (root / a['result']).resolve().parent, a.get('stage'))
             for c in cases for a in (c.get('attempts') or [dict(result=c.get('result') or c['id'] + '/case_result.json')])] if summary is not None else [(cases[0]['id'] if cases else root.name, root, None)]
@@ -583,17 +648,30 @@ class JournalWorkbench:
         error = (summary or {}).get('cleanupError') or (summary or {}).get('error')
         if is_current:
             error = error or task.get('error')
-        return dict(id=identifier, status=status, cases=cases, checkpoints=rows,
+        exports = []
+        if self.archive and self.archive.item(identifier):
+            export_dir = self.archive.exports(identifier)
+            for path in sorted(export_dir.rglob('*')):
+                if path.is_file() and path.resolve().is_relative_to(export_dir):
+                    relative = path.relative_to(export_dir).as_posix()
+                    exports.append(dict(name=relative, url='/api/artifact?' + urlencode(
+                        dict(run=identifier, path='exports/' + relative))))
+        return dict(id=identifier, status=status, cases=cases, checkpoints=rows, exports=exports,
             summary=summary, diagnostic=summary is None,
             error=error,
             logs=task.get('logs', []) if is_current else [], outputPath=str(root))
 
     def review(self, data):
-        model = ReviewBatch(self.result_directory(data.get('run')))
-        row = next((r for r in model.rows if r['id'] == data.get('id')), None)
-        if row is None:
-            raise WorkbenchError('检查点不存在')
-        model.save(row, data.get('decision'), data.get('note', ''))
+        identifier = data.get('run')
+        item = self.archive.item(identifier) if self.archive else None
+        with item.lock() if item else nullcontext():
+            if item and not self.archive.reviewable(item):
+                raise WorkbenchError('已密封的结果为只读')
+            model = ReviewBatch(self.result_directory(identifier))
+            row = next((r for r in model.rows if r['id'] == data.get('id')), None)
+            if row is None:
+                raise WorkbenchError('检查点不存在')
+            model.save(row, data.get('decision'), data.get('note', ''))
 
     def close(self):
         with self.lock:

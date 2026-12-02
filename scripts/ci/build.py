@@ -1,6 +1,7 @@
 """Package an independent App against the selected published SDK."""
 from __future__ import annotations
 import argparse
+from contextlib import contextmanager
 import importlib.util
 import hashlib
 import plistlib
@@ -210,88 +211,107 @@ def inspect_installer(source, platform, package, output, env):
         write_json(output / 'installer-checks.json', result)
 
 
-def build(source, platform, app_sha, sdk_root, sdk_sha):
-    source = source.resolve()
-    require_sha(app_sha)
-    require_sha(sdk_sha)
-    output = runner_report_path(dict(os.environ, PLATFORM=platform), "installer-results")
-    output.mkdir(parents=True, exist_ok=False)
-    package_dir = output / "package"
-    report_path = output / "build-result.json"
+@contextmanager
+def installer_report(output, platform, app_sha):
     report = dict(status="failed", platform=platform, app_sha=app_sha, sdk_source="published",
                   run_id=os.environ.get("GITHUB_RUN_ID"), run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT"),
                   installation_tested=False)
     try:
         report["control_sha"] = text_git(Path(__file__).resolve().parents[2], "rev-parse", "HEAD")
-        env = git_env()
-        with machine_lock():
-            prepare_cached_source(source, app_sha, platform, consumer=True)
-            init_source_submodules(source)
-            if text_git(source, "rev-parse", "HEAD") != app_sha:
-                raise RuntimeError("App source SHA changed")
-            actual_sdk = materialize_sdk(sdk_root, sdk_sha, platform)
-            report.update(sdk_root=str(actual_sdk), sdk_sha=text_git(actual_sdk, "rev-parse", "HEAD"))
-            consumer = {}
-            try:
-                build_consumer(source, platform, actual_sdk, env, consumer)
-            finally:
-                if "metadata" in consumer:
-                    report["sdk_producers"] = {
-                        slot: {key: data[key] for key in ("SOURCE_STATE", "APP_SOURCE_STATE")}
-                        for slot, data in consumer["metadata"].items()
-                    }
-            report["sdk_consumer_check"] = "passed"
-            package_dir.mkdir()
-            if platform == "windows":
-                cmake_args = ["-DGPLATFORM_BUILD_TESTS=OFF", "-DGPLATFORM_BUILD_SDK_CHECKS=ON",
-                              "-DGPLATFORM_SDK_ROOT=" + str(actual_sdk)]
-                qt = env.get("Qt6_DIR") or env.get("QT6_DIR")
-                if qt:
-                    cmake_args.append("-DQt6_DIR=" + qt)
-                for old in (source / "package").glob("*.exe"):
-                    old.unlink()
-                windows_entry(source, ["GPlatform_installer"], cmake_args, env)
-                packages = list((source / "package").glob("*.exe"))
-                if len(packages) != 1:
-                    raise RuntimeError("Expected exactly one Windows installer")
-                package = package_dir / packages[0].name
-                shutil.copy2(packages[0], package)
-                report["architecture"] = "x64"
-            else:
-                scripts = Path(__file__).resolve().parents[1]
-                run([sys.executable, scripts / "build_macos_universal.py", "--source-dir", source,
-                     "--config", "Release", "--merge-only", "--sdk-root", actual_sdk], cwd=source, env=env)
-                universal = source / "build-universal-Release"
-                audit = json.loads((universal / "report.json").read_text())
-                if audit.get("status") != "passed" or audit.get("architectures") != ["arm64", "x86_64"]:
-                    raise RuntimeError("Universal package audit did not pass")
-                spec = importlib.util.spec_from_file_location("selected_macos_bundle", scripts / "macos_bundle.py")
-                packaging = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(packaging)
-                package = package_dir / "GPlatform.dmg"
-                packaging.create_disk_image(universal / "GPlatform.app", package, output / "dmg.log")
-                report["architecture"] = "universal"
-            if not package.is_file() or not package.stat().st_size:
-                raise RuntimeError("Installer is missing or empty")
-            checks = inspect_installer(source, platform, package, output, env)
-            checksum = checks["package_sha256"]
-            checksum_path = package.with_suffix(package.suffix + ".sha256")
-            checksum_path.write_text(f"{checksum}  {package.name}\n", encoding="utf-8")
-        check_summary = {key: checks[key] for key in ("status", "payload_check", "startup", "not_tested",
-                                                      "installer_script_sha256") if key in checks}
-        if "distribution" in checks:
-            check_summary["distribution_files"] = len(checks["distribution"])
-        report.update(status="passed", package=package.name, sha256=checksum, checks=check_summary)
+        yield report
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"
         raise
     finally:
-        write_json(report_path, report)
-        files = dict(report=report_path.as_posix())
-        if report["status"] == "passed":
-            files.update(package=package.as_posix(), checksum=checksum_path.as_posix())
-        write_outputs(files)
+        write_json(output / "build-result.json", report)
+
+
+def package_installer(source, platform, sdk_root, output, env, report):
+    package_dir = output / "package"
+    report.update(sdk_root=str(sdk_root), sdk_sha=text_git(sdk_root, "rev-parse", "HEAD"))
+    consumer = {}
+    try:
+        build_consumer(source, platform, sdk_root, env, consumer)
+    finally:
+        if "metadata" in consumer:
+            report["sdk_producers"] = {
+                slot: {key: data[key] for key in ("SOURCE_STATE", "APP_SOURCE_STATE")}
+                for slot, data in consumer["metadata"].items()
+            }
+    report["sdk_consumer_check"] = "passed"
+    package_dir.mkdir()
+    if platform == "windows":
+        cmake_args = ["-DGPLATFORM_BUILD_TESTS=OFF", "-DGPLATFORM_BUILD_SDK_CHECKS=ON",
+                      "-DGPLATFORM_SDK_ROOT=" + str(sdk_root)]
+        qt = env.get("Qt6_DIR") or env.get("QT6_DIR")
+        if qt:
+            cmake_args.append("-DQt6_DIR=" + qt)
+        for old in (source / "package").glob("*.exe"):
+            old.unlink()
+        windows_entry(source, ["GPlatform_installer"], cmake_args, env)
+        packages = list((source / "package").glob("*.exe"))
+        if len(packages) != 1:
+            raise RuntimeError("Expected exactly one Windows installer")
+        package = package_dir / packages[0].name
+        shutil.copy2(packages[0], package)
+        report["architecture"] = "x64"
+    else:
+        scripts = Path(__file__).resolve().parents[1]
+        run([sys.executable, scripts / "build_macos_universal.py", "--source-dir", source,
+             "--config", "Release", "--merge-only", "--sdk-root", sdk_root], cwd=source, env=env)
+        universal = source / "build-universal-Release"
+        audit = json.loads((universal / "report.json").read_text())
+        if audit.get("status") != "passed" or audit.get("architectures") != ["arm64", "x86_64"]:
+            raise RuntimeError("Universal package audit did not pass")
+        spec = importlib.util.spec_from_file_location("selected_macos_bundle", scripts / "macos_bundle.py")
+        packaging = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(packaging)
+        package = package_dir / "GPlatform.dmg"
+        packaging.create_disk_image(universal / "GPlatform.app", package, output / "dmg.log")
+        report["architecture"] = "universal"
+    if not package.is_file() or not package.stat().st_size:
+        raise RuntimeError("Installer is missing or empty")
+    checks = inspect_installer(source, platform, package, output, env)
+    checksum = checks["package_sha256"]
+    checksum_path = package.with_suffix(package.suffix + ".sha256")
+    checksum_path.write_text(f"{checksum}  {package.name}\n", encoding="utf-8")
+    check_summary = {key: checks[key] for key in ("status", "payload_check", "startup", "not_tested",
+                                                  "installer_script_sha256") if key in checks}
+    if "distribution" in checks:
+        check_summary["distribution_files"] = len(checks["distribution"])
+    report.update(status="passed", package=package.name, sha256=checksum, checks=check_summary)
     print(f"Build and package checks passed: {package.name}")
+
+
+def run_installer(source, platform, app_sha, sdk_root, output):
+    """Build and inspect the installer from already verified inputs."""
+    with installer_report(output, platform, app_sha) as report:
+        package_installer(source, platform, sdk_root, output, git_env(), report)
+
+
+def build(source, platform, app_sha, sdk_root, sdk_sha):
+    """Compatibility CLI for runners that already checked out exact inputs."""
+    source = source.resolve()
+    require_sha(app_sha)
+    require_sha(sdk_sha)
+    output = runner_report_path(dict(os.environ, PLATFORM=platform), "installer-results")
+    output.mkdir(parents=True)
+    report = {}
+    try:
+        with installer_report(output, platform, app_sha) as report:
+            with machine_lock():
+                prepare_cached_source(source, app_sha, platform, consumer=True)
+                init_source_submodules(source)
+                if text_git(source, "rev-parse", "HEAD") != app_sha:
+                    raise RuntimeError("App source SHA changed")
+                actual_sdk = materialize_sdk(sdk_root, sdk_sha, platform)
+                package_installer(source, platform, actual_sdk, output, git_env(), report)
+    finally:
+        files = dict(report=(output / "build-result.json").as_posix())
+        if report.get("status") == "passed":
+            package = output / "package" / report["package"]
+            files.update(package=package.as_posix(), checksum=package.with_suffix(package.suffix + ".sha256").as_posix())
+        write_outputs(files)
 
 
 def main():

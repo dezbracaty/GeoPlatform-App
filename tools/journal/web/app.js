@@ -247,7 +247,11 @@
     }).join('') || '<div class="record-point-empty">暂时没有场景结果。</div>');
     $('follow-current').hidden = !running || !task.case;
     $('run-log').textContent = array(isCurrent ? task.logs : result && result.logs).map(line => typeof line === 'string' ? line : json(line)).join('\n');
-    $('run-output').textContent = isCurrent && task.output ? '运行机器上的输出目录：' + task.output : '';
+    const outputPath = result && result.outputPath || (isCurrent && task.output);
+    $('run-output').textContent = outputPath ? '运行机器上的输出目录：' + outputPath : '';
+    const exports = array(result && result.exports);
+    $('run-exports').hidden = !exports.length;
+    $('run-exports').innerHTML = exports.map(file => '<li><a href="' + esc(file.url) + '">' + esc(file.name) + '</a></li>').join('');
     $('run-summary').textContent = json(result && (result.summary || {status: result.status, error: result.error}));
     renderEvidence();
   }

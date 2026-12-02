@@ -490,6 +490,74 @@ class TransportTests(unittest.TestCase):
         connection.close()
         return result
 
+    @unittest.skipIf(os.name == 'nt', 'Mac owned Journal archive')
+    def test_archived_result_image_and_export_survive_fresh_workbench(self):
+        from journal_archive import JournalArchive
+        lock = self.root / 'machine.lock'
+        lock.touch()
+        archive = JournalArchive(self.root / 'archive', lock)
+        self.w.archive = archive
+        item, identifier, output = archive.allocate()
+        item.begin({'workbench': True})
+        data = WorkbenchTests.summary(self, output, status='failed', planned=['a'],
+                                       cases=[dict(id='a', status='failed')])
+        (output / 'screenshot_review.json').write_text(json.dumps(dict(schemaVersion=1,
+            scope='batch-screenshot-review', runId='test-run', status='failed', cases=data['cases'],
+            checkpoints=[dict(id='image', case='a', index=1, kind='verify.screenshot',
+            automaticStatus='failed', comparisonStatus='different', actual='actual.png')])))
+        (output / 'actual.png').write_bytes(b'fixture image')
+        exports = archive.exports(identifier)
+        exports.mkdir(parents=True)
+        (exports / 'result.gcode').write_text('G28\n')
+        url = '/api/result?id=' + identifier
+        self.assertEqual(self.request('GET', url, auth=True)[0], 200)
+        item.seal('failed', [(output / 'summary.json').relative_to(item.stage)])
+        item.record_upload('local')
+        item.finalize()
+        self.assertFalse(output.exists())
+        with patch.object(JournalWorkbench, 'load_cases'):
+            self.server.workbench = JournalWorkbench(self.program, self.root / 'App', archive=archive)
+        code, _, body = self.request('GET', '/api/state', auth=True)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body)['history'][0]['id'], identifier)
+        code, _, body = self.request('GET', url, auth=True)
+        self.assertEqual(code, 200)
+        result = json.loads(body)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(self.request('GET', result['checkpoints'][0]['actualURL'], auth=True)[2], b'fixture image')
+        self.assertEqual(self.request('GET', result['exports'][0]['url'], auth=True)[2], b'G28\n')
+        self.assertFalse(archive.reviewable(item))
+        for _ in range(2):
+            later, _, _ = archive.allocate()
+            later.begin({'workbench': True})
+            later.seal('failed', [])
+            later.record_upload('local')
+            later.finalize()
+        code, _, body = self.request('GET', url, auth=True)
+        self.assertEqual(code, 404)
+        self.assertIn('已过期', json.loads(body)['error'])
+
+    @unittest.skipIf(os.name == 'nt', 'Mac workspace recording lease')
+    def test_failed_record_start_releases_only_after_same_app_confirms_idle(self):
+        from journal_archive import JournalArchive, process_identity
+        from run_ownership import mac_lease
+        lock = self.root / 'machine.lock'
+        lock.touch()
+        archive = JournalArchive(self.root / 'archive', lock)
+        app = process_identity()
+        with patch('journal_archive.listener_identity', return_value=app):
+            with self.assertRaisesRegex(RuntimeError, 'failed before recording'):
+                with archive.recording(9999, self.root, lambda: True):
+                    raise RuntimeError('failed before recording')
+            with mac_lease(lock):
+                pass
+            with self.assertRaisesRegex(RuntimeError, 'unknown outcome'):
+                with archive.recording(9999, self.root, lambda: False):
+                    raise RuntimeError('unknown outcome')
+            with self.assertRaisesRegex(RuntimeError, 'unfinished Journal recording'):
+                with mac_lease(lock):
+                    self.fail('Uncertain recorder must preserve the desktop reservation')
+
     def test_login_cookie_and_cross_origin_commands(self):
         self.assertEqual(self.request('GET', '/api/state')[0], 401)
         self.assertEqual(self.request('POST', '/api/login', dict(token='错误'))[0], 401)

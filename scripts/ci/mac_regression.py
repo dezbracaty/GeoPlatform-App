@@ -17,6 +17,7 @@ import urllib.error
 import uuid
 
 from common import run, text_git, write_json
+from run_ownership import owned_popen
 
 
 STATE_RECOVERY_SECONDS = 60
@@ -36,7 +37,10 @@ def server_regression(source, executable, output, env, *, assets, timeout=14400)
     # The CLI owns its existing repository lock and shutdown contract. SIGBREAK
     # becomes the same KeyboardInterrupt on a Windows-owned console group.
     # run_path does not add the script directory as a normal Python script launch does.
-    wrapper = ("import runpy,signal,sys; from pathlib import Path; "
+    wrapper = ("import builtins,runpy,signal,sys; from pathlib import Path; "
+               "original_print=builtins.print; "
+               "builtins.print=lambda *a,**kw: original_print(*a,**kw) "
+               "if not (a and str(a[0]).startswith('连接码：')) else None; "
                "signal.signal(getattr(signal,'SIGBREAK',signal.SIGTERM),signal.default_int_handler); "
                "sys.argv=sys.argv[1:]; sys.path.insert(0,str(Path(sys.argv[0]).resolve().parent)); "
                "runpy.run_path(sys.argv[0],run_name='__main__')")
@@ -87,7 +91,7 @@ def server_regression(source, executable, output, env, *, assets, timeout=14400)
     run_requested = False
     completed = False
     with (output / 'regression.log').open('w', encoding='utf8') as log:
-        child = subprocess.Popen(list(map(str, command)), cwd=source, env=env, stdout=log,
+        child = owned_popen(command, cwd=source, env=env, stdout=log,
                                  stderr=subprocess.STDOUT,
                                  creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0)
         deadline = time.monotonic() + timeout

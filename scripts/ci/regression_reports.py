@@ -180,18 +180,37 @@ def prune_screenshots(directory, declarations, batch_rows):
         discard(path)
 
 
-def compact_regression_report(output):
+def prune_passed_db(directory):
+    result = read_summary(directory / 'case_result.json')
+    if result.get('status') != 'passed' or result.get('executionResultPath') != 'execution_result.json':
+        return
+    execution = read_summary(directory / 'execution_result.json')
+    if execution.get('acceptance') != 'passed' or not isinstance(execution.get('results'), list):
+        return
+    for step in execution['results']:
+        if (not isinstance(step, dict) or step.get('kind') != 'verify.db' or step.get('status') != 'passed'
+                or type(step.get('index')) is not int):
+            continue
+        for role in ('actual', 'expected'):
+            file = owned_file(directory, f'reports/db_{step["index"]:03d}_{role}.bin')
+            if file is not None:
+                discard(file)
+
+
+def compact_regression_report(output, *, workbench=False):
     """Prune one finished platform attempt after its result is written to disk."""
     output = Path(output).absolute()
     if output.resolve() != output or output.is_junction():
         raise RuntimeError(f'Refusing to prune redirected report directory: {output}')
     report = read_summary(output / 'source-regression.json') or read_summary(output / 'summary.json')
-    if report.get('status') not in ('passed', 'failed') or report.get('interrupted'):
+    if not workbench and (report.get('status') not in ('passed', 'failed') or report.get('interrupted')):
         return
     journal = completed_journal(output)
     if journal is None:
         return
     summary_path, summary = journal
+    if workbench:
+        report = summary
     run = output / 'journals/run'
     passed = {case['id'] for case in summary['cases'] if case['status'] == 'passed'}
     exports = run.parent / 'exports'
@@ -204,14 +223,14 @@ def compact_regression_report(output):
     # Recoveries count as passed. For a final failure, judge each recorded
     # attempt independently, leaving JSON, logs and non-screenshot artifacts.
     for case in summary['cases']:
-        if case['id'] in passed:
+        if case['id'] in passed and not workbench:
             paths = case_attempts(case) if 'attempts' in case else [
                 Path(stage) / case['id'] for stage in ('', *ATTEMPT_STAGES[1:], '.parallel-failures')]
             for path in paths:
                 discard(summary_path.parent / path)
                 discard(exports / path)
 
-    if report['status'] == 'passed' and not summary.get('screenshotReviewError'):
+    if report['status'] == 'passed' and not summary.get('screenshotReviewError') and not workbench:
         # Keep the summaries at the same paths the workflow uploads.
         for name in ('sdk-build.log', 'sdk-consumer.log', 'sdk-package', 'consumer-receipt.json',
                      'journal-receipt.json', 'arm64', 'x86_64', 'x64'):
@@ -229,12 +248,15 @@ def compact_regression_report(output):
         declarations = {}
     review_rows = batch_review_rows(summary_path, summary)
     for case in summary['cases']:
-        if case['id'] not in passed:
+        if case['id'] not in passed or workbench:
             for attempt in case_attempts(case):
                 try:
                     stage = attempt.parent.name or 'initial'
-                    prune_screenshots(summary_path.parent / attempt, declarations.get(case['id'], []),
+                    directory = summary_path.parent / attempt
+                    prune_screenshots(directory, declarations.get(case['id'], []),
                                       review_rows.get((case['id'], stage), []))
+                    if workbench and case['id'] in passed:
+                        prune_passed_db(directory)
                 except (OSError, ValueError) as error:
                     print(f'Could not read screenshot evidence for {attempt}: {error}', file=sys.stderr)
     # Older attempts recorded the two Orca suites as separate phases.

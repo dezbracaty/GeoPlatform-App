@@ -34,7 +34,7 @@ class APIError(RuntimeError):
 
 class API:
     def __init__(self, token=None):
-        self.token = token or os.environ.get("GPLATFORM_WORKFLOW_TOKEN")
+        self.token = token if token is not None else os.environ.get("GPLATFORM_WORKFLOW_TOKEN")
         if not self.token:
             raise RuntimeError("GPLATFORM_WORKFLOW_TOKEN is required")
 
@@ -142,7 +142,7 @@ def app_branch_name(app_ref):
 
 
 def freeze_published_sdk(api, repository, app_ref, *, platform, app_branch='',
-                         windows_sdk_ref='', macos_sdk_ref=''):
+                         windows_sdk_ref='', macos_sdk_ref='', include_refs=False):
     """Freeze each selected SDK once. Only an absent App-named branch permits fallback."""
     url = repository_url(repository)
     env = git_env()
@@ -164,12 +164,16 @@ def freeze_published_sdk(api, repository, app_ref, *, platform, app_branch='',
             sha = lookup(ref, exact=bool(SHA.fullmatch(ref)))
         else:
             sha = lookup(branch) if branch else ''
-            if not sha:
+            if sha:
+                ref = branch
+            else:
                 ref = name
                 sha = lookup(ref)
         if not sha:
             raise RuntimeError(f'SDK branch does not exist for {name}: {ref}')
         result[name + '_sdk_sha'] = sha
+        if include_refs:
+            result[name + '_sdk_ref'] = ref
     return result
 
 
@@ -378,10 +382,11 @@ def check_runner_test_assets(app, assets, *, env):
     return sha
 
 
-def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
+def prepare_cached_source(source, sha, platform, *, consumer=False, host=False,
+                          workspace=None, keep_assets=None):
     """Reset the runner's fixed checkout and retain validated preset caches."""
     source = Path(source).absolute()
-    workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+    workspace = Path(workspace or os.environ["GITHUB_WORKSPACE"]).resolve()
     marker = source / ".git"
     if (marker.is_symlink() or marker.is_junction() or source.is_symlink() or source.is_junction() or source.resolve() != workspace / ("host-source" if host else "source")
             or not marker.is_dir()):
@@ -420,8 +425,12 @@ def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
             asset_env = dict(env, GIT_CONFIG_COUNT=str(offset + 1))
             asset_env[f'GIT_CONFIG_KEY_{offset}'] = 'safe.directory'
             asset_env[f'GIT_CONFIG_VALUE_{offset}'] = assets.as_posix()
-        check_runner_test_assets(asset_owner, assets, env=asset_env)
-        remove_owned_tree(assets, assets.parent, require_git=True)
+        actual = check_runner_test_assets(asset_owner, assets, env=asset_env)
+        if keep_assets and actual == keep_assets and (assets / '.git').is_dir():
+            if not host:
+                excludes += ['-e', '/' + TEST_ASSETS_PATH + '/']
+        else:
+            remove_owned_tree(assets, assets.parent, require_git=True)
     # Each submodule is checked out and cleaned once against its selected
     # Git tree in _init_pinned_submodules, not against yesterday's HEAD.
     git(source, "reset", "--hard", "--no-recurse-submodules", "HEAD", env=env)
@@ -435,7 +444,7 @@ def prepare_cached_source(source, sha, platform, *, consumer=False, host=False):
 
 
 def _init_pinned_submodules(source, env, *, require_app=False, producer=False,
-                            app_sha=None, app_repository=None, host_platform=None):
+                            app_sha=None, app_repository=None, host_platform=None, keep_assets=None):
     # The fixed commit's gitlinks are authoritative. .gitmodules may still
     # contain declarations for dependencies removed from the product tree.
     links = {}
@@ -504,6 +513,8 @@ def _init_pinned_submodules(source, env, *, require_app=False, producer=False,
         child = Path(source) / path
         # Recheck the cache against the selected App tree after pinning it.
         excludes = preset_cache_excludes(child, host_platform) if app_owner and host_platform else []
+        if app_owner and keep_assets and not git(child, 'ls-tree', 'HEAD', '--', TEST_ASSETS_PATH):
+            excludes += ['-e', '/' + TEST_ASSETS_PATH + '/']
         git(child, "clean", "-ffdx", *excludes, env=env)
         # Each new parent pin supplies its own .gitmodules before children sync.
         _init_pinned_submodules(child, env, require_app=app_owner)
@@ -519,12 +530,13 @@ def init_source_submodules(source):
     git(source, 'lfs', 'pull', env=env)
 
 
-def init_host_submodules(source, app_sha=None, app_repository=None, *, host_platform=None):
+def init_host_submodules(source, app_sha=None, app_repository=None, *, host_platform=None, keep_assets=None):
     """Use the host's pins, with an optional independent App override for SDK production."""
     if app_sha is not None:
         require_sha(app_sha); repository_url(app_repository)
     _init_pinned_submodules(source, git_env(), producer=True,
-                            app_sha=app_sha, app_repository=app_repository, host_platform=host_platform)
+                            app_sha=app_sha, app_repository=app_repository, host_platform=host_platform,
+                            keep_assets=keep_assets)
 
 
 def materialize_sdk(root, sha, platform):
@@ -577,6 +589,15 @@ def remove_owned_tree(path, parent, *, require_git=False):
     shutil.rmtree(path, onexc=_retry_readonly)
 
 
+def owned_path(root, *parts):
+    root = Path(root).absolute()
+    path = root.joinpath(*parts)
+    if (not path.is_relative_to(root) or path.resolve() != path or root.resolve() != root
+            or any(entry.is_junction() for entry in (path, *path.parents))):
+        raise RuntimeError(f'Refusing redirected owned path: {path}')
+    return path
+
+
 def runner_report_path(env, directory):
     platform = env["PLATFORM"]
     identity = env["GITHUB_RUN_ID"] + "-" + env["GITHUB_RUN_ATTEMPT"]
@@ -600,16 +621,31 @@ def regression_report_path(env):
     return runner_report_path(env, "regression-results")
 
 
-def write_json(path, value):
+def sync_directory(path):
+    if sys.platform == 'darwin':
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def write_json(path, value, *, durable=False):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    with temporary.open('w', encoding='utf-8') as stream:
+        stream.write(json.dumps(value, sort_keys=True, indent=2) + '\n')
+        if durable:
+            stream.flush()
+            os.fsync(stream.fileno())
     # Match the SDK publisher's bounded handling of Windows readers holding
     # a destination without delete sharing. Never expose a partial JSON file.
     for attempt in range(20):
         try:
             temporary.replace(path)
+            if durable:
+                sync_directory(path.parent)
             return
         except PermissionError as error:
             if sys.platform != 'win32' or getattr(error, 'winerror', None) not in (5, 32) or attempt == 19:
@@ -674,11 +710,13 @@ def push_exact_commit(repo, url, branch, base, commit, *, env=None, lfs=False, s
 
 
 @contextlib.contextmanager
-def machine_lock(timeout=1800):
-    path = Path(os.environ.get("GPLATFORM_MACHINE_BUILD_LOCK",
-                               str(Path.home() / ".cache/gplatform/build.lock")))
+def machine_lock(timeout=1800, *, path=None, require_existing=False):
+    path = Path(path or os.environ.get("GPLATFORM_MACHINE_BUILD_LOCK",
+                                      str(Path.home() / ".cache/gplatform/build.lock")))
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as f:
+    if path.is_symlink() or path.is_junction() or (require_existing and path.resolve() != path.absolute()):
+        raise RuntimeError("Refusing a redirected lock file")
+    with path.open("r+b" if require_existing else "a+b") as f:
         if os.name == "nt":
             import msvcrt
             if path.stat().st_size == 0:
@@ -703,6 +741,8 @@ def machine_lock(timeout=1800):
                     raise RuntimeError("Timed out waiting for the shared machine build lock")
                 time.sleep(2)
         try:
-            yield
+            if not os.path.samestat(os.fstat(f.fileno()), path.stat()):
+                raise RuntimeError("Machine lock inode changed during acquisition")
+            yield f
         finally:
             release()

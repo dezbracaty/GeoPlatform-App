@@ -1,0 +1,393 @@
+"""Freeze, execute and settle the App platform workflows."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sys
+import time
+
+from common import (API, build_log, freeze_published_sdk, git, git_env, machine_lock, owned_path as owned,
+                    repository_url, require_sha, resolve_ref, run, sdk_repository, selected_platforms,
+                    source_app_sha, test_assets_repository, text_git, write_json, write_outputs)
+from run_ownership import mac_lease, owned_popen
+from run_results import KINDS, Results, read
+from runner_checkout import checkout_inputs, git_settings, runner_workspace
+from update_sdk import build_sdk_package, validate_package
+
+
+CONTROL = Path(__file__).resolve().parents[2]
+JOB_NAMES = dict(sdk='sdk-build', installer='app-build', regression='regression')
+
+def host_gate(host_ref, source_sha, declared_app_sha, app_sha):
+    if declared_app_sha != app_sha:
+        fix = ('Select a host_ref with the matching App gitlink' if host_ref == source_sha
+               else f'Update {host_ref} to a host commit with the matching App gitlink')
+        raise RuntimeError(f'Host {host_ref} ({source_sha}) fixes App {declared_app_sha}; selected App is {app_sha}. '
+                           f'{fix}, then Re-run all jobs.')
+
+
+def freeze(api, settings, identity):
+    kind = settings['kind']
+    if kind not in KINDS:
+        raise ValueError('Unknown platform task')
+    platforms = selected_platforms(settings['platform'])
+    app_repo = settings['app_repository']
+    app_ref = settings['app_ref']
+    app_sha = resolve_ref(api, app_repo, app_ref)
+    value = dict(schema=1, kind=kind, app_repository=app_repo, app_ref=app_ref, app_sha=app_sha,
+                 workflow_sha=require_sha(identity['workflow_sha']), run=identity['run'],
+                 attempt=str(identity['attempt']), platforms={name: {} for name in platforms})
+    if kind != 'installer':
+        host_repo, host_ref = settings['host_repository'], settings['host_ref']
+        host_sha = resolve_ref(api, host_repo, host_ref)
+        declared = source_app_sha(api, host_repo, host_sha, app_repo)
+        if kind == 'regression':
+            host_gate(host_ref, host_sha, declared, app_sha)
+        value.update(host_repository=host_repo, host_ref=host_ref, source_sha=host_sha, declared_app_sha=declared)
+    sdk = value['sdk_repository'] = sdk_repository(api, app_repo, app_sha)
+    if kind != 'sdk':
+        frozen = freeze_published_sdk(api, sdk, app_ref, platform=settings['platform'],
+                                      app_branch=settings.get('app_branch', ''),
+                                      macos_sdk_ref=settings.get('macos_sdk_ref', ''),
+                                      windows_sdk_ref=settings.get('windows_sdk_ref', ''), include_refs=True)
+        for name, row in value['platforms'].items():
+            row.update(sdk_sha=frozen[name + '_sdk_sha'], sdk_ref=frozen[name + '_sdk_ref'])
+    if kind == 'regression':
+        assets = value['assets_repository'] = test_assets_repository()
+        for name, row in value['platforms'].items():
+            ref = settings.get(name + '_test_assets_ref', 'macmini' if name == 'macos' else 'windows')
+            row.update(assets_ref=ref, assets_sha=resolve_ref(api, assets, ref))
+    return value
+
+
+def verify(value, identity, kind, platform):
+    if (value.get('schema') != 1 or value.get('kind') != kind
+            or any(value.get(key) != item for key, item in identity.items())):
+        raise RuntimeError('Frozen input is stale or belongs to another run; Re-run all jobs')
+    row = value['platforms'].get(platform)
+    if row is None or any(name not in ('windows', 'macos') for name in value['platforms']):
+        raise RuntimeError('Frozen platform does not match this job')
+    require_sha(value['app_sha'])
+    for name in ('app_repository', 'sdk_repository'):
+        repository_url(value[name])
+    if kind != 'installer':
+        repository_url(value['host_repository'])
+        require_sha(value['source_sha'])
+        require_sha(value['declared_app_sha'])
+    if kind != 'sdk':
+        require_sha(row['sdk_sha'])
+    if kind == 'regression':
+        host_gate(value['host_ref'], value['source_sha'], value['declared_app_sha'], value['app_sha'])
+        require_sha(row['assets_sha'])
+        if value['assets_repository'] != test_assets_repository():
+            raise RuntimeError('Frozen TestAssets repository differs from the control revision')
+    return row
+
+
+def control_identity(local, session):
+    head = text_git(CONTROL, 'rev-parse', 'HEAD')
+    if local:
+        return dict(run='local-' + session, attempt='1', workflow_sha=head)
+    keys = ('GITHUB_REPOSITORY_ID', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_WORKFLOW_SHA')
+    repo, run_id, attempt, sha = (os.environ[name] for name in keys)
+    if head != sha or text_git(CONTROL, 'status', '--porcelain', '--untracked-files=no'):
+        raise RuntimeError('Actual control checkout differs from the workflow SHA')
+    return dict(run=f'gh-{repo}-{run_id}', attempt=attempt, workflow_sha=sha)
+
+
+def control_fingerprint():
+    diff = git(CONTROL, 'diff', '--binary', 'HEAD')
+    untracked = git(CONTROL, 'ls-files', '--others', '--exclude-standard', '-z').split(b'\0')
+    files = [name for name in untracked if name]
+    result = hashlib.sha256(diff)
+    for name in sorted(files):
+        path = CONTROL / os.fsdecode(name)
+        data = os.fsencode(path.readlink()) if path.is_symlink() else path.read_bytes()
+        result.update(name + b'\0' + hashlib.sha256(data).digest())
+    return dict(control_dirty=bool(diff or files), control_worktree_sha256=result.hexdigest())
+
+
+def work(value, row, workspace, output, platform):
+    kind, app_sha = value['kind'], value['app_sha']
+    source, app, sdk, assets = checkout_inputs(value, row, workspace, platform)
+    # Git/LFS and the trusted asset fetcher are finished. No candidate build,
+    # validator or Journal Server can inherit workflow or source credentials.
+    for name in tuple(os.environ):
+        if (name.startswith(('ACTIONS_RUNTIME_', 'ACTIONS_ID_TOKEN_', 'GIT_TRACE'))
+                or name in ('GPLATFORM_SOURCE_TOKEN', 'GPLATFORM_WORKFLOW_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN',
+                            'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')):
+            del os.environ[name]
+    if kind == 'sdk':
+        package = output / 'package'
+        package.mkdir()
+        with build_log(output, 'sdk-build') as log:
+            build_sdk_package(source, platform, package, git_env(), log=log)
+        receipt = validate_package(source, value['source_sha'], platform, package,
+                                   repository_url(value['sdk_repository']), app_sha=app_sha)
+        write_json(package / 'source-receipt.json', receipt)
+        write_json(output / 'source-receipt.json', receipt)
+    elif kind == 'installer':
+        from build import run_installer
+        run_installer(app, platform, app_sha, sdk, output)
+    else:
+        from source_regression import run_regression
+        run_regression(source, app, sdk, assets, platform, output, value, row)
+        if platform == 'macos':
+            evidence = output / 'native-evidence'
+            evidence.mkdir()
+            for arch in ('arm64', 'x86_64'):
+                for file in ('ctest.xml', 'ctest-inventory.json'):
+                    shutil.copy2(output / arch / file, evidence / (arch + '-' + file))
+
+
+def deliveries(kind, output, passed):
+    if kind == 'sdk' and passed:
+        return ['package/SDK', 'package/source-receipt.json', 'package/package-manifest.json']
+    if kind == 'installer':
+        files = ['build-result.json']
+        if passed:
+            name = read(output / files[0])['package']
+            if Path(name).name != name:
+                raise RuntimeError('Unsafe installer file name')
+            files += ['package/' + name, 'package/' + name + '.sha256']
+        return files
+    if kind == 'regression':
+        return ['source-regression.json', *(p.relative_to(output).as_posix()
+                 for p in sorted(output.glob('journals/run/session_*/summary.json')))]
+    return []
+
+
+def result_path(args, identity):
+    if args.platform == 'macos':
+        return Results(args.results_root, args.kind, identity['run'], identity['attempt'])
+    return None
+
+
+def windows_output(kind):
+    from common import runner_report_path
+    if kind == 'sdk':
+        return owned(Path(os.environ['RUNNER_TEMP']).resolve(),
+                     f'sdk-package-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}')
+    return runner_report_path(dict(os.environ, PLATFORM='windows'), kind + '-results')
+
+
+def configured_mac_lock():
+    path = Path(os.environ.get('GPLATFORM_MACHINE_BUILD_LOCK', ''))
+    expected = Path.home() / 'GPlatformCI/machine-build.lock'
+    if path != expected or not expected.is_file():
+        raise RuntimeError(f'The runner must configure the existing physical machine lock {expected}')
+    return path
+
+
+def recover(args):
+    item = Results(args.results_root, args.kind, args.origin, args.attempt)
+    if not item.stage.is_dir():
+        return item.finalize()
+    with mac_lease(configured_mac_lock(), timeout=0):
+        receipt = item.receipt(item.stage)
+        if receipt['upload'] == 'uploading' and args.repository:
+            recover_upload(item, API(), args.repository)
+        with item.lock():
+            if item.commit(recover=True):
+                item.index()
+                item.prune()
+    final = item.finalize()
+    if not final:
+        raise RuntimeError('Execution or upload is unresolved; staged evidence retained')
+    return final
+
+
+def recover_upload(item, api, repository):
+    from run_queue import observe_upload
+    if item.receipt(item.stage)['versions']['app_repository'] != repository:
+        raise RuntimeError('Upload recovery repository differs from the frozen workflow origin')
+    repo_id, run_id = item.identity['origin'].removeprefix('gh-').split('-')
+    attempt, kind = item.identity['attempt'], item.identity['kind']
+    title = {'sdk': 'Upload SDK delivery evidence', 'installer': 'Upload installer results',
+             'regression': 'Upload regression summaries'}[kind]
+    prefix = 'app' if kind == 'installer' else kind
+    result = observe_upload(api, repository, repo_id, run_id, attempt, JOB_NAMES[kind] + '-macos',
+                            title, f'{prefix}-macos-{run_id}-{attempt}')
+    if result:
+        item.record_upload(**result)
+
+
+def execute(args, identity, value):
+    row = verify(value, identity, args.kind, args.platform)
+    workspace = runner_workspace(args.workspace, args.platform, value['app_repository'], CONTROL)
+    versions = dict(value, platform_inputs=row, **control_fingerprint())
+    results = result_path(args, identity)
+    output = results.stage if results else windows_output(args.kind)
+    if args.platform == 'macos':
+        lease = mac_lease(configured_mac_lock())
+    else:
+        lease = machine_lock()
+    with lease as registered:
+        if results:
+            with results.lock():
+                results.recover_finished()
+            results.begin(versions)
+        else:
+            output.mkdir(parents=True)
+        env = git_settings(workspace, args.platform, args.kind, base=registered if results else None)
+        env.pop('GITHUB_OUTPUT', None)
+        env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(output), args.platform])
+        status, error = 'failed', None
+        child = owned_popen([sys.executable, __file__, 'work'], env=env)
+        completed_group = None
+        try:
+            code = child.wait()
+            completed_group = child.pid
+            if code:
+                detail = output / 'execution-error.json'
+                error = read(detail)['error'] if detail.is_file() else f'Platform execution exited with status {code}'
+            else:
+                status = 'passed'
+        except KeyboardInterrupt:
+            status, error = 'cancelled', 'Execution interrupted by operator or runner'
+            if args.platform == 'windows':
+                run(['taskkill', '/PID', str(child.pid), '/T', '/F'])
+                child.wait(timeout=15)
+        report_name = {'installer': 'build-result.json', 'regression': 'source-regression.json'}.get(args.kind)
+        if report_name and not (output / report_name).is_file():
+            write_json(output / report_name, dict(status=status, error=error, inputs=versions))
+        files = deliveries(args.kind, output, status == 'passed')
+        if results:
+            # Drain independent CTest/Journal groups before touching their evidence.
+            from run_ownership import boot_identity, reap_groups
+            try:
+                reap_groups(Path(env['GPLATFORM_OWNERSHIP_DIRECTORY']), boot_identity(),
+                            completed_group=completed_group)
+            except RuntimeError as failure:
+                write_json(output / 'ownership-error.json', dict(error=str(failure)), durable=True)
+                raise
+            results.seal(status, files, error)
+            if args.local:
+                results.record_upload('local')
+            elif files and status != 'cancelled':
+                results.start_upload()
+            else:
+                results.record_upload('not_requested')
+        elif args.kind == 'regression':
+            from regression_reports import compact_regression_report
+            compact_regression_report(output)
+    # Upload reads only sealed files. A vanished uploader leaves an unresolved receipt.
+    if results and args.local:
+        final = results.finalize()
+        print(json.dumps(dict(archive=str(results.archive), execution=final['execution'],
+                              files=len(final['files']), upload=final['upload']), ensure_ascii=False), flush=True)
+    if files and status != 'cancelled' and not args.local:
+        write_outputs(dict(directory=output.as_posix(), report=(output / report_name).as_posix() if report_name else '',
+                           package=(output / files[1]).as_posix() if args.kind == 'installer' and len(files) > 1 else '',
+                           checksum=(output / files[2]).as_posix() if args.kind == 'installer' and len(files) > 2 else ''))
+    return 0 if status == 'passed' else 1
+
+
+def main():
+    if sys.argv[1:] == ['work']:
+        value, row, workspace, output, platform = json.loads(os.environ.pop('GPLATFORM_WORK_INPUT'))
+        try:
+            work(value, row, Path(workspace), Path(output), platform)
+        except Exception as error:
+            write_json(Path(output) / 'execution-error.json', dict(error=f'{type(error).__name__}: {error}'))
+            raise
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=('prepare', 'execute', 'finalize', 'guard', 'recover'))
+    parser.add_argument('--kind', choices=KINDS, required=True)
+    parser.add_argument('--platform', choices=('macos', 'windows'))
+    parser.add_argument('--workspace', type=Path, default=os.environ.get('GITHUB_WORKSPACE'))
+    parser.set_defaults(results_root=Path.home() / 'GPlatformCI/results')
+    parser.add_argument('--settings', type=Path)
+    parser.add_argument('--candidate', type=Path)
+    parser.add_argument('--session', default='')
+    parser.add_argument('--local', action='store_true')
+    parser.add_argument('--origin')
+    parser.add_argument('--attempt')
+    parser.add_argument('--repository')
+    args = parser.parse_args()
+    if sys.version_info < (3, 12):
+        raise RuntimeError('Prepare Python 3.12+ outside the workflow')
+    if args.command == 'recover':
+        if not (args.origin and args.attempt):
+            parser.error('Recovery requires --origin and --attempt')
+        final = recover(args)
+        if final:
+            print(json.dumps({key: final[key] for key in ('execution', 'upload', 'settled')}))
+        return 0
+    if args.local and not args.session:
+        parser.error('Local runs require a stable --session')
+    identity = control_identity(args.local, args.session)
+    if args.command == 'prepare':
+        settings = read(args.settings) if args.settings else json.loads(os.environ['TASK_SETTINGS'])
+        if not args.local:
+            settings.update(app_repository=os.environ['GITHUB_REPOSITORY'],
+                            host_repository=os.environ['HOST_REPOSITORY'])
+        frozen = freeze(API(os.environ['GPLATFORM_SOURCE_TOKEN']), dict(settings, kind=args.kind), identity)
+        if args.local:
+            if not args.candidate:
+                parser.error('Local prepare requires --candidate')
+            write_json(args.candidate, frozen)
+        else:
+            from run_queue import preflight
+            matrix = preflight(API(), frozen['app_repository'], frozen['platforms'])
+            write_outputs(dict(candidate=frozen, matrix=matrix, attempt=identity['attempt'],
+                               expected_jobs=[JOB_NAMES[args.kind] + '-' + p for p in frozen['platforms']],
+                               prepared_at=int(time.time())))
+        return 0
+    if args.command == 'guard':
+        from run_queue import guard
+        guard(API(), os.environ['GITHUB_REPOSITORY'])
+        return 0
+    if not args.platform or (args.local and args.platform != 'macos'):
+        parser.error('Choose an execution platform; local validation uses macOS')
+    if args.command == 'execute':
+        if not args.local and not os.environ.get('GPLATFORM_SOURCE_TOKEN'):
+            raise RuntimeError('GPLATFORM_SOURCE_TOKEN is required to obtain frozen source inputs')
+        if args.platform == 'windows':
+            from native_regression import windows_environment
+            delegated = windows_environment(script=__file__)
+            if delegated is not None:
+                return delegated
+        value = read(args.candidate) if args.candidate else json.loads(os.environ['FROZEN_TASK'])
+        return execute(args, identity, value)
+    results = result_path(args, identity)
+    outcome = os.environ.get('UPLOAD_OUTCOME', '')
+    if results:
+        if results.stage.is_dir() and (results.stage / 'attempt.json').is_file():
+            if outcome in ('success', 'failure'):
+                results.record_upload('succeeded' if outcome == 'success' else 'failed',
+                                      artifact_id=os.environ.get('ARTIFACT_ID', ''),
+                                      artifact_digest=os.environ.get('ARTIFACT_DIGEST', ''),
+                                      error='' if outcome == 'success' else 'GitHub upload step failed')
+            final = results.finalize()
+            if final is None:
+                raise RuntimeError('Attempt is still active or upload outcome is unresolved; staged files retained')
+            write_outputs(dict(execution=final['execution'], upload=final['upload'], archive=str(results.archive)))
+        elif results.archive.is_dir():
+            results.finalize()
+    elif outcome == 'success' and args.kind in ('sdk', 'installer'):
+        from common import remove_owned_tree
+        output = windows_output(args.kind)
+        package = owned(output, 'package')
+        if package.is_dir() and (args.kind == 'sdk' or os.environ.get('EXECUTE_OUTCOME') == 'success'):
+            remove_owned_tree(package, output)
+    if not args.local:
+        from common import remove_owned_tree
+        workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+        expected = owned(workspace, '.gplatform-control', os.environ['GITHUB_RUN_ID'],
+                         os.environ['GITHUB_RUN_ATTEMPT'], args.platform)
+        if CONTROL != expected:
+            raise RuntimeError('Refusing to remove a control checkout outside the current attempt')
+        remove_owned_tree(CONTROL, expected.parent, require_git=True)
+    return 0
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    sys.exit(main())

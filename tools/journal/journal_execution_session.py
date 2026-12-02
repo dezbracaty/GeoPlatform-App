@@ -166,10 +166,11 @@ def _terminate_owned_application(process, result):
 
 
 class JournalExecutionSession:
-    def __init__(self, *, cancel_event=None, progress=None, log=None):
+    def __init__(self, *, cancel_event=None, progress=None, log=None, launch=None):
         self.cancel_event = cancel_event
         self.progress = progress
         self.log = log
+        self.launch = launch or subprocess.Popen
 
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
@@ -239,7 +240,7 @@ class JournalExecutionSession:
                 stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False)
                 emit(f"启动独立测试实例，Journal 端口 {port}")
                 deadline = time.monotonic() + startup_timeout
-                process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
+                process = self.launch(command, stdout=stream, stderr=subprocess.STDOUT,
                                            env=environment)
                 last_error = "Journal service is not listening"
                 while time.monotonic() < deadline:

@@ -1,6 +1,7 @@
 """Build a fixed full host and run App's maintained platform Journal regression."""
 from __future__ import annotations
 import argparse
+from contextlib import contextmanager
 import json
 from collections import Counter
 import os
@@ -66,34 +67,43 @@ finally:
 '''
 
 APP_REGRESSION = '''
-import json, os, sys
-from pathlib import Path
+import json, sys
 payload = json.loads(sys.argv[1])
-app = Path(payload['app'])
-assets = Path(payload['assets_path'])
 sys.path.insert(0, payload['ci_dir'])
-if payload['platform'] == 'macos':
-    from mac_regression import regression
-    result = regression(app, Path(payload['executable']).parents[2], Path(payload['output']),
-                        dict(os.environ), assets=assets, assets_sha=payload['assets_sha'])
-else:
-    from windows_regression import regression
-    result = regression(app, Path(payload['executable']), Path(payload['output']),
-                        dict(os.environ), assets=assets, assets_sha=payload['assets_sha'])
-sys.path.insert(0, str(app / 'tools/journal'))
-from session_repository import discover_scenarios
-result['expected_cases'] = [path.name for path in discover_scenarios(assets / 'scenarios')]
-Path(payload['receipt']).write_text(json.dumps(result), encoding='utf-8')
+from source_regression import run_platform_journal
+run_platform_journal(payload)
 '''
 
 
-def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, app_repository,
-            sdk_root, sdk_sha, sdk_repository, assets_ref=None, assets_repository=None):
-    source, app, output = Path(source).resolve(), Path(app).resolve(), Path(output).resolve()
-    require_sha(source_sha); require_sha(assets_sha); require_sha(app_sha); require_sha(sdk_sha)
+def run_platform_journal(payload, _source=None):
+    app = Path(payload['app'])
+    executable = Path(payload['executable'])
+    output = Path(payload['output'])
+    assets = Path(payload['assets_path'])
+    if payload['platform'] == 'macos':
+        from mac_regression import regression
+        program = executable.parents[2]
+    else:
+        from windows_regression import regression
+        program = executable
+    result = regression(app, program, output, dict(os.environ),
+                        assets=assets, assets_sha=payload['assets_sha'])
+    sys.path.insert(0, str(app / 'tools/journal'))
+    try:
+        from session_repository import discover_scenarios
+        result['expected_cases'] = [path.name for path in discover_scenarios(assets / 'scenarios')]
+    finally:
+        sys.path.pop(0)
+    write_json(payload['receipt'], result)
+
+
+@contextmanager
+def regression_report(source, platform, source_sha, assets_sha, output, *, app_sha,
+                      app_repository, sdk_repository, assets_ref, assets_repository):
+    for sha in (source_sha, assets_sha, app_sha):
+        require_sha(sha)
     if platform not in ASSET_BRANCHES:
         raise ValueError('Unknown source regression platform')
-    output.mkdir(parents=True, exist_ok=False)
     report = dict(status='failed', source_sha=source_sha, app_sha=app_sha, app_repository=app_repository, platform=platform,
                   assets_repository=assets_repository, assets_ref=assets_ref or ASSET_BRANCHES[platform],
                   assets_sha=assets_sha, assets_path=str(source / 'App' / TEST_ASSETS_PATH),
@@ -105,73 +115,7 @@ def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, a
             raise RuntimeError('Prepared TestAssets repository differs from the workflow declaration')
         # Automatic screenshot verification requires Pillow.
         run([sys.executable, '-c', 'import PIL'], env=dict(os.environ))
-        with machine_lock():
-            prepare_cached_source(source, source_sha, platform, host=True)
-            init_host_submodules(source, host_platform=platform)
-            prepare_cached_source(app, app_sha, platform, consumer=True)
-            init_source_submodules(app)
-            ci_root = Path(__file__).resolve().parents[2]
-            ci_dir = str(ci_root / 'scripts/ci')
-            if text_git(app, 'rev-parse', 'HEAD') != app_sha:
-                raise RuntimeError('Actual App differs from the fixed candidate')
-            report['declared_app_sha'] = text_git(source, 'rev-parse', source_sha + ':App')
-            report['control_sha'] = text_git(ci_root, 'rev-parse', 'HEAD')
-            selected_sdk = materialize_sdk(sdk_root, sdk_sha, platform)
-            report['sdk'] = dict(sdk_sha=text_git(selected_sdk, 'rev-parse', 'HEAD'), sdk_root=str(selected_sdk))
-            transfer_env = git_env()
-            run(['git', '-C', source, 'lfs', 'pull', '--include', 'Core/tests/**', '--exclude', ''],
-                env=transfer_env, attempts=3)
-            # CTest uses the App pinned by the host. Journal reads the assets
-            # in that same checkout while using the standalone App's tools.
-            host_app = source / 'App'
-            assets, actual = test_assets_checkout(host_app, f'-DGPLATFORM_TEST_ASSETS_SHA={assets_sha}', env=transfer_env)
-            if actual != assets_sha or assets != asset_path(host_app):
-                raise RuntimeError('Native TestAssets checkout differs from the prepared path or SHA')
-            report.update(native_assets_path=str(assets), native_assets_sha=actual)
-            env = native_checks.build_environment()
-            for arch in (['x64'] if platform == 'windows' else ['arm64', 'x86_64']):
-                check = native_checks.architecture(source, arch, output / arch, report, env, assets_sha=actual)
-                if check['returncode']:
-                    raise RuntimeError('Required native regression checks failed: ' + arch)
-            consumer_receipt = output / 'consumer-receipt.json'
-            consumer_payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, sdk_root=str(selected_sdk),
-                                    receipt=str(consumer_receipt))
-            try:
-                with build_log(output, 'sdk-consumer') as log:
-                    run([sys.executable, '-c', APP_CONSUMER, json.dumps(consumer_payload)],
-                        cwd=source, env=dict(os.environ), log=log)
-            finally:
-                if consumer_receipt.is_file():
-                    report['consumer'] = json.loads(consumer_receipt.read_text(encoding='utf8'))
-            executable = Path(report['consumer']['executable'])
-            if not executable.is_file():
-                raise RuntimeError('The SDK consumer did not deploy its expected executable')
-            report.update(application=str(executable), application_sha256=digest(executable))
-            if asset_path(host_app) != assets:
-                raise RuntimeError('Journal TestAssets path differs from the native checkout')
-            journal_assets_sha = check_runner_test_assets(host_app, assets, env=transfer_env)
-            if journal_assets_sha != assets_sha:
-                raise RuntimeError('Journal TestAssets checkout differs from the prepared SHA')
-            report.update(journal_assets_path=str(assets), journal_assets_sha=journal_assets_sha)
-            payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, executable=str(executable),
-                           output=str(output / 'journals'), assets_sha=journal_assets_sha, assets_path=str(assets),
-                           receipt=str(output / 'journal-receipt.json'))
-            run([sys.executable, '-c', APP_REGRESSION, json.dumps(payload)],
-                cwd=source, env=dict(os.environ))
-            receipt = json.loads((output / 'journal-receipt.json').read_text(encoding='utf-8'))
-            if (receipt.get('status') != 'passed' or receipt.get('assets_sha') != journal_assets_sha
-                    or receipt.get('assets_path') != str(assets)):
-                raise RuntimeError('Platform regression receipt differs from the prepared assets')
-            summary_path = Path(receipt['summary_path']).resolve()
-            if not summary_path.is_relative_to(output / 'journals/run'):
-                raise RuntimeError('Journal receipt is outside owned staging')
-            summary = json.loads(summary_path.read_text(encoding='utf-8'))
-            verify_inventory(summary, receipt['expected_cases'])
-            report.update(case_count=len(receipt['expected_cases']),
-                initial_counts=dict(Counter((c.get('attempts') or [c])[0].get('status') for c in summary['cases'])),
-                final_counts=dict(Counter(c.get('status') for c in summary['cases'])),
-                serial_recheck_cases=sum(len(c.get('attempts', [])) > 1 for c in summary['cases']))
-            report['status'] = 'passed'
+        yield report
     except KeyboardInterrupt:
         report['interrupted'] = True
         raise
@@ -182,11 +126,116 @@ def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, a
     finally:
         write_json(output / 'source-regression.json', report)
         write_json(output / 'summary.json', report)
+
+
+def verify_source(source, app, report):
+    ci_root = Path(__file__).resolve().parents[2]
+    if text_git(app, 'rev-parse', 'HEAD') != report['app_sha']:
+        raise RuntimeError('Actual App differs from the fixed candidate')
+    report['declared_app_sha'] = text_git(source, 'rev-parse', report['source_sha'] + ':App')
+    report['control_sha'] = text_git(ci_root, 'rev-parse', 'HEAD')
+
+
+def execute_regression(source, app, selected_sdk, assets, actual, platform, output, report, journal):
+    ci_dir = str(Path(__file__).resolve().parent)
+    host_app = source / 'App'
+    assets_sha = report['assets_sha']
+    transfer_env = git_env()
+    report['sdk'] = dict(sdk_sha=text_git(selected_sdk, 'rev-parse', 'HEAD'), sdk_root=str(selected_sdk))
+    if actual != assets_sha or assets != asset_path(host_app):
+        raise RuntimeError('Native TestAssets checkout differs from the prepared path or SHA')
+    report.update(native_assets_path=str(assets), native_assets_sha=actual)
+    env = native_checks.build_environment()
+    for arch in (['x64'] if platform == 'windows' else ['arm64', 'x86_64']):
+        check = native_checks.architecture(source, arch, output / arch, report, env, assets_sha=actual)
+        if check['returncode']:
+            raise RuntimeError('Required native regression checks failed: ' + arch)
+    consumer_receipt = output / 'consumer-receipt.json'
+    consumer_payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, sdk_root=str(selected_sdk),
+                            receipt=str(consumer_receipt))
+    try:
+        with build_log(output, 'sdk-consumer') as log:
+            run([sys.executable, '-c', APP_CONSUMER, json.dumps(consumer_payload)],
+                cwd=source, env=dict(os.environ), log=log)
+    finally:
+        if consumer_receipt.is_file():
+            report['consumer'] = json.loads(consumer_receipt.read_text(encoding='utf8'))
+    executable = Path(report['consumer']['executable'])
+    if not executable.is_file():
+        raise RuntimeError('The SDK consumer did not deploy its expected executable')
+    report.update(application=str(executable), application_sha256=digest(executable))
+    if asset_path(host_app) != assets:
+        raise RuntimeError('Journal TestAssets path differs from the native checkout')
+    journal_assets_sha = check_runner_test_assets(host_app, assets, env=transfer_env)
+    if journal_assets_sha != assets_sha:
+        raise RuntimeError('Journal TestAssets checkout differs from the prepared SHA')
+    report.update(journal_assets_path=str(assets), journal_assets_sha=journal_assets_sha)
+    payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, executable=str(executable),
+                   output=str(output / 'journals'), assets_sha=journal_assets_sha, assets_path=str(assets),
+                   receipt=str(output / 'journal-receipt.json'))
+    journal(payload, source)
+    receipt = json.loads((output / 'journal-receipt.json').read_text(encoding='utf-8'))
+    if (receipt.get('status') != 'passed' or receipt.get('assets_sha') != journal_assets_sha
+            or receipt.get('assets_path') != str(assets)):
+        raise RuntimeError('Platform regression receipt differs from the prepared assets')
+    summary_path = Path(receipt['summary_path']).resolve()
+    if not summary_path.is_relative_to(output / 'journals/run'):
+        raise RuntimeError('Journal receipt is outside owned staging')
+    summary = json.loads(summary_path.read_text(encoding='utf-8'))
+    verify_inventory(summary, receipt['expected_cases'])
+    report.update(case_count=len(receipt['expected_cases']),
+        initial_counts=dict(Counter((c.get('attempts') or [c])[0].get('status') for c in summary['cases'])),
+        final_counts=dict(Counter(c.get('status') for c in summary['cases'])),
+        serial_recheck_cases=sum(len(c.get('attempts', [])) > 1 for c in summary['cases']))
+    report['status'] = 'passed'
+
+
+
+def run_regression(source, app, sdk, assets, platform, output, value, row):
+    with regression_report(source, platform, value['source_sha'], row['assets_sha'], output,
+                           app_sha=value['app_sha'], app_repository=value['app_repository'],
+                           sdk_repository=value['sdk_repository'], assets_ref=row['assets_ref'],
+                           assets_repository=value['assets_repository']) as report:
+        verify_source(source, app, report)
+        actual = check_runner_test_assets(source / 'App', assets, env=git_env())
+        execute_regression(source, app, sdk, assets, actual, platform, output, report, run_platform_journal)
+    return report
+
+
+def regress(source, platform, source_sha, assets_sha, output, *, app, app_sha, app_repository,
+            sdk_root, sdk_sha, sdk_repository, assets_ref=None, assets_repository=None):
+    """Compatibility CLI for an already checked-out host, App and published SDK."""
+    source, app, output = Path(source).resolve(), Path(app).resolve(), Path(output).resolve()
+    for sha in (source_sha, assets_sha, app_sha, sdk_sha):
+        require_sha(sha)
+    output.mkdir(parents=True)
+    try:
+        with regression_report(source, platform, source_sha, assets_sha, output, app_sha=app_sha,
+                               app_repository=app_repository, sdk_repository=sdk_repository,
+                               assets_ref=assets_ref, assets_repository=assets_repository) as report:
+            with machine_lock():
+                prepare_cached_source(source, source_sha, platform, host=True)
+                init_host_submodules(source, host_platform=platform)
+                prepare_cached_source(app, app_sha, platform, consumer=True)
+                init_source_submodules(app)
+                verify_source(source, app, report)
+                selected_sdk = materialize_sdk(sdk_root, sdk_sha, platform)
+                transfer_env = git_env()
+                run(['git', '-C', source, 'lfs', 'pull', '--include', 'Core/tests/**', '--exclude', ''],
+                    env=transfer_env, attempts=3)
+                assets, actual = test_assets_checkout(source / 'App', '-DGPLATFORM_TEST_ASSETS_SHA=' + assets_sha,
+                                                      env=transfer_env)
+                execute_regression(source, app, selected_sdk, assets, actual, platform, output, report, legacy_journal)
+    finally:
         try:
             compact_regression_report(output)
         except (OSError, RuntimeError, ValueError) as error:
             print(f'Could not finish pruning regression evidence: {error}', file=sys.stderr, flush=True)
     return report
+
+
+def legacy_journal(payload, source):
+    run([sys.executable, '-c', APP_REGRESSION, json.dumps(payload)], cwd=source, env=dict(os.environ))
 
 
 def main():

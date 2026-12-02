@@ -12,16 +12,16 @@ import time
 from xml.etree import ElementTree
 
 from common import git_env, require_sha, write_json
+from run_ownership import owned_popen
 
 
 def command(args, cwd, env, log, timeout=7200, input_data=None):
     """Retain output without retrying a build or test that fails."""
     print('RUN ' + json.dumps(list(map(str, args))), flush=True)
     with log.open('w', encoding='utf-8') as stream:
-        process = subprocess.Popen(list(map(str, args)), cwd=cwd, env=env,
+        process = owned_popen(args, cwd=cwd, env=env,
                                    stdout=stream, stderr=subprocess.STDOUT,
-                                   stdin=subprocess.PIPE if input_data is not None else None,
-                                   start_new_session=os.name != 'nt')
+                                   stdin=subprocess.PIPE if input_data is not None else None)
         deadline = time.monotonic() + timeout
         try:
             if input_data is not None:

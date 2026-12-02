@@ -1,0 +1,162 @@
+name: Run Regression
+run-name: 'Regression | app=${{ inputs.app_ref }} | host=${{ inputs.host_ref }} | platform=${{ inputs.platform }}'
+on:
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: App branch or complete SHA
+        type: string
+        default: feature/gplatform-ui
+      host_ref:
+        description: Full-host branch or complete SHA
+        type: string
+        default: feature/gplatform-ui
+      platform:
+        description: Platforms to observe
+        type: choice
+        options: [all, windows, macos]
+        default: all
+      macos_sdk_ref:
+        description: Published macOS SDK branch or complete SHA (optional)
+        type: string
+        default: ''
+      windows_sdk_ref:
+        description: Published Windows SDK branch or complete SHA (optional)
+        type: string
+        default: ''
+      macos_test_assets_ref:
+        description: macOS TestAssets branch or full SHA
+        type: string
+        default: macmini
+      windows_test_assets_ref:
+        description: Windows TestAssets branch or full SHA
+        type: string
+        default: windows
+  workflow_call:
+    inputs:
+      app_ref: {type: string, required: true}
+      app_branch: {type: string, default: ''}
+      host_ref: {type: string, default: feature/gplatform-ui}
+      platform: {type: string, default: all}
+      macos_sdk_ref: {type: string, default: ''}
+      windows_sdk_ref: {type: string, default: ''}
+      macos_test_assets_ref: {type: string, default: macmini}
+      windows_test_assets_ref: {type: string, default: windows}
+    secrets:
+      GPLATFORM_SOURCE_TOKEN: {required: true}
+      GPLATFORM_WORKFLOW_TOKEN: {required: true}
+
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      candidate: ${{ steps.prepare.outputs.candidate }}
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      attempt: ${{ steps.prepare.outputs.attempt }}
+      expected_jobs: ${{ steps.prepare.outputs.expected_jobs }}
+      prepared_at: ${{ steps.prepare.outputs.prepared_at }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: control
+          persist-credentials: false
+      - id: prepare
+        env:
+          TASK_SETTINGS: ${{ toJSON(inputs) }}
+          HOST_REPOSITORY: ${{ vars.GPLATFORM_HOST_REPOSITORY || 'dezbracaty/GPlatform' }}
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          GPLATFORM_WORKFLOW_TOKEN: ${{ secrets.GPLATFORM_WORKFLOW_TOKEN }}
+          WINDOWS_LABELS: ${{ vars.GPLATFORM_WINDOWS_RUNNER_LABELS }}
+          MACOS_LABELS: ${{ vars.GPLATFORM_MACOS_RUNNER_LABELS }}
+        run: python3 control/scripts/ci/run_task.py prepare --kind regression
+  regression:
+    name: regression-${{ matrix.platform }}
+    needs: prepare
+    if: needs.prepare.outputs.attempt == github.run_attempt
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.labels }}
+    timeout-minutes: 360
+    env:
+      CONTROL_PATH: .gplatform-control/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.platform }}
+      PLATFORM: ${{ matrix.platform }}
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .gplatform-control/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.platform }}
+          persist-credentials: false
+      - name: SDK consumer and complete platform regression
+        id: execute
+        shell: bash
+        env:
+          FROZEN_TASK: ${{ needs.prepare.outputs.candidate }}
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+        run: python "$CONTROL_PATH/scripts/ci/run_task.py" execute --kind regression --platform "$PLATFORM" --workspace "$GITHUB_WORKSPACE"
+      - name: Upload regression summaries
+        id: artifacts
+        if: always() && steps.execute.outputs.directory != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: regression-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.execute.outputs.directory }}/source-regression.json
+            ${{ steps.execute.outputs.directory }}/journals/run/session_*/summary.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+      - name: Record upload outcome and finalize
+        if: always() && hashFiles(format('{0}/scripts/ci/run_task.py', env.CONTROL_PATH)) != ''
+        shell: bash
+        env:
+          EXECUTE_OUTCOME: ${{ steps.execute.outcome }}
+          UPLOAD_OUTCOME: ${{ steps.artifacts.outcome }}
+          ARTIFACT_ID: ${{ steps.artifacts.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.artifacts.outputs.artifact-digest }}
+        run: python "$CONTROL_PATH/scripts/ci/run_task.py" finalize --kind regression --platform "$PLATFORM" --workspace "$GITHUB_WORKSPACE"
+  queue_guard:
+    needs: prepare
+    if: needs.prepare.outputs.attempt == github.run_attempt
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: control
+          persist-credentials: false
+      - env:
+          GPLATFORM_WORKFLOW_TOKEN: ${{ secrets.GPLATFORM_WORKFLOW_TOKEN }}
+          EXPECTED_JOBS: ${{ needs.prepare.outputs.expected_jobs }}
+          PREPARED_AT: ${{ needs.prepare.outputs.prepared_at }}
+        run: python3 control/scripts/ci/run_task.py guard --kind regression
+  result:
+    if: always()
+    needs: [prepare, regression, queue_guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os
+          data = json.loads(os.environ['RESULTS'])
+          if data['prepare']['outputs'].get('attempt') != os.environ['GITHUB_RUN_ATTEMPT']:
+              raise SystemExit('Partial reruns rejected; run all jobs or create a new run')
+          if any(job['result'] != 'success' for job in data.values()):
+              raise SystemExit('Platform workflow incomplete or failed; inspect the platform jobs')
