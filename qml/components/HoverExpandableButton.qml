@@ -13,6 +13,7 @@ Item {
     property alias icon: mainButton.icon
     property alias checked: mainButton.checked
     property string tooltip: ""
+    property int mainIconSize: 20
 
     // 展开窗口的配置
     property var expandItems: []  // 展开项列表: [{icon, text, action, enabled, shortcut}]
@@ -51,8 +52,8 @@ Item {
                             : highlighted ? SmoothUI.theme.res.textOnAccentFillColorPrimary
                             : SmoothUI.theme.res.textFillColorPrimary
         Accessible.name: root.tooltip
-        icon.width: 20
-        icon.height: 20
+        icon.width: root.mainIconSize
+        icon.height: root.mainIconSize
 
         // Keep explicit activation available for keyboard and touch input.
         onClicked: {
@@ -220,13 +221,14 @@ Item {
                         id: expandItemButton
                         objectName: itemData.targetName || ""
                         Layout.fillWidth: true
-                        Layout.preferredHeight: PrintWorkspaceStyle.popoverRowHeight
+                        Layout.preferredHeight: itemData.rowHeight || PrintWorkspaceStyle.popoverRowHeight
                         Layout.minimumWidth: 136
                         Layout.maximumWidth: 232
 
                         property var itemData: modelData
 
                         enabled: root.enabled && (itemData.enabled !== undefined ? itemData.enabled : true)
+                        highlighted: itemData.active === true
                         hoverEnabled: true
 
                         // 使用计数器来跟踪 hover 状态
@@ -254,8 +256,8 @@ Item {
 
                             // 图标
                             Icon {
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
+                                Layout.preferredWidth: itemData.iconSize || 16
+                                Layout.preferredHeight: itemData.iconSize || 16
                                 source: itemData.icon || ""
                                 color: expandItemButton.SmoothUI.textColor
                             }

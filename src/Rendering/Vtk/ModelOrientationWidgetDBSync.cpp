@@ -1,4 +1,5 @@
 #include "ModelOrientationWidgetDBSync.hpp"
+#include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include "Foundation/Log.h"
 #include <vtkRenderer.h>
@@ -7,6 +8,7 @@
 #include <vtkMath.h>
 #include <vtkCellArray.h>
 #include <vtkPoints.h>
+#include <vtkAppendPolyData.h>
 #include <cmath>
 #include <ModelOrientationWidgetDB.hpp>
 #include <QThread>
@@ -19,6 +21,7 @@ constexpr int kLongTickEvery = 2;
 constexpr int kSnapSteps = 8;
 constexpr double kGrabberOffset = 0.15;
 constexpr double kLongTickLength = 0.1;
+namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
 
 Color axisColor(const ModelOrientationWidgetDB& widget, int axis) {
     switch (axis) {
@@ -140,7 +143,7 @@ void ModelOrientationWidgetDBSync::createDialActors(int axis) {
                     m_snapActors[axis],
                     m_widgetTransform);
 
-    // 指针和圆球使用每轴独立变换，以表达当前拖动角度。
+    // The indicator and its grabber rotate together on the active axis.
     createLineActor(m_referenceGeometry[axis],
                     m_referenceMappers[axis],
                     m_referenceActors[axis],
@@ -150,12 +153,21 @@ void ModelOrientationWidgetDBSync::createDialActors(int axis) {
                     m_grabberConnectionActors[axis],
                     m_widgetTransform);
 
-    m_grabberSources[axis] = vtkSmartPointer<vtkSphereSource>::New();
-    m_grabberSources[axis]->SetThetaResolution(24);
-    m_grabberSources[axis]->SetPhiResolution(12);
+    m_grabberSources[axis] = vtkSmartPointer<vtkCubeSource>::New();
+    auto grabber = vtkSmartPointer<vtkAppendPolyData>::New();
+    grabber->AddInputConnection(m_grabberSources[axis]->GetOutputPort());
+    const Vector3 tangent = pointOnDial(axis, 1.0, vtkMath::Pi() / 2.0);
+    for (int side = 0; side < 2; ++side) {
+        const Vector3 direction = tangent * (side == 0 ? 1.0f : -1.0f);
+        auto& arrow = m_grabberArrows[axis][side];
+        arrow = vtkSmartPointer<vtkConeSource>::New();
+        arrow->SetDirection(direction.x, direction.y, direction.z);
+        arrow->SetResolution(Sizing::coneResolution);
+        grabber->AddInputConnection(arrow->GetOutputPort());
+    }
 
     m_grabberMappers[axis] = vtkSmartPointer<vtkPolyDataMapper>::New();
-    m_grabberMappers[axis]->SetInputConnection(m_grabberSources[axis]->GetOutputPort());
+    m_grabberMappers[axis]->SetInputConnection(grabber->GetOutputPort());
 
     m_grabberActors[axis] = vtkSmartPointer<vtkActor>::New();
     m_grabberActors[axis]->SetMapper(m_grabberMappers[axis]);
@@ -209,8 +221,6 @@ void ModelOrientationWidgetDBSync::updateDialGeometry(
 
     if (m_grabberSources[axis]) {
         m_grabberSources[axis]->SetCenter(grabber.x, grabber.y, grabber.z);
-        m_grabberSources[axis]->SetRadius(std::max(0.8, radius * 0.045));
-        m_grabberSources[axis]->Modified();
     }
 
     configureLine(m_scaleActors[axis], activeColor, 1.0);
@@ -233,6 +243,37 @@ void ModelOrientationWidgetDBSync::updateDialGeometry(
     // reference 与 connection 的几何位置相同，按状态二选一，避免激活时重复叠绘。
     if (m_grabberConnectionActors[axis]) m_grabberConnectionActors[axis]->SetVisibility(axisVisible && !active);
     if (m_grabberActors[axis]) m_grabberActors[axis]->SetVisibility(axisVisible);
+}
+
+void ModelOrientationWidgetDBSync::synchronizeView() {
+    const auto window = documentDB<WindowDB>(windowId());
+    for (int axis = 0; axis < 3; ++axis) {
+        const auto& cube = m_grabberSources[axis];
+        const auto& transform = m_indicatorTransforms[axis];
+        if (!cube || !transform) continue;
+
+        const double* center = cube->GetCenter();
+        double world[3];
+        transform->TransformPoint(center, world);
+        const Vector3 position{float(world[0]), float(world[1]), float(world[2])};
+        const double worldPerPixel = Sizing::worldPerLogicalPixel(m_vtkRenderer, window.get(), position);
+        if (worldPerPixel <= 0.0) continue;
+
+        const double size = Sizing::cubeSize * worldPerPixel;
+        cube->SetXLength(size);
+        cube->SetYLength(size);
+        cube->SetZLength(size);
+        for (const auto& arrow : m_grabberArrows[axis]) {
+            const double height = 3.0 * Sizing::extension * worldPerPixel;
+            const double offset = 2.0 * Sizing::extension * worldPerPixel + height / 2.0;
+            const double* direction = arrow->GetDirection();
+            arrow->SetHeight(height);
+            arrow->SetRadius(Sizing::coneRadius * worldPerPixel);
+            arrow->SetCenter(center[0] + direction[0] * offset,
+                             center[1] + direction[1] * offset,
+                             center[2] + direction[2] * offset);
+        }
+    }
 }
 
 void ModelOrientationWidgetDBSync::updateTransform() {
@@ -589,6 +630,7 @@ void ModelOrientationWidgetDBSync::cleanup(const DBInstanceID& id) {
                 widgetSync->m_grabberActors[axis] = nullptr;
                 widgetSync->m_grabberMappers[axis] = nullptr;
                 widgetSync->m_grabberSources[axis] = nullptr;
+                for (auto& arrow : widgetSync->m_grabberArrows[axis]) arrow = nullptr;
             }
 
             // 清理其他资源

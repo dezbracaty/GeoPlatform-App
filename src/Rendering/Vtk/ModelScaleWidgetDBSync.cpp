@@ -1,29 +1,21 @@
 #include "ModelScaleWidgetDBSync.hpp"
+#include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
 
 #include "Foundation/Log.h"
 
-#include <vtkCamera.h>
-#include <vtkMath.h>
 #include <vtkPropCollection.h>
 #include <vtkRenderer.h>
 
 #include <algorithm>
-#include <cmath>
 
 namespace {
 
-constexpr double kOrcaFixedGrabberPixels = 32.0;
-constexpr double kMinGrabberWorldSize = 0.01;
+namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
 constexpr double kOrcaGrabberOpacity = 1.0;
 const Color kOrcaUniformColor(0.0f, 1.0f, 1.0f);
 const Color kOrcaUniformHoverColor(0.0f, 0.7f, 0.7f);
 const Color kOrcaConstrainedColor(0.5f, 0.5f, 0.5f);
-
-double meanSize(const Vector3& min, const Vector3& max) {
-    const Vector3 size = max - min;
-    return std::max(1.0, static_cast<double>(size.x + size.y + size.z) / 3.0);
-}
 
 void setLine(vtkPolyData* geometry, const Vector3& a, const Vector3& b) {
     if (!geometry) {
@@ -160,14 +152,8 @@ void ModelScaleWidgetDBSync::updateComponentPositions(std::shared_ptr<const Mode
 
     for (int part = 0; part < GRABBER_COUNT; ++part) {
         const Vector3 position = grabberPosition(part, *widgetDB);
-        const double size = fixedGrabberWorldSize(position, m_vtkRenderer, *widgetDB);
-
         if (m_grabberSources[part]) {
             m_grabberSources[part]->SetCenter(position.x, position.y, position.z);
-            m_grabberSources[part]->SetXLength(size);
-            m_grabberSources[part]->SetYLength(size);
-            m_grabberSources[part]->SetZLength(size);
-            m_grabberSources[part]->Update();
         }
 
         if (m_grabberActors[part]) {
@@ -212,7 +198,7 @@ void ModelScaleWidgetDBSync::updateVisualProperties()
         const Color color = (edge < 2) ? widgetDB->getYHandleColor() : widgetDB->getXHandleColor();
         configureActor(m_connectionActors[edge], color, kOrcaGrabberOpacity);
         if (m_connectionActors[edge]) {
-            m_connectionActors[edge]->GetProperty()->SetLineWidth(4.0);
+            m_connectionActors[edge]->GetProperty()->SetLineWidth(1.5);
         }
     }
 }
@@ -366,40 +352,20 @@ Color ModelScaleWidgetDBSync::hoverColorForPart(int partId, const ModelScaleWidg
                  std::min(base.b * 1.2f, 1.0f));
 }
 
-double ModelScaleWidgetDBSync::fixedGrabberWorldSize(const Vector3& position,
-                                                     vtkRenderer* renderer,
-                                                     const ModelScaleWidgetDB& widgetDB)
+void ModelScaleWidgetDBSync::synchronizeView()
 {
-    if (!renderer) {
-        return std::max(kMinGrabberWorldSize,
-                        meanSize(widgetDB.getModelBoundsMin(), widgetDB.getModelBoundsMax()) * 0.08);
+    const auto window = documentDB<WindowDB>(windowId());
+    for (const auto& source : m_grabberSources) {
+        if (!source) continue;
+        const double* center = source->GetCenter();
+        const Vector3 position{float(center[0]), float(center[1]), float(center[2])};
+        const double size = Sizing::cubeSize *
+            Sizing::worldPerLogicalPixel(m_vtkRenderer, window.get(), position);
+        if (size <= 0.0) continue;
+        source->SetXLength(size);
+        source->SetYLength(size);
+        source->SetZLength(size);
     }
-
-    vtkCamera* camera = renderer->GetActiveCamera();
-    const int* viewportSize = renderer->GetSize();
-    if (!camera || !viewportSize || viewportSize[1] <= 0) {
-        return std::max(kMinGrabberWorldSize,
-                        meanSize(widgetDB.getModelBoundsMin(), widgetDB.getModelBoundsMax()) * 0.08);
-    }
-
-    double worldPerPixel = 0.0;
-    if (camera->GetParallelProjection()) {
-        worldPerPixel = (camera->GetParallelScale() * 2.0) / static_cast<double>(viewportSize[1]);
-    } else {
-        double cameraPos[3];
-        camera->GetPosition(cameraPos);
-
-        const double point[3] = {
-            static_cast<double>(position.x),
-            static_cast<double>(position.y),
-            static_cast<double>(position.z)
-        };
-        const double distance = std::sqrt(vtkMath::Distance2BetweenPoints(cameraPos, point));
-        const double radians = vtkMath::RadiansFromDegrees(camera->GetViewAngle());
-        worldPerPixel = (2.0 * distance * std::tan(radians * 0.5)) / static_cast<double>(viewportSize[1]);
-    }
-
-    return std::max(kMinGrabberWorldSize, worldPerPixel * kOrcaFixedGrabberPixels);
 }
 
 void ModelScaleWidgetDBSync::onWidgetPropertyChanged(const std::string& propertyName)
