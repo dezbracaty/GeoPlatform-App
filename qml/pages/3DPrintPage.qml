@@ -122,12 +122,13 @@ ContentPage {
         const path = sendConfirmation.filePath
         const name = sendConfirmation.destinationName
         const format = sendConfirmation.formatId
+        const deviceId = sendConfirmation.deviceId
         const leveling = printNow && PrinterService.supportsVendorOptions
             && format === "gcode-3mf" && levelingOption.checked
         sendConfirmation.invalidated = true
         sendConfirmation.close()
-        PrinterService.submitJob(path, name, format, printNow,
-                                 leveling, false, false, false, false)
+        if (!SlicingPreviewBridge.submitConfirmedPrint(format, path, deviceId, name, printNow, leveling))
+            return
         openPrinterControl()
     }
 

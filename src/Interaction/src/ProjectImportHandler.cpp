@@ -18,6 +18,7 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
+#include <ToolpathPreviewRelations.hpp>
 #include <MaterialDB.hpp>
 #include <SlicingConfigDB.hpp>
 #include <SliceSettingsBridge.hpp>
@@ -52,7 +53,7 @@
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -146,19 +147,28 @@ std::shared_ptr<GPlatform::SlicingConfigDB> documentConfig() {
     return configs.front();
 }
 
-QVariantMap addPrintBed(const QVariant& requestedId) {
+DBInstanceID requiredPrintBedId(const QVariant& requestedId) {
     const auto id = requestedId.toString();
     bool valid = false;
     const auto value = id.toLongLong(&valid);
     if (requestedId.metaType().id() != QMetaType::QString || !valid || value <= 0 ||
         !std::all_of(id.cbegin(), id.cend(), [](QChar digit) { return digit >= u'0' && digit <= u'9'; }))
         throw std::runtime_error("A valid printBedId string is required");
+    return DBInstanceID(value);
+}
 
-    auto& history = TransactionManager::instance();
+void ensurePrintBedEditAvailable(const char* busyMessage) {
     auto* preview = SlicingPreviewBridge::instance();
-    if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() || history.isInTransaction())
-        throw std::runtime_error("Wait for the current operation before adding a print plate");
+    if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() ||
+        TransactionManager::instance().isInTransaction())
+        throw std::runtime_error(busyMessage);
+}
 
+QVariantMap addPrintBed(const QVariant& requestedId) {
+    requiredPrintBedId(requestedId);
+    ensurePrintBedEditAvailable("Wait for the current operation before adding a print plate");
+
+    auto* preview = SlicingPreviewBridge::instance();
     const auto source = ModelCreationUtil::resolvePrintBed(requestedId);
     const auto definition = source ? source->getTemplateDB() : nullptr;
     if (!definition) throw std::runtime_error("The requested print plate or its template is unavailable");
@@ -184,6 +194,7 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
     });
     const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
     std::shared_ptr<PrintBedDB> newBed;
+    auto& history = TransactionManager::instance();
     const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Add Print Plate");
     try {
@@ -217,6 +228,105 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
         LOG_WARN("Print plate added, but its view could not be refreshed");
     }
     return {{"printBedId", newBed->getDBInstanceID().toQString()}, {"activated", activate}};
+}
+
+void rejectPrintBedDeletion(ActionContext& context, const std::exception& error) {
+    const auto message = QString::fromUtf8(error.what());
+    context.setError(ActionErrorCode::ContractValidation, message);
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        NotificationManager::instance()->showWarning(ProjectControlHandler::tr("Print Plates"), message);
+}
+
+bool usablePrintBed(const std::shared_ptr<PrintBedDB>& bed) {
+    return bed && bed->getTemplateDB() && bed->getWidth() > 0.0f && bed->getHeight() > 0.0f;
+}
+
+struct PrintBedDeletion {
+    std::shared_ptr<PrintBedDB> target;
+    std::shared_ptr<GPlatform::SlicingConfigDB> config;
+    DBInstanceID previousActive;
+    DBInstanceID nextActive;
+};
+
+PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
+    if (runtime().busy)
+        throw std::runtime_error("Project import has not reached its terminal published state");
+    ensurePrintBedEditAvailable("Wait for the current operation before deleting a print plate");
+
+    auto* document = DocumentManager::instance();
+    auto target = document->getDB<PrintBedDB>(id);
+    if (!usablePrintBed(target))
+        throw std::runtime_error("The requested print plate or its template is unavailable");
+
+    auto config = documentConfig();
+    const auto previousActive = config->getActivePrintBedDBId();
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    DBInstanceID alternative = INVALID_DB_ID;
+    for (const auto& bed : beds) {
+        const auto candidate = bed->getDBInstanceID();
+        if (candidate == id || !usablePrintBed(bed)) continue;
+        alternative = candidate;
+        if (candidate.getValue() > id.getValue()) break;
+    }
+    if (!alternative.isValid())
+        throw std::runtime_error("The last print plate cannot be deleted");
+    for (const auto& instance : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+        if (instance->getParentPrintBedDBId() == id)
+            throw std::runtime_error("A print plate containing models cannot be deleted");
+    }
+    const auto output = SlicingPreviewBridge::instance()->currentOutput();
+    if ((output && output->printBedId == id) ||
+        !document->getOwnedChildren(id, ToolpathPreviewRelations::PrintBedPreviewsRelation).empty())
+        throw std::runtime_error("A print plate containing toolpaths cannot be deleted");
+
+    const auto nextActive = previousActive == id ? alternative : previousActive;
+    return {std::move(target), std::move(config), previousActive, nextActive};
+}
+
+void refreshAfterPrintBedDeletion(const PrintBedDeletion& deletion) {
+    try {
+        DocumentManager::instance()->flushPendingChanges();
+        if (deletion.previousActive != deletion.nextActive) {
+            TransientUpdateGuard transient;
+            SelectionBridge::instance()->clearSelection();
+        }
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    } catch (...) {
+        LOG_WARN("Print plate deleted, but its view could not be refreshed");
+    }
+}
+
+QVariantMap deletePrintBed(DBInstanceID id) {
+    const auto deletion = validatePrintBedDeletion(id);
+    // The document's Actor ownership unregisters the material. Keep both alive
+    // until the queued deletion or rollback notifications have drained.
+    const auto material = deletion.target->getMaterial();
+    auto* document = DocumentManager::instance();
+    auto& history = TransactionManager::instance();
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Delete Print Plate");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate transaction");
+        if (deletion.previousActive != deletion.nextActive)
+            deletion.config->setActivePrintBedDBId(deletion.nextActive);
+        if (!document->unregisterDBInstance(id))
+            throw std::runtime_error("Cannot remove the requested print plate");
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->rebuildRelationsFromReferenceFields();
+            document->flushPendingChanges();
+            throw;
+        }
+        transaction.commit();
+        LOG_WARN("Print plate deleted, but a transaction observer failed");
+    }
+
+    refreshAfterPrintBedDeletion(deletion);
+    return {{"printBedId", id.toQString()}, {"activePrintBedId", deletion.nextActive.toQString()}};
 }
 
 Transform transform(const std::array<double, 16>& input) {
@@ -826,6 +936,8 @@ const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() con
         {"project.cancel",makeDescriptor("project.cancel","Cancel Project Import","Cancel the current project preparation or decision.","write",makeInputSchema({}),{"project","cancel"})},
         {"plate.add",makeDescriptor("plate.add","Add Print Plate","Add an empty print plate using the requested plate's template.","write",
             makeInputSchema({{"printBedId","string",true}}),{"plate","add"})},
+        {"plate.delete",makeDescriptor("plate.delete","Delete Print Plate","Delete an empty print plate from a multi-plate project.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","delete"})},
         {"plate.activate",makeDescriptor("plate.activate","Activate Print Plate","Select an existing project print plate.","write",
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
@@ -840,6 +952,10 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
         if (context->getActionCode()=="plate.add") {
             context->setResult(addPrintBed(context->getParams().value("printBedId")));
+            return;
+        }
+        if (context->getActionCode()=="plate.delete") {
+            context->setResult(deletePrintBed(requiredPrintBedId(context->getParams().value("printBedId"))));
             return;
         }
         if (context->getActionCode()=="plate.activate") {
@@ -864,5 +980,10 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
             SelectionBridge::instance()->clearSelection();
             context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
         }
-    } catch (const std::exception& error) { context->setError(ActionErrorCode::ContractValidation,QString::fromUtf8(error.what())); }
+    } catch (const std::exception& error) {
+        if (context->getActionCode() == "plate.delete")
+            rejectPrintBedDeletion(*context, error);
+        else
+            context->setError(ActionErrorCode::ContractValidation, QString::fromUtf8(error.what()));
+    }
 }

@@ -65,7 +65,7 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
     QML_SINGLETON
 
 public:
-    std::shared_ptr<const GPlatform::SliceOutputRecord> currentOutput() const { return m_currentOutput; }
+    std::shared_ptr<const GPlatform::SliceOutputRecord> currentOutput() const;
     std::uint64_t publicationEpoch() const { return m_publicationEpoch.load(); }
     std::uint64_t beginOutputTask() { return m_shuttingDown.load() ? 0 : ++m_publicationEpoch; }
     bool acceptsPublication(std::uint64_t epoch) const { return !m_shuttingDown.load() && epoch == publicationEpoch(); }
@@ -127,6 +127,8 @@ public:
     void clearPreviewPreservingModel(int modelId);
 
     Q_INVOKABLE bool canExportPrintOutput(const QString& formatId) const;
+    Q_INVOKABLE bool submitConfirmedPrint(const QString& formatId, const QString& path,
+        const QString& deviceId, const QString& destinationName, bool printNow, bool leveling);
     Q_INVOKABLE bool exportCurrentPrintOutputAs(const QString& formatId, const QString& savePath);
     Q_INVOKABLE QString defaultPrintOutputFileName(const QString& formatId) const;
     Q_INVOKABLE QString defaultExportPrintOutputFileUrl(const QString& formatId) const;

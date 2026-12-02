@@ -62,7 +62,7 @@ Item {
                 renderActive: root.renderActive
                 onViewIdChanged: {
                     plateButtons.clearButtonHover()
-                    plateButtons.clearAddPress()
+                    plateButtons.clearButtonPress()
                 }
 
                 // 鼠标控制区域
@@ -79,13 +79,15 @@ Item {
                     enabled: root.renderActive && threadRenderer.hasPresentedFrame
                     acceptedButtons: Qt.LeftButton
                     property var hoveredViewId: 0
-                    property var addPressViewId: 0
-                    property string addPressBedId: ""
-                    property point addPressPosition
+                    property var pressViewId: 0
+                    property string pressBedId: ""
+                    property string pressActionCode: ""
+                    property point pressPosition
 
-                    function clearAddPress() {
-                        addPressViewId = 0
-                        addPressBedId = ""
+                    function clearButtonPress() {
+                        pressViewId = 0
+                        pressBedId = ""
+                        pressActionCode = ""
                     }
 
                     function clearButtonHover() {
@@ -120,7 +122,7 @@ Item {
                     }
                     onPressed: function(mouse) {
                         plateButtons.clearButtonHover()
-                        clearAddPress()
+                        clearButtonPress()
                         const view = threadRenderer.viewId
                         const position = Qt.point(mouse.x, mouse.y)
                         const hit = !mouseControl.pressed && view
@@ -128,35 +130,37 @@ Item {
                         mouse.accepted = hit !== null && hit.hit
                         if (!mouse.accepted)
                             return
-                        if (hit.addBedId) {
-                            addPressViewId = view
-                            addPressBedId = hit.addBedId
-                            addPressPosition = position
+                        if (hit.actionCode) {
+                            pressViewId = view
+                            pressBedId = hit.printBedId
+                            pressActionCode = hit.actionCode
+                            pressPosition = position
                         }
                         threadRenderer.activateView()
                     }
                     onPositionChanged: function(mouse) {
-                        if (addPressBedId && PrintBedToolbarInput.exceedsDragThreshold(
-                                addPressPosition, Qt.point(mouse.x, mouse.y)))
-                            clearAddPress()
+                        if (pressBedId && PrintBedToolbarInput.exceedsDragThreshold(
+                                pressPosition, Qt.point(mouse.x, mouse.y)))
+                            clearButtonPress()
                     }
                     onReleased: function(mouse) {
-                        const view = addPressViewId
-                        const bedId = addPressBedId
-                        clearAddPress()
+                        const view = pressViewId
+                        const bedId = pressBedId
+                        const action = pressActionCode
+                        clearButtonPress()
                         const position = Qt.point(mouse.x, mouse.y)
-                        if (!enabled || !bedId || threadRenderer.viewId !== view
-                                || PrintBedToolbarInput.exceedsDragThreshold(addPressPosition, position))
+                        if (!enabled || !action || threadRenderer.viewId !== view
+                                || PrintBedToolbarInput.exceedsDragThreshold(pressPosition, position))
                             return
                         const hit = PrintBedToolbarInput.buttonAt(view, position)
-                        if (hit.addBedId === bedId)
-                            ActionManager.triggerAction("plate.add", {printBedId: bedId})
+                        if (hit.actionCode === action && hit.printBedId === bedId)
+                            ActionManager.triggerAction(action, {printBedId: bedId})
                     }
-                    onExited: clearAddPress()
-                    onCanceled: clearAddPress()
+                    onExited: clearButtonPress()
+                    onCanceled: clearButtonPress()
                     onEnabledChanged: {
                         if (!enabled)
-                            clearAddPress()
+                            clearButtonPress()
                     }
                 }
             }

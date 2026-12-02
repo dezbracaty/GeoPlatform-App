@@ -17,9 +17,12 @@ public:
 
     Q_INVOKABLE QVariantMap buttonAt(qulonglong view, const QPointF& position) const {
         const auto target = targetAt(DBInstanceID(view), position);
-        return {{"hit", target.has_value()},
-                {"addBedId", target && target->button == PrintBedToolbar::Button::Add
-                     ? target->bed.toQString() : QString{}}};
+        if (!target) return {{"hit", false}};
+
+        QString actionCode;
+        if (target->button == PrintBedToolbar::Button::Add) actionCode = QStringLiteral("plate.add");
+        if (target->button == PrintBedToolbar::Button::Delete) actionCode = QStringLiteral("plate.delete");
+        return {{"hit", true}, {"printBedId", target->bed.toQString()}, {"actionCode", actionCode}};
     }
 
     Q_INVOKABLE bool exceedsDragThreshold(const QPointF& start, const QPointF& current) const {

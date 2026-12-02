@@ -109,6 +109,8 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
             if (modelSlice && (!ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId) ||
                 (candidate && !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))))
                 throw std::runtime_error("Slice source models or dependencies changed before publication");
+            if (output->printBedId.isValid() && !document->getDB<PrintBedDB>(output->printBedId))
+                throw std::runtime_error("The output print bed is unavailable");
             if (transaction) transaction->commit();
         } catch (const std::bad_alloc&) {
             if (transaction) { transaction->rollback(); document->flushPendingChanges(); }

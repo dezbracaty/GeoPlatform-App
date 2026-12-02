@@ -4,6 +4,8 @@
 
 #include "DocumentManager.hpp"
 #include "ModelInstanceDB.hpp"
+#include "PrintBedDB.hpp"
+#include <Printer/PrinterQtFacade.hpp>
 #include "ToolpathPreviewDB.hpp"
 #include "ToolpathPreviewUtils.hpp"
 #include <TransactionManager.hpp>
@@ -28,6 +30,12 @@
 #include <optional>
 #include <stdexcept>
 #include <vector>
+
+namespace {
+bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
+    return !output.printBedId.isValid() || DocumentManager::instance()->getDB<PrintBedDB>(output.printBedId);
+}
+}
 
 SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     : bridge::BridgeBase(parent) {
@@ -72,18 +80,24 @@ std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPr
     return m_activePreview;
 }
 
+std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
+    return m_currentOutput && outputPrintBedAvailable(*m_currentOutput) ? m_currentOutput : nullptr;
+}
+
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath() const {
-    return m_currentOutput ? m_currentOutput->gcode.path : QString();
+    return resolveCurrentPrintOutputPath(QStringLiteral("gcode"));
 }
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath(const QString& formatId) const {
-    if (!m_currentOutput) return {};
-    if (formatId == QStringLiteral("gcode-3mf")) return m_currentOutput->package.path;
-    if (formatId == QStringLiteral("gcode")) return m_currentOutput->gcode.path;
+    const auto output = currentOutput();
+    if (!output) return {};
+    if (formatId == QStringLiteral("gcode-3mf")) return output->package.path;
+    if (formatId == QStringLiteral("gcode")) return output->gcode.path;
     return {};
 }
 QString SlicingPreviewBridge::previewStatusMessage() const {
-    if (!m_currentOutput) return {};
-    if (!m_activePreview) return tr("Slicing completed. Preview unavailable: %1").arg(m_currentOutput->previewError);
+    const auto output = currentOutput();
+    if (!output) return {};
+    if (!m_activePreview) return tr("Slicing completed. Preview unavailable: %1").arg(output->previewError);
     return {};
 }
 void SlicingPreviewBridge::beginShutdown() {
@@ -127,6 +141,10 @@ std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBri
         return std::nullopt;
     }
     if (!output->validate(error)) return std::nullopt;
+    if (!outputPrintBedAvailable(*output)) {
+        if (error) *error = QStringLiteral("The output print bed is unavailable");
+        return std::nullopt;
+    }
     if (output->sourceScope == GPlatform::ToolpathPreviewSourceScope::ImportedGCode && !preview) {
         if (error) *error = QStringLiteral("G-code has no compatible preview");
         return std::nullopt;
@@ -1453,13 +1471,13 @@ void SlicingPreviewBridge::removeToolpathPreview(int modelId) {
     if (modelId == m_currentModelId) clearAllToolpathPreviews();
 }
 void SlicingPreviewBridge::forgetCurrentOutput() {
-    stop();
-    setPreviewPanelVisible(false);
     m_activePreview.reset();
     m_currentOutput.reset();
     m_activePreviewName.clear();
     m_currentModelId = -1;
     m_previewArtifactPath.clear();
+    stop();
+    setPreviewPanelVisible(false);
 }
 
 void SlicingPreviewBridge::checkDocumentDeletion(const DocumentManager::ChangeNotification& change) {
@@ -1468,13 +1486,14 @@ void SlicingPreviewBridge::checkDocumentDeletion(const DocumentManager::ChangeNo
     auto* document = DocumentManager::instance();
     const bool removedPreview = m_activePreview && change.id == m_activePreview->getDBInstanceID() &&
         !document->getDBInstance(change.id);
+    const bool removedOutputPrintBed = m_currentOutput && !outputPrintBedAvailable(*m_currentOutput);
     // File-only slice results have no DB target. Reuse the same source predicate,
     // only for this branch; normal previews are retired by their dependency rule.
     const bool removedOutputOnlySource = !m_activePreview && m_currentOutput &&
         (m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel ||
          m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate) &&
         !ToolpathPreviewRelations::sourceModelsAvailable(m_currentOutput->sourceModelIds, m_currentOutput->printBedId);
-    if (removedPreview || removedOutputOnlySource) {
+    if (removedPreview || removedOutputPrintBed || removedOutputOnlySource) {
         forgetCurrentOutput();
         notifyCurrentOutput();
     }
@@ -1642,6 +1661,17 @@ bool SlicingPreviewBridge::canExportPrintOutput(const QString& formatId) const {
         (!m_currentOutput->calibrationValidity || !m_currentOutput->calibrationValidity->load())) return false;
     const QString sourcePath = resolveCurrentPrintOutputPath(formatId);
     return !sourcePath.isEmpty() && QFileInfo::exists(sourcePath);
+}
+
+bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const QString& path,
+        const QString& deviceId, const QString& destinationName, bool printNow, bool leveling) {
+    const auto output = currentOutput();
+    auto* printer = GPlatform::Printer::PrinterQtFacade::instance();
+    if (!output || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
+        path != resolveCurrentPrintOutputPath(formatId)) return false;
+    printer->submitJobWithSource(path, destinationName, formatId, printNow, leveling,
+        false, false, false, false, output->leaseFor(path));
+    return true;
 }
 
 bool SlicingPreviewBridge::exportCurrentPrintOutputAs(const QString& formatId, const QString& savePath) {

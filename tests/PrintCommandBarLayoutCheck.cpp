@@ -1,7 +1,15 @@
 #include <SlicingPreviewBridge.hpp>
 #include <ToolpathResultPublication.hpp>
+#include <ActionContext.hpp>
+#include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedRelations.hpp>
+#include <PrintBedTemplateDB.hpp>
+#include <ProjectImportHandler.hpp>
+#include <SlicingConfigDB.hpp>
+#include <ToolpathPreviewRelations.hpp>
+#include <TransactionManager.hpp>
 #include <QJsonArray>
 #include <QJsonDocument>
 // Exercise the production command bar and SmoothUI controls with in-memory services.
@@ -16,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTranslator>
@@ -108,6 +117,178 @@ void verifyItems(QQuickItem* item, QQuickItem* bar, int& actionCount) {
     }
     for (auto* child : item->childItems()) verifyItems(child, bar, actionCount);
 }
+
+void checkPlateOutputReplay(const QTemporaryDir& fixture, QObject* root, SlicingPreviewBridge* bridge) {
+    using namespace GPlatform;
+    auto* document = DocumentManager::instance();
+    auto& history = TransactionManager::instance();
+    const auto drain = [&] {
+        document->flushPendingChanges();
+        QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+    };
+    bridge->clearPreview();
+    drain();
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    definition->setWidth(200);
+    definition->setHeight(200);
+    const auto a = trans::TransDB::create<PrintBedDB>();
+    const auto b = trans::TransDB::create<PrintBedDB>();
+    const auto aId = a->getDBInstanceID();
+    const auto bId = b->getDBInstanceID();
+    a->setTemplateDBId(definition->getDBInstanceID());
+    b->setTemplateDBId(definition->getDBInstanceID());
+    const auto config = SlicingConfigDB::createDefault();
+    config->setActivePrintBedDBId(aId);
+    drain();
+    history.clear();
+
+    const auto deleteAction = std::make_shared<ActionContext>();
+    deleteAction->setActionCode("plate.delete");
+    deleteAction->setParam("printBedId", aId.toQString());
+    ProjectControlHandler handler;
+    handler.onEnter(deleteAction);
+    check(!deleteAction->hasError() && !document->getDBInstance(aId) &&
+          config->getActivePrintBedDBId() == bId && history.getNextUndoDescription() == "Delete Print Plate",
+          "First deletion did not capture the active plate change");
+    document->undo();
+    check(document->getDB<PrintBedDB>(aId) == a && config->getActivePrintBedDBId() == aId &&
+          a->getTemplateDB() == definition && document->canRedo(), "Undo did not restore the source plate");
+    drain();
+
+    const auto code = QStringLiteral("G90\nG1 X50 E2 F600\n");
+    const auto calibrationPath = fixture.filePath("replayed-calibration.gcode");
+    const auto outputFor = [&](DBInstanceID bed, const QString& path, bool temporary = false) {
+        auto output = std::make_shared<SliceOutputRecord>();
+        output->setArtifacts(path, temporary, {}, false, bridge->currentOutput());
+        output->sourceScope = ToolpathPreviewSourceScope::Calibration;
+        output->printBedId = bed;
+        output->name = "Calibration";
+        output->calibrationValidity = std::make_shared<std::atomic_bool>(true);
+        return output;
+    };
+    write(calibrationPath, code);
+    check(publishToolpathResult(outputFor(aId, calibrationPath, true), {}, bridge->beginOutputTask()).accepted &&
+          !bridge->geometryAvailable() && bridge->canExportPrintOutput("gcode") && document->canRedo(),
+          "File-only publication on the restored current plate consumed redo history");
+    const auto staleEpoch = bridge->beginOutputTask();
+    const auto notifications = QSignalSpy(bridge, &SlicingPreviewBridge::printOutputPathChanged);
+    document->redo();
+    check(!document->getDBInstance(aId) && config->getActivePrintBedDBId() == bId && !document->canRedo(),
+          "Native redo did not consume the deletion and restore its recorded active plate");
+    const auto invalidExport = fixture.filePath("removed-plate-export.gcode");
+    check(!bridge->currentOutput() && bridge->printOutputPath().isEmpty() &&
+          !bridge->printOutputReady() && !bridge->canExportPrintOutput("gcode") &&
+          !bridge->exportCurrentPrintOutputAs("gcode", invalidExport) && !QFile::exists(invalidExport),
+          "Removed source was readable before the queued deletion callback");
+    check(QFile::exists(calibrationPath) && notifications.isEmpty(), "Expected cleanup to be queued");
+    const auto latePath = fixture.filePath("late-calibration.gcode");
+    write(latePath, code);
+    const auto stale = publishToolpathResult(outputFor(aId, latePath), {}, staleEpoch);
+    check(!stale.accepted && stale.error.contains("print bed") && bridge->acceptsPublication(staleEpoch),
+          "A late result from the removed plate bypassed prepare, or deletion changed the epoch");
+    drain();
+    check(!QFile::exists(calibrationPath) && notifications.count() == 1, "Redo did not retire and release the old result");
+    document->undo();
+    drain();
+    check(document->getDBInstance(aId) && !bridge->currentOutput() && !QFile::exists(calibrationPath),
+          "Undo republished the retired result");
+    check(publishToolpathResult(outputFor(bId, latePath), {}, staleEpoch).accepted &&
+          bridge->canExportPrintOutput("gcode"), "An unrelated result at the same epoch did not publish");
+
+    const auto previousPath = fixture.filePath("other-plate.gcode");
+    const auto candidatePath = fixture.filePath("candidate.gcode");
+    write(previousPath, code);
+    write(candidatePath, code);
+    check(publishToolpathResult(outputFor(bId, previousPath), {}, bridge->beginOutputTask()).accepted,
+          "Could not install the other plate's file-only result");
+    const auto previousFileOutput = bridge->currentOutput();
+    bool noTransactionHook = false;
+    const auto fileRejected = publishToolpathResult(outputFor(aId, candidatePath, true), {},
+        bridge->beginOutputTask(), [&](auto stage) {
+            if (stage != PreviewPublicationStage::AfterRemovePrevious) return;
+            noTransactionHook = true;
+            check(!history.isInTransaction() && document->unregisterDBInstance(aId),
+                  "File-only publication hook did not remove the source outside a transaction");
+        });
+    drain();
+    check(noTransactionHook && !fileRejected.accepted && fileRejected.error.contains("print bed") &&
+          !document->getDBInstance(aId) && bridge->currentOutput() == previousFileOutput &&
+          bridge->printOutputPath() == previousPath && QFile::exists(previousPath) && !QFile::exists(candidatePath),
+          "File-only publication replaced the other plate's output after losing its source");
+    check(document->registerDBInstance(a, TypeID::PRINT_BED_DB) == aId, "Restore the hook fixture's plate");
+    write(candidatePath, code);
+
+    PreparedToolpathPreview geometry;
+    geometry.geometryAvailable = true;
+    const auto registered = publishToolpathResult(outputFor(bId, previousPath), geometry, bridge->beginOutputTask());
+    check(registered.accepted && registered.preview, "Could not install a registered preview on the other plate");
+    const auto previousOutput = bridge->currentOutput();
+    const auto previousId = registered.preview->getDBInstanceID();
+    const auto previousMaterial = registered.preview->getMaterial();
+    bool commitHook = false;
+    const auto rejected = publishToolpathResult(outputFor(aId, candidatePath, true), geometry,
+        bridge->beginOutputTask(), [&](auto stage) {
+            if (stage != PreviewPublicationStage::Commit) return;
+            commitHook = true;
+            check(history.isInTransaction() && !document->getDBInstance(previousId) &&
+                  document->unregisterDBInstance(aId), "Commit hook did not remove the source after retiring the prior preview");
+        });
+    drain();
+    check(commitHook && !rejected.accepted && rejected.error.contains("print bed") &&
+          document->getDB<PrintBedDB>(aId) == a && bridge->currentOutput() == previousOutput &&
+          bridge->currentToolpathPreview() == registered.preview &&
+          document->getDBInstance(previousId) == registered.preview && document->getOwner(previousId) == bId &&
+          registered.preview->getMaterial() == previousMaterial && bridge->printOutputPath() == previousPath &&
+          QFile::exists(previousPath) && !QFile::exists(candidatePath),
+          "Commit-time source loss did not roll back the old preview, its material and file");
+    const auto previewEpoch = bridge->beginOutputTask();
+    {
+        TransactionGuard removal("Roll back preview plate removal");
+        check(document->unregisterDBInstance(bId) && !document->getDBInstance(previousId) &&
+              !bridge->currentOutput(), "Removing a plate did not cascade to its owned preview");
+        removal.rollback();
+    }
+    drain();
+    check(bridge->currentOutput() == previousOutput && bridge->geometryAvailable() &&
+          document->getOwner(previousId) == bId && bridge->acceptsPublication(previewEpoch),
+          "Queued deletion invalidated the restored plate's current preview");
+    {
+        TransactionGuard removal("Remove preview plate");
+        check(document->unregisterDBInstance(bId) && !document->getDBInstance(previousId),
+              "The preview was not owned by its deleted plate");
+        removal.commit();
+    }
+    drain();
+    check(!bridge->currentOutput() && !bridge->geometryAvailable() && QFile::exists(previousPath),
+          "Deleting the preview's plate retained the result or removed the external file");
+
+    // The real chooser and confirmation handlers keep their original intent
+    // invalidated even when another result is published at the same path.
+    check(publishToolpathResult(outputFor(aId, previousPath), {}, bridge->beginOutputTask()).accepted,
+          "Could not install the result for the confirmation check");
+    eval(root, "centralFragment.requestPrintOutputExport('gcode'); root.openPrintConfirmation()");
+    check(eval(root, "centralFragment.exportFileRequestId > 0 && sendConfirmation.intentValid").toBool(),
+          "The production handlers did not open a save request and valid send intent");
+    check(publishToolpathResult(outputFor(aId, previousPath), {}, bridge->beginOutputTask()).accepted,
+          "Same-path replacement failed");
+    check(eval(root, "sendConfirmation.contextValid && sendConfirmation.invalidated && !sendConfirmation.intentValid").toBool(),
+          "Same-path publication revived the old print confirmation");
+    eval(root, "root.confirmPrintSend(false)");
+    check(eval(root, "sendConfirmation.visible && printerControlOpens === 0").toBool(),
+          "An invalidated confirmation reached the send route");
+    eval(root, "sendConfirmation.close()");
+    const auto staleSavePath = fixture.filePath("stale-chooser.gcode");
+    const auto urls = QString::fromUtf8(QJsonDocument(QJsonArray{QUrl::fromLocalFile(staleSavePath).toString()})
+        .toJson(QJsonDocument::Compact));
+    eval(root, "FilePicker.accepted(centralFragment.exportFileRequestId, " + urls + ")");
+    check(!QFile::exists(staleSavePath) && eval(root, "NotificationManager.warnings === 1").toBool(),
+          "The stale file chooser accepted a same-path replacement");
+    bridge->clearPreview();
+    drain();
+    std::cout << "Native plate redo, source publication endpoints and stale output intents passed\n";
+}
 }
 
 int main(int argc, char** argv) {
@@ -166,6 +347,8 @@ Item { property bool embedded: false; property int workspaceIndex: 0
  property bool selectedDeviceOnline: true
  property bool deviceAccessRequired: false
  property bool supportsUpload: true
+ property bool supportsStart: true
+ property bool supportsVendorOptions: false
  property bool supportsCancel: true
  property bool supportsPauseResume: true
  property string selectedDeviceId: "device-A"
@@ -187,6 +370,7 @@ Item { property bool embedded: false; property int workspaceIndex: 0
 )");
         singleton("SliceSettingsBridge", R"(
  property bool hasPendingReslice: false
+ property int schemaRevision: 0
  property string configurationError: ""
  property var selectedMachine: ({printerModel: "Flashforge AD5X", nozzleDiameter: "0.4"})
  property var filamentSlots: [{materialType: "PLA", color: "#e04b48"}]
@@ -225,6 +409,10 @@ Item { property bool embedded: false; property int workspaceIndex: 0
  property int taskCount: 1
  property string currentDescription: "Slicing model"
 )");
+        singleton("NotificationManager", R"(
+ property int warnings: 0
+ function showWarning(title, message) { warnings++ }
+)");
         write(module + "/qmldir", qmldir);
         QQmlEngine engine;
         engine.addImportPath(QStringLiteral(PRINTER_TEST_IMPORTS));
@@ -238,15 +426,23 @@ Item { property bool embedded: false; property int workspaceIndex: 0
         const auto functions = central.mid(central.indexOf("    function toLocalFilePath("),
             central.indexOf("    function buildManualSupportSettingsParams(") - central.indexOf("    function toLocalFilePath("));
         const auto acceptedCallback = block(central, "    Connections {\n        target: FilePicker");
+        const auto exportInvalidation = block(central, "    Connections {\n        target: SlicingPreviewBridge\n");
         const auto exportHandler = block(source("pages/3DPrintPage.qml"), "        onExportRequested: function(formatId)");
         const auto page = source("pages/3DPrintPage.qml");
         const auto cancelStart = page.indexOf("        onCancelSubmissionRequested:");
         const auto cancelEnd = page.indexOf("        onStopPrintRequested:", cancelStart);
         check(cancelStart >= 0 && cancelEnd > cancelStart, "Missing production cancellation wiring");
         const auto cancellationHandlers = page.mid(cancelStart, cancelEnd - cancelStart);
+        const auto printDialog = block(page, "    ContentDialog {\n        id: sendConfirmation");
+        const auto printInvalidation = block(page, "    Connections {\n        target: SlicingPreviewBridge\n");
+        QString printFunctions;
+        for (const auto* marker : {"function availablePrintFormat(", "function outputPath(",
+                                  "function openPrintConfirmation(", "function confirmPrintSend("})
+            printFunctions += block(page, marker) + '\n';
         component.setData(QString::fromUtf8(R"(
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import GPlatform
@@ -261,7 +457,15 @@ ApplicationWindow {
   property string exportSourcePath: ""
   __FUNCTIONS__
   __ACCEPTED__
+  __EXPORT_INVALIDATION__
  }
+ property bool pendingPrintAfterConnect: false
+ property var printerControlPopup: null
+ property int printerControlOpens: 0
+ function openPrinterControl() { printerControlOpens++ }
+ __PRINT_FUNCTIONS__
+ __PRINT_DIALOG__
+ __PRINT_INVALIDATION__
  QtObject { id: previewPage; property var workspaceContent: centralFragment }
  function ensureWorkspacePage(name) { return previewPage }
  GlobalPrintCommandBar {
@@ -274,6 +478,8 @@ ApplicationWindow {
  }
 }
 )").replace("__FUNCTIONS__", functions).replace("__ACCEPTED__", acceptedCallback)
+            .replace("__EXPORT_INVALIDATION__", exportInvalidation).replace("__PRINT_FUNCTIONS__", printFunctions)
+            .replace("__PRINT_DIALOG__", printDialog).replace("__PRINT_INVALIDATION__", printInvalidation)
             .replace("__EXPORT_HANDLER__", exportHandler).replace("__CANCEL_HANDLERS__", cancellationHandlers).toUtf8(), QUrl::fromLocalFile(fixture.path() + "/Check.qml"));
         std::unique_ptr<QObject> root(component.create());
         check(root != nullptr, component.errorString());
@@ -479,7 +685,8 @@ ApplicationWindow {
         eval(root.get(), "SliceSettingsBridge.hasPendingReslice = true");
         QTest::qWait(30);
         check(!exportButton->property("enabled").toBool(), "Dirty output bypassed command-bar guard");
-        bridge->clearPreview();
+        eval(root.get(), "SliceSettingsBridge.hasPendingReslice = false");
+        checkPlateOutputReplay(fixture, root.get(), bridge);
         check(warnings.isEmpty(), warnings.join('\n'));
         std::cout << "Command bar layout: " << cases << " cases passed\n";
     } catch (const std::exception& error) {
