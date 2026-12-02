@@ -175,6 +175,14 @@ Item {
         gridVisible: centralFragment.gridVisible
         showBedBounds: centralFragment.showBedBounds
 
+        onAnalyzeMeshRequested: {
+            const panel = centralFragment.configurationPanel
+            if (panel && ActionManager.triggerAction("model.analyze_mesh", {
+                    modelId: SelectionBridge.activeInstanceId
+                })) {
+                panel.showObjects()
+            }
+        }
     }
 
     FloatingSettingsPanel {

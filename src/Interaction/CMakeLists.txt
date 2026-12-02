@@ -69,6 +69,7 @@ set(INTERACTION_SOURCES
     src/SurfaceBrushProjection.cpp
     src/ModelColorPaintHandler.cpp
     src/ModelFilamentAssignmentHandler.cpp
+    src/ModelMeshAnalysisHandler.cpp
     src/FiberMaskHandler.cpp
     src/FiberMaskParameters.cpp
     src/CutToolHandler.cpp
@@ -133,6 +134,7 @@ set(INTERACTION_HEADERS
     include/SurfaceBrushProjection.hpp
     include/ModelColorPaintHandler.hpp
     include/ModelFilamentAssignmentHandler.hpp
+    include/ModelMeshAnalysisHandler.hpp
     include/FiberMaskHandler.hpp
     include/CutToolHandler.hpp
     include/ModelColorPaintComputeCoordinator.hpp

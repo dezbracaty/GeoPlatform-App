@@ -18,6 +18,8 @@ ToolbarSurface {
     readonly property var guideGroups: [fileGroupButton, viewGroupButton, transformGroupButton,
                                        editGroupButton, sliceGroupButton]
 
+    signal analyzeMeshRequested()
+
     ScrollView {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         anchors.fill: parent
@@ -341,12 +343,13 @@ ToolbarSurface {
                         }
                     },
                     {
+                        targetName: "print.toolbar.edit.analyzeMesh",
                         icon: FluentIcons.graph_Scan,
                         text: qsTr("Analyze Mesh"),
                         tooltip: qsTr("Analyze mesh statistics"),
-                        enabled: SelectionBridge.hasSelection,
+                        enabled: SelectionBridge.activeInstanceId.length > 0,
                         action: function() {
-                            console.log("Analyze Mesh clicked");
+                            leftPrintToolbar.analyzeMeshRequested()
                         }
                     },
                     {

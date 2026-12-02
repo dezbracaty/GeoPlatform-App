@@ -123,7 +123,9 @@ PanelSurface {
             collapsed = false;
     }
     function showObjects() {
-        open();
+        shown = true;
+        collapsed = false;
+        localModelId = "";
         page = 1;
     }
     function showGlobalProcess() {
