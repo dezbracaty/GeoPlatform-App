@@ -57,7 +57,7 @@
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "plate.toggle_lock", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -166,6 +166,38 @@ void ensurePrintBedEditAvailable(const char* busyMessage) {
     if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() ||
         TransactionManager::instance().isInTransaction())
         throw std::runtime_error(busyMessage);
+}
+
+QVariantMap togglePrintBedLock(const QVariant& requestedId) {
+    const auto id = requiredPrintBedId(requestedId);
+    ensurePrintBedEditAvailable("Wait for the current operation before toggling a print plate lock");
+    auto* document = DocumentManager::instance();
+    const auto bed = document->getDB<PrintBedDB>(id);
+    if (!bed) throw std::runtime_error("The requested print plate does not exist");
+
+    const bool locked = !bed->getLocked();
+    auto& history = TransactionManager::instance();
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Toggle Print Plate Lock");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate lock transaction");
+        bed->setLocked(locked);
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->flushPendingChanges();
+            throw;
+        }
+        // An observer failed after history was installed. Close the moved-from
+        // transaction before delivering pending changes and refreshing the menu.
+        transaction.commit();
+        document->flushPendingChanges();
+        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        LOG_WARN("Print plate {} lock changed, but a transaction observer failed", id.getValue());
+    }
+    return {{"printBedId", id.toQString()}, {"locked", locked}};
 }
 
 QVariantMap addPrintBed(const QVariant& requestedId) {
@@ -861,6 +893,7 @@ void ProjectImportHandler::commit() {
                     bed->setPosition(Vector3(nextX,0,0)); nextX += definition->getWidth() * 1.2f;
                     bed->setDisplayName(source.name);
                     bed->setProjectSemantics(plateSemantics[index]);
+                    bed->setLocked(source.locked);
                     if (auto material = bed->getMaterial()) material->setOpacity(1.0f);
                 }
                 targets[source.id] = bed;
@@ -1163,6 +1196,10 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
         if (context->getActionCode()=="model.autoOrient") {
             context->setResult(autoOrientPrintBed(context->getParams().value("printBedId")));
+            return;
+        }
+        if (context->getActionCode()=="plate.toggle_lock") {
+            context->setResult(togglePrintBedLock(context->getParams().value("printBedId")));
             return;
         }
         if (context->getActionCode()=="plate.activate") {

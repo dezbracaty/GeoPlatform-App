@@ -49,7 +49,7 @@ if(GPLATFORM_BUILD_TESTS)
         THREE_MF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/three_mf"
         PRINTER_SWITCH_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/imported/printer-preset-switch/111.3mf"
         THREE_MF_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json")
-    target_link_libraries(Model3MFIntegrationCheck PRIVATE Utils Qt6::Test)
+    target_link_libraries(Model3MFIntegrationCheck PRIVATE Utils Qt6::Test miniz)
     gplatform_link_registered_modules(Model3MFIntegrationCheck)
     set(_project_catalogs
         "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo"
@@ -60,6 +60,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_dependencies(Model3MFIntegrationCheck gplatform_i18n_mo)
     add_test(NAME Model3MFIntegrationCheck COMMAND Model3MFIntegrationCheck)
     add_test(NAME ModelFileExportCheck COMMAND Model3MFIntegrationCheck --model-file-export)
+    add_test(NAME PrintPlateLock3MFCheck COMMAND Model3MFIntegrationCheck --plate-lock-only)
+    set_tests_properties(PrintPlateLock3MFCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(Model3MFIntegrationCheck PROPERTIES TIMEOUT 90)
 endif()
@@ -74,7 +76,7 @@ set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 
 if(WIN32)
     if(TARGET Model3MFIntegrationCheck)
-        set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PROPERTIES
+        set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PROPERTIES
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
@@ -161,6 +163,8 @@ target_link_libraries(PrintCommandBarLayoutCheck PRIVATE
     Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 add_test(NAME PrintCommandBarLayoutCheck COMMAND PrintCommandBarLayoutCheck)
+add_test(NAME PrintPlateLockActionCheck COMMAND PrintCommandBarLayoutCheck --plate-lock-only)
+set_tests_properties(PrintPlateLockActionCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
     # The 192 layout variants spend over 30 seconds settling even without
     # rendering overhead. Allow headroom for Rosetta and concurrent CI work.
@@ -168,7 +172,7 @@ set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
 
 if(WIN32)
     set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck
-        PrintCommandBarLayoutCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
+        PrintCommandBarLayoutCheck PrintPlateLockActionCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
         ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     if(GPLATFORM_ENABLE_LIBSLICER)
@@ -201,6 +205,8 @@ target_link_libraries(PrintBedRelationCheck PRIVATE
 gplatform_link_registered_modules(
     PrintBedRelationCheck DBRelations)
 add_test(NAME PrintBedRelationCheck COMMAND PrintBedRelationCheck)
+add_test(NAME PrintPlateLockPropertyCheck COMMAND PrintBedRelationCheck --plate-lock-only)
+set_tests_properties(PrintPlateLockPropertyCheck PROPERTIES TIMEOUT 30)
 
 add_executable(ModelWidgetRelationCheck
     ModelWidgetRelationCheck.cpp
@@ -290,7 +296,13 @@ if(GPLATFORM_CORE_SOURCE_DIR AND TARGET RendererBackendVtk)
         RendererBackendVtk
         GPlatform::RendererBackendSDK
         Qt6::Gui
-        Qt6::OpenGL)
+        Qt6::OpenGL Qt6::Svg Qt6::Test)
+    qt_add_resources(VtkPickIntegrationCheck "plate_toolbar_open"
+        PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-lock.svg")
+    qt_add_resources(VtkPickIntegrationCheck "plate_toolbar_closed"
+        PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-locked.svg")
     gplatform_link_self_registering_modules(
         VtkPickIntegrationCheck RendererBackendVtk)
     if(COMMAND vtk_module_autoinit)
@@ -300,6 +312,11 @@ if(GPLATFORM_CORE_SOURCE_DIR AND TARGET RendererBackendVtk)
     endif()
     add_test(NAME VtkPickIntegrationCheck COMMAND VtkPickIntegrationCheck)
     add_test(NAME VtkFirstFrameCameraCheck COMMAND VtkPickIntegrationCheck --first-frame)
+    add_test(NAME PrintPlateLockVtkCheck COMMAND VtkPickIntegrationCheck --plate-lock)
+    add_test(NAME PrintPlateLockMissingOpenCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-open)
+    add_test(NAME PrintPlateLockMissingClosedCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-closed)
+    set_tests_properties(PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck
+        PROPERTIES TIMEOUT 30)
     set_tests_properties(VtkPickIntegrationCheck VtkFirstFrameCameraCheck PROPERTIES
         TIMEOUT "$<IF:$<PLATFORM_ID:Darwin>,0,20>")
 endif()
@@ -336,9 +353,10 @@ foreach(_app_render_check VtkPickIntegrationCheck FilamentOpenGLIntegrationCheck
 endforeach()
 
 if(WIN32)
-    foreach(_app_check PrintBedRelationCheck ModelWidgetRelationCheck
+    foreach(_app_check PrintBedRelationCheck PrintPlateLockPropertyCheck ModelWidgetRelationCheck
             ModelSurfaceColorRelationCheck ManualSupportRelationCheck
-            VtkPickIntegrationCheck VtkFirstFrameCameraCheck FilamentOpenGLIntegrationCheck)
+            VtkPickIntegrationCheck VtkFirstFrameCameraCheck FilamentOpenGLIntegrationCheck
+            PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck)
         if(TEST ${_app_check})
             set_tests_properties(${_app_check} PROPERTIES ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

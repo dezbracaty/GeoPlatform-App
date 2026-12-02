@@ -1,4 +1,6 @@
 #include <SlicingPreviewBridge.hpp>
+#include <ActionManager.hpp>
+#include <ActionRegistration.hpp>
 #include <ToolpathResultPublication.hpp>
 #include <ActionContext.hpp>
 #include <DocumentManager.hpp>
@@ -19,6 +21,7 @@
 #include <PrintBedTemplateDB.hpp>
 #include <ProjectImportHandler.hpp>
 #include <SlicingConfigDB.hpp>
+#include <SelectionBridge.hpp>
 #include <ToolpathPreviewRelations.hpp>
 #include <TransactionManager.hpp>
 #include <QJsonArray>
@@ -96,6 +99,215 @@ void write(const QString& path, const QString& text) {
     QFile file(path);
     check(file.open(QIODevice::WriteOnly), path);
     file.write(text.toUtf8());
+}
+
+void checkPlateLock(const QTemporaryDir& fixture) {
+    using namespace GPlatform;
+    auto* document = DocumentManager::instance();
+    auto* actions = ActionManager::getInstance();
+    auto* bridge = SlicingPreviewBridge::instance();
+    auto* menu = document->getUndoRedoManager();
+    auto& history = TransactionManager::instance();
+    registerSharedActionHandler<ProjectControlHandler>({"plate.toggle_lock"});
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    ModelGraphRelations::registerRelations();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    const auto active = trans::TransDB::create<PrintBedDB>();
+    const auto target = trans::TransDB::create<PrintBedDB>();
+    active->setTemplateDBId(definition->getDBInstanceID());
+    target->setTemplateDBId(definition->getDBInstanceID());
+    const auto id = target->getDBInstanceID();
+    const auto config = SlicingConfigDB::createDefault();
+    config->setActivePrintBedDBId(active->getDBInstanceID());
+    const Vector3 a{0,0,0}, b{5,0,0}, c{0,5,0}, d{0,0,5};
+    ModelGraphUtil::InstanceCreateInfo info;
+    info.printBedId = active->getDBInstanceID();
+    const auto graph = ModelGraphUtil::createSinglePartObject({"Lock fixture"}, {{a,c,b},{a,b,d},{a,d,c},{b,c,d}}, info);
+    check(bool(graph), "Create model for locked-plate output fixture");
+    const auto modelId = graph.instance->getDBInstanceID();
+    const auto matrix = graph.instance->getTransform();
+    SelectionBridge::instance()->setSelectedObjects({modelId});
+    const auto path = fixture.filePath("lock.gcode");
+    const QByteArray contents = "G90\nG1 X40 E2 F600\n";
+    write(path, QString::fromLatin1(contents));
+    const auto output = std::make_shared<SliceOutputRecord>();
+    output->setArtifacts(path, false, {}, false);
+    output->printBedId = active->getDBInstanceID();
+    output->sourceScope = ToolpathPreviewSourceScope::Plate;
+    output->sourceModelIds = {modelId};
+    SliceOutputRecord::SourceTransform source{modelId, {}};
+    const auto placement = PrintBedPlacementUtil::instancePlateMatrix(*graph.instance);
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < 4; ++col) source.matrix[row * 4 + col] = placement(row, col);
+    output->sourceTransforms = {source};
+    check(publishToolpathResult(output, {}, bridge->beginOutputTask()).accepted &&
+          bridge->canExportPrintOutput("gcode"), "Publish an exportable plate output");
+
+    QStringList terminals;
+    actions->setActionEventFactory([&](const QString& code) -> ActionManager::ActionEventFactory::result_type {
+        if (code != "plate.toggle_lock") return {};
+        return [&](const QString& event) { terminals.push_back(event); };
+    });
+    const auto resetEvents = qScopeGuard([&] { actions->setActionEventFactory({}); });
+    const auto invoke = [&](QVariantMap params, bool success) {
+        terminals.clear();
+        const auto receipt = actions->invokeActionWithReceipt("plate.toggle_lock", params);
+        check(receipt.value("success").toBool() == success && !receipt.value("pending").toBool() &&
+              terminals == QStringList{success ? "completed" : "failed"}, "Wrong or repeated lock Action terminal");
+        return receipt.value("result").toMap();
+    };
+    const QVariantMap params{{"printBedId", id.toQString()}};
+    menu->clear();
+    invoke({}, false);
+    const auto removed = trans::TransDB::create<PrintBedDB>();
+    check(document->unregisterDBInstance(removed->getDBInstanceID()), "Remove lock fixture target");
+    for (const QVariant& value : {QVariant::fromValue<qlonglong>(id.getValue()), QVariant(QString(" 1")), QVariant(QString("+1")),
+            QVariant(QString("-1")), QVariant(QString("0")), QVariant(QString("9223372036854775808")),
+            QVariant(definition->getDBInstanceID().toQString()), QVariant(removed->getDBInstanceID().toQString())})
+        invoke({{"printBedId", value}}, false);
+    auto* tasks = TaskStateNotifier::instance();
+    const auto busy = tasks->beginTask("lock-fixture", "Lock fixture busy");
+    invoke(params, false);
+    tasks->endTask(busy);
+    {
+        TransactionGuard blocked("Lock fixture active transaction");
+        invoke(params, false);
+        blocked.rollback();
+    }
+    check(!menu->canUndo() && !target->getLocked(), "Rejected operations changed lock or history");
+
+    unsigned thrown = 0;
+    const auto early = document->addChangeListener([&](const auto& change) {
+        if (change.id == id && change.propertyName == "Locked") {
+            ++thrown;
+            throw std::runtime_error("Injected early Locked observer exception");
+        }
+    });
+    std::array<std::vector<bool>, 2> observed;
+    const auto subscribe = [&](std::size_t consumer) {
+        return document->addChangeListener([&, consumer](const auto& change) {
+            if (change.id == id && change.propertyName == "Locked")
+                observed[consumer].push_back(target->lockedForRendering());
+        });
+    };
+    const auto prepare = subscribe(0), preview = subscribe(1);
+    const auto removeListeners = qScopeGuard([&] {
+        for (auto listener : {early, prepare, preview}) document->removeChangeListener(listener);
+    });
+    const auto counts = [&](const std::vector<bool>& expected) {
+        check(thrown == expected.size() && observed[0] == expected && observed[1] == expected,
+              "Locked notifications skipped, duplicated, or arrived before the projection");
+    };
+    const auto toggled = [&](bool locked) {
+        const auto result = invoke(params, true);
+        check(result.value("printBedId") == id.toQString() && result.value("locked") == locked &&
+              target->getLocked() == locked && history.getUndoTransactionSummary().changeCount == 1,
+              "Lock Action returned a different target/value or recorded multiple changes");
+    };
+    toggled(true);
+    counts({true});
+    menu->undo();
+    check(!menu->canUndo() && menu->canRedo() && !target->getLocked(), "Locked-only Undo did not migrate history");
+    menu->redo();
+    check(menu->canUndo() && !menu->canRedo() && target->getLocked(), "Locked-only Redo did not migrate history");
+    counts({true,false,true});
+    toggled(false);
+    counts({true,false,true,false});
+
+    menu->clear();
+    { TransactionGuard previous("Previous lock edit"); target->setLocked(true); previous.commit(); }
+    menu->undo();
+    check(!menu->canUndo() && menu->canRedo() && menu->undoDescription().isEmpty() &&
+          menu->redoDescription() == "Previous lock edit", "Prepare a Redo-only menu state");
+    unsigned injected = 0;
+    const auto commit = history.addTransactionCommittedListener([&](const auto&) {
+        ++injected;
+        throw std::runtime_error("Injected after document dispatch, before stack notifications");
+    });
+    auto removeCommit = qScopeGuard([&] { history.removeTransactionCommittedListener(commit); });
+    toggled(true);
+    check(injected == 1 && !history.isInTransaction() && menu->canUndo() && !menu->canRedo() &&
+          menu->undoDescription() == "Toggle Print Plate Lock" && menu->redoDescription().isEmpty(),
+          "Committed exception left stale menu state or an open transaction");
+    counts({true,false,true,false,true,false,true});
+    menu->undo();
+
+    // A snapshot-copy error is outside listener isolation. Deliver immediately
+    // for this case so the error happens after the write and before commit.
+    struct FailingSnapshot {
+        const PrintBedDB& bed;
+        bool& armed;
+        FailingSnapshot(const PrintBedDB& db, bool& active) : bed(db), armed(active) {}
+        FailingSnapshot(const FailingSnapshot& other) : bed(other.bed), armed(other.armed) {
+            if (armed && bed.lockedForRendering()) throw std::runtime_error("Injected pre-install notification failure");
+        }
+        void operator()(const DocumentManager::ChangeNotification&) const {}
+    };
+    bool armed = false;
+    const auto failing = document->addChangeListener(FailingSnapshot(*target, armed));
+    const auto removeFailing = qScopeGuard([&] { document->removeChangeListener(failing); });
+    {
+        ImmediateNotifyGuard immediate;
+        armed = true;
+        invoke(params, false);
+        armed = false;
+    }
+    counts({true,false,true,false,true,false,true,false,false});
+    check(!target->getLocked() && !target->lockedForRendering() && !history.isInTransaction() &&
+          injected == 1 && !menu->canUndo() && menu->canRedo(), "Pre-install failure did not roll back cleanly");
+
+    {
+        const auto original = history.onTransactionCommitted;
+        const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
+        history.onTransactionCommitted = [](const auto&) { throw std::runtime_error("Injected before document dispatch"); };
+        toggled(true);
+        document->flushPendingChanges();
+        counts({true,false,true,false,true,false,true,false,false,true});
+        check(injected == 1 && !history.isInTransaction() && menu->canUndo() && !menu->canRedo(),
+              "Committed exception did not drain the pending lock exactly once");
+    }
+
+    QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+    QFile file(path);
+    check(config->getActivePrintBedDBId() == active->getDBInstanceID() && !active->getLocked() &&
+          graph.instance->getTransform() == matrix && SelectionBridge::instance()->getSelectedIds() == std::vector{modelId} &&
+          bridge->currentOutput() == output && output->gcode.path == path && bridge->canExportPrintOutput("gcode") &&
+          file.open(QIODevice::ReadOnly) && file.readAll() == contents,
+          "Lock changed the active plate, selection, model, or existing toolpath and export eligibility");
+
+    // Scope the same legacy Transform exception pattern to this check.
+    history.removeTransactionCommittedListener(commit);
+    removeCommit.dismiss();
+    int earlyTransform = 0, lateTransform = 0;
+    const auto observeTransform = [&](bool shouldThrow) {
+        return document->addChangeListener([&, shouldThrow](const auto& change) {
+            if (change.id != modelId || change.propertyName != "Transform") return;
+            if (shouldThrow) {
+                ++earlyTransform;
+                throw std::runtime_error("Stop Transform batch before later listeners");
+            }
+            ++lateTransform;
+        });
+    };
+    const auto firstTransform = observeTransform(true), lastTransform = observeTransform(false);
+    const auto removeTransform = qScopeGuard([&] {
+        document->removeChangeListener(firstTransform);
+        document->removeChangeListener(lastTransform);
+    });
+    TransactionGuard move("Fixture Transform observer isolation boundary");
+    graph.instance->setPosition(graph.instance->getPosition() + Vector3{1,0,0});
+    bool transformException = false;
+    try {
+        move.commit();
+    } catch (const std::runtime_error& error) {
+        transformException = QString::fromUtf8(error.what()).startsWith("Stop Transform batch");
+        move.commit();
+    }
+    document->flushPendingChanges();
+    check(transformException && earlyTransform == 1 && lateTransform == 0 && !history.isInTransaction(),
+          "Ordinary Transform listeners stopped propagating exceptions");
+    std::cout << "Plate lock Action admission, isolated replay, committed exception menu refresh, pre-install rollback and output isolation passed\n";
 }
 QString source(const QString& path) {
     QFile file(QStringLiteral(PRINTER_QML_ROOT) + '/' + path);
@@ -820,6 +1032,11 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     try {
+        QTemporaryDir fixture;
+        if (app.arguments().contains("--plate-lock-only")) {
+            checkPlateLock(fixture);
+            return 0;
+        }
         DBInstanceID throwFor;
         unsigned thrown = 0;
         auto* document = DocumentManager::instance();
@@ -830,7 +1047,6 @@ int main(int argc, char** argv) {
             }
         });
         const auto removeListener = qScopeGuard([&] { document->removeChangeListener(listener); });
-        QTemporaryDir fixture;
         if (app.arguments().contains("--orientation-only")) {
             GPlatform::DBRelations::PrintBedRelations::registerRelations();
             ToolpathPreviewRelations::registerRelations();

@@ -26,6 +26,7 @@ public:
         QString actionCode;
         if (target->button == PrintBedToolbar::Button::Add) actionCode = QStringLiteral("plate.add");
         if (target->button == PrintBedToolbar::Button::Delete) actionCode = QStringLiteral("plate.delete");
+        if (target->button == PrintBedToolbar::Button::Lock) actionCode = QStringLiteral("plate.toggle_lock");
         if (target->button == PrintBedToolbar::Button::Orient) {
             actionCode = QStringLiteral("model.autoOrient");
             if (timing)
@@ -90,7 +91,8 @@ private:
                                                         PrintBedToolbar::buttonSlots[i].button};
                 if (distance == nearest && hit && !PrintBedToolbar::tiePrecedes(candidate, *hit))
                     continue;
-                if (PrintBedToolbar::covers(candidate.button, u, v)) {
+                if (PrintBedToolbar::covers(candidate.button, u, v,
+                        candidate.button == PrintBedToolbar::Button::Lock && bed->getLocked())) {
                     nearest = distance;
                     hit = candidate;
                 }

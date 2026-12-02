@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -18,9 +19,50 @@ int fail(const char* message) {
     std::cerr << message << std::endl;
     return 1;
 }
+
+int checkPlateLock() {
+    auto* document = DocumentManager::instance();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    const auto bed = trans::TransDB::create<PrintBedDB>();
+    const auto peer = trans::TransDB::create<PrintBedDB>();
+    bed->setTemplateDBId(definition->getDBInstanceID());
+    peer->setTemplateDBId(definition->getDBInstanceID());
+    auto& record = static_cast<AutoRegisterDB&>(*bed);
+    auto legacy = record.serialize();
+    if (bed->getLocked() || bed->lockedForRendering() || legacy.remove("Locked") != 1 ||
+        definition->hasProperty(PrintBedDB::PROP_Locked()))
+        return fail("Locked must default to false and be stored on each real bed");
+
+    {
+        TransactionGuard edit("Rollback dynamic lock write");
+        if (!bed->setPropertyAny(PrintBedDB::PROP_Locked(), true) ||
+            !bed->getLocked() || !bed->lockedForRendering())
+            return fail("Generic property write did not publish Locked");
+        edit.rollback();
+        document->flushPendingChanges();
+    }
+    if (bed->getLocked() || bed->lockedForRendering())
+        return fail("Rollback did not restore both lock values");
+    try {
+        bed->setPropertyAny(PrintBedDB::PROP_Locked(), 1);
+        return fail("Locked accepted a non-boolean value");
+    } catch (const std::bad_any_cast&) {
+        if (bed->getLocked() || bed->lockedForRendering()) return fail("Invalid write mutated Locked");
+    }
+
+    if (!record.deserialize({{"Locked", true}}) || !bed->getLocked() || !bed->lockedForRendering() ||
+        !record.serialize().value("Locked").toBool())
+        return fail("Deserialization did not restore both lock values");
+    const auto clone = std::dynamic_pointer_cast<PrintBedDB>(bed->clone());
+    if (!clone || !clone->getLocked() || !clone->lockedForRendering() ||
+        peer->getLocked() || !static_cast<AutoRegisterDB&>(*peer).deserialize(legacy) || peer->lockedForRendering())
+        return fail("Clone or legacy load did not preserve per-bed lock semantics");
+    std::cout << "Locked default, serialization, generic writes, invalid type, rollback, clone and isolation passed\n";
+    return 0;
+}
 }
 
-int main() {
+int main(int argc, char** argv) {
     auto* document = DocumentManager::instance();
     auto& chain = ChainUpdateSystem::instance();
     auto& registry = DBRelationRegistry::instance();
@@ -28,6 +70,7 @@ int main() {
     chain.clear();
     TransactionManager::instance().clear();
     GPlatform::DBRelations::registerModule();
+    if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
 
     auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     auto bed = trans::TransDB::create<PrintBedDB>();
@@ -204,5 +247,5 @@ int main() {
     if (config->getActivePrintBedDBId() != bed->getDBInstanceID()) {
         return fail("removing the active plate did not activate the remaining usable bed");
     }
-    return 0;
+    return checkPlateLock();
 }

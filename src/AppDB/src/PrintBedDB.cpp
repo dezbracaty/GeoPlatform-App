@@ -17,6 +17,7 @@ PrintBedDB::~PrintBedDB() {
 
 void PrintBedDB::initializeSubActorProperties() {
     setProjectSemantics({});
+    setLocked(false);
 
     setTemplateDBId(DBInstanceID());
 
@@ -39,6 +40,17 @@ void PrintBedDB::initializeSubActorProperties() {
 
     // 禁用pick功能 - 打印平台不应该被选中
     setPickable(false);
+}
+
+void PrintBedDB::setPropertyImpl(const trans::Prop& prop, const std::any& value) {
+    if (prop != PROP_Locked()) {
+        ActorDB::setPropertyImpl(prop, value);
+        return;
+    }
+    const bool locked = std::any_cast<bool>(value);
+    trans::TransDB::setPropertyImpl(prop, value);
+    m_renderLocked.store(locked, std::memory_order_release);
+    DocumentManager::instance()->notifyPropertyChangeIsolatingListeners(this, prop.name());
 }
 
 void PrintBedDB::onFullyInitialized() {
@@ -268,6 +280,7 @@ std::shared_ptr<AutoRegisterDB> PrintBedDB::clone() const {
     auto lock = getSharedLock();
     cloned->setDisplayName(AutoRegisterDB::serialize().value("displayName").toString().toStdString());
     cloned->setProjectSemantics(getProjectSemantics());
+    cloned->setLocked(getLocked());
 
     // Dependency IDs are rebuilt by graph remapping, not copied by a node clone.
     cloned->setShowGrid(getShowGrid());

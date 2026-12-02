@@ -27,6 +27,7 @@ inline constexpr std::array buttonSlots{
     Slot{Button::EditName, ":/qt/qml/GPlatform/res/images/print-bed-edit-name.svg"},
     Slot{Button::MoveFront, ":/qt/qml/GPlatform/res/images/print-bed-move-front.svg"}
 };
+inline constexpr char lockedIconResource[] = ":/qt/qml/GPlatform/res/images/print-bed-locked.svg";
 
 struct Target {
     DBInstanceID bed;
@@ -96,7 +97,7 @@ inline std::optional<std::array<Quad, buttonSlots.size()>> geometry(const PrintB
     return quads;
 }
 
-inline const QImage& icon(Button button, bool hovered = false) {
+inline const QImage& icon(Button button, bool hovered = false, bool locked = false) {
     static const auto images = [] {
         const auto rasterize = [](const QByteArray& source) -> QImage {
             QSvgRenderer svg(source);
@@ -109,28 +110,32 @@ inline const QImage& icon(Button button, bool hovered = false) {
             painter.end();
             return image;
         };
-        std::array<std::array<QImage, 2>, buttonSlots.size()> result;
-        for (std::size_t i = 0; i < buttonSlots.size(); ++i) {
-            QFile file(QString::fromLatin1(buttonSlots[i].imageResource));
-            if (!file.open(QIODevice::ReadOnly)) continue;
+        const auto load = [&](const char* resource) -> std::array<QImage, 2> {
+            QFile file(QString::fromLatin1(resource));
+            if (!file.open(QIODevice::ReadOnly)) return {};
             auto source = file.readAll();
             // The assets use the original texture row order, with the first
             // row uploaded at VTK v=0 and sampled at the same v by covers().
-            result[i][0] = rasterize(source);
+            auto normal = rasterize(source);
             // Recolor the SVG without changing its geometry or opacity.
             source.replace("#fafafa", "#007acc");
             source.replace("#787e84", "#007acc");
             source.replace("#2a2d30", "#ffffff");
-            result[i][1] = rasterize(source);
-        }
+            return {std::move(normal), rasterize(source)};
+        };
+        std::array<std::array<QImage, 2>, buttonSlots.size() + 1> result;
+        for (std::size_t i = 0; i < buttonSlots.size(); ++i)
+            result[i] = load(buttonSlots[i].imageResource);
+        result.back() = load(lockedIconResource);
         return result;
     }();
-    return images[static_cast<std::size_t>(button)][hovered];
+    const auto index = locked && button == Button::Lock ? buttonSlots.size() : static_cast<std::size_t>(button);
+    return images[index][hovered];
 }
 
-inline bool covers(Button button, float u, float v) {
+inline bool covers(Button button, float u, float v, bool locked = false) {
     if (!(u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f)) return false;
-    const auto& image = icon(button);
+    const auto& image = icon(button, false, locked);
     if (image.isNull()) return false;
     // The existing texture is edge-clamped and uses linear filtering.
     const auto x = std::clamp(u * image.width() - 0.5f, 0.0f, float(image.width() - 1));

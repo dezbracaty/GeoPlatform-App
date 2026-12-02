@@ -53,6 +53,7 @@
 #include <vtkCellArray.h>
 #include <vtkPolyData.h>
 #include <vtkPoints.h>
+#include <miniz.h>
 
 #include <algorithm>
 #include <array>
@@ -1017,6 +1018,115 @@ void checkContextFileMenus() {
     }
 }
 
+QVariantMap runExport(const QString& action, const QVariantMap& params,
+                      const std::function<void()>& afterCapture = {}) {
+    auto* actions=ActionManager::getInstance();
+    QVariantMap terminal;QString id;bool cleaned=false;
+    const auto cleanupConnection=QObject::connect(actions,&ActionManager::actionCompleted,actions,[&](const QString& completed,bool){if(completed=="ModelFileExportHandler")cleaned=true;});
+    const auto cleanupDisconnect=qScopeGuard([&]{QObject::disconnect(cleanupConnection);});
+    const auto connection=QObject::connect(actions,&ActionManager::invocationCompleted,actions,[&](const QString& completed,const QVariantMap& outcome){if(completed==id)terminal=outcome;});
+    const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
+    const auto receipt=actions->invokeActionByAI(action,params);id=receipt.value("invocationId").toString();
+    require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),qPrintable(action+": "+receipt.value("error").toString()));
+    if (afterCapture) afterCapture();
+    require(QTest::qWaitFor([&]{return cleaned && !terminal.empty() && !TaskStateNotifier::instance()->isBusy();},20000),"Export action did not reach its terminal outcome");
+    return terminal;
+}
+
+void copyLegacyLockFixture(const QString& destination) {
+    const auto source = bytes(QStringLiteral(THREE_MF_FIXTURES) + "/complete-project.3mf");
+    mz_zip_archive reader{};
+    require(mz_zip_reader_init_mem(&reader, source.constData(), source.size(), 0), "Open native fixture ZIP");
+    const auto endRead = qScopeGuard([&] { mz_zip_reader_end(&reader); });
+    mz_zip_archive writer{};
+    require(mz_zip_writer_init_file(&writer, QFile::encodeName(destination).constData(), 0), "Create legacy ZIP");
+    const auto endWrite = qScopeGuard([&] { mz_zip_writer_end(&writer); });
+    unsigned removed = 0;
+    for (mz_uint index = 0; index < mz_zip_reader_get_num_files(&reader); ++index) {
+        mz_zip_archive_file_stat entry{};
+        require(mz_zip_reader_file_stat(&reader, index, &entry), "Read native fixture ZIP entry");
+        if (QByteArray(entry.m_filename) != "Metadata/model_settings.config") {
+            require(mz_zip_writer_add_from_zip_reader(&writer, &reader, index), "Copy native fixture ZIP entry");
+            continue;
+        }
+        size_t size = 0;
+        auto* data = mz_zip_reader_extract_to_heap(&reader, index, &size, 0);
+        require(data, "Extract native fixture lock metadata");
+        const auto freeData = qScopeGuard([&] { mz_free(data); });
+        QByteArray xml(static_cast<const char*>(data), qsizetype(size));
+        const QByteArray lock = "<metadata key=\"locked\" value=\"false\"/>";
+        removed = unsigned(xml.count(lock));
+        xml.replace(lock, "");
+        require(mz_zip_writer_add_mem(&writer, entry.m_filename, xml.constData(), xml.size(), 0), "Write legacy config without lock fields");
+    }
+    require(removed == 2 && mz_zip_writer_finalize_archive(&writer), "Finalize legacy fixture without either lock field");
+}
+
+void checkPlateLock3MF() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create plate-lock 3MF fixture directory");
+    const auto legacy = directory.filePath("legacy.3mf");
+    copyLegacyLockFixture(legacy);
+    importAndWait(legacy, "project");
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(beds.size() == 2 && models.size() == 2 && !beds[0]->getLocked() && !beds[1]->getLocked(),
+            "Native project without lock fields did not open with both plates unlocked");
+    auto* actions = ActionManager::getInstance();
+    const auto activate = [&](const auto& bed) {
+        require(actions->invokeActionWithReceipt("plate.activate", {{"printBedId", bed->getDBInstanceID().toQString()}})
+                    .value("success").toBool() && configurationActivePlate() == bed->getDBInstanceID(), "Activate 3MF fixture plate");
+    };
+    const auto toggle = [&](const auto& bed) {
+        require(actions->invokeActionWithReceipt("plate.toggle_lock", {{"printBedId", bed->getDBInstanceID().toQString()}})
+                    .value("success").toBool() && bed->getLocked(), "Lock 3MF fixture plate");
+    };
+    activate(beds[0]);
+    toggle(beds[1]);
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add empty plate from the locked source");
+    const auto all = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    require(all.size() == 3 && !all.back()->getLocked(), "Adding from a locked source created a locked plate");
+    toggle(all.back());
+    activate(beds[0]);
+    auto& backend = GPlatform::SlicingBackend::instance();
+    const auto inspect = [&](const QString& name, std::initializer_list<bool> expected) {
+        const auto result = backend.readProject({directory.filePath(name).toStdString(), libslicer::ProjectReadMode::Project});
+        require(result && result.scene && result.scene->plates.size() == expected.size(), "Native 3MF plate count changed");
+        require(std::equal(expected.begin(), expected.end(), result.scene->plates.begin(),
+            [](bool lock, const auto& plate) { return lock == plate.locked; }), "Native 3MF lock bits did not match real plate order");
+    };
+    const auto save = directory.filePath("locked.3mf");
+    require(runExport("project.save", {{"filePath", save}}).value("success").toBool(), "Save mixed lock states");
+    inspect("locked.3mf", {false,true,true});
+    const auto secondId = models[1]->getDBInstanceID().toQString();
+    require(runExport("model.export", {{"filePath", directory.filePath("plate.3mf")}, {"format", "3mf"},
+        {"scope","plate"}, {"printBedId",beds[1]->getDBInstanceID().toQString()}, {"modelIds",QVariantList{secondId}}})
+        .value("success").toBool(), "Export the locked non-active plate");
+    inspect("plate.3mf", {true});
+    SelectionBridge::instance()->setSelectedObjects({models[1]->getDBInstanceID()});
+    require(runExport("model.export", {{"filePath", directory.filePath("selection.3mf")}, {"format", "3mf"}, {"scope","selection"}})
+        .value("success").toBool(), "Export selection on another locked plate");
+    inspect("selection.3mf", {true});
+    importAndWait(save, "project");
+    const auto reopened = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    require(reopened.size() == 3 && !reopened[0]->getLocked() && reopened[1]->getLocked() && reopened[2]->getLocked(),
+            "Project open did not restore per-plate lock flags including the empty plate");
+    const auto reopenedModels = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(reopenedModels.size() == 2 && std::none_of(reopenedModels.begin(), reopenedModels.end(), [&](const auto& model) {
+        return model->getParentPrintBedDBId() == reopened[2]->getDBInstanceID(); }), "Locked empty plate gained a model");
+    for (const auto& bed : {reopened[0], reopened[1]}) {
+        activate(bed);
+        const bool original = bed->getLocked();
+        const auto modelCount = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB).size();
+        importAndWait(directory.filePath(original ? "selection.3mf" : "plate.3mf"), "geometry");
+        const auto appended = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+        require(appended.size() == modelCount + 1 && appended.back()->getParentPrintBedDBId() == bed->getDBInstanceID() &&
+                bed->getLocked() == original, "Geometry import changed its existing target plate or lock state");
+    }
+    std::cout << "Native 3MF lock bits passed for legacy, mixed project, empty plate, single plate, selection and geometry import\n";
+}
+
 void checkModelFileExport() {
     checkContextFileMenus();
     importAndWait("complete-project.3mf","project");
@@ -1034,21 +1144,8 @@ void checkModelFileExport() {
     QTemporaryDir directory;require(directory.isValid(),"Cannot create export test directory");
     const auto savePath=directory.filePath("editable.3mf");
     const auto oldPath=ModelFileController::instance()->projectFile();
-    auto* actions=ActionManager::getInstance();
-    const auto run=[&](const QString& action,QVariantMap params,const std::function<void()>& afterCapture = {}) {
-        QVariantMap terminal;QString id;bool cleaned=false;
-        const auto cleanupConnection=QObject::connect(actions,&ActionManager::actionCompleted,actions,[&](const QString& completed,bool){if(completed=="ModelFileExportHandler")cleaned=true;});
-        const auto cleanupDisconnect=qScopeGuard([&]{QObject::disconnect(cleanupConnection);});
-        const auto connection=QObject::connect(actions,&ActionManager::invocationCompleted,actions,[&](const QString& completed,const QVariantMap& outcome){if(completed==id)terminal=outcome;});
-        const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
-        const auto receipt=actions->invokeActionByAI(action,params);id=receipt.value("invocationId").toString();
-        require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),qPrintable(action+": "+receipt.value("error").toString()));
-        if (afterCapture) afterCapture();
-        require(QTest::qWaitFor([&]{return cleaned && !terminal.empty() && !TaskStateNotifier::instance()->isBusy();},20000),"Export action did not reach its terminal outcome");
-        return terminal;
-    };
     const auto sourcePosition=instances[0]->getPosition();
-    auto saved=run("project.save",{{"filePath",savePath}},[&] { instances[0]->setPosition(sourcePosition+Vector3(13,0,0)); });
+    auto saved=runExport("project.save",{{"filePath",savePath}},[&] { instances[0]->setPosition(sourcePosition+Vector3(13,0,0)); });
     require(saved.value("success").toBool(),qPrintable(saved.value("error").toString()));
     require(QFileInfo(savePath).size()>0 && ModelFileController::instance()->projectFile()!=oldPath,"Successful project save did not publish its path");
     auto snapshot=GPlatform::SlicingBackend::instance().configSnapshot();require(bool(snapshot),"No saved configuration");
@@ -1080,29 +1177,29 @@ void checkModelFileExport() {
     require(modifier!=parts.end() && SelectionBridge::instance()->setSelectedModifier(selectedId,(*modifier)->getDBInstanceID()),"Cannot select the export modifier fixture");
     require(menu->getCurrentContext()=="ModelPart" && !ModelFileController::instance()->canExportSelection() &&
         ModelFileController::instance()->exportTargets("owner")==QVariantList{QString::number(selectedId.getValue())},"Modifier export silently targeted a selection or the entire scene");
-    auto owner=run("model.export",{{"filePath",directory.filePath("owner.3mf")},{"format","3mf"},{"scope","owner"}});
+    auto owner=runExport("model.export",{{"filePath",directory.filePath("owner.3mf")},{"format","3mf"},{"scope","owner"}});
     require(owner.value("success").toBool(),"Explicit owning-model export failed");
     SelectionBridge::instance()->setSelectedObjects({selectedId});
     require(menu->getCurrentContext()=="SingleModel","Single model export context was not selected");
-    auto exported=run("model.export",{{"filePath",directory.filePath("selected.stl")},{"format","stl"},{"scope","selection"}});
+    auto exported=runExport("model.export",{{"filePath",directory.filePath("selected.stl")},{"format","stl"},{"scope","selection"}});
     require(exported.value("success").toBool() && QFileInfo(directory.filePath("selected.stl")).size()>84,"Selected STL export failed");
     require(ModelFileController::instance()->projectFile().endsWith("editable.3mf"),"STL export replaced the editable project path");
     SelectionBridge::instance()->setSelectedObjects({instances[0]->getDBInstanceID(),selectedId});
-    exported=run("model.export",{{"filePath",directory.path()},{"format","stl"},{"scope","selection"},{"individualFiles",true}});
+    exported=runExport("model.export",{{"filePath",directory.path()},{"format","stl"},{"scope","selection"},{"individualFiles",true}});
     require(exported.value("success").toBool() && exported.value("result").toMap().value("files").toList().size()==2,"Individual STL export did not write two selected instances");
-    exported=run("model.export",{{"filePath",directory.filePath("plate.3mf")},{"format","3mf"},{"scope","plate"}});
+    exported=runExport("model.export",{{"filePath",directory.filePath("plate.3mf")},{"format","3mf"},{"scope","plate"}});
     require(exported.value("success").toBool(),"Current-plate 3MF export failed");
     auto plate=GPlatform::SlicingBackend::instance().readProject({directory.filePath("plate.3mf").toStdString(),libslicer::ProjectReadMode::Project});
     require(plate && plate.scene && plate.scene->plates.size()==1 && plate.scene->objects.front().instances.size()==1,"Current-plate export included other plates");
     const auto savedBytes=bytes(savePath);
-    saved=run("project.save",{{"filePath",directory.filePath("missing/failed.3mf")}});
+    saved=runExport("project.save",{{"filePath",directory.filePath("missing/failed.3mf")}});
     require(!saved.value("success").toBool() && bytes(savePath)==savedBytes && ModelFileController::instance()->projectFile().endsWith("editable.3mf"),"Failed save changed the previous file or project path");
     importAndWait(savePath,"project");
     instances=objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
     auto masks=objects<FiberMaskDB>(TypeID::FIBER_MASK_DB);
     require(instances.size()==2 && masks.size()==1 && masks[0]->getDisplayName()=="Editable region" && !masks[0]->getEnabled(),"Application reimport lost authored region state");
     importAndWait("complete-project-unassigned.3mf","project");
-    saved=run("project.save",{{"filePath",directory.filePath("unassigned.3mf")}});
+    saved=runExport("project.save",{{"filePath",directory.filePath("unassigned.3mf")}});
     require(saved.value("success").toBool(),"Saving an unassigned model failed");
     const auto unassigned=GPlatform::SlicingBackend::instance().readProject({directory.filePath("unassigned.3mf").toStdString(),libslicer::ProjectReadMode::Project});
     require(unassigned && unassigned.scene && unassigned.scene->objects.front().instances.size()==3 &&
@@ -1166,6 +1263,10 @@ int main(int argc,char** argv) {
         QQmlEngine engine;
         auto* configuration=SliceSettingsBridge::instance();
         require(selectMachineAndWait(*configuration, "Flashforge AD5X","0.4"),"Cannot activate the initial real slicer configuration");
+        if (app.arguments().contains("--plate-lock-only")) {
+            checkPlateLock3MF();
+            return 0;
+        }
         if (!app.arguments().contains("--model-file-export")) checkSavedRootUpdatesChildPreset(*configuration);
         auto definition=trans::TransDB::create<PrintBedTemplateDB>();
         auto bed=trans::TransDB::create<PrintBedDB>();

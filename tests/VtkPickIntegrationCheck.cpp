@@ -1,6 +1,8 @@
 #include <AppRenderingRegistration.hpp>
 #include "renderThread.hpp"
 #include "VtkBackendRegistration.hpp"
+#include "IDBSync.hpp"
+#include "../src/PrintWorkspace/PrintBedToolbar.hpp"
 
 #include <CameraDB.hpp>
 #include <ModelGraphRelations.hpp>
@@ -9,22 +11,33 @@
 #include <DocumentManagerReadView.hpp>
 #include <FPSMonitor.hpp>
 #include <TempDBScope.hpp>
+#include <PrintBedTemplateDB.hpp>
+#include <TransactionManager.hpp>
 #include <SnapPreviewDB.hpp>
 #include <TransientPolyDataActorDB.hpp>
 #include <vtkCellArray.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkMapper.h>
+#include <vtkActor.h>
+#include <vtkImageData.h>
+#include <vtkPropAssembly.h>
+#include <vtkPropCollection.h>
+#include <vtkRenderer.h>
+#include <vtkTexture.h>
 #include <QOpenGLFunctions>
 
 #include <QGuiApplication>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
+#include <QScopeGuard>
 #include <QSurfaceFormat>
+#include <QTest>
 #include <QTimer>
 
 #include <memory>
 #include <iostream>
+#include <cstring>
 
 class ReadbackCompleted final : public GPlatform::Rendering::IFrameCompletion {
 public:
@@ -33,6 +46,158 @@ public:
     }
     bool wait() noexcept override { return true; }
 };
+
+int checkPlateLockVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
+    using namespace GPlatform::Rendering;
+    const auto button = PrintBedToolbar::Button::Lock;
+    const bool missingOpen = app.arguments().contains("--missing-open");
+    const bool missingClosed = app.arguments().contains("--missing-closed");
+    if (missingOpen) Q_CLEANUP_RESOURCE(plate_toolbar_open);
+    if (missingClosed) Q_CLEANUP_RESOURCE(plate_toolbar_closed);
+    for (bool locked : {false, true}) {
+        const auto& normal = PrintBedToolbar::icon(button, false, locked);
+        const auto& hover = PrintBedToolbar::icon(button, true, locked);
+        const bool missing = locked ? missingClosed : missingOpen;
+        if (normal.isNull() != missing || hover.isNull() != missing ||
+            PrintBedToolbar::covers(button, .5f, .5f, locked) == missing ||
+            PrintBedToolbar::covers(button, 0.f, 0.f, locked)) return 20;
+        for (int y = 0; y < normal.height(); ++y) {
+            for (int x = 0; x < normal.width(); ++x) {
+                const int alpha = qAlpha(normal.pixel(x,y));
+                if (alpha != qAlpha(hover.pixel(x,y)) || bool(alpha) != PrintBedToolbar::covers(button,
+                        (x + .5f) / normal.width(), (y + .5f) / normal.height(), locked)) return 21;
+            }
+        }
+    }
+
+    auto* document = DocumentManager::instance();
+    auto& history = TransactionManager::instance();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    const auto bed = trans::TransDB::create<PrintBedDB>();
+    bed->setTemplateDBId(definition->getDBInstanceID());
+    const auto camera = trans::TransDB::create<CameraDB>();
+    camera->setPosition({100,100,300});
+    camera->setTarget({100,100,0});
+    camera->setUpVector({0,1,0});
+    int isolatedNotifications = 0;
+    const auto listener = document->addChangeListener([&](const auto& change) {
+        if (change.id == bed->getDBInstanceID() && change.propertyName == "Locked") {
+            ++isolatedNotifications;
+            throw std::runtime_error("Early Locked observer ahead of real VTK views");
+        }
+    });
+    const auto removeListener = qScopeGuard([&] { document->removeChangeListener(listener); });
+    const auto readView = std::make_shared<DocumentManagerReadView>(*document);
+    std::array<std::shared_ptr<RenderThread>, 2> views;
+    const std::array viewIds{DBInstanceID(4343), DBInstanceID(4344)};
+    const auto shutdown = qScopeGuard([&] {
+        for (auto& view : views) if (view && view->isRunning()) {
+            QMetaObject::invokeMethod(view.get(), "shutDown", Qt::QueuedConnection);
+            view->wait(5000);
+        }
+    });
+    const auto mount = [&](int index, RendererRole role) {
+        auto context = std::make_unique<QOpenGLContext>();
+        context->setFormat(rootContext.format());
+        context->setShareContext(&rootContext);
+        if (!context->create() || !context->isValid()) return false;
+        auto surface = std::make_shared<QOffscreenSurface>();
+        surface->setFormat(context->format());
+        surface->create();
+        if (!surface->isValid()) return false;
+        RendererInstanceContext rendererContext;
+        rendererContext.role = role;
+        rendererContext.windowId = viewIds[index];
+        rendererContext.cameraId = camera->getDBInstanceID();
+        auto& view = views[index];
+        view = RenderThread::create(QSize(128,128), nullptr, rendererContext, readView);
+        auto* renderSurface = surface.get();
+        view->setsurface(renderSurface);
+        view->setSurfaceOwner(surface);
+        context->moveToThread(view.get());
+        auto* sharedContext = context.release();
+        view->setcontext(sharedContext);
+        view->moveToThread(view.get());
+        QObject::connect(view.get(), &RenderThread::textureReady, &app, [weak = std::weak_ptr(view)] {
+            const auto readyView = weak.lock();
+            if (!readyView) return;
+            const auto exchange = readyView->frameExchange();
+            if (const auto frame = exchange->acquire()) {
+                exchange->installed(frame->frameId);
+                exchange->release({frame->frameId, std::make_shared<ReadbackCompleted>()});
+                readyView->wakeFrameProgress();
+                readyView->onFrameAcquired();
+            }
+        }, Qt::QueuedConnection);
+        view->start();
+        view->requestRender();
+        return true;
+    };
+    const auto textureIs = [&](int index, bool locked, bool hovered) {
+        const auto view = views[index];
+        const auto& expected = PrintBedToolbar::icon(button, hovered, locked);
+        return QTest::qWaitFor([&] {
+            bool matches = false;
+            QMetaObject::invokeMethod(view.get(), [&] {
+                const auto overlay = view->getRendererForLayer(RenderLayer::OVERLAY);
+                if (!overlay) return;
+                auto* props = overlay->GetViewProps();
+                vtkCollectionSimpleIterator it;
+                props->InitTraversal(it);
+                while (auto* prop = props->GetNextProp(it)) {
+                    auto* assembly = vtkPropAssembly::SafeDownCast(prop);
+                    if (!assembly || assembly->GetParts()->GetNumberOfItems() != 1) continue;
+                    auto* actor = vtkActor::SafeDownCast(assembly->GetParts()->GetItemAsObject(0));
+                    if (!actor) continue;
+                    const auto* texture = actor->GetTexture();
+                    if (expected.isNull()) {
+                        matches = !actor->GetVisibility() && !texture;
+                        return;
+                    }
+                    auto* image = actor->GetTexture() ? actor->GetTexture()->GetInput() : nullptr;
+                    matches = actor->GetVisibility() && image && image->GetDimensions()[0] == expected.width() &&
+                        image->GetDimensions()[1] == expected.height() && image->GetNumberOfScalarComponents() == 4 &&
+                        std::memcmp(image->GetScalarPointer(), expected.constBits(), expected.sizeInBytes()) == 0;
+                    return;
+                }
+            }, Qt::BlockingQueuedConnection);
+            return matches;
+        }, 3000);
+    };
+    const auto toggle = [&] {
+        TransactionGuard transaction("Toggle fixture lock");
+        bed->setLocked(!bed->getLocked());
+        transaction.commit();
+    };
+    const auto hovered = [&](bool hover) {
+        for (int i = 0; i < int(views.size()); ++i) {
+            PrintBedToolbar::setHover(viewIds[i], hover ? std::optional{PrintBedToolbar::Target{bed->getDBInstanceID(), button}} : std::nullopt);
+            if (views[i]) views[i]->markSceneChanged();
+        }
+    };
+    const auto both = [&](bool locked, bool hover) {
+        return textureIs(0, locked, hover) && textureIs(1, locked, hover);
+    };
+    history.clear();
+    if (!mount(0, RendererRole::Prepare) || !textureIs(0, false, false)) return 22;
+    toggle();
+    if (!textureIs(0, true, false) || !mount(1, RendererRole::Preview) || !both(true, false)) return 23;
+    hovered(true);
+    if (!both(true, true) || !history.undo() || !both(false, true) || !history.redo() || !both(true, true)) return 24;
+    for (const auto& view : views)
+        QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(true); }, Qt::BlockingQueuedConnection);
+    toggle();
+    toggle();
+    if (!history.undo() || !history.redo() || !history.undo() || bed->lockedForRendering()) return 25;
+    document->notifyChange(bed.get(), ChangeType::PROPERTY_CHANGED);
+    for (const auto& view : views)
+        QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(false); }, Qt::BlockingQueuedConnection);
+    if (!both(false, true)) return 26;
+    hovered(false);
+    if (!both(false, false) || isolatedNotifications != 8) return 27;
+    std::cout << "Prepare and Preview VTK lock textures matched CPU alpha through live replay, new mount and suspended coalescing\n";
+    return 0;
+}
 
 int main(int argc, char** argv) {
     GPlatform::Rendering::registerAppRendering();
@@ -57,6 +222,11 @@ int main(int argc, char** argv) {
     rootSurface.create();
     if (!rootSurface.isValid() || !rootContext.makeCurrent(&rootSurface)) {
         return 2;
+    }
+
+    if (app.arguments().contains("--plate-lock")) {
+        rootContext.doneCurrent();
+        return checkPlateLockVtk(app, rootContext);
     }
 
     auto* sharedContext = new QOpenGLContext();

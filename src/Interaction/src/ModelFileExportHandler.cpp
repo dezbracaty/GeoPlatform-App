@@ -107,6 +107,7 @@ bool ModelFileExportHandler::onInitialize() {
             for(const auto& db:all)if(auto bed=std::dynamic_pointer_cast<PrintBedDB>(db)) {
                 auto plate=format=="3mf"?libslicer::decode_project_plate_semantics(bed->getProjectSemantics()):libslicer::ProjectPlate{};
                 plate.id=std::to_string(bed->getDBInstanceID().getValue());plate.name=bed->getDisplayName();
+                if(format=="3mf")plate.locked=bed->getLocked();
                 if(activeBed && activeBed==bed)captured->request.scene.active_plate_index=plates.size();
                 plates.emplace(bed->getDBInstanceID(),plates.size());captured->request.scene.plates.push_back(std::move(plate));
             }
@@ -124,6 +125,7 @@ bool ModelFileExportHandler::onInitialize() {
             if(bed && !plates.count(bed->getDBInstanceID())) {
                 auto plate=format=="3mf"?libslicer::decode_project_plate_semantics(bed->getProjectSemantics()):libslicer::ProjectPlate{};
                 plate.id=std::to_string(bed->getDBInstanceID().getValue());plate.name=bed->getDisplayName();
+                if(format=="3mf")plate.locked=bed->getLocked();
                 plates.emplace(bed->getDBInstanceID(),plates.size());captured->request.scene.plates.push_back(std::move(plate));
             }
             auto found=objects.find(object->getDBInstanceID());
