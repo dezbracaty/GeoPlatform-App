@@ -146,7 +146,7 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
     // The running slice keeps its ActionContext until the worker has finished.
     if (actionCode == "slicing.exit") {
         if (m_state == State::Cancelling) return;
-        if (m_slicePending) {
+        if (m_slicePending && m_taskWatcher->isRunning()) {
             m_state = State::Cancelling;
             m_taskWatcher->cancel();
             LOG_INFO("SlicingHandler: Requested cancellation of running slice");
@@ -154,7 +154,6 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 TaskStateNotifier::instance()->updateDescription(
                     m_taskId, QStringLiteral("正在取消切片，等待当前操作结束…"));
             }
-            queueWaitingSliceCompletion();
         } else {
             finishSlicingExit();
         }
@@ -1044,7 +1043,6 @@ void SlicingHandler::onTaskCompleted() {
 void SlicingHandler::finishSlicingExit() {
     const QScopedValueRollback<bool> clearing(m_clearingSlice, true);
     auto* bridge = SlicingPreviewBridge::instance();
-    bridge->stop();
     clearAllSliceData();
     m_mode = Mode::Slice;
     if (!bridge->currentOutput() && !bridge->isLoading())
