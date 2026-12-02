@@ -88,6 +88,9 @@ private:
     Mode m_mode = Mode::Slice;
     State m_state = State::Inactive;
     bool m_slicePending{false};
+    bool m_waitingForDocument{false};
+    bool m_clearingSlice{false};
+    QMetaObject::Connection m_sliceFinished;
 
     // 参数
     QString m_modelId;
@@ -149,7 +152,9 @@ private:
     // 核心方法
     void performSlice();
     void onTaskCompleted();
-    void cleanupSlicingEnvironment();
+    void startSliceWorker();
+    void queueWaitingSliceCompletion();
+    void cancelSliceTask();
     void clearAllSliceData();
 
     // 切片辅助方法

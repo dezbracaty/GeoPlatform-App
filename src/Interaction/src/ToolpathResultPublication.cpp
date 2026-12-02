@@ -17,8 +17,15 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
     if (!output || prepared.cancelled || !bridge->acceptsPublication(epoch)) {
         result.error = QStringLiteral("Task cancelled or superseded"); return result;
     }
-    const bool modelSlice = output->sourceScope == ToolpathPreviewSourceScope::SingleModel ||
-        output->sourceScope == ToolpathPreviewSourceScope::Plate;
+    const bool modelSlice = output->isModelSlice();
+    if (modelSlice && TransactionManager::instance().isInTransaction()) {
+        result.error = QStringLiteral("A document edit is still in progress");
+        return result;
+    }
+    if (!output->matchesSourceTransforms()) {
+        result.error = QStringLiteral("Slice source transforms changed. Slice again.");
+        return result;
+    }
     if (modelSlice && !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId)) {
         result.error = QStringLiteral("Slice source models are missing or no longer belong to the print bed");
         return result;
@@ -28,9 +35,21 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
     output->warnings.append(prepared.warnings);
     if (prepared.geometryAvailable) output->stats = prepared.data.stats;
     auto* document = DocumentManager::instance();
+    if (output->printBedId.isValid() && !document->getDB<PrintBedDB>(output->printBedId)) {
+        result.error = QStringLiteral("The output print bed is unavailable");
+        return result;
+    }
     // Pin both sides until rollback notifications are drained or the committed
     // result is installed. Document's pending changes contain raw DB pointers.
     const auto previousOutput = bridge->currentOutput();
+    for (auto* artifact : {&output->gcode, &output->package})
+        if (!artifact->lease) artifact->lease = bridge->findOutputLease(artifact->path);
+    if (!prepared.geometryAvailable &&
+        (output->requiresPreview || output->sourceScope == ToolpathPreviewSourceScope::ImportedGCode)) {
+        result.error = prepared.error.isEmpty() ? QStringLiteral("G-code has no compatible preview") : prepared.error;
+        return result;
+    }
+    if (!bridge->retireInvalidOutputForReplacement(epoch, &result.error)) return result;
     const auto previousPreview = bridge->currentToolpathPreview();
     const auto previousMaterial = previousPreview ? previousPreview->getMaterial() : nullptr;
     const auto before = [&](auto stage) { if (beforeOperation) beforeOperation(stage); };
@@ -42,7 +61,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
         std::optional<SlicingPreviewBridge::PreparedOutputPublication> publication;
         bool mayDegrade = withPreview;
         try {
-            const bool previousRegistered = previousPreview && document->getDBInstance(previousPreview->getDBInstanceID());
+            const bool previousRegistered = previousPreview && document->getDBInstance(previousPreview->getDBInstanceID()) == previousPreview;
             if (withPreview || previousRegistered)
                 transaction = std::make_unique<TransactionGuard>("Publish toolpath preview");
             if (withPreview) {
@@ -106,6 +125,8 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
             }
             if (!bridge->acceptsPublication(epoch)) throw std::runtime_error("Task cancelled or superseded");
             if (!output->validate(&result.error)) throw std::runtime_error(result.error.toStdString());
+            if (!output->matchesSourceTransforms())
+                throw std::runtime_error("Slice source transforms changed. Slice again.");
             if (modelSlice && (!ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId) ||
                 (candidate && !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))))
                 throw std::runtime_error("Slice source models or dependencies changed before publication");

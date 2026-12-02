@@ -1,3 +1,4 @@
+#include <SlicingPreviewBridge.hpp>
 #include "ModelScaleWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -736,7 +737,8 @@ void ModelScaleWidgetHandler::endDrag(bool commit) {
         ? std::dynamic_pointer_cast<ModelScaleWidgetDB>(docManager->getDBInstance(widgetId))
         : nullptr;
 
-    if (m_dragState.hasActiveTransaction) {
+    const bool editedDocument = m_dragState.hasActiveTransaction;
+    if (editedDocument) {
         if (success && docManager) {
             TransactionManager::instance().commitTransaction();
         } else {
@@ -752,6 +754,7 @@ void ModelScaleWidgetHandler::endDrag(bool commit) {
     }
 
     m_dragState = DragState();
+    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 float ModelScaleWidgetHandler::calculateOrcaScaleRatio(const QPoint& currentPos, Qt::KeyboardModifiers modifiers) const {

@@ -1,3 +1,4 @@
+#include <SlicingPreviewBridge.hpp>
 #include "ModelInteractionHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -756,6 +757,7 @@ void ModelInteractionHandler::finishDrag(bool commit) {
     auto* selection = SelectionBridge::instance();
     const bool restoreModifier = !commit && completed.originalPartId.isValid() &&
         selection->activeInstanceId() == completed.actorId && selection->activePartId() == completed.partId;
+    const bool editedDocument = bool(completed.transaction);
     if (completed.transaction) {
         if (commit) completed.transaction->commit();
         else completed.transaction->rollback();
@@ -771,6 +773,7 @@ void ModelInteractionHandler::finishDrag(bool commit) {
     }
     if (scope && scope->finished)
         scope->finished(completed.actorId, commit && completed.moved, completed.initialTransform);
+    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 void ModelInteractionHandler::setPointerScope(QObject* owner, PointerScope scope) {

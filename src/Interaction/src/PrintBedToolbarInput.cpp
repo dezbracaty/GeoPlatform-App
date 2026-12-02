@@ -5,6 +5,8 @@
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 
 #include <ViewportCoordinateSystem.hpp>
+#include <Foundation/Log.h>
+#include <chrono>
 #include <QVariantMap>
 #include <cmath>
 #include <limits>
@@ -16,12 +18,21 @@ public:
     static QObject* create(QQmlEngine*, QJSEngine*) { return new PrintBedToolbarInput; }
 
     Q_INVOKABLE QVariantMap buttonAt(qulonglong view, const QPointF& position) const {
+        static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+        const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         const auto target = targetAt(DBInstanceID(view), position);
         if (!target) return {{"hit", false}};
 
         QString actionCode;
         if (target->button == PrintBedToolbar::Button::Add) actionCode = QStringLiteral("plate.add");
         if (target->button == PrintBedToolbar::Button::Delete) actionCode = QStringLiteral("plate.delete");
+        if (target->button == PrintBedToolbar::Button::Orient) {
+            actionCode = QStringLiteral("model.autoOrient");
+            if (timing)
+                LOG_INFO("[ORIENT TIMING] hit ns={} bed={} x={} y={}",
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count(),
+                    target->bed.getValue(), position.x(), position.y());
+        }
         return {{"hit", true}, {"printBedId", target->bed.toQString()}, {"actionCode", actionCode}};
     }
 

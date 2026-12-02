@@ -9,6 +9,9 @@
 #include <UndoRedoManager.hpp>
 #include <TransactionManager.hpp>
 #include <ModelGraphUtil.hpp>
+#include <MeshConvexHull.hpp>
+#include <Eigen/Geometry>
+#include <limits>
 #include <ModelGeometryDB.hpp>
 #include <ModelObjectDB.hpp>
 #include <ModelPartDB.hpp>
@@ -50,10 +53,11 @@
 #include <cmath>
 #include <stdexcept>
 #include <condition_variable>
+#include <chrono>
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -327,6 +331,203 @@ QVariantMap deletePrintBed(DBInstanceID id) {
 
     refreshAfterPrintBedDeletion(deletion);
     return {{"printBedId", id.toQString()}, {"activePrintBedId", deletion.nextActive.toQString()}};
+}
+
+using Eigen::Matrix3f;
+using Eigen::Vector3f;
+
+std::vector<Vector3f> printablePoints(const ModelInstanceDB& instance,
+                                      const Transform::Matrix4& matrix) {
+    std::vector<Vector3f> points;
+    for (const auto& part : instance.parts()) {
+        if (!part || part->getRole() != static_cast<int>(ModelPartRole::Model)) continue;
+        const auto geometry = part->geometry();
+        const auto read = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
+        if (!read) return {};
+        auto& polyData = const_cast<vtkPolyData&>(read.polyData());
+        const Transform::Matrix4 combined = matrix * part->getLocalTransform().getMatrix();
+        if (!combined.allFinite()) return {};
+        for (vtkIdType index = 0; index < polyData.GetNumberOfPoints(); ++index) {
+            double vertex[3];
+            polyData.GetPoint(index, vertex);
+            const Vector3f point = (combined * Eigen::Vector4f(
+                float(vertex[0]), float(vertex[1]), float(vertex[2]), 1.0f)).head<3>();
+            if (!point.allFinite()) return {};
+            points.push_back(point);
+        }
+    }
+    return points;
+}
+
+Eigen::AlignedBox3f bounds(const std::vector<Vector3f>& points, const Matrix3f& rotation) {
+    Eigen::AlignedBox3f result;
+    for (const auto& point : points) result.extend(rotation * point);
+    return result;
+}
+
+struct FaceGroup {
+    Vector3f normal{Vector3f::Zero()};
+    float area{0.0f};
+};
+
+// Port of the historical auto-orient grouping and scoring. MeshConvexHull
+// already welds hull vertices and supplies outward winding and adjacency.
+std::optional<Matrix3f> chooseRotation(const GPlatform::Geometry::IndexedTriangleMesh& hull) {
+    const auto normals = GPlatform::Geometry::meshFaceNormals(hull);
+    const auto neighbors = GPlatform::Geometry::meshFaceNeighbors(hull);
+    std::vector<bool> grouped(hull.indices.size(), false);
+    std::vector<FaceGroup> groups;
+    std::vector<int> queue;
+    for (std::size_t seed = 0; seed < hull.indices.size(); ++seed) {
+        if (grouped[seed]) continue;
+        grouped[seed] = true;
+        queue.assign(1, static_cast<int>(seed));
+        FaceGroup group;
+        for (std::size_t index = 0; index < queue.size(); ++index) {
+            const int face = queue[index];
+            const auto& vertices = hull.indices[face];
+            const Vector3f first = hull.vertices[vertices[1]] - hull.vertices[vertices[0]];
+            const Vector3f second = hull.vertices[vertices[2]] - hull.vertices[vertices[0]];
+            group.area += 0.5f * first.cross(second).norm();
+            group.normal += normals[face];
+            for (const int neighbor : neighbors[face]) {
+                if (neighbor < 0 || grouped[neighbor] || normals[neighbor].dot(normals[seed]) < 0.9994f)
+                    continue;
+                grouped[neighbor] = true;
+                queue.push_back(neighbor);
+            }
+        }
+        if (group.area >= 5.0f && group.normal.squaredNorm() > 1e-12f)
+            groups.push_back(group);
+    }
+    std::stable_sort(groups.begin(), groups.end(),
+        [](const FaceGroup& a, const FaceGroup& b) { return a.area > b.area; });
+
+    std::optional<Matrix3f> bestRotation;
+    float bestScore = -std::numeric_limits<float>::infinity();
+    for (const auto& group : groups) {
+        const Vector3f down = -Vector3f::UnitZ();
+        const auto normal = group.normal.normalized();
+        // An already downward face needs the exact identity rotation.
+        const Matrix3f rotation = (normal - down).cwiseAbs().maxCoeff() < 1e-6f
+            ? Matrix3f(Matrix3f::Identity())
+            : Eigen::Quaternionf::FromTwoVectors(normal, down).toRotationMatrix();
+        // Hull vertices give the same axis-aligned extrema as the full mesh.
+        const Vector3f size = bounds(hull.vertices, rotation).sizes();
+        const float score = group.area * 8.0f - size.z() * 15.0f
+            - size.x() * size.y() * 0.02f;
+        if (std::isfinite(score) && score > bestScore) {
+            bestScore = score;
+            bestRotation = rotation;
+        }
+    }
+    return bestRotation;
+}
+std::optional<Transform> autoOrientPlacement(const ModelInstanceDB& instance, float groundZ) {
+    const auto original = instance.getTransformMatrix();
+    const Vector3f origin = original.block<3, 1>(0, 3);
+    auto linear = original;
+    linear.block<3, 1>(0, 3).setZero();
+    // Evaluate world-space geometry relative to the instance origin. This
+    // keeps mirrored/nonuniform transforms and avoids distant-plate rounding.
+    const auto points = printablePoints(instance, linear);
+    const auto hull = GPlatform::Geometry::meshConvexHull(points);
+    if (hull.indices.empty()) return {};
+    const auto best = chooseRotation(hull);
+    if (!best || !origin.allFinite() || !std::isfinite(groundZ)) return {};
+
+    const auto before = bounds(hull.vertices, Matrix3f::Identity());
+    const auto after = bounds(hull.vertices, *best);
+    auto adjusted = original;
+    adjusted.block<3, 3>(0, 0) = *best * original.block<3, 3>(0, 0);
+    adjusted(0, 3) += before.center().x() - after.center().x();
+    adjusted(1, 3) += before.center().y() - after.center().y();
+    // Calculate contact from the stored linear matrix. Rotating the sampled
+    // hull separately can round the contact by a float ULP on a repeat click.
+    adjusted(2, 3) = 0.0f;
+    const auto contact = instance.modelPartBoundsAt(adjusted);
+    if (!contact.valid) return {};
+    adjusted(2, 3) = groundZ - contact.min.z;
+    if (!adjusted.allFinite() || std::abs(after.min().z() + adjusted(2, 3) - groundZ) > 0.01f)
+        return {};
+    Transform result;
+    result.setMatrix(adjusted);
+    return result;
+}
+
+
+QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
+    const auto id = requiredPrintBedId(requestedId);
+    ensurePrintBedEditAvailable("Wait for the current operation before orienting models");
+    const auto bed = ModelCreationUtil::resolvePrintBed(requestedId);
+    if (!bed) throw std::runtime_error("The requested print plate is unavailable");
+    const float groundZ = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
+
+    struct Placement {
+        std::shared_ptr<ModelInstanceDB> model;
+        Transform before;
+        Transform after;
+    };
+    std::vector<Placement> placements;
+    int processed = 0;
+    for (const auto& model : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+        if (model->getParentPrintBedDBId() != id || !model->isValid() || !model->getPrintable())
+            continue;
+        ++processed;
+        const auto before = model->getTransform();
+        const auto after = autoOrientPlacement(*model, groundZ);
+        if (!after) throw std::runtime_error("Cannot find a printable orientation for every model on the plate");
+        const auto beforeBounds = model->modelPartBoundsAt(before.getMatrix());
+        const auto afterBounds = model->modelPartBoundsAt(after->getMatrix());
+        const auto center = [](float min, float max) { return (double(min) + max) * 0.5; };
+        if (!beforeBounds.valid || !afterBounds.valid ||
+            !(std::abs(afterBounds.min.z - groundZ) <= 0.01f) ||
+            !(std::abs(center(beforeBounds.min.x, beforeBounds.max.x) -
+                       center(afterBounds.min.x, afterBounds.max.x)) <= 0.01) ||
+            !(std::abs(center(beforeBounds.min.y, beforeBounds.max.y) -
+                       center(afterBounds.min.y, afterBounds.max.y)) <= 0.01) ||
+            !std::isfinite(afterBounds.max.z))
+            throw std::runtime_error("Cannot verify the final placement of every model on the plate");
+        if (before != *after) placements.push_back({model, before, *after});
+    }
+    if (processed == 0) throw std::runtime_error("The requested print plate has no orientable models");
+
+    std::vector<DBInstanceID> changedModels;
+    changedModels.reserve(placements.size());
+    if (!placements.empty()) {
+        auto& history = TransactionManager::instance();
+        const auto previousCommitId = history.getUndoTransactionSummary().id;
+        {
+            TransactionGuard transaction("Auto Orient Print Plate");
+            try {
+                if (!history.isInTransaction())
+                    throw std::runtime_error("Unable to begin the orientation transaction");
+                for (const auto& placement : placements) placement.model->setTransform(placement.after);
+                transaction.commit();
+            } catch (...) {
+                if (history.getUndoTransactionSummary().id == previousCommitId) {
+                    transaction.rollback();
+                    DocumentManager::instance()->flushPendingChanges();
+                    throw;
+                }
+                transaction.commit();
+                LOG_WARN("Print plate oriented, but a transaction observer failed");
+            }
+        }
+        for (const auto& placement : placements) {
+            if (placement.model->getTransform() != placement.before)
+                changedModels.push_back(placement.model->getDBInstanceID());
+        }
+        SlicingPreviewBridge::instance()->queueDocumentRecheck(changedModels);
+    }
+    static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+    if (timing)
+        LOG_INFO("[ORIENT TIMING] transaction ns={} bed={} changed={}",
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count(),
+            id.getValue(), changedModels.size());
+    return {{"printBedId", id.toQString()}, {"processedModels", processed},
+            {"changedModels", int(changedModels.size())}};
 }
 
 Transform transform(const std::array<double, 16>& input) {
@@ -938,6 +1139,8 @@ const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() con
             makeInputSchema({{"printBedId","string",true}}),{"plate","add"})},
         {"plate.delete",makeDescriptor("plate.delete","Delete Print Plate","Delete an empty print plate from a multi-plate project.","write",
             makeInputSchema({{"printBedId","string",true}}),{"plate","delete"})},
+        {"model.autoOrient",makeDescriptor("model.autoOrient","Auto Orient Print Plate","Orient the printable models on the specified print plate.","write",
+            makeInputSchema({{"printBedId","string",true}}),{"plate","orient"})},
         {"plate.activate",makeDescriptor("plate.activate","Activate Print Plate","Select an existing project print plate.","write",
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
@@ -956,6 +1159,10 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
         if (context->getActionCode()=="plate.delete") {
             context->setResult(deletePrintBed(requiredPrintBedId(context->getParams().value("printBedId"))));
+            return;
+        }
+        if (context->getActionCode()=="model.autoOrient") {
+            context->setResult(autoOrientPrintBed(context->getParams().value("printBedId")));
             return;
         }
         if (context->getActionCode()=="plate.activate") {

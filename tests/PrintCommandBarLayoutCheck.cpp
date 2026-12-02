@@ -3,6 +3,17 @@
 #include <ActionContext.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
+#include <ModelGraphUtil.hpp>
+#include <ModelGraphRelations.hpp>
+#include <ModelObjectDB.hpp>
+#include <ModelPartDB.hpp>
+#include <ModelGeometryDB.hpp>
+#include <vtkPolyData.h>
+#include <PrintBedPlacementUtil.hpp>
+#include <SlicingHandler.hpp>
+#include <GCodeImportHandler.hpp>
+#include <QScopeGuard>
+#include <QPromise>
 #include <PrintBedDB.hpp>
 #include <PrintBedRelations.hpp>
 #include <PrintBedTemplateDB.hpp>
@@ -31,12 +42,38 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
 Q_IMPORT_QML_PLUGIN(SmoothUIPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_ControlsPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
+
+struct ToolpathHandlerTestAccess {
+    static void backendFinished(SlicingHandler& handler, QString task,
+        std::shared_ptr<GPlatform::SliceOutputRecord> output, ActionContext::SPtr context) {
+        handler.m_state = SlicingHandler::State::Processing;
+        handler.m_slicePending = true;
+        handler.m_publicationEpoch = SlicingPreviewBridge::instance()->beginOutputTask();
+        handler.m_taskId = TaskStateNotifier::instance()->beginTask(task, task);
+        handler.m_pendingOutput = std::move(output);
+        handler.m_sliceContext = std::move(context);
+        handler.m_success = true;
+        QPromise<void> finished;
+        finished.start();
+        finished.finish();
+        handler.m_taskWatcher->setFuture(finished.future());
+        handler.onTaskCompleted();
+    }
+    static bool waiting(const SlicingHandler& handler) { return handler.m_waitingForDocument; }
+    static void action(SlicingHandler& handler, const QString& name) {
+        auto context = std::make_shared<ActionContext>();
+        context->setActionCode(name);
+        handler.onEnter(context);
+    }
+    static void cancel(SlicingHandler& handler) { handler.onExit(); }
+};
 
 namespace {
 class ChineseCommandBarTranslator final : public QTranslator {
@@ -289,13 +326,517 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, QObject* root, Slicing
     drain();
     std::cout << "Native plate redo, source publication endpoints and stale output intents passed\n";
 }
+void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBridge* bridge,
+                               DBInstanceID& throwFor, unsigned& thrown) {
+    using namespace GPlatform;
+    auto* document = DocumentManager::instance();
+    auto& history = TransactionManager::instance();
+    const auto drain = [&] {
+        for (int pass = 0; pass < 3; ++pass) QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    };
+    const auto bed = trans::TransDB::create<PrintBedDB>();
+    const auto otherBed = trans::TransDB::create<PrintBedDB>();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    bed->setTemplateDBId(definition->getDBInstanceID());
+    otherBed->setTemplateDBId(definition->getDBInstanceID());
+    bed->setPosition({240, 0, 15});
+    const auto bedId = bed->getDBInstanceID();
+    const auto otherId = otherBed->getDBInstanceID();
+    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto config = configs.empty() ? SlicingConfigDB::createDefault() :
+        std::dynamic_pointer_cast<SlicingConfigDB>(configs.front());
+    config->setActivePrintBedDBId(otherId);
+
+    ModelGraphRelations::registerRelations();
+    const Vector3 a{0, 0, 0}, b{30, 0, 0}, c{0, 24, 0}, d{0, 0, 10};
+    const std::vector<GeomTriangle> mesh{{a,c,b}, {a,b,d}, {a,d,c}, {b,c,d}};
+    ModelGraphUtil::InstanceCreateInfo info;
+    info.printBedId = bedId;
+    auto matrix = Transform::Matrix4(Transform::Matrix4::Identity());
+    matrix.block<3, 3>(0, 0) = Eigen::AngleAxisf(0.4f, Eigen::Vector3f::UnitX()).toRotationMatrix() *
+        (Eigen::Vector3f{-1.5f, 0.8f, 1.2f}).asDiagonal();
+    matrix.block<3, 1>(0, 3) = Eigen::Vector3f{270, 45, 25};
+    info.transform.setMatrix(matrix);
+    const auto graph = ModelGraphUtil::createSinglePartObject({"Orientation fixture"}, mesh, info);
+    check(bool(graph) && graph.instance && graph.instance->isValid(),
+        "Create the reflected, scaled model: " + QString::fromStdString(graph.error));
+    const auto model = graph.instance;
+    const auto id = model->getDBInstanceID();
+    info.printBedId = otherId;
+    const auto other = ModelGraphUtil::createInstance(graph.object->getDBInstanceID(), info);
+    check(bool(other), "Share the same model geometry across print beds");
+    const auto otherTransform = other->getTransform();
+    drain();
+    history.clear();
+
+    const auto output = [&](const QString& name, bool temporary = true, bool sourced = true) {
+        const auto path = fixture.filePath(name + ".gcode");
+        write(path, "G90\nG1 X40 E2 F600\n");
+        auto record = std::make_shared<SliceOutputRecord>();
+        record->setArtifacts(path, temporary, {}, false);
+        record->printBedId = sourced ? bedId : otherId;
+        if (sourced) {
+            record->sourceScope = ToolpathPreviewSourceScope::Plate;
+            record->sourceModelIds = {id};
+            SliceOutputRecord::SourceTransform source{id, {}};
+            const auto transform = PrintBedPlacementUtil::instancePlateMatrix(*model);
+            for (int row = 0; row < 4; ++row)
+                for (int col = 0; col < 4; ++col)
+                    source.matrix[row * 4 + col] = transform(row, col);
+            record->sourceTransforms = {{source}};
+        } else {
+            record->sourceScope = ToolpathPreviewSourceScope::Calibration;
+            record->calibrationValidity = std::make_shared<std::atomic_bool>(true);
+        }
+        return record;
+    };
+    PreparedToolpathPreview geometry;
+    geometry.geometryAvailable = true;
+    const auto translate = [&] { model->setPosition(model->getPosition() + Vector3{4, 0, 0}); };
+    const auto orient = [&] {
+        auto context = std::make_shared<ActionContext>();
+        context->setActionCode("model.autoOrient");
+        context->setParam("printBedId", bedId.toQString());
+        ProjectControlHandler handler;
+        handler.onEnter(context);
+        check(!context->hasError(), context->getError());
+        return context->getResult().toMap().value("changedModels").toInt();
+    };
+
+    // Throw from a listener registered before Bridge. No later Transform
+    // listener can see this batch, so only the explicit action recheck can retire it.
+    auto fileOutput = output("orientation-observer");
+    const auto file = fileOutput->gcode.path;
+    check(publishToolpathResult(fileOutput, {}, bridge->beginOutputTask()).accepted, "Publish file-only source snapshot");
+    fileOutput.reset();
+    drain();
+    const auto before = model->getTransform();
+    const auto bounds = model->modelPartBoundsAt(before.getMatrix());
+    throwFor = id;
+    check(orient() == 1, "Observer failure changed the outcome of orientation");
+    throwFor = INVALID_DB_ID;
+    check(thrown == 1 && !history.isInTransaction() && history.getNextUndoDescription() == "Auto Orient Print Plate",
+          "Observer failure did not leave one installed Transform transaction");
+    const auto after = model->getTransform();
+    const auto afterBounds = model->modelPartBoundsAt(after.getMatrix());
+    const auto center = [](float lo, float hi) { return (lo + hi) * 0.5f; };
+    check(after != before && config->getActivePrintBedDBId() == otherId &&
+          model->getParentPrintBedDBId() == bedId && other->getTransform() == otherTransform &&
+          std::abs(afterBounds.min.z - PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z) < 0.01f &&
+          std::abs(center(bounds.min.x, bounds.max.x) - center(afterBounds.min.x, afterBounds.max.x)) < 0.01f &&
+          std::abs(center(bounds.min.y, bounds.max.y) - center(afterBounds.min.y, afterBounds.max.y)) < 0.01f &&
+          after.getMatrix().block<3, 3>(0, 0).determinant() < 0, "Orientation lost bounds, scale, reflection or plate identity");
+    check(bridge->currentOutput() && !bridge->canExportPrintOutput("gcode") && QFile::exists(file),
+          "The stale file was exposed before the GUI recheck");
+    drain();
+    check(!bridge->currentOutput() && !QFile::exists(file), "Directed orientation recheck did not retire the stale result");
+    document->undo();
+    check(model->getTransform() == before, "Undo did not restore the original Transform");
+    document->redo();
+    check(model->getTransform() == after, "Redo did not restore the oriented Transform");
+    drain();
+    const auto sliceAfter = output("orientation-no-change");
+    check(publishToolpathResult(sliceAfter, {}, bridge->beginOutputTask()).accepted, "Publish a matching output");
+    const auto undoId = history.getUndoTransactionSummary().id;
+    const auto repeated = orient();
+    if (repeated != 0)
+        std::cerr << "Initial orientation matrix:\n" << after.getMatrix()
+                  << "\nRepeated orientation matrix:\n" << model->getTransformMatrix()
+                  << "\nDelta:\n" << model->getTransformMatrix() - after.getMatrix() << '\n';
+    check(repeated == 0 && history.getUndoTransactionSummary().id == undoId, "Orientation must be a no-op on its own result");
+    drain();
+    check(bridge->currentOutput() == sliceAfter, "No-op orientation invalidated output");
+
+    // Processing a queued check during the gesture cannot retire a rollback-restored result.
+    {
+        TransactionGuard tool("Rollback transform");
+        ImmediateNotifyGuard immediate;
+        translate();
+        bridge->queueDocumentRecheck({id});
+        drain();
+        check(history.isInTransaction() && bridge->currentOutput() == sliceAfter &&
+              !bridge->printOutputReady(), "An open tool transaction retired or exposed the source");
+        tool.rollback();
+    }
+    bridge->notifyDocumentEditFinished();
+    drain();
+    check(bridge->currentOutput() == sliceAfter && bridge->printOutputReady(), "Rollback lost its matching output");
+
+    // Clear and exit detach UI and settle a prepared task before stop callbacks,
+    // while the captured DB graph stays registered until the tool is finished.
+    SlicingHandler handler;
+    for (bool exit : {false, true}) {
+        const auto installed = publishToolpathResult(output(exit ? "exit-old" : "clear-old"), geometry, bridge->beginOutputTask());
+        check(installed.accepted && installed.preview, "Install an old registered Preview");
+        const auto previewId = installed.preview->getDBInstanceID();
+        const auto material = installed.preview->getMaterial();
+        check(bool(material), "Capture the Preview's owned material");
+        const auto materialId = material->getDBInstanceID();
+        auto pending = output(exit ? "exit-pending" : "clear-pending");
+        const auto pendingPath = pending->gcode.path;
+        QStringList terminal;
+        auto context = std::make_shared<ActionContext>([&](const QString& event) {
+            terminal << event;
+            check(!bridge->currentOutput() && !bridge->currentToolpathPreview(),
+                  "Candidate completion notified before detaching old Preview");
+        });
+        TransactionGuard tool("Tool remains open across clear");
+        ToolpathHandlerTestAccess::backendFinished(handler, exit ? "exit-task" : "clear-task", std::move(pending), context);
+        check(ToolpathHandlerTestAccess::waiting(handler), "Finished backend did not enter publication wait");
+        bool sawStop = false;
+        const auto stop = QObject::connect(bridge, &SlicingPreviewBridge::playbackStopRequested, bridge, [&] {
+            sawStop = true;
+            check(!bridge->currentOutput() && terminal == QStringList{"cancelled"} && history.isInTransaction(),
+                  "Stop observed an old result, stale task, or closed tool transaction");
+        });
+        ToolpathHandlerTestAccess::action(handler, exit ? "slicing.exit" : "slicing.clearAllSliceData");
+        QObject::disconnect(stop);
+        check(sawStop && !QFile::exists(pendingPath) && !TaskStateNotifier::instance()->isBusy() &&
+              terminal == QStringList{"cancelled"} && !bridge->currentOutput(),
+              "Prepared slice did not settle instantly with clear or exit");
+        check(document->getDBInstance(previewId) == installed.preview &&
+              document->getDBInstance(materialId) == material && installed.preview->getVisible() &&
+              !installed.preview->getPrintGCodePath().empty(), "Clear wrote into the still-open document transaction");
+        bridge->clearPreview();
+        if (exit) tool.rollback();
+        else tool.commit(); // Empty commit, the spanning tool still emits its terminal wakeup.
+        bridge->notifyDocumentEditFinished();
+        drain();
+        check(!document->getDBInstance(previewId) && !document->getDBInstance(materialId) &&
+              installed.preview->isRetired() && !installed.preview->getVisible() &&
+              installed.preview->getPreviewArtifactPath().empty() && installed.preview->getPrintGCodePath().empty() &&
+              installed.preview->getPrintGCode3mfPath().empty() && terminal == QStringList{"cancelled"},
+              "Deferred clear did not retire the captured Preview and material");
+    }
+
+    for (bool epoch : {false, true}) {
+        auto pending = output(epoch ? "epoch-pending" : "cancel-pending");
+        const auto path = pending->gcode.path;
+        QStringList terminal;
+        auto context = std::make_shared<ActionContext>([&](const QString& event) { terminal << event; });
+        TransactionGuard tool("Wait while cancelling ready backend");
+        ToolpathHandlerTestAccess::backendFinished(handler, "cancel-wait", std::move(pending), context);
+        check(ToolpathHandlerTestAccess::waiting(handler), "Second task did not wait for the tool");
+        if (epoch) bridge->beginOutputTask();
+        else ToolpathHandlerTestAccess::cancel(handler);
+        drain();
+        check(history.isInTransaction() && terminal == QStringList{"cancelled"} && !QFile::exists(path) &&
+              !TaskStateNotifier::instance()->isBusy(), "Cancellation or epoch invalidation waited on the document");
+        tool.rollback();
+        bridge->notifyDocumentEditFinished();
+        drain();
+        check(!bridge->currentOutput() && terminal.size() == 1, "A stale wait callback published or completed twice");
+    }
+
+    const auto installLegacy = [&](const QString& gcode, const QString& package, bool modelScope = false) {
+        auto preview = trans::TransDB::create<ToolpathPreviewDB>();
+        check(document->attachOwnedChild(otherId, preview->getDBInstanceID(), ToolpathPreviewRelations::PrintBedPreviewsRelation),
+              "Attach compatible fixture Preview");
+        preview->setSourceScope(modelScope ? ToolpathPreviewSourceScope::SingleModel : ToolpathPreviewSourceScope::ImportedGCode);
+        if (modelScope) preview->setSourceModelDBId(other->getDBInstanceID());
+        preview->setPreviewArtifactPath("compatibility-artifact");
+        preview->setPrintGCodePath(gcode.toStdString());
+        preview->setPrintGCode3mfPath(package.toStdString());
+        bridge->addToolpathPreview(7, "Compatibility fixture", preview);
+        return preview;
+    };
+    for (bool legacy : {false, true}) {
+        auto source = output(legacy ? "replace-legacy" : "replace-formal");
+        const auto sourcePath = source->gcode.path;
+        auto original = publishToolpathResult(std::move(source), geometry, bridge->beginOutputTask());
+        check(original.accepted && bool(original.preview), "Install matrix-bound Preview A");
+        const auto oldPreviewId = original.preview->getDBInstanceID();
+        const std::weak_ptr<ToolpathPreviewDB> weakPreview = original.preview;
+        const std::weak_ptr<MaterialDB> weakMaterial = original.preview->getMaterial();
+        {
+            TransactionGuard motion("Commit source transform before replacing Preview");
+            translate();
+            motion.commit();
+        }
+        std::shared_ptr<ToolpathPreviewDB> next;
+        const auto replacementPath = fixture.filePath(legacy ? "legacy-independent.gcode" : "formal-independent.gcode");
+        write(replacementPath, "G90\nG1 X41 E3 F600\n");
+        if (legacy) next = installLegacy(replacementPath, {}, true);
+        else {
+            auto replacement = output("formal-geometry", false, false);
+            next = publishToolpathResult(replacement, geometry, bridge->beginOutputTask()).preview;
+        }
+        check(next && bridge->currentToolpathPreview() == next && !document->getDBInstance(oldPreviewId) &&
+              !QFile::exists(sourcePath), "Replacement kept stale Preview A or its file");
+        drain();
+        check(bridge->currentToolpathPreview() == next, "A queued source check touched B");
+        check(history.getNextUndoDescription() == (legacy ? "Replace legacy toolpath preview" : "Publish toolpath preview"),
+              "B did not leave the expected publication history");
+        document->undo();
+        check(!document->getDBInstance(oldPreviewId), "Undo publication B revived A");
+        check(history.getNextUndoDescription() == "Commit source transform before replacing Preview", "Missing source transform history");
+        document->undo();
+        check(history.getNextUndoDescription() == "Publish toolpath preview", "Missing original A publication history");
+        document->undo();
+        document->redo();
+        const bool restoredSame = document->getDBInstance(oldPreviewId) == original.preview;
+        if (!restoredSame || original.preview->getVisible() || !original.preview->getPrintGCodePath().empty())
+            std::cerr << "Replay legacy=" << legacy << " same=" << restoredSame
+                      << " visible=" << original.preview->getVisible() << " print=" << original.preview->getPrintGCodePath() << '\n';
+        check(document->getDBInstance(oldPreviewId) == original.preview && !original.preview->getVisible() &&
+              original.preview->getPreviewArtifactPath().empty() && original.preview->getPrintGCodePath().empty() &&
+              original.preview->getPrintGCode3mfPath().empty(), "Replay did not restore the same hidden, empty Preview");
+        drain();
+        check(!document->getDBInstance(oldPreviewId), "Replay queue left a retired Preview registered");
+        bridge->addToolpathPreview(7, "Retired fixture", original.preview);
+        check(bridge->currentToolpathPreview() != original.preview, "Legacy replacement adopted a retired Preview");
+        if (bridge->currentToolpathPreview() != next) {
+            // Undo removed B, so publish a new result via the same production API.
+            next = publishToolpathResult(output(legacy ? "legacy-successor" : "formal-successor", false, false),
+                geometry, bridge->beginOutputTask()).preview;
+        }
+        const auto nextMaterial = next->getMaterial();
+        original.preview.reset();
+        history.clear();
+        drain();
+        check(weakPreview.expired() && weakMaterial.expired() && document->getDBInstance(next->getDBInstanceID()) == next &&
+              nextMaterial && document->getDBInstance(nextMaterial->getDBInstanceID()) == nextMaterial,
+              "Final old Preview/material release affected the distinct successor");
+    }
+
+    auto source = output("lease-reentry");
+    const auto gcode = source->gcode.path;
+    const QString gcodeAlias = fixture.path() + "/./lease-reentry.gcode";
+    const QString package = fixture.filePath("retiring.gcode.3mf");
+    const QString packageAlias = fixture.path() + "/./retiring.gcode.3mf";
+    const QString miss = fixture.filePath("unrelated.gcode");
+    write(package, "fixture package");
+    source->setArtifacts(gcode, true, package, true);
+    const std::weak_ptr<TemporaryPrintOutput> sourceGcode = source->gcode.lease;
+    const std::weak_ptr<TemporaryPrintOutput> sourcePackage = source->package.lease;
+    check(publishToolpathResult(source, geometry, bridge->beginOutputTask()).accepted, "Publish the lease-bearing Preview A");
+    source.reset();
+    {
+        TransactionGuard motion("Invalidate the lease-bearing A");
+        translate();
+        motion.commit();
+    }
+    std::shared_ptr<ToolpathPreviewDB> cPreview;
+    unsigned callbacks = 0;
+    const auto duringStop = QObject::connect(bridge, &SlicingPreviewBridge::playbackStopRequested, bridge, [&] {
+        if (callbacks++ != 0) return;
+        check(!bridge->currentOutput() && !bridge->canExportPrintOutput("gcode") && !bridge->findOutputLease(miss),
+              "Retirement scope leaked old export eligibility or a non-matching path");
+        cPreview = installLegacy(gcodeAlias, packageAlias);
+    });
+    auto bOutput = output("lease-replacement-b", true, false);
+    const auto bPath = bOutput->gcode.path;
+    const auto bResult = publishToolpathResult(std::move(bOutput), geometry, bridge->beginOutputTask());
+    QObject::disconnect(duringStop);
+    check(!bResult.accepted && !QFile::exists(bPath) && cPreview && bridge->currentToolpathPreview() == cPreview &&
+          bridge->currentOutput()->gcode.lease == sourceGcode.lock() && bridge->currentOutput()->package.lease == sourcePackage.lock(),
+          "Reentrant C did not keep A's canonical leases or prevent B");
+    auto pinned = bridge->currentOutput();
+    bridge->clearPreview();
+    drain();
+    check(!bridge->findOutputLease(gcodeAlias) && !bridge->findOutputLease(packageAlias) &&
+          QFile::exists(gcode) && QFile::exists(package), "Old notification scope outlived cleanup or released held files");
+    pinned.reset();
+    check(!QFile::exists(gcode) && !QFile::exists(package), "Files outlived their final lease holder");
+    // Notifications emitted late in clear may also accept C synchronously.
+    for (const auto signal : {&SlicingPreviewBridge::previewPanelVisibleChanged, &SlicingPreviewBridge::isLoadingChanged,
+                              &SlicingPreviewBridge::currentToolpathPreviewChanged}) {
+        auto old = output("clear-reentry");
+        const auto path = old->gcode.path;
+        const std::weak_ptr<TemporaryPrintOutput> lease = old->gcode.lease;
+        check(publishToolpathResult(std::move(old), geometry, bridge->beginOutputTask()).accepted,
+              "Install the source for a reentrant clear");
+        bridge->beginPreviewLoad("old-loading-artifact");
+        std::shared_ptr<ToolpathPreviewDB> successor;
+        bool callback = false;
+        const auto connectResult = QObject::connect(bridge, signal, bridge, [&] {
+            if (callback) return;
+            callback = true;
+            check(!bridge->currentOutput() && !bridge->previewPanelVisible() && !bridge->isLoading(),
+                  "Clear signalled before detaching its panel or loading state");
+            successor = installLegacy(path, {});
+        });
+        bridge->clearPreview();
+        QObject::disconnect(connectResult);
+        check(callback && bridge->currentToolpathPreview() == successor && bridge->previewPanelVisible() &&
+              bridge->previewArtifactPath() == "compatibility-artifact" &&
+              bridge->currentOutput()->gcode.lease == lease.lock(), "Clear overwrote fields installed by a later result");
+        bridge->clearPreview();
+        drain();
+        check(!QFile::exists(path), "Reentrant clear retained a dead file lease");
+    }
+
+    auto old = output("import-reentry");
+    const auto importPath = old->gcode.path;
+    write(importPath, "G90\nM83\nG1 Z0.2 F3000\n;TYPE:Sparse infill\nG1 X10 E1 F600\nG1 X20 E1\n");
+    const auto alias = fixture.path() + "/./import-reentry.gcode";
+    const std::weak_ptr<TemporaryPrintOutput> importLease = old->gcode.lease;
+    check(publishToolpathResult(std::move(old), geometry, bridge->beginOutputTask()).accepted, "Install import source A");
+    {
+        TransactionGuard motion("Invalidate A before G-code import reentry");
+        translate();
+        motion.commit();
+    }
+    GCodeImportHandler importer;
+    QObject::connect(&importer, &IActionHandlerBase::requestResume, &importer, [&] { importer.onResume(); });
+    QSignalSpy imported(&importer, &GCodeImportHandler::importCompleted);
+    auto importAction = std::make_shared<ActionContext>();
+    importAction->setActionCode("load_gcode_file");
+    importAction->setParams({{"filePath", alias}, {"confirm", true}});
+    bool importStarted = false;
+    const auto importDuringStop = QObject::connect(bridge, &SlicingPreviewBridge::playbackStopRequested, bridge, [&] {
+        if (importStarted) return;
+        importStarted = true;
+        importer.onEnter(importAction);
+        importer.onSuspend();
+    });
+    const auto rejectedForImport = publishToolpathResult(output("import-replacement-b", true, false), geometry, bridge->beginOutputTask());
+    QObject::disconnect(importDuringStop);
+    check(importStarted && !rejectedForImport.accepted && !importAction->hasError() && QFile::exists(importPath),
+          "The real G-code handler failed to keep the reentrant input alive");
+    for (int attempt = 0; attempt < 200 && imported.isEmpty(); ++attempt) QTest::qWait(10);
+    check(imported.count() == 1 && imported.first().at(1).toBool() && bridge->currentOutput() &&
+          bridge->currentOutput()->gcode.lease == importLease.lock() && QFile::exists(importPath),
+          "G-code reentry did not install file C with the source lease");
+    importer.onExit();
+    bridge->clearPreview();
+    drain();
+    check(!QFile::exists(importPath), "Imported input survived its last lease");
+    const auto installed = publishToolpathResult(output("material-deletion-reentry"), geometry, bridge->beginOutputTask());
+    check(installed.accepted && installed.preview && installed.preview->getMaterial(), "Install reentrant material fixture");
+    const auto retiredId = installed.preview->getDBInstanceID();
+    const auto materialId = installed.preview->getMaterial()->getDBInstanceID();
+    std::unique_ptr<TransactionGuard> reentrantTool;
+    const auto observation = document->addChangeListener([&](const auto& change) {
+        if (change.changeType == ChangeType::OBJECT_DELETED && change.id == materialId)
+            reentrantTool = std::make_unique<TransactionGuard>("Tool opens during material deletion");
+    });
+    bridge->clearPreview();
+    document->removeChangeListener(observation);
+    check(reentrantTool && history.isInTransaction() && !bridge->currentOutput() &&
+          document->getDBInstance(retiredId) == installed.preview && !document->getDBInstance(materialId),
+          "Remaining Preview cleanup ran inside a reentrant document transaction");
+    reentrantTool->rollback();
+    bridge->notifyDocumentEditFinished();
+    drain();
+    check(!document->getDBInstance(retiredId), "Reentrant tool completion did not resume Preview unregister");
+
+    // Reject stale or malformed input at both production publication boundaries.
+    const auto unrelated = output("unrelated-output", false, false);
+    check(publishToolpathResult(unrelated, {}, bridge->beginOutputTask()).accepted, "Install unrelated file output");
+    auto stale = output("late-candidate");
+    const auto latePath = stale->gcode.path;
+    const auto staleEpoch = bridge->beginOutputTask();
+    {
+        TransactionGuard tool("Model edit concurrent with a finished backend");
+        translate();
+        check(!publishToolpathResult(stale, {}, staleEpoch).accepted && history.isInTransaction(),
+              "Direct publication committed an already open model edit");
+        tool.commit();
+    }
+    const auto lateResult = publishToolpathResult(std::move(stale), {}, staleEpoch);
+    check(!lateResult.accepted && bridge->acceptsPublication(staleEpoch) && bridge->currentOutput() == unrelated && !QFile::exists(latePath),
+          "A late source matrix was accepted or invalidated an unrelated result");
+    auto invalid = output("invalid-source-matrix");
+    (*invalid->sourceTransforms)[0].matrix[0] = std::numeric_limits<double>::infinity();
+    check(!publishToolpathResult(std::move(invalid), {}, staleEpoch).accepted &&
+          bridge->currentOutput() == unrelated, "A non-finite source snapshot passed prepare");
+    auto changedBeforeCommit = output("final-source-check");
+    const auto previousTransform = model->getTransform();
+    const auto finalResult = publishToolpathResult(std::move(changedBeforeCommit), geometry, staleEpoch, [&](auto stage) {
+        if (stage == PreviewPublicationStage::Commit) translate();
+    });
+    check(!finalResult.accepted && model->getTransform() == previousTransform && bridge->currentOutput() == unrelated,
+          "Final source matrix check did not roll back the candidate publication");
+    bridge->clearPreview();
+    drain();
+
+    // A shared multipart mesh keeps its local transform, role and instance ownership.
+    const auto primary = graph.parts.front();
+    const auto read = primary->geometry()->read();
+    auto copy = vtkSmartPointer<vtkPolyData>::New();
+    copy->DeepCopy(&const_cast<vtkPolyData&>(read.polyData()));
+    ModelGraphUtil::PartCreateInfo additionalPart;
+    additionalPart.name = "Second printable part";
+    additionalPart.geometry = copy;
+    additionalPart.orderIndex = 1;
+    additionalPart.localTransform.setPosition({7, 4, 0});
+    const auto additional = ModelGraphUtil::addPart(graph.object->getDBInstanceID(), additionalPart);
+    check(bool(additional), "Could not add a second printable part");
+    additionalPart.name = "Support modifier";
+    additionalPart.role = ModelPartRole::ParameterModifier;
+    additionalPart.orderIndex = 2;
+    additionalPart.localTransform.setPosition({0, 0, -50});
+    const auto modifier = ModelGraphUtil::addPart(graph.object->getDBInstanceID(), additionalPart);
+    check(bool(modifier), "Could not add a nonprinting part");
+    info.printBedId = bedId;
+    const auto second = ModelGraphUtil::createInstance(graph.object->getDBInstanceID(), info);
+    check(bool(second), "Could not add a second instance to the target plate");
+    model->setTransform(info.transform);
+    history.clear();
+    check(orient() == 2, "One orientation action did not update both instances");
+    const auto committedTransform = model->getTransform();
+    const auto supportZ = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
+    check(committedTransform == second->getTransform() &&
+          std::abs(model->modelPartBoundsAt(committedTransform.getMatrix()).min.z - supportZ) < 0.01f &&
+          additional->getLocalTransform().getPosition().z == 0 &&
+          modifier->getLocalTransform().getPosition().z == -50, "Multipart orientation changed local input or missed the bed");
+    document->undo();
+    check(model->getTransform() == info.transform && second->getTransform() == info.transform &&
+          other->getTransform() == otherTransform && !history.canUndo(), "One Undo did not restore the entire plate");
+    document->redo();
+    check(model->getTransform() == committedTransform && second->getTransform() == committedTransform,
+          "One Redo did not restore both committed placements");
+    drain();
+
+    const auto emptyBed = trans::TransDB::create<PrintBedDB>();
+    emptyBed->setTemplateDBId(definition->getDBInstanceID());
+    const auto tryOrient = [&](DBInstanceID target) {
+        ProjectControlHandler handler;
+        auto context = std::make_shared<ActionContext>();
+        context->setActionCode("model.autoOrient");
+        context->setParam("printBedId", target.toQString());
+        handler.onEnter(context);
+        return context->hasError();
+    };
+    const auto beforeEmpty = history.getUndoTransactionSummary().id;
+    check(tryOrient(emptyBed->getDBInstanceID()) && history.getUndoTransactionSummary().id == beforeEmpty,
+          "An empty plate was accepted or changed history");
+    const auto flat = ModelGraphUtil::createSinglePartObject({"Flat fixture"}, std::vector<GeomTriangle>{{a,c,b}},
+        info);
+    check(bool(flat) && bool(flat.instance), "Could not create a valid planar mesh fixture");
+    model->setTransform(info.transform);
+    const auto beforeFlat = history.getUndoTransactionSummary().id;
+    check(tryOrient(bedId) && model->getTransform() == info.transform && second->getTransform() == committedTransform &&
+          history.getUndoTransactionSummary().id == beforeFlat, "A degenerate hull partially changed the target plate");
+    drain();
+
+    std::cout << "Orientation, source snapshots, deferred settlement, retirement replay and path leases passed\n";
+}
+
 }
 
 int main(int argc, char** argv) {
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     try {
+        DBInstanceID throwFor;
+        unsigned thrown = 0;
+        auto* document = DocumentManager::instance();
+        const auto listener = document->addChangeListener([&](const auto& change) {
+            if (throwFor.isValid() && change.id == throwFor && change.propertyName == "Transform") {
+                ++thrown;
+                throw std::runtime_error("Stop Transform batch before later listeners");
+            }
+        });
+        const auto removeListener = qScopeGuard([&] { document->removeChangeListener(listener); });
         QTemporaryDir fixture;
+        if (app.arguments().contains("--orientation-only")) {
+            GPlatform::DBRelations::PrintBedRelations::registerRelations();
+            ToolpathPreviewRelations::registerRelations();
+            checkOrientOutputLifecycle(fixture, SlicingPreviewBridge::instance(), throwFor, thrown);
+            return 0;
+        }
         const auto module = fixture.path() + "/GPlatform";
         QDir().mkpath(module);
         QString qmldir = "module GPlatform\n";
@@ -687,6 +1228,7 @@ ApplicationWindow {
         check(!exportButton->property("enabled").toBool(), "Dirty output bypassed command-bar guard");
         eval(root.get(), "SliceSettingsBridge.hasPendingReslice = false");
         checkPlateOutputReplay(fixture, root.get(), bridge);
+        checkOrientOutputLifecycle(fixture, bridge, throwFor, thrown);
         check(warnings.isEmpty(), warnings.join('\n'));
         std::cout << "Command bar layout: " << cases << " cases passed\n";
     } catch (const std::exception& error) {

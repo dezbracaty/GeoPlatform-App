@@ -1,3 +1,4 @@
+#include <SlicingPreviewBridge.hpp>
 #include "ModelTranslateWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -613,10 +614,12 @@ void ModelTranslateWidgetHandler::endDrag(bool commit) {
         ? std::dynamic_pointer_cast<ModelTranslateWidgetDB>(
               docManager->getDBInstance(m_dragState.widgetId))
         : nullptr;
+    const bool editedDocument = m_dragState.hasActiveTransaction;
     if (!commit) {
         if (m_dragState.hasActiveTransaction) TransactionManager::instance().rollbackTransaction();
         m_dragState = DragState();
         if (widget) widget->updateFromLinkedActor();
+        if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
         return;
     }
     if (widget) {
@@ -647,6 +650,7 @@ void ModelTranslateWidgetHandler::endDrag(bool commit) {
     m_dragState.isDragging = false;
 
     LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Drag operation completed");
+    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 std::optional<float> ModelTranslateWidgetHandler::calculateAxisParameterFromMouseRay(

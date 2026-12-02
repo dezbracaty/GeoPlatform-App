@@ -5,6 +5,9 @@
 #include <memory>
 #include <atomic>
 #include <vector>
+#include <array>
+#include <functional>
+#include <optional>
 
 namespace GPlatform {
 // Only this lease deletes an App-generated file. Records and in-flight imports
@@ -30,6 +33,14 @@ struct SliceOutputRecord {
     DBInstanceID printBedId{INVALID_DB_ID}, sourceModelId{INVALID_DB_ID};
     // Immutable provenance from the exact slice request, not the current bed contents.
     std::vector<DBInstanceID> sourceModelIds;
+    struct SourceTransform {
+        DBInstanceID modelId;
+        std::array<double, 16> matrix;
+    };
+    std::optional<std::vector<SourceTransform>> sourceTransforms;
+    bool isModelSlice() const;
+    bool hasValidSourceTransforms() const;
+    bool matchesSourceTransforms() const;
     int displayModelId = -1;
     ToolpathPreviewStats stats;
     bool geometryAvailable = false;
@@ -45,7 +56,8 @@ struct SliceOutputRecord {
     std::shared_ptr<TemporaryPrintOutput> leaseFor(const QString& path) const;
     void setArtifacts(const QString& gcodePath, bool temporaryGcode,
         const QString& packagePath, bool temporaryPackage,
-        const std::shared_ptr<const SliceOutputRecord>& previous = {});
+        const std::shared_ptr<const SliceOutputRecord>& previous = {},
+        const std::function<std::shared_ptr<TemporaryPrintOutput>(const QString&)>& findLease = {});
     bool validate(QString* error = nullptr);
     static bool readable(const QString& path);
     static QString fileIdentity(const QString& path);
