@@ -133,103 +133,53 @@ Item {
     readonly property font compactCaptionFont: Qt.font({family: Typography.caption.family, pixelSize: 11})
     property bool fiberAvailable: false
     property string compactCategory: "quality"
-    readonly property var compactCatalog: [
-        {id:"quality", title:qsTr("Quality"), sections:[
-            {title:qsTr("Common parameters"), keys:["layer_height","initial_layer_print_height","wall_loops","sparse_infill_density"]},
-            {title:qsTr("Line width"), keys:["line_width","initial_layer_line_width"]},
-            {title:qsTr("Seam"), keys:["seam_position"]},
-            {title:qsTr("Precision"), keys:["resolution"]}]},
-        {id:"strength", title:qsTr("Strength"), sections:[
-            {title:qsTr("Top and bottom surfaces"), keys:["top_shell_layers","bottom_shell_layers"]},
-            {title:qsTr("Sparse infill"), keys:["sparse_infill_pattern"]}]},
-        {id:"speed", title:qsTr("Speed"), sections:[
-            {title:qsTr("Printing speed"), keys:["outer_wall_speed","inner_wall_speed","sparse_infill_speed","top_surface_speed"]},
-            {title:qsTr("First layer"), keys:["initial_layer_speed"]},
-            {title:qsTr("Travel"), keys:["travel_speed"]},
-            {title:qsTr("Acceleration"), keys:["default_acceleration"]}]},
-        {id:"support", title:qsTr("Support"), sections:[
-            {title:qsTr("Support"), keys:["enable_support","support_type","support_on_build_plate_only"]},
-            {title:qsTr("Contact interface"), keys:["support_top_z_distance"]}]},
-        {id:"others", title:qsTr("Others"), sections:[
-            {title:qsTr("Build plate adhesion"), keys:["brim_type","brim_width"]},
-            {title:qsTr("Special modes"), keys:["spiral_mode"]}]},
-        {id:"fiber", title:qsTr("Continuous fiber"), sections:[
-            {title:qsTr("Reinforced contours"), keys:["generate_reinforced_perimeters","outer_reinforced_perimeters_counts","fiber_width","fiber_contour_layer_interval"]},
-            {title:qsTr("Reinforced infill"), keys:["generate_reinforced_infills","reinforced_infill_pattern","reinforced_infill_density","fiber_infill_angle_sequence","fiber_infill_layer_interval"]},
-            {title:qsTr("Turns and spacing"), keys:["fiber_infill_bend_radius"]}]}
-    ]
-    readonly property var compactPages: compactCatalog.filter(function(page) { return page.id !== "fiber" || fiberAvailable })
-    readonly property var compactDefinitions: {
-        if (!compactPanel) return []
-        if (localMode)
-            return localRows.filter(function(row) {
-                return row.visible && (showAdvancedMode || row.mode === "basic")
-                    && (fiberAvailable || compactSchemaCategory(row.page) !== "fiber")
-            })
-        const revision = schemaRevisionToken
-        const rows = []
-        for (const page of SliceSettingsBridge.getTabPages("process", showAdvancedMode)) {
-            for (const section of SliceSettingsBridge.getPageSchema("process", page.id, showAdvancedMode)) {
-                for (const row of section.rows || []) {
-                    if (fiberAvailable || compactSchemaCategory(row.page) !== "fiber")
-                        rows.push(row)
-                }
-            }
-        }
-        return rows
+    function compactPageApplies(pageId) {
+        return fiberAvailable || pageId !== "continuous-fiber"
     }
-    function compactSchemaCategory(page) {
-        const id = String(page || "").toLowerCase()
-        if (id.indexOf("continuous-fiber") >= 0) return "fiber"
-        for (const category of ["quality", "strength", "speed", "support"])
-            if (id.indexOf(category) >= 0) return category
-        return "others"
+
+    readonly property var compactLocalPages: {
+        const pages = []
+        if (!compactPanel || !localMode) return pages
+        let page = null
+        let section = null
+        for (const row of localRows) {
+            if (!row.visible || (!showAdvancedMode && row.mode !== "basic") || !compactPageApplies(row.page))
+                continue
+            if (!page || page.id !== row.page) {
+                page = {id: row.page, title: row.pageTitle, sections: []}
+                pages.push(page)
+                section = null
+            }
+            if (!section || section.id !== row.section) {
+                section = {id: row.section, title: row.sectionTitle, rows: []}
+                page.sections.push(section)
+            }
+            section.rows.push(row)
+        }
+        return pages
+    }
+    readonly property var compactPages: !compactPanel ? [] : (localMode ? compactLocalPages
+        : processPages.filter(page => compactPageApplies(page.id)))
+    readonly property string currentCompactPageId: compactPages.some(page => page.id === compactCategory)
+        ? compactCategory : (compactPages.length ? compactPages[0].id : "")
+    onCurrentCompactPageIdChanged: {
+        if (compactScroll?.contentItem)
+            compactScroll.contentItem.contentY = compactScroll.contentItem.originY
     }
     readonly property var compactSections: {
-        if (localMode && globalSearchMode) {
+        if (!compactPanel) return []
+        if (!localMode)
+            return currentCompactPageId ? schemaSections("process", currentCompactPageId) : []
+        if (globalSearchMode) {
             const query = searchText.trim().toLowerCase()
             const rows = localRows.filter(function(row) {
-                return row.visible && (fiberAvailable || compactSchemaCategory(row.page) !== "fiber")
+                return row.visible && compactPageApplies(row.page)
                     && (row.key.toLowerCase().includes(query)
                         || localizedSchemaText(row.label, row.key).toLowerCase().includes(query))
             })
             return rows.length ? [{title: qsTr("Search Results"), rows: rows}] : []
         }
-        const category = compactCatalog.find(function(page) { return page.id === compactCategory })
-        if (!category) return []
-        const definitions = {}
-        const placements = {}
-        for (const row of compactDefinitions) definitions[row.key] = row
-        for (const page of compactCatalog)
-            for (const section of page.sections)
-                for (const key of section.keys) placements[key] = page.id
-        const sections = []
-        const included = {}
-        for (const section of category.sections) {
-            const rows = []
-            for (const key of section.keys) {
-                const definition = definitions[key]
-                if (!definition) continue
-                included[key] = true
-                // Common fields keep the reviewed ordering. Visibility and
-                // access level always come from the full live schema.
-                rows.push(Object.assign({}, definition, {autoInit:false,
-                    label:key === "line_width" ? qsTr("Default line width") : definition.label}))
-            }
-            if (rows.length) sections.push({id:section.keys[0], title:section.title, rows:rows})
-        }
-        const remaining = {}
-        for (const definition of compactDefinitions) {
-            const placement = placements[definition.key] || compactSchemaCategory(definition.page)
-            if (placement !== compactCategory || included[definition.key]) continue
-            const id = definition.page || "other"
-            if (!remaining[id]) {
-                remaining[id] = {id:id, title:localizedSchemaText(definition.pageTitle, category.title), rows:[]}
-                sections.push(remaining[id])
-            }
-            remaining[id].rows.push(Object.assign({}, definition, {autoInit:false}))
-        }
-        return sections
+        return compactLocalPages.find(page => page.id === currentCompactPageId)?.sections || []
     }
 
     property bool showParamKeys: true
@@ -237,9 +187,9 @@ Item {
     property bool showAdvancedMode: false
     property string searchText: ""
     property string focusedSettingKey: ""
-    property int selectedProcessPage: 0
-    property int selectedFilamentPage: 0
-    property int selectedPrinterPage: 0
+    property string selectedProcessPage: "quality"
+    property string selectedFilamentPage: "filament"
+    property string selectedPrinterPage: "basic-information"
     property var machineModels: SliceSettingsBridge.machineModels()
     property var processPresets: SliceSettingsBridge.compatibleProcessPresets
     property var filamentPresets: SliceSettingsBridge.compatibleFilamentPresets
@@ -286,6 +236,8 @@ Item {
                                       : []
     readonly property var filamentPages: (schemaRevisionToken >= 0 && useSchemaDriven)
                                        ? SliceSettingsBridge.getTabPages("filament", showAdvancedMode)
+                                           .filter(page => !inspectFilament
+                                               || schemaSections("filament", page.id).length > 0)
                                        : []
     readonly property var printerPages: (schemaRevisionToken >= 0 && useSchemaDriven)
                                       ? SliceSettingsBridge.getTabPages("printer", showAdvancedMode)
@@ -294,19 +246,20 @@ Item {
     readonly property var currentSidebarModel: workspaceIndex === 0
                                             ? processPages
                                             : (workspaceIndex === 1 ? filamentPages : printerPages)
-    readonly property int currentSidebarIndex: workspaceIndex === 0
-                                             ? selectedProcessPage
-                                             : (workspaceIndex === 1 ? selectedFilamentPage : selectedPrinterPage)
+    readonly property string selectedSidebarPage: workspaceIndex === 0
+                                               ? selectedProcessPage
+                                               : (workspaceIndex === 1 ? selectedFilamentPage : selectedPrinterPage)
+    readonly property int currentSidebarIndex: Math.max(0,
+        currentSidebarModel.findIndex(page => page.id === selectedSidebarPage))
 
     readonly property int preferredWidth: workspaceIndex === 0 ? 820 : 780
     readonly property int preferredHeight: 620
     readonly property string localeTranslationToken: AppInfo.locale || ""
     readonly property string currentPageTitle: {
-        if (!currentSidebarModel || currentSidebarModel.length === 0) {
+        if (!currentSidebarModel.length) {
             return qsTr("Parameters")
         }
-        var safeIndex = Math.max(0, Math.min(currentSidebarIndex, currentSidebarModel.length - 1))
-        return localizedSchemaText(currentSidebarModel[safeIndex].title, qsTr("Parameters"))
+        return localizedSchemaText(currentSidebarModel[currentSidebarIndex].title, qsTr("Parameters"))
     }
 
     readonly property bool canReslice: SlicingPreviewBridge.resliceAvailable
@@ -326,21 +279,21 @@ Item {
                                               : []
     readonly property int globalSearchResultCount: globalSearchResults.length
     readonly property string currentSchemaTab: workspaceIndex === 0 ? "process" : (workspaceIndex === 1 ? "filament" : "printer")
-    readonly property string currentSchemaPageId: workspaceIndex === 0
-                                                  ? currentProcessPageId()
-                                                  : (workspaceIndex === 1 ? currentFilamentPageId() : currentPrinterPageId())
-    readonly property var currentSchemaSections: (schemaRevisionToken >= 0 && useSchemaDriven)
-                                                 ? SliceSettingsBridge.getPageSchema(currentSchemaTab,
-                                                                                         currentSchemaPageId,
-                                                                                         showAdvancedMode,
-                                                                                         globalSearchMode ? "" : searchText)
-                                                     .map(section => Object.assign({}, section,
-                                                         {rows: section.rows.filter(filamentSettingApplies)}))
-                                                     .filter(section => section.rows.length > 0)
+    readonly property string currentSchemaPageId: currentSidebarModel[currentSidebarIndex]?.id || ""
+    onCurrentSchemaPageIdChanged: {
+        if (schemaScrollView?.contentItem)
+            schemaScrollView.contentItem.contentY = schemaScrollView.contentItem.originY
+    }
+    readonly property var currentSchemaSections: !compactPanel && currentSchemaPageId
+                                                 ? schemaSections(currentSchemaTab, currentSchemaPageId)
                                                  : []
 
-    onShowAdvancedModeChanged: {
-        selectedProcessPage = Math.max(0, Math.min(selectedProcessPage, processPages.length - 1))
+    function schemaSections(tab, page) {
+        if (schemaRevisionToken < 0 || !useSchemaDriven) return []
+        const sections = SliceSettingsBridge.getPageSchema(tab, page, showAdvancedMode)
+        if (tab !== "filament" || !inspectFilament) return sections
+        return sections.map(section => Object.assign({}, section, {rows: section.rows.filter(filamentSettingApplies)}))
+                       .filter(section => section.rows.length > 0)
     }
 
     function triggerReslice() {
@@ -478,39 +431,14 @@ Item {
     }
 
     function setCurrentSidebarIndex(index) {
-        if (workspaceIndex === 0) {
-            selectedProcessPage = index
-            return
-        }
-        if (workspaceIndex === 1) {
-            selectedFilamentPage = index
-            return
-        }
-        selectedPrinterPage = index
-    }
-
-    function currentProcessPageId() {
-        if (!processPages || processPages.length === 0) {
-            return "quality"
-        }
-        var safeIndex = Math.max(0, Math.min(selectedProcessPage, processPages.length - 1))
-        return processPages[safeIndex].id || "quality"
-    }
-
-    function currentFilamentPageId() {
-        if (!filamentPages || filamentPages.length === 0) {
-            return "filament"
-        }
-        var safeIndex = Math.max(0, Math.min(selectedFilamentPage, filamentPages.length - 1))
-        return filamentPages[safeIndex].id || "filament"
-    }
-
-    function currentPrinterPageId() {
-        if (!printerPages || printerPages.length === 0) {
-            return "basic_info"
-        }
-        var safeIndex = Math.max(0, Math.min(selectedPrinterPage, printerPages.length - 1))
-        return printerPages[safeIndex].id || "basic_info"
+        const page = currentSidebarModel[index]
+        if (!page) return
+        if (workspaceIndex === 0)
+            selectedProcessPage = page.id
+        else if (workspaceIndex === 1)
+            selectedFilamentPage = page.id
+        else
+            selectedPrinterPage = page.id
     }
 
     function translateSchemaBaseText(baseText) {
@@ -907,6 +835,7 @@ Item {
                             required property int index
                             required property var modelData
 
+                            objectName: root.automationName("settingsPage." + root.currentSchemaTab + "." + modelData.id)
                             width: ListView.view.width
                             height: 34
                             padding: 0
@@ -1449,23 +1378,23 @@ Item {
                 delegate: Button {
                     required property int index
                     required property var modelData
-                    objectName: root.automationName("category." + modelData.id)
+                    objectName: root.automationName("category." + (modelData.id === "continuous-fiber" ? "fiber" : modelData.id))
                     height: 27
                     implicitWidth: implicitContentWidth + 16
                     horizontalPadding: 8
                     flat: true
                     font.pixelSize: 11
-                    text: modelData.title
+                    text: root.localizedSchemaText(modelData.title, "")
                     highlighted: false
                     background: Rectangle {
                         radius: 4
-                        color: modelData.id === root.compactCategory
+                        color: modelData.id === root.currentCompactPageId
                                ? Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.09) : "transparent"
                     }
                     contentItem: Label {
-                        text: modelData.title
+                        text: root.localizedSchemaText(modelData.title, "")
                         font.pixelSize: 11
-                        color: modelData.id === root.compactCategory
+                        color: modelData.id === root.currentCompactPageId
                                ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
                                : root.SmoothUI.theme.res.textFillColorSecondary
                         horizontalAlignment: Text.AlignHCenter
@@ -1514,7 +1443,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             Layout.bottomMargin: 6
-                            text: modelData.title
+                            text: root.localizedSchemaText(modelData.title, "")
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             color: root.SmoothUI.theme.res.textFillColorSecondary
@@ -1546,7 +1475,7 @@ Item {
                 Repeater {
                     model: root.compactPanel && !root.localMode && root.globalSearchMode
                            ? root.globalSearchResults.filter(function(row) {
-                               return row.tab === "process" && (root.fiberAvailable || root.compactSchemaCategory(row.page) !== "fiber")
+                               return row.tab === "process" && root.compactPageApplies(row.page)
                            }) : []
                     delegate: SearchResultCard {}
                 }

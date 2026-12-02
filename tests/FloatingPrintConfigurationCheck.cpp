@@ -31,6 +31,7 @@
 #include <QTest>
 #include <QSignalSpy>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -242,27 +243,90 @@ QJsonArray array(QObject* object, const QString& code) {
     require(!expression.hasError(), qPrintable(expression.error().toString()));
     return QJsonDocument::fromJson(result.toUtf8()).array();
 }
+void verifyPresetSettingsLayout(SliceSettingsBridge* settings) {
+    const auto& layout = libslicer::preset_settings_layout();
+    QHash<QString, libslicer::SettingGroup> keys;
+    QSet<QString> pages;
+    for (const auto& page : layout) {
+        const QString pageId = QString::fromStdString(page.id);
+        const QString pageKey = QString::number(static_cast<int>(page.group)) + '/' + pageId;
+        require(!pages.contains(pageKey) && !page.sections.empty(), qPrintable("Invalid page: " + pageKey));
+        pages.insert(pageKey);
+        QSet<QString> sections;
+        for (const auto& section : page.sections) {
+            const QString id = QString::fromStdString(section.id);
+            require(!sections.contains(id) && !section.keys.empty(), qPrintable("Invalid section: " + pageKey + '/' + id));
+            sections.insert(id);
+            for (const auto& name : section.keys) {
+                const auto key = QString::fromStdString(name);
+                require(!keys.contains(key), qPrintable("Duplicate layout key: " + key));
+                keys.insert(key, page.group);
+            }
+        }
+    }
+    for (const auto& setting : libslicer::Config::defaults().settings()) {
+        const auto key = QString::fromStdString(setting.key);
+        require(keys.contains(key) && keys.value(key) == setting.group, qPrintable("Missing settings placement: " + key));
+    }
+
+    const auto placed = [settings](const char* key, const char* tab, const char* page, const char* section) {
+        const auto row = settings->getSettingSchema(QString::fromLatin1(key));
+        require(row.value("tab") == tab && row.value("page") == page && row.value("section") == section,
+                qPrintable(QStringLiteral("Unexpected settings placement: %1").arg(QString::fromLatin1(key))));
+    };
+    placed("layer_height", "process", "quality", "layer-height");
+    placed("bridge_flow", "process", "quality", "bridging");
+    placed("wall_loops", "process", "strength", "walls");
+    placed("sparse_infill_density", "process", "strength", "infill");
+    placed("enable_prime_tower", "process", "multimaterial", "prime-tower");
+    placed("filament_vendor", "filament", "filament", "basic-information");
+    placed("filament_minimal_purge_on_wipe_tower", "filament", "multimaterial", "wipe-tower-parameters");
+    placed("printable_height", "printer", "basic-information", "printable-space");
+    placed("machine_start_gcode", "printer", "machine-g-code", "machine-start-g-code");
+
+    const auto quality = settings->getPageSchema("process", "quality", true);
+    require(quality.size() > 2 && quality.first().toMap().value("id") == "layer-height" &&
+                quality[1].toMap().value("id") == "line-width", "Process sections have lost native order");
+    const auto heights = quality.first().toMap().value("rows").toList();
+    require(heights.size() == 2 && heights[0].toMap().value("key") == "layer_height" &&
+                heights[1].toMap().value("key") == "initial_layer_print_height", "Layer heights have lost native order");
+
+    const auto search = settings->getGlobalSearchResults("sparse_infill_density", true);
+    require(std::any_of(search.begin(), search.end(), [](const QVariant& result) {
+        const auto row = result.toMap();
+        return row.value("key") == "sparse_infill_density" && row.value("page") == "strength" &&
+            row.value("section") == "infill";
+    }), "Search breadcrumb differs from the process page");
+}
 void verifyCompleteProcessParameters(SliceSettingsBridge* settings, QQuickItem* editor, bool fiber) {
     for (const bool advanced : {false, true}) {
         editor->setProperty("showAdvancedMode", advanced);
-        QSet<QString> expected, actual;
+        const auto actualPages = array(editor, "compactPages.map(page => page.id)");
+        qsizetype pageIndex = 0;
+        QSet<QString> actual;
         for (const auto& page : settings->getTabPages("process", advanced)) {
             const auto id = page.toMap().value("id").toString();
-            if (!fiber && id.contains("continuous-fiber")) continue;
-            for (const auto& section : settings->getPageSchema("process", id, advanced))
-                for (const auto& row : section.toMap().value("rows").toList())
-                    expected.insert(row.toMap().value("key").toString());
-        }
-        for (const auto& category : array(editor, "compactPages.map(function(page) { return page.id })")) {
-            editor->setProperty("compactCategory", category.toString());
-            const auto keys = array(editor, "compactSections.reduce(function(keys, section) { return keys.concat(section.rows.map(function(row) { return row.key })) }, [])");
-            for (const auto& key : keys) {
-                require(!actual.contains(key.toString()), qPrintable("Duplicate process field: " + key.toString()));
-                actual.insert(key.toString());
+            if (!fiber && id == "continuous-fiber") continue;
+            require(pageIndex < actualPages.size() && actualPages[pageIndex] == id,
+                    qPrintable("Compact process page out of order: " + id));
+            ++pageIndex;
+            QJsonArray expectedSections;
+            for (const auto& value : settings->getPageSchema("process", id, advanced)) {
+                const auto section = value.toMap();
+                QJsonArray keys;
+                for (const auto& row : section.value("rows").toList()) {
+                    const auto key = row.toMap().value("key").toString();
+                    require(!actual.contains(key), qPrintable("Duplicate process field: " + key));
+                    actual.insert(key);
+                    keys.append(key);
+                }
+                expectedSections.append(QJsonArray{section.value("id").toString(), keys});
             }
+            editor->setProperty("compactCategory", id);
+            const auto actualSections = array(editor, "compactSections.map(section => [section.id, section.rows.map(row => row.key)])");
+            require(actualSections == expectedSections, qPrintable("Compact process sections differ: " + id));
         }
-        require(actual == expected, qPrintable(QString("Incomplete process parameters: missing=%1 extra=%2")
-                .arg(QStringList((expected-actual).values()).join(','), QStringList((actual-expected).values()).join(','))));
+        require(pageIndex == actualPages.size(), "Unexpected compact process page");
         std::cout << (fiber ? "Fiber" : "PLA") << (advanced ? " advanced: " : " basic: ")
                   << actual.size() << " process fields, complete and unique\n";
     }
@@ -300,12 +364,18 @@ int main(int argc, char** argv) {
             return 0;
         }
 #ifdef GPLATFORM_TEST_RENDER_HOST_COMPONENTS
-        if (!layoutOnly && !presetMarkers && !app.arguments().contains("--setting-rejection"))
+        if (!layoutOnly && !presetMarkers && !app.arguments().contains("--setting-rejection") &&
+            !app.arguments().contains("--settings-layout"))
             verifyCaptureDispatchesDueAlignment();
 #endif
         auto* settings = SliceSettingsBridge::instance();
         const auto initialLayerHeight = settings->getSetting("layer_height").toDouble();
         require(initialLayerHeight > 0, "No real active configuration");
+        if (app.arguments().contains("--settings-layout")) {
+            verifyPresetSettingsLayout(settings);
+            std::cout << "Preset layout coverage, section order and search breadcrumbs passed\n";
+            return 0;
+        }
         auto* document = DocumentManager::instance();
         auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
         require(configs.size() == 1, "Missing active slicing DB");

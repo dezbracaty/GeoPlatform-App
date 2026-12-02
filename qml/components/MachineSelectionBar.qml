@@ -1070,8 +1070,7 @@ Button {
             if (!page.beginFilamentEdit(slotIndex))
                 return false
             page.showAdvancedMode = true
-            const materialPage = page.filamentPages.findIndex(category => category.id === "filament")
-            page.selectedFilamentPage = Math.max(0, materialPage)
+            page.selectedFilamentPage = "filament"
         }
         page.searchText = ""
         if (!root.openDetailedSettings())
