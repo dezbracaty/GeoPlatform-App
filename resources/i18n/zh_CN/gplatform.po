@@ -357,6 +357,9 @@ msgstr "取消"
 msgid "Cancel Task"
 msgstr "取消任务"
 
+msgid "Cannot open the folder shortcut."
+msgstr "无法打开文件夹快捷方式。"
+
 msgid "Capture"
 msgstr "采集"
 
