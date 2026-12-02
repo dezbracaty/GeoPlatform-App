@@ -30,6 +30,7 @@ ContentPage {
         : (activePageName === "realistic" ? (realisticPage ? realisticPage.workspaceContent : null)
                                            : preparePage.workspaceContent)
     readonly property var workspacePageNames: ["prepare", "preview", "realistic"]
+    readonly property var printBeds: preparePage.workspaceContent ? preparePage.workspaceContent.printBeds : []
     readonly property Item guidePrintBar: globalPrintBar
     property var guideTabs: ({})
     function guideTab(name) { return guideTabs[name] || null }
@@ -75,6 +76,21 @@ ContentPage {
     function openSceneSettings() {
         workspaceSceneSettings.triggerButton = Global.mainScreen ? Global.mainScreen.viewMenuAnchor : null
         workspaceSceneSettings.open()
+    }
+
+    function openPlateRename(page, viewId, printBedId) {
+        const renderer = rendererForPage(page)
+        if (renamePlateDialog.visible || activePageName !== page || !renderer
+                || !renderer.renderActive || renderer.viewId !== viewId)
+            return
+        const plate = printBeds.find(entry => entry.id === printBedId)
+        if (!plate)
+            return
+        renamePlateDialog.sourcePage = page
+        renamePlateDialog.sourceViewId = viewId
+        renamePlateDialog.printBedId = plate.id
+        plateNameInput.text = plate.name
+        renamePlateDialog.open()
     }
 
     // Capture an immutable send intent. Never submit from a connection callback.
@@ -254,6 +270,84 @@ ContentPage {
                         presetSwitch.choose("save")
                     }
                 }
+            }
+        }
+    }
+
+    ContentDialog {
+        id: renamePlateDialog
+        objectName: "print.plate.rename.dialog"
+        width: Math.min(root.width, 380)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        title: qsTr("Rename Print Plate")
+        property string sourcePage: ""
+        property var sourceViewId: 0
+        property string printBedId: ""
+        property string errorMessage: ""
+        readonly property var sourceRenderer: sourcePage ? root.rendererForPage(sourcePage) : null
+        readonly property var plate: printBedId ? root.printBeds.find(entry => entry.id === printBedId) : null
+        readonly property bool targetValid: !!plate && root.activePageName === sourcePage
+            && !!sourceRenderer && sourceRenderer.renderActive && sourceRenderer.viewId === sourceViewId
+
+        function submit() {
+            if (!confirmPlateName.enabled)
+                return
+            const previousSeq = ActionManager.lastActionOutcome().seq
+            if (ActionManager.triggerAction("plate.rename", {printBedId: printBedId, name: plateNameInput.text})) {
+                close()
+                return
+            }
+            const outcome = ActionManager.lastActionOutcome()
+            errorMessage = outcome.seq !== previousSeq && outcome.actionCode === "plate.rename" && outcome.error
+                ? outcome.error : qsTr("The print plate could not be renamed.")
+        }
+
+        onTargetValidChanged: if (!targetValid && visible) close()
+        onOpened: {
+            plateNameInput.forceActiveFocus()
+            plateNameInput.selectAll()
+        }
+        onClosed: {
+            printBedId = ""
+            sourceViewId = 0
+            sourcePage = ""
+            plateNameInput.clear()
+            errorMessage = ""
+        }
+
+        ColumnLayout {
+            width: renamePlateDialog.availableWidth
+            TextField {
+                id: plateNameInput
+                objectName: "print.plate.rename.name"
+                Layout.fillWidth: true
+                placeholderText: renamePlateDialog.plate ? qsTr("Plate %1").arg(renamePlateDialog.plate.number) : ""
+                onTextEdited: renamePlateDialog.errorMessage = ""
+                onAccepted: renamePlateDialog.submit()
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.res.systemFillColorCritical
+                text: renamePlateDialog.errorMessage
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                objectName: "print.plate.rename.cancel"
+                text: qsTr("Cancel")
+                onClicked: renamePlateDialog.close()
+            }
+            Button {
+                id: confirmPlateName
+                objectName: "print.plate.rename.confirm"
+                text: qsTr("Rename")
+                enabled: renamePlateDialog.targetValid && plateNameInput.text.trim().length > 0
+                onClicked: renamePlateDialog.submit()
             }
         }
     }
@@ -912,6 +1006,9 @@ ContentPage {
                     anchors.fill: parent
                     workspaceContext: sharedWorkspaceContext
                     renderActive: StartupState.sceneReady && prepareViewport.selected && !prepareViewport.pending
+                    onPlateRenameRequested: function(printBedId, viewId) {
+                        root.openPlateRename("prepare", viewId, printBedId)
+                    }
                     onWorkspaceRequested: function(workspaceName) {
                         root.activatePage(workspaceName, true)
                     }
@@ -941,6 +1038,9 @@ ContentPage {
                         Preview3DPrintPage {
                             workspaceContext: sharedWorkspaceContext
                             renderActive: StartupState.ready && previewViewport.selected && !previewViewport.pending
+                            onPlateRenameRequested: function(printBedId, viewId) {
+                                root.openPlateRename("preview", viewId, printBedId)
+                            }
                             onWorkspaceRequested: function(workspaceName) {
                                 root.activatePage(workspaceName, true)
                             }

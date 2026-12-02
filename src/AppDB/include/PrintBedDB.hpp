@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 class PrintBedTemplateDB;
@@ -61,6 +62,17 @@ public:
 
     // Imported project semantics; each field has one document owner.
     FIELD_VALUE(PrintBedDB, std::string, ProjectSemantics)
+
+    static inline const trans::Prop& PROP_PlateName() {
+        static const trans::Prop prop(typeid(PrintBedDB), "PlateName");
+        return prop;
+    }
+    std::string getPlateName() const { return trans::TransDB::getProperty<std::string>(PROP_PlateName()); }
+    void setPlateName(const std::string& name) { trans::TransDB::setProperty(PROP_PlateName(), name); }
+    std::string getDisplayName() const override;
+    std::shared_ptr<const std::string> plateNameForRendering() const {
+        return std::atomic_load_explicit(&m_renderPlateName, std::memory_order_acquire);
+    }
 
     static inline const trans::Prop& PROP_Locked() {
         static const trans::Prop prop(typeid(PrintBedDB), "Locked");
@@ -136,6 +148,7 @@ protected:
     bool deserialize(const PropertyMap& properties) override;
 
 private:
+    std::shared_ptr<const std::string> m_renderPlateName;
     std::atomic_bool m_renderLocked{false};
 
     void markGeometryChanged(const trans::Prop& prop) {

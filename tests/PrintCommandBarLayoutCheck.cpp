@@ -101,14 +101,15 @@ void write(const QString& path, const QString& text) {
     file.write(text.toUtf8());
 }
 
-void checkPlateLock(const QTemporaryDir& fixture) {
+void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     using namespace GPlatform;
     auto* document = DocumentManager::instance();
     auto* actions = ActionManager::getInstance();
     auto* bridge = SlicingPreviewBridge::instance();
     auto* menu = document->getUndoRedoManager();
     auto& history = TransactionManager::instance();
-    registerSharedActionHandler<ProjectControlHandler>({"plate.toggle_lock"});
+    const auto* action = rename ? "plate.rename" : "plate.toggle_lock";
+    registerSharedActionHandler<ProjectControlHandler>({action});
     DBRelations::PrintBedRelations::registerRelations();
     ToolpathPreviewRelations::registerRelations();
     ModelGraphRelations::registerRelations();
@@ -146,18 +147,128 @@ void checkPlateLock(const QTemporaryDir& fixture) {
 
     QStringList terminals;
     actions->setActionEventFactory([&](const QString& code) -> ActionManager::ActionEventFactory::result_type {
-        if (code != "plate.toggle_lock") return {};
+        if (code != action) return {};
         return [&](const QString& event) { terminals.push_back(event); };
     });
     const auto resetEvents = qScopeGuard([&] { actions->setActionEventFactory({}); });
     const auto invoke = [&](QVariantMap params, bool success) {
         terminals.clear();
-        const auto receipt = actions->invokeActionWithReceipt("plate.toggle_lock", params);
+        const auto receipt = actions->invokeActionWithReceipt(action, params);
         check(receipt.value("success").toBool() == success && !receipt.value("pending").toBool() &&
-              terminals == QStringList{success ? "completed" : "failed"}, "Wrong or repeated lock Action terminal");
+              terminals == QStringList{success ? "completed" : "failed"}, "Wrong or repeated plate Action terminal");
         return receipt.value("result").toMap();
     };
     const QVariantMap params{{"printBedId", id.toQString()}};
+    if (rename) {
+        const auto edit = [&](const QVariant& name, bool success) {
+            return invoke({{"printBedId", id.toQString()}, {"name", name}}, success);
+        };
+        const auto preserved = [&] {
+            QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+            QFile file(path);
+            check(config->getActivePrintBedDBId() == active->getDBInstanceID() && active->getPlateName().empty() &&
+                  !active->getLocked() && target->getLocked() && graph.instance->getTransform() == matrix &&
+                  graph.instance->getParentPrintBedDBId() == active->getDBInstanceID() &&
+                  SelectionBridge::instance()->getSelectedIds() == std::vector{modelId} &&
+                  bridge->currentOutput() == output && bridge->canExportPrintOutput("gcode") &&
+                  file.open(QIODevice::ReadOnly) && file.readAll() == contents,
+                  "Rename or history changed active plate, selection, model, lock or toolpath");
+        };
+        const auto nameIs = [&](const std::string& expected) {
+            const auto snapshot = target->plateNameForRendering();
+            check(target->getPlateName() == expected && snapshot && *snapshot == expected,
+                  "Stored plate name and render projection disagree");
+            preserved();
+        };
+        target->setLocked(true);
+        int failures = 0;
+        std::vector<std::string> notifications;
+        const auto early = document->addChangeListener([&](const auto& change) {
+            if (change.id != id || change.propertyName != "PlateName") return;
+            ++failures;
+            throw std::runtime_error("Injected PlateName observer failure");
+        });
+        const auto late = document->addChangeListener([&](const auto& change) {
+            if (change.id == id && change.propertyName == "PlateName")
+                notifications.push_back(*target->plateNameForRendering());
+        });
+        const auto removeListeners = qScopeGuard([&] {
+            document->removeChangeListener(early);
+            document->removeChangeListener(late);
+        });
+        const auto checkNoOp = [&](const std::string& stored, const QString& submitted) {
+            target->setPlateName(stored);
+            menu->clear();
+            { TransactionGuard previous("Previous name edit"); target->setPlateName("next"); previous.commit(); }
+            menu->undo();
+            const auto previousNotifications = notifications.size();
+            const auto result = edit(submitted, true);
+            check(result.value("printBedId") == id.toQString() && result.contains("changed") &&
+                  !result.value("changed").toBool() && notifications.size() == previousNotifications &&
+                  !menu->canUndo() && menu->canRedo() && menu->redoDescription() == "Previous name edit",
+                  "No-op name confirmation wrote a field or discarded redo");
+            nameIs(stored);
+        };
+        checkNoOp(" Legacy Name ", QStringLiteral(" Legacy Name "));
+        checkNoOp("Current Name", QStringLiteral("  Current Name "));
+        invoke({{"printBedId", QVariant::fromValue<qlonglong>(id.getValue())}, {"name", "valid"}}, false);
+        invoke({{"printBedId", definition->getDBInstanceID().toQString()}, {"name", "valid"}}, false);
+        for (const QVariant& invalid : {QVariant{}, QVariant(123), QVariant(QString("  ")), QVariant(QString("a\tb")),
+                QVariant(QString(QChar(0xD800))), QVariant(QString(QChar(0xFFFF)))})
+            edit(invalid, false);
+        auto* tasks = TaskStateNotifier::instance();
+        const auto busy = tasks->beginTask("name-fixture", "Rename fixture busy");
+        edit(QStringLiteral("valid"), false);
+        tasks->endTask(busy);
+        {
+            TransactionGuard blocked("Rename fixture active transaction");
+            edit(QStringLiteral("valid"), false);
+            blocked.rollback();
+        }
+        check(!menu->canUndo() && menu->canRedo(), "Rejected name changed undo or redo");
+        nameIs("Current Name");
+
+        const QString literal = QStringLiteral("<b>盘名</b> &amp; 🚀");
+        notifications.clear();
+        failures = 0;
+        unsigned commitFailures = 0;
+        const auto commit = history.addTransactionCommittedListener([&](const auto&) {
+            ++commitFailures;
+            throw std::runtime_error("Injected after installing rename in history");
+        });
+        const auto removeCommit = qScopeGuard([&] { history.removeTransactionCommittedListener(commit); });
+        const auto changed = edit(u' ' + literal + u' ', true);
+        check(changed.value("changed").toBool() && changed.value("printBedId") == id.toQString() &&
+              history.getUndoTransactionSummary().changeCount == 1 && commitFailures == 1 &&
+              !history.isInTransaction() && menu->canUndo() && !menu->canRedo() &&
+              menu->undoDescription() == "Rename Print Plate", "Rename did not finish the committed transaction");
+        nameIs(literal.toStdString());
+        menu->undo();
+        nameIs("Current Name");
+        menu->redo();
+        nameIs(literal.toStdString());
+        check(failures == 3 && notifications == std::vector{literal.toStdString(), std::string("Current Name"),
+              literal.toStdString()}, "Rename, Undo or Redo did not deliver exactly one settled projection");
+
+        struct FailingSnapshot {
+            const PrintBedDB& bed;
+            FailingSnapshot(const PrintBedDB& value) : bed(value) {}
+            FailingSnapshot(const FailingSnapshot& other) : bed(other.bed) {
+                if (*bed.plateNameForRendering() == "rollback")
+                    throw std::runtime_error("Injected pre-commit name publication failure");
+            }
+            void operator()(const DocumentManager::ChangeNotification&) const {}
+        };
+        const auto failing = document->addChangeListener(FailingSnapshot(*target));
+        const auto removeFailing = qScopeGuard([&] { document->removeChangeListener(failing); });
+        const auto installed = history.getUndoTransactionSummary().id;
+        { ImmediateNotifyGuard immediate; edit(QStringLiteral("rollback"), false); }
+        nameIs(literal.toStdString());
+        check(!history.isInTransaction() && history.getUndoTransactionSummary().id == installed && commitFailures == 1,
+              "Pre-commit failure kept a partially published name or history entry");
+        std::cout << "Plate rename Action passed legacy no-op, redo, validation, busy, observers and output invariants\n";
+        return;
+    }
     menu->clear();
     invoke({}, false);
     const auto removed = trans::TransDB::create<PrintBedDB>();
@@ -1033,8 +1144,9 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     try {
         QTemporaryDir fixture;
-        if (app.arguments().contains("--plate-lock-only")) {
-            checkPlateLock(fixture);
+        const bool rename = app.arguments().contains("--plate-rename-only");
+        if (rename || app.arguments().contains("--plate-lock-only")) {
+            checkPlateEdit(fixture, rename);
             return 0;
         }
         DBInstanceID throwFor;

@@ -61,7 +61,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME Model3MFIntegrationCheck COMMAND Model3MFIntegrationCheck)
     add_test(NAME ModelFileExportCheck COMMAND Model3MFIntegrationCheck --model-file-export)
     add_test(NAME PrintPlateLock3MFCheck COMMAND Model3MFIntegrationCheck --plate-lock-only)
-    set_tests_properties(PrintPlateLock3MFCheck PROPERTIES TIMEOUT 90)
+    add_test(NAME PrintPlateRename3MFCheck COMMAND Model3MFIntegrationCheck --plate-name-only)
+    set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(Model3MFIntegrationCheck PROPERTIES TIMEOUT 90)
 endif()
@@ -76,7 +77,7 @@ set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 
 if(WIN32)
     if(TARGET Model3MFIntegrationCheck)
-        set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PROPERTIES
+        set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck PROPERTIES
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
@@ -164,7 +165,8 @@ target_link_libraries(PrintCommandBarLayoutCheck PRIVATE
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 add_test(NAME PrintCommandBarLayoutCheck COMMAND PrintCommandBarLayoutCheck)
 add_test(NAME PrintPlateLockActionCheck COMMAND PrintCommandBarLayoutCheck --plate-lock-only)
-set_tests_properties(PrintPlateLockActionCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+add_test(NAME PrintPlateRenameActionCheck COMMAND PrintCommandBarLayoutCheck --plate-rename-only)
+set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
     # The 192 layout variants spend over 30 seconds settling even without
     # rendering overhead. Allow headroom for Rosetta and concurrent CI work.
@@ -172,7 +174,7 @@ set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
 
 if(WIN32)
     set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck
-        PrintCommandBarLayoutCheck PrintPlateLockActionCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
+        PrintCommandBarLayoutCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
         ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     if(GPLATFORM_ENABLE_LIBSLICER)
@@ -206,7 +208,8 @@ gplatform_link_registered_modules(
     PrintBedRelationCheck DBRelations)
 add_test(NAME PrintBedRelationCheck COMMAND PrintBedRelationCheck)
 add_test(NAME PrintPlateLockPropertyCheck COMMAND PrintBedRelationCheck --plate-lock-only)
-set_tests_properties(PrintPlateLockPropertyCheck PROPERTIES TIMEOUT 30)
+add_test(NAME PrintPlateNamePropertyCheck COMMAND PrintBedRelationCheck --plate-name-only)
+set_tests_properties(PrintPlateLockPropertyCheck PrintPlateNamePropertyCheck PROPERTIES TIMEOUT 30)
 
 add_executable(ModelWidgetRelationCheck
     ModelWidgetRelationCheck.cpp
@@ -315,8 +318,9 @@ if(GPLATFORM_CORE_SOURCE_DIR AND TARGET RendererBackendVtk)
     add_test(NAME PrintPlateLockVtkCheck COMMAND VtkPickIntegrationCheck --plate-lock)
     add_test(NAME PrintPlateLockMissingOpenCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-open)
     add_test(NAME PrintPlateLockMissingClosedCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-closed)
+    add_test(NAME PrintPlateNameVtkCheck COMMAND VtkPickIntegrationCheck --plate-name)
     set_tests_properties(PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck
-        PROPERTIES TIMEOUT 30)
+        PrintPlateNameVtkCheck PROPERTIES TIMEOUT 30)
     set_tests_properties(VtkPickIntegrationCheck VtkFirstFrameCameraCheck PROPERTIES
         TIMEOUT "$<IF:$<PLATFORM_ID:Darwin>,0,20>")
 endif()
@@ -353,10 +357,10 @@ foreach(_app_render_check VtkPickIntegrationCheck FilamentOpenGLIntegrationCheck
 endforeach()
 
 if(WIN32)
-    foreach(_app_check PrintBedRelationCheck PrintPlateLockPropertyCheck ModelWidgetRelationCheck
+    foreach(_app_check PrintBedRelationCheck PrintPlateLockPropertyCheck PrintPlateNamePropertyCheck ModelWidgetRelationCheck
             ModelSurfaceColorRelationCheck ManualSupportRelationCheck
             VtkPickIntegrationCheck VtkFirstFrameCameraCheck FilamentOpenGLIntegrationCheck
-            PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck)
+            PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck PrintPlateNameVtkCheck)
         if(TEST ${_app_check})
             set_tests_properties(${_app_check} PROPERTIES ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

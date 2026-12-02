@@ -525,7 +525,7 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
         });
         return;
     }
-    if (prop == PrintBedDB::kActivePlateAppearance || prop == "displayName") {
+    if (prop == PrintBedDB::kActivePlateAppearance || prop == PrintBedDB::PROP_PlateName().nameView()) {
         auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
         dispatchRenderCommand([self](auto*, auto*) { self->synchronizeView(); });
         return;
@@ -574,7 +574,7 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
 bool PrintBedDBSync::isGeometryProperty(std::string_view prop) const {
     return prop == PrintBedDB::kActivePlateAppearance ||
         prop == PrintBedDB::PROP_Locked().nameView() ||
-        prop == "displayName" ||
+        prop == PrintBedDB::PROP_PlateName().nameView() ||
         prop == "Length" || prop == "Width" || prop == "Thickness" ||
         prop == "Origin" || prop == "Center" || prop == "Selected" ||
         prop == "TemplateDBId" || prop == "PrintHeight" ||
@@ -822,9 +822,8 @@ void syncLockButton(vtkRenderer& renderer, vtkActor* actor, const PrintBedDB& be
 
 QString plateName(const PrintBedDB& bed, const IDocumentReadView& document) {
     const auto id = bed.getDBInstanceID();
-    const auto name = bed.getDisplayName();
-    if (!name.empty() && name != "Object_" + id.toString())
-        return QString::fromStdString(name);
+    const auto name = bed.plateNameForRendering();
+    if (name && !name->empty()) return QString::fromStdString(*name);
 
     // Match the sidebar: real print beds are numbered in instance ID order.
     int number = 1;

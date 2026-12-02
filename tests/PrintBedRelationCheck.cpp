@@ -60,6 +60,49 @@ int checkPlateLock() {
     std::cout << "Locked default, serialization, generic writes, invalid type, rollback, clone and isolation passed\n";
     return 0;
 }
+
+int checkPlateName() {
+    auto* document = DocumentManager::instance();
+    const auto bed = trans::TransDB::create<PrintBedDB>();
+    auto& record = static_cast<AutoRegisterDB&>(*bed);
+    const auto nameIs = [&](const std::string& expected) {
+        const auto snapshot = bed->plateNameForRendering();
+        return snapshot && *snapshot == expected && bed->getPlateName() == expected;
+    };
+    auto legacy = record.serialize();
+    if (!nameIs({}) || record.getDisplayName() != "Object_" + bed->getDBInstanceID().toString() ||
+        !legacy.contains("displayName") || legacy.contains("PlateName"))
+        return fail("Unnamed plate did not retain the legacy archive key and display fallback");
+    if (!record.deserialize({{"PlateName", "internal"}, {"displayName", " raw "}, {"Locked", true}}) ||
+        !nameIs(" raw ") || !bed->lockedForRendering())
+        return fail("The external key did not take precedence or interfered with Locked");
+    {
+        TransactionGuard edit("Rollback dynamic name write");
+        if (!bed->setPropertyAny(PrintBedDB::PROP_PlateName(), std::string("dynamic")) || !nameIs("dynamic"))
+            return fail("Generic name write did not publish the snapshot");
+        edit.rollback();
+        document->flushPendingChanges();
+    }
+    if (!nameIs(" raw ")) return fail("Rollback did not restore the stored name and snapshot");
+    try {
+        bed->setPropertyAny(PrintBedDB::PROP_PlateName(), true);
+        return fail("PlateName accepted a non-string value");
+    } catch (const std::bad_any_cast&) {
+        if (!nameIs(" raw ")) return fail("Invalid name write changed the stored name");
+    }
+    if (!record.deserialize({{"PlateName", "internal"}}) || !nameIs("internal") ||
+        record.serialize().value("displayName").toString() != "internal" || record.serialize().contains("PlateName"))
+        return fail("Internal-only archive did not round-trip under the compatible key");
+    const auto clone = std::dynamic_pointer_cast<PrintBedDB>(bed->clone());
+    const auto unlabelled = trans::TransDB::create<PrintBedDB>();
+    legacy.remove("displayName");
+    if (!clone || clone->getPlateName() != "internal" || !clone->getLocked() ||
+        !static_cast<AutoRegisterDB&>(*unlabelled).deserialize(legacy) || !unlabelled->getPlateName().empty() ||
+        !record.deserialize({{"displayName", ""}}) || !nameIs({}))
+        return fail("Clone, missing-name archive, or empty-name archive changed name semantics");
+    std::cout << "PlateName stored value and projection passed generic write, rollback, legacy migration and clone\n";
+    return 0;
+}
 }
 
 int main(int argc, char** argv) {
@@ -71,6 +114,7 @@ int main(int argc, char** argv) {
     TransactionManager::instance().clear();
     GPlatform::DBRelations::registerModule();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
+    if (argc == 2 && std::string_view(argv[1]) == "--plate-name-only") return checkPlateName();
 
     auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     auto bed = trans::TransDB::create<PrintBedDB>();

@@ -50,6 +50,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+#include <QXmlStreamReader>
 #include <vtkCellArray.h>
 #include <vtkPolyData.h>
 #include <vtkPoints.h>
@@ -1033,7 +1034,7 @@ QVariantMap runExport(const QString& action, const QVariantMap& params,
     return terminal;
 }
 
-void copyLegacyLockFixture(const QString& destination) {
+void rewritePlateFixture(const QString& destination, const std::function<void(QByteArray&)>& edit) {
     const auto source = bytes(QStringLiteral(THREE_MF_FIXTURES) + "/complete-project.3mf");
     mz_zip_archive reader{};
     require(mz_zip_reader_init_mem(&reader, source.constData(), source.size(), 0), "Open native fixture ZIP");
@@ -1041,7 +1042,7 @@ void copyLegacyLockFixture(const QString& destination) {
     mz_zip_archive writer{};
     require(mz_zip_writer_init_file(&writer, QFile::encodeName(destination).constData(), 0), "Create legacy ZIP");
     const auto endWrite = qScopeGuard([&] { mz_zip_writer_end(&writer); });
-    unsigned removed = 0;
+    bool edited = false;
     for (mz_uint index = 0; index < mz_zip_reader_get_num_files(&reader); ++index) {
         mz_zip_archive_file_stat entry{};
         require(mz_zip_reader_file_stat(&reader, index, &entry), "Read native fixture ZIP entry");
@@ -1051,15 +1052,22 @@ void copyLegacyLockFixture(const QString& destination) {
         }
         size_t size = 0;
         auto* data = mz_zip_reader_extract_to_heap(&reader, index, &size, 0);
-        require(data, "Extract native fixture lock metadata");
+        require(data, "Extract native fixture plate metadata");
         const auto freeData = qScopeGuard([&] { mz_free(data); });
         QByteArray xml(static_cast<const char*>(data), qsizetype(size));
-        const QByteArray lock = "<metadata key=\"locked\" value=\"false\"/>";
-        removed = unsigned(xml.count(lock));
-        xml.replace(lock, "");
-        require(mz_zip_writer_add_mem(&writer, entry.m_filename, xml.constData(), xml.size(), 0), "Write legacy config without lock fields");
+        edit(xml);
+        require(mz_zip_writer_add_mem(&writer, entry.m_filename, xml.constData(), xml.size(), 0), "Write independent plate metadata");
+        edited = true;
     }
-    require(removed == 2 && mz_zip_writer_finalize_archive(&writer), "Finalize legacy fixture without either lock field");
+    require(edited && mz_zip_writer_finalize_archive(&writer), "Finalize edited 3MF fixture");
+}
+
+void copyLegacyLockFixture(const QString& destination) {
+    rewritePlateFixture(destination, [](QByteArray& xml) {
+        const QByteArray lock = "<metadata key=\"locked\" value=\"false\"/>";
+        require(xml.count(lock) == 2, "Expected two native lock fields");
+        xml.replace(lock, "");
+    });
 }
 
 void checkPlateLock3MF() {
@@ -1125,6 +1133,149 @@ void checkPlateLock3MF() {
                 bed->getLocked() == original, "Geometry import changed its existing target plate or lock state");
     }
     std::cout << "Native 3MF lock bits passed for legacy, mixed project, empty plate, single plate, selection and geometry import\n";
+}
+
+void checkPlateName3MF() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create isolated 3MF name fixtures");
+    auto& backend = GPlatform::SlicingBackend::instance();
+    auto* actions = ActionManager::getInstance();
+    const auto read = [&](const QString& path, bool configured = true) {
+        const auto result = backend.readProject({path.toStdString(), libslicer::ProjectReadMode::Project});
+        require(result && result.scene && !result.scene->plates.empty() && result.load_config == configured,
+                "SDK did not accept the expected 3MF configuration mode");
+        return result.scene;
+    };
+    const auto names = [&] {
+        std::vector<std::string> result;
+        for (const auto& bed : objects<PrintBedDB>(TypeID::PRINT_BED_DB)) result.push_back(bed->getPlateName());
+        return result;
+    };
+    const auto nativeNames = [&](const QString& path) {
+        const auto archive = bytes(path);
+        mz_zip_archive zip{};
+        require(mz_zip_reader_init_mem(&zip, archive.constData(), archive.size(), 0), "Read saved 3MF ZIP");
+        const auto close = qScopeGuard([&] { mz_zip_reader_end(&zip); });
+        size_t size = 0;
+        auto* member = mz_zip_reader_extract_file_to_heap(&zip, "Metadata/model_settings.config", &size, 0);
+        require(member, "Read saved native name metadata");
+        const auto release = qScopeGuard([&] { mz_free(member); });
+        QXmlStreamReader reader(QByteArray(static_cast<const char*>(member), qsizetype(size)));
+        std::vector<std::string> result;
+        while (!reader.atEnd()) {
+            if (reader.readNext() == QXmlStreamReader::StartElement && reader.name() == u"metadata" &&
+                reader.attributes().value(u"key") == u"plater_name")
+                result.push_back(reader.attributes().value(u"value").toString().toStdString());
+        }
+        require(!reader.hasError(), "Native export did not produce valid XML");
+        return result;
+    };
+    const auto legacy = directory.filePath("absent-and-empty.3mf");
+    rewritePlateFixture(legacy, [](QByteArray& xml) {
+        xml.replace("<metadata key=\"plater_name\" value=\"Independent Plate 1\"/>", "");
+        xml.replace("value=\"Independent Plate 2\"", "value=\"\"");
+    });
+    auto dto = read(legacy);
+    require(dto->plates.size() == 2 && dto->plates[0].name == "Plate 1" && dto->plates[1].name == "Plate 2",
+            "SDK did not synthesize both missing and empty plate names");
+    importAndWait(legacy, "project");
+    require(names() == std::vector<std::string>{"", ""}, "App persisted synthesized names for empty and missing fields");
+
+    const auto withoutRows = directory.filePath("no-plate-record.3mf");
+    rewritePlateFixture(withoutRows, [](QByteArray& xml) {
+        const auto first = xml.indexOf("<plate>");
+        const auto end = xml.lastIndexOf("</plate>");
+        require(first >= 0 && end > first, "Find complete native rows in input");
+        xml.remove(first, end + 8 - first);
+    });
+    dto = read(withoutRows);
+    require(dto->plates.front().name == "Plate 1", "SDK did not synthesize a name with no corresponding native row");
+    importAndWait(withoutRows, "project");
+    require(names() == std::vector<std::string>(dto->plates.size()), "Missing rows became storage names");
+
+    const auto input = directory.filePath("literal-and-duplicate.3mf");
+    const std::string literal = " <b>盘名</b> &amp; &lt; & &gt; \" ";
+    const std::string sdkName = " <b>盘名</b> & < & > \" ";
+    rewritePlateFixture(input, [](QByteArray& xml) {
+        xml.replace("<metadata key=\"plater_id\" value=\"1\"/>",
+                    "<metadata key=\"plater_id\" value=\"2\"/><metadata key=\"plater_id\" value=\"1\"/>");
+        xml.replace("value=\"Independent Plate 1\"/>",
+                    "value=\"ignored earlier name\"/><metadata key=\"plater_name\" value=\" &lt;b&gt;盘名&lt;/b&gt; &amp;amp; &amp;lt; &amp; &amp;gt; &quot; \"/>");
+        xml.replace("value=\"Independent Plate 2\"", "value=\"Plate 2\"");
+        xml.replace("</config>", "<plate><metadata key=\"plater_id\" value=\"1\"/>"
+                    "<metadata key=\"plater_name\" value=\"duplicate final row\"/></plate></config>");
+    });
+    require(nativeNames(input) == std::vector<std::string>{"ignored earlier name", literal, "Plate 2", "duplicate final row"},
+            "Independent native metadata does not match the test inputs");
+    dto = read(input);
+    require(dto->plates.size() == 2 && dto->plates[0].name == sdkName && dto->plates[1].name == "Plate 2",
+            "SDK did not use last fields, first row or its entity conversion");
+    importAndWait(input, "project");
+    require(names() == std::vector<std::string>{literal, "Plate 2"}, "App did not restore literal name or explicit synthetic-shaped name");
+
+    const auto parseFailure = directory.filePath("native-accepted-xml-limit.3mf");
+    const QByteArray expanded(4200, 'x');
+    rewritePlateFixture(parseFailure, [&](QByteArray& xml) {
+        xml.replace("<config>", "<!DOCTYPE config [<!ENTITY longname \"" + expanded + "\">]><config>");
+        xml.replace("value=\"Independent Plate 1\"", "value=\"&longname;&amp;amp;\"");
+    });
+    dto = read(parseFailure);
+    const auto acceptedName = expanded.toStdString() + '&';
+    require(dto->plates.front().name == acceptedName, "SDK did not accept the test entity and normalize its value");
+    importAndWait(parseFailure, "project");
+    require(names().front() == acceptedName, "Failed native side read did not preserve SDK value");
+
+    importAndWait(input, "project");
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto objectLike = "Object_" + beds[1]->getDBInstanceID().toString();
+    const auto rename = [&](const auto& bed, const std::string& name) {
+        return actions->invokeActionWithReceipt("plate.rename", {{"printBedId", bed->getDBInstanceID().toQString()},
+            {"name", QString::fromStdString(name)}}).value("success").toBool();
+    };
+    require(models.size() == 2 && rename(beds[1], objectLike), "Could not set explicit internal-shaped plate name");
+    require(actions->invokeActionWithReceipt("plate.toggle_lock", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Lock non-active named plate");
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add empty plate from named source");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "New plate inherited a custom name");
+    const auto project = directory.filePath("saved.3mf");
+    require(runExport("project.save", {{"filePath", project}}).value("success").toBool(), "Save names in complete project");
+    require(nativeNames(project) == std::vector<std::string>{literal, objectLike, ""}, "Project writer altered raw plate names");
+    const auto single = directory.filePath("single.3mf");
+    require(runExport("model.export", {{"filePath", single}, {"format", "3mf"}, {"scope", "plate"},
+        {"printBedId", beds[1]->getDBInstanceID().toQString()}, {"modelIds", QVariantList{models[1]->getDBInstanceID().toQString()}}})
+        .value("success").toBool() && nativeNames(single) == std::vector<std::string>{objectLike}, "Single export lost name");
+    const auto selection = directory.filePath("selection.3mf");
+    SelectionBridge::instance()->setSelectedObjects({models.front()->getDBInstanceID()});
+    require(runExport("model.export", {{"filePath", selection}, {"format", "3mf"}, {"scope", "selection"}})
+        .value("success").toBool() && nativeNames(selection) == std::vector<std::string>{literal}, "Selection export lost literal name");
+
+    importAndWait(project, "project");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "Saved project changed names on reopen");
+    const auto reopened = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto reopenedModels = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(reopened.size() == 3 && configurationActivePlate() == reopened[0]->getDBInstanceID(),
+            "Reopen did not select the baseline first plate");
+    require(!reopened[0]->getLocked() && reopened[1]->getLocked() && !reopened[2]->getLocked(),
+            "Reopened names interfered with lock restoration");
+    require(reopened[0]->getTemplateDB() && reopened[0]->getTemplateDBId() == reopened[1]->getTemplateDBId() &&
+            reopened[1]->getTemplateDBId() == reopened[2]->getTemplateDBId(), "Reopen changed the shared template");
+    // Native rebuild may allocate instances in a different order from their plate IDs.
+    const auto onPlate = [&](std::size_t index) {
+        return std::count_if(reopenedModels.begin(), reopenedModels.end(), [&](const auto& model) {
+            return model->getParentPrintBedDBId() == reopened[index]->getDBInstanceID();
+        });
+    };
+    require(reopenedModels.size() == 2 && onPlate(0) == 1 && onPlate(1) == 1 && onPlate(2) == 0,
+            "Reopen assigned models to the wrong named plates");
+    importAndWait(single, "geometry");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "Geometry append changed a target plate name");
+    const auto neutral = QStringLiteral(THREE_MF_FIXTURES) + "/tetrahedron.3mf";
+    read(neutral, false);
+    importAndWait(neutral, "project");
+    require(names() == std::vector<std::string>{""}, "Non-configuration project opened with synthetic custom name");
+    std::cout << "Native metadata, SDK DTO and App names matched through compatibility, export, save, reopen and geometry import\n";
 }
 
 void checkModelFileExport() {
@@ -1265,6 +1416,10 @@ int main(int argc,char** argv) {
         require(selectMachineAndWait(*configuration, "Flashforge AD5X","0.4"),"Cannot activate the initial real slicer configuration");
         if (app.arguments().contains("--plate-lock-only")) {
             checkPlateLock3MF();
+            return 0;
+        }
+        if (app.arguments().contains("--plate-name-only")) {
+            checkPlateName3MF();
             return 0;
         }
         if (!app.arguments().contains("--model-file-export")) checkSavedRootUpdatesChildPreset(*configuration);

@@ -17,6 +17,7 @@ PrintBedDB::~PrintBedDB() {
 
 void PrintBedDB::initializeSubActorProperties() {
     setProjectSemantics({});
+    setPlateName({});
     setLocked(false);
 
     setTemplateDBId(DBInstanceID());
@@ -43,14 +44,24 @@ void PrintBedDB::initializeSubActorProperties() {
 }
 
 void PrintBedDB::setPropertyImpl(const trans::Prop& prop, const std::any& value) {
-    if (prop != PROP_Locked()) {
+    if (prop == PROP_PlateName()) {
+        auto name = std::make_shared<const std::string>(std::any_cast<const std::string&>(value));
+        trans::TransDB::setPropertyImpl(prop, value);
+        std::atomic_store_explicit(&m_renderPlateName, std::move(name), std::memory_order_release);
+    } else if (prop == PROP_Locked()) {
+        const bool locked = std::any_cast<bool>(value);
+        trans::TransDB::setPropertyImpl(prop, value);
+        m_renderLocked.store(locked, std::memory_order_release);
+    } else {
         ActorDB::setPropertyImpl(prop, value);
         return;
     }
-    const bool locked = std::any_cast<bool>(value);
-    trans::TransDB::setPropertyImpl(prop, value);
-    m_renderLocked.store(locked, std::memory_order_release);
     DocumentManager::instance()->notifyPropertyChangeIsolatingListeners(this, prop.name());
+}
+
+std::string PrintBedDB::getDisplayName() const {
+    auto name = getPlateName();
+    return name.empty() ? "Object_" + getDBInstanceID().toString() : std::move(name);
 }
 
 void PrintBedDB::onFullyInitialized() {
@@ -278,7 +289,7 @@ std::shared_ptr<AutoRegisterDB> PrintBedDB::clone() const {
     // hold its actor lock while the factory runs those callbacks.
     auto cloned = trans::TransDB::create<PrintBedDB>();
     auto lock = getSharedLock();
-    cloned->setDisplayName(AutoRegisterDB::serialize().value("displayName").toString().toStdString());
+    cloned->setPlateName(getPlateName());
     cloned->setProjectSemantics(getProjectSemantics());
     cloned->setLocked(getLocked());
 
@@ -340,13 +351,16 @@ std::vector<std::string_view> PrintBedDB::getPropertyNames() const {
 }
 
 PropertyMap PrintBedDB::serialize() const {
-    // 直接使用基类的序列化
-    // 所有属性都已经在属性字典中
-    return ActorDB::serialize();
+    auto properties = ActorDB::serialize();
+    properties.insert(QStringLiteral("displayName"), properties.take(QStringLiteral("PlateName")));
+    return properties;
 }
 
 bool PrintBedDB::deserialize(const PropertyMap& properties) {
-    // 直接使用基类的反序列化
-    // 基类会处理所有在属性字典中的属性
-    return ActorDB::deserialize(properties);
+    auto migrated = properties;
+    if (migrated.contains(QStringLiteral("displayName"))) {
+        const auto name = migrated.take(QStringLiteral("displayName")).toString();
+        migrated.insert(QStringLiteral("PlateName"), name);
+    }
+    return ActorDB::deserialize(migrated);
 }

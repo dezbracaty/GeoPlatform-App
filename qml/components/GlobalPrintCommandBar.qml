@@ -287,6 +287,8 @@ PanelSurface {
                         id: normalDetail
                         Layout.fillWidth: true
                         visible: root.activePlateName.length > 0 || !root.narrow
+                        textFormat: !root.configurationInvalid && root.activePlateName.length > 0
+                                    ? Text.PlainText : Text.AutoText
                         text: root.configurationInvalid
                               ? root.configurationError
                               : (root.activePlateName.length > 0 ? root.activePlateName

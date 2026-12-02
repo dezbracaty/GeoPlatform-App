@@ -220,6 +220,7 @@ target_link_libraries(Interaction
         Slicing      # Slicing job service and libslicer adapter contract
     PRIVATE
         Qt6::Svg
+        miniz
 )
 
 # 设置属性

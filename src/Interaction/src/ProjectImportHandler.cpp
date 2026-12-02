@@ -44,11 +44,14 @@
 #include <QUuid>
 #include <QUrl>
 #include <QScopeGuard>
+#include <QXmlStreamReader>
 #include <QtConcurrent/QtConcurrentRun>
+#include <miniz.h>
 #include <vtkPoints.h>
 #include <vtkCellArray.h>
 #include <vtkPolyData.h>
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <cmath>
 #include <stdexcept>
@@ -57,7 +60,7 @@
 #include <mutex>
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "plate.toggle_lock", "project.cancel")
+REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "plate.toggle_lock", "plate.rename", "project.cancel")
 
 namespace {
 struct ProjectRuntime {
@@ -74,6 +77,165 @@ QString fileHash(const QString& path) {
     if (!hash.addData(&input)) throw std::runtime_error("Cannot hash the source file");
     return QString::fromLatin1(hash.result().toHex());
 }
+
+bool sdkDefaultPlateName(const libslicer::ProjectPlate& plate) {
+    return plate.native_plate_index >= 0 &&
+        plate.name == "Plate " + std::to_string(std::int64_t(plate.native_plate_index) + 1);
+}
+
+bool needsNativePlateName(const libslicer::ProjectPlate& plate) {
+    return sdkDefaultPlateName(plate) || plate.name.find_first_of("&<>") != std::string::npos;
+}
+
+// Expat already decoded the attribute when Orca applied this additional pass.
+std::string orcaPlateName(const std::string& xmlName) {
+    std::string name;
+    name.reserve(xmlName.size());
+    for (std::size_t offset = 0; offset < xmlName.size();) {
+        if (xmlName.compare(offset, 4, "&lt;") == 0) {
+            name += '<';
+            offset += 4;
+        } else if (xmlName.compare(offset, 4, "&gt;") == 0) {
+            name += '>';
+            offset += 4;
+        } else if (xmlName.compare(offset, 5, "&amp;") == 0) {
+            name += '&';
+            offset += 5;
+        } else {
+            name += xmlName[offset++];
+        }
+    }
+    return name;
+}
+
+// Traverse the central directory and resolve member names as the native importer
+// does. An empty map proves absence, while nullopt leaves the SDK value intact.
+std::optional<std::map<int, std::string>> nativePlateNames(const QString& path,
+                                                          const std::atomic_bool& cancelled) {
+    struct Reader { QFile file; mz_uint64 size = 0; } reader{QFile(path)};
+    if (!reader.file.open(QIODevice::ReadOnly) || reader.file.size() <= 0) return {};
+    reader.size = mz_uint64(reader.file.size());
+    mz_zip_archive archive{};
+    archive.m_pIO_opaque = &reader;
+    archive.m_pRead = [](void* opaque, mz_uint64 offset, void* buffer, size_t count) -> size_t {
+        auto& input = *static_cast<Reader*>(opaque);
+        if (offset > input.size || count > input.size - offset ||
+            (input.file.pos() != qint64(offset) && !input.file.seek(qint64(offset)))) return 0;
+        const auto read = input.file.read(static_cast<char*>(buffer), qint64(count));
+        return read > 0 ? size_t(read) : 0;
+    };
+    if (!mz_zip_reader_init(&archive, reader.size, 0)) return {};
+    const auto close = qScopeGuard([&] { mz_zip_reader_end(&archive); });
+    std::map<int, std::string> rows;
+    for (mz_uint index = 0; index < mz_zip_reader_get_num_files(&archive); ++index) {
+        if (cancelled.load()) return {};
+        mz_zip_archive_file_stat stat{};
+        if (!mz_zip_reader_file_stat(&archive, index, &stat)) return {};
+        QByteArray name(stat.m_filename);
+        if (name.replace('\\', '/').toLower() != "metadata/model_settings.config") continue;
+
+        const auto memberSize = stat.m_uncomp_size;
+        const int selected = mz_zip_reader_locate_file(&archive, stat.m_filename, nullptr, 0);
+        if (selected < 0 || !mz_zip_reader_file_stat(&archive, mz_uint(selected), &stat) ||
+            stat.m_uncomp_size != memberSize) return {};
+        // The native importer passes the member length to Expat as an int.
+        if (stat.m_uncomp_size == 0 || stat.m_uncomp_size > mz_uint64(std::numeric_limits<int>::max()))
+            return {};
+        auto* iterator = mz_zip_reader_extract_iter_new(&archive, mz_uint(selected), 0);
+        if (!iterator) return {};
+        struct MemberStream final : QIODevice {
+            mz_zip_reader_extract_iter_state* iterator;
+            const std::atomic_bool& cancelled;
+            mz_uint64 size;
+            mz_uint64 supplied = 0;
+            bool failed = false;
+
+            MemberStream(mz_zip_reader_extract_iter_state* it, const std::atomic_bool& cancel, mz_uint64 length)
+                : iterator(it), cancelled(cancel), size(length) { open(ReadOnly | Unbuffered); }
+            bool isSequential() const override { return true; }
+            bool atEnd() const override { return failed || supplied == size; }
+            qint64 readData(char* data, qint64 maximum) override {
+                if (cancelled.load()) { failed = true; return -1; }
+                const auto bound = std::min<mz_uint64>(size - supplied, 32 * 1024);
+                if (!bound || maximum <= 0) return 0;
+                const auto count = mz_zip_reader_extract_iter_read(iterator, data,
+                    size_t(std::min(bound, mz_uint64(maximum))));
+                if (!count || count > bound) { failed = true; return -1; }
+                supplied += count;
+                return qint64(count);
+            }
+            qint64 writeData(const char*, qint64) override { return -1; }
+        } member(iterator, cancelled, stat.m_uncomp_size);
+        auto release = qScopeGuard([&] { mz_zip_reader_extract_iter_free(iterator); });
+
+        QXmlStreamReader xml(&member);
+        xml.setNamespaceProcessing(false);
+        bool inPlate = false;
+        long row = 0;
+        std::string rowName;
+        while (!xml.atEnd()) {
+            if (cancelled.load()) return {};
+            const auto token = xml.readNext();
+            if (token == QXmlStreamReader::StartElement && xml.qualifiedName() == u"plate") {
+                if (inPlate) return {};
+                inPlate = true;
+                row = 0;
+                rowName.clear();
+            } else if (token == QXmlStreamReader::EndElement && xml.qualifiedName() == u"plate") {
+                if (!inPlate || row <= 0 || row > std::numeric_limits<int>::max()) return {};
+                rows.try_emplace(int(row - 1), std::move(rowName));
+                inPlate = false;
+            } else if (token == QXmlStreamReader::StartElement && inPlate &&
+                       xml.qualifiedName() == u"metadata") {
+                const auto attrs = xml.attributes();
+                const auto key = attrs.value(u"key");
+                if (key == u"plater_id") {
+                    const auto value = attrs.value(u"value").toLatin1();
+                    row = std::strtol(value.constData(), nullptr, 10);
+                } else if (key == u"plater_name") {
+                    rowName = attrs.value(u"value").toString().toStdString();
+                }
+            }
+        }
+        if (member.failed || member.supplied != member.size || !xml.isEndDocument() || xml.hasError() || inPlate)
+            return {};
+        char extra = 0;
+        if (mz_zip_reader_extract_iter_read(iterator, &extra, 1) != 0) return {};
+        release.dismiss();
+        if (!mz_zip_reader_extract_iter_free(iterator)) return {};
+    }
+    return rows;
+}
+
+std::map<int, std::string> restoreProjectPlateNames(const libslicer::ProjectReadResult& result,
+                                                   const QString& path, const std::atomic_bool& cancelled) {
+    std::map<int, std::string> restored;
+    if (!result || !result.scene || !result.load_config || cancelled.load() ||
+        !std::any_of(result.scene->plates.begin(), result.scene->plates.end(), needsNativePlateName))
+        return restored;
+
+    const auto native = nativePlateNames(path, cancelled);
+    if (!native) {
+        if (!cancelled.load()) LOG_WARN("Could not verify native 3MF print plate names; using SDK values");
+        return restored;
+    }
+    for (const auto& plate : result.scene->plates) {
+        if (!needsNativePlateName(plate)) continue;
+        const auto row = native->find(plate.native_plate_index);
+        if (row != native->end() && !row->second.empty()) {
+            if (orcaPlateName(row->second) == plate.name) {
+                restored.emplace(plate.native_plate_index, row->second);
+                continue;
+            }
+        } else if (sdkDefaultPlateName(plate)) {
+            restored.emplace(plate.native_plate_index, std::string{});
+            continue;
+        }
+        LOG_WARN("Native 3MF name disagrees with SDK for plate {}; using SDK value", plate.native_plate_index);
+    }
+    return restored;
+}
+
 // SDK diagnostics remain structured English data. Localize only the UI projection.
 QString diagnosticText(const QString& code, const QString& context, const QString& detail = {}) {
     struct Message { const char* code; const char* source; };
@@ -198,6 +360,54 @@ QVariantMap togglePrintBedLock(const QVariant& requestedId) {
         LOG_WARN("Print plate {} lock changed, but a transaction observer failed", id.getValue());
     }
     return {{"printBedId", id.toQString()}, {"locked", locked}};
+}
+
+QVariantMap renamePrintBed(const QVariant& requestedId, const QVariant& requestedName) {
+    const auto id = requiredPrintBedId(requestedId);
+    const auto busy = ProjectControlHandler::tr("Wait for the current operation before renaming a print plate.").toUtf8();
+    ensurePrintBedEditAvailable(busy.constData());
+    auto* document = DocumentManager::instance();
+    const auto bed = document->getDB<PrintBedDB>(id);
+    if (!bed) throw std::runtime_error("The requested print plate does not exist");
+
+    if (requestedName.metaType().id() != QMetaType::QString)
+        throw std::runtime_error(ProjectControlHandler::tr("Enter a print plate name.").toStdString());
+    const auto original = requestedName.toString();
+    const auto trimmed = original.trimmed();
+    if (trimmed.isEmpty())
+        throw std::runtime_error(ProjectControlHandler::tr("Enter a print plate name.").toStdString());
+    const auto stored = QString::fromStdString(bed->getPlateName());
+    QVariantMap result{{"printBedId", id.toQString()}, {"changed", false}};
+    if (original == stored) return result;
+    if (!trimmed.isValidUtf16() || std::any_of(trimmed.cbegin(), trimmed.cend(), [](QChar ch) {
+            return ch.category() == QChar::Other_Control || ch == u'\ufffe' || ch == u'\uffff';
+        })) {
+        throw std::runtime_error(ProjectControlHandler::tr("The print plate name contains an invalid character.").toStdString());
+    }
+    if (trimmed == stored) return result;
+
+    auto& history = TransactionManager::instance();
+    const auto previousCommitId = history.getUndoTransactionSummary().id;
+    TransactionGuard transaction("Rename Print Plate");
+    try {
+        if (!history.isInTransaction())
+            throw std::runtime_error("Unable to begin the print plate rename transaction");
+        bed->setPlateName(trimmed.toStdString());
+        transaction.commit();
+    } catch (...) {
+        if (history.getUndoTransactionSummary().id == previousCommitId) {
+            transaction.rollback();
+            document->flushPendingChanges();
+            throw;
+        }
+        // Finish the moved-from transaction after a commit observer threw.
+        transaction.commit();
+        document->flushPendingChanges();
+        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        LOG_WARN("Print plate {} name changed, but a transaction observer failed", id.getValue());
+    }
+    result.insert("changed", true);
+    return result;
 }
 
 QVariantMap addPrintBed(const QVariant& requestedId) {
@@ -655,7 +865,7 @@ struct ProjectImportHandler::DecisionWait {
 };
 
 ProjectImportHandler::ProjectImportHandler(QObject* parent) : StandardBackgroundHandler(parent) {
-    connect(&m_watcher, &QFutureWatcher<libslicer::ProjectReadResult>::finished, this, &ProjectImportHandler::workerFinished);
+    connect(&m_watcher, &QFutureWatcher<PreparedProject>::finished, this, &ProjectImportHandler::workerFinished);
 }
 ProjectImportHandler::~ProjectImportHandler() {
     cancelPendingRead();
@@ -783,14 +993,20 @@ void ProjectImportHandler::startRead() {
             wait->ready.wait(lock,[&] { return cancelled->load() || wait->answer.has_value(); });
             return cancelled->load() ? Answer::Cancel : *wait->answer;
         };
-        auto result = GPlatform::SlicingBackend::instance().readProject(request,callbacks,decisions);
+        PreparedProject result;
+        result.project = GPlatform::SlicingBackend::instance().readProject(request, callbacks, decisions);
+        result.restoredPlateNames = restoreProjectPlateNames(result.project, path, *cancelled);
         if (fileHash(path) != hash) throw std::runtime_error("Source file changed while reading the project");
         return result;
     }));
 }
 void ProjectImportHandler::workerFinished() {
     if (m_terminal || getState() == State::Inactive) return;
-    try { m_candidate = m_watcher.result(); }
+    try {
+        auto result = m_watcher.result();
+        m_candidate = std::move(result.project);
+        m_restoredPlateNames = std::move(result.restoredPlateNames);
+    }
     catch (const std::exception& e) { finish("failed","project.prepare_failed",QString::fromUtf8(e.what())); }
     catch (...) { finish("failed","project.prepare_failed",tr("Project preparation failed.")); }
     if (getState() == State::Background) requestResumeFromBackground();
@@ -891,7 +1107,10 @@ void ProjectImportHandler::commit() {
                     bed = trans::TransDB::create<PrintBedDB>();
                     bed->setTemplateDBId(definition->getDBInstanceID());
                     bed->setPosition(Vector3(nextX,0,0)); nextX += definition->getWidth() * 1.2f;
-                    bed->setDisplayName(source.name);
+                    if (m_candidate.load_config) {
+                        const auto restored = m_restoredPlateNames.find(source.native_plate_index);
+                        bed->setPlateName(restored == m_restoredPlateNames.end() ? source.name : restored->second);
+                    }
                     bed->setProjectSemantics(plateSemantics[index]);
                     bed->setLocked(source.locked);
                     if (auto material = bed->getMaterial()) material->setOpacity(1.0f);
@@ -1163,6 +1382,7 @@ void ProjectImportHandler::onCleanup() {
     cancelPendingRead();
     if (runtime().busy && runtime().activeRequest == m_requestId) finish("cancelled","project.cancelled",tr("Project import cancelled."));
     m_candidate = {};
+    m_restoredPlateNames.clear();
 }
 
 const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() const {
@@ -1172,6 +1392,8 @@ const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() con
             makeInputSchema({{"printBedId","string",true}}),{"plate","add"})},
         {"plate.delete",makeDescriptor("plate.delete","Delete Print Plate","Delete an empty print plate from a multi-plate project.","write",
             makeInputSchema({{"printBedId","string",true}}),{"plate","delete"})},
+        {"plate.rename",makeDescriptor("plate.rename","Rename Print Plate","Change the name of the specified print plate.","write",
+            makeInputSchema({{"printBedId","string",true},{"name","string",true}}),{"plate","rename"})},
         {"model.autoOrient",makeDescriptor("model.autoOrient","Auto Orient Print Plate","Orient the printable models on the specified print plate.","write",
             makeInputSchema({{"printBedId","string",true}}),{"plate","orient"})},
         {"plate.activate",makeDescriptor("plate.activate","Activate Print Plate","Select an existing project print plate.","write",
@@ -1200,6 +1422,11 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
         if (context->getActionCode()=="plate.toggle_lock") {
             context->setResult(togglePrintBedLock(context->getParams().value("printBedId")));
+            return;
+        }
+        if (context->getActionCode()=="plate.rename") {
+            const auto params = context->getParams();
+            context->setResult(renamePrintBed(params.value("printBedId"), params.value("name")));
             return;
         }
         if (context->getActionCode()=="plate.activate") {

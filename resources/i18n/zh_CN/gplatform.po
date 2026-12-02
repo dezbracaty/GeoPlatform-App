@@ -3699,6 +3699,24 @@ msgstr "当前平台"
 msgid "Plate %1"
 msgstr "打印盘 %1"
 
+msgid "Rename Print Plate"
+msgstr "重命名打印盘"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "The print plate could not be renamed."
+msgstr "无法重命名打印盘。"
+
+msgid "Enter a print plate name."
+msgstr "请输入打印盘名称。"
+
+msgid "The print plate name contains an invalid character."
+msgstr "打印盘名称包含无效字符。"
+
+msgid "Wait for the current operation before renaming a print plate."
+msgstr "请等待当前操作完成后再重命名打印盘。"
+
 msgid "Select one model to edit its properties"
 msgstr "请选择一个模型以编辑属性"
 

@@ -51,6 +51,7 @@ Item {
     readonly property bool hasMultiplePrintBeds: dbBridge.printBeds.length > 1
     readonly property string activePrintBedId: dbBridge.activePrintBedId
     readonly property int activePlatePrintableCount: dbBridge.activePlatePrintableCount
+    readonly property var printBeds: dbBridge.printBeds
     readonly property string activePlateName: {
         const plate = dbBridge.printBeds.find(plate => plate.id === activePrintBedId)
         return plate ? plate.name || qsTr("Plate %1").arg(plate.number) : ""

@@ -47,8 +47,9 @@ public:
     bool wait() noexcept override { return true; }
 };
 
-int checkPlateLockVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
+int checkPlateToolbarVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
     using namespace GPlatform::Rendering;
+    const bool rename = app.arguments().contains("--plate-name");
     const auto button = PrintBedToolbar::Button::Lock;
     const bool missingOpen = app.arguments().contains("--missing-open");
     const bool missingClosed = app.arguments().contains("--missing-closed");
@@ -81,9 +82,9 @@ int checkPlateLockVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
     camera->setUpVector({0,1,0});
     int isolatedNotifications = 0;
     const auto listener = document->addChangeListener([&](const auto& change) {
-        if (change.id == bed->getDBInstanceID() && change.propertyName == "Locked") {
+        if (change.id == bed->getDBInstanceID() && change.propertyName == (rename ? "PlateName" : "Locked")) {
             ++isolatedNotifications;
-            throw std::runtime_error("Early Locked observer ahead of real VTK views");
+            throw std::runtime_error("Early plate observer ahead of real VTK views");
         }
     });
     const auto removeListener = qScopeGuard([&] { document->removeChangeListener(listener); });
@@ -133,6 +134,61 @@ int checkPlateLockVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
         view->requestRender();
         return true;
     };
+    if (rename) {
+        const auto pixels = [&](int index) {
+            QByteArray data;
+            const auto view = views[index];
+            QMetaObject::invokeMethod(view.get(), [&] {
+                const auto renderer = view->getRendererForLayer(RenderLayer::GEOMETRY);
+                if (!renderer) return;
+                auto* props = renderer->GetViewProps();
+                vtkCollectionSimpleIterator it;
+                props->InitTraversal(it);
+                while (auto* prop = props->GetNextProp(it)) {
+                    auto* actor = vtkActor::SafeDownCast(prop);
+                    if (!actor || !actor->GetVisibility() || !actor->GetTexture()) continue;
+                    auto* image = actor->GetTexture()->GetInput();
+                    if (!image || image->GetNumberOfScalarComponents() != 4) continue;
+                    const auto* bounds = actor->GetBounds();
+                    if (bounds[2] <= bed->getHeight()) continue;
+                    data = QByteArray(static_cast<const char*>(image->GetScalarPointer()), 4 * image->GetNumberOfPoints());
+                    return;
+                }
+            }, Qt::BlockingQueuedConnection);
+            return data;
+        };
+        const auto renameTo = [&](const std::string& name) {
+            TransactionGuard transaction("Change fixture name");
+            bed->setPlateName(name);
+            transaction.commit();
+        };
+        const auto bothNames = [&](const QByteArray& expected) {
+            return QTest::qWaitFor([&] { return pixels(0) == expected && pixels(1) == expected; }, 3000);
+        };
+        history.clear();
+        QByteArray unnamed, custom;
+        if (!mount(0, RendererRole::Prepare) || !QTest::qWaitFor([&] {
+                unnamed = pixels(0);
+                return !unnamed.isEmpty();
+            }, 3000)) return 28;
+        renameTo("<b>First</b> &amp;");
+        if (!QTest::qWaitFor([&] {
+                custom = pixels(0);
+                return !custom.isEmpty() && custom != unnamed;
+            }, 3000) || !mount(1, RendererRole::Preview) || !bothNames(custom)) return 29;
+        if (!history.undo() || !bothNames(unnamed) || !history.redo() || !bothNames(custom)) return 30;
+        for (const auto& view : views)
+            QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(true); }, Qt::BlockingQueuedConnection);
+        renameTo("Intermediate name");
+        renameTo({});
+        if (!history.undo() || !history.redo()) return 31;
+        document->notifyChange(bed.get(), ChangeType::PROPERTY_CHANGED);
+        for (const auto& view : views)
+            QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(false); }, Qt::BlockingQueuedConnection);
+        if (!bothNames(unnamed) || isolatedNotifications != 7) return 32;
+        std::cout << "Prepare and Preview name textures matched through edits, replay, new mount, coalescing and refresh\n";
+        return 0;
+    }
     const auto textureIs = [&](int index, bool locked, bool hovered) {
         const auto view = views[index];
         const auto& expected = PrintBedToolbar::icon(button, hovered, locked);
@@ -224,9 +280,9 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    if (app.arguments().contains("--plate-lock")) {
+    if (app.arguments().contains("--plate-lock") || app.arguments().contains("--plate-name")) {
         rootContext.doneCurrent();
-        return checkPlateLockVtk(app, rootContext);
+        return checkPlateToolbarVtk(app, rootContext);
     }
 
     auto* sharedContext = new QOpenGLContext();
