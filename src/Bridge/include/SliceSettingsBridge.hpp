@@ -7,6 +7,7 @@
 #include <BridgeBase.hpp>
 #include "SlicingBackend.hpp"
 #include "SlicingConfigDB.hpp"
+#include "PrintBedTemplateDB.hpp"
 
 #include <libslicer/Library.hpp>
 
@@ -132,6 +133,7 @@ public:
     QString selectedMachineModelId() const;
     QString selectedMachineVariantId() const;
     QVariantMap selectedMachine() const;
+    static PrintBedToolRegions bedToolRegions(const libslicer::MachineVariantOption& variant);
     QString selectedProcessPresetId() const;
     QString selectedProcessPresetName() const;
     QString selectedFilamentPresetId() const;
@@ -163,7 +165,7 @@ private:
     ~SliceSettingsBridge() override;
 
     void buildSchemaLocked();
-    void refreshPresetState();
+    void refreshPresetState(bool refreshToolAreas = false);
     bool configurationMutationBlocked(const char* operation) const;
     void finishMachinePreparation();
     void stopMachinePreparation();

@@ -38,16 +38,44 @@ namespace {
         return result;
     }
 
-    QVariantList printableAreaVariant(const libslicer::MachineVariantOption& variant) {
+    QVariantList areaPointsVariant(const std::vector<libslicer::PrintableAreaPoint>& area) {
         QVariantList points;
-        points.reserve(static_cast<qsizetype>(variant.printable_area.size()));
-        for (const auto& point : variant.printable_area) {
+        points.reserve(static_cast<qsizetype>(area.size()));
+        for (const auto& point : area) {
             points.push_back(QVariantMap{
                 {QStringLiteral("x"), point.x},
                 {QStringLiteral("y"), point.y}
             });
         }
         return points;
+    }
+
+    QVariantList printableAreaVariant(const libslicer::MachineVariantOption& variant) {
+        return areaPointsVariant(variant.printable_area);
+    }
+
+    bool toolAreaSettingsChanged(const std::vector<libslicer::SettingItem>& changed) {
+        return std::any_of(changed.begin(), changed.end(), [](const auto& item) {
+            return item.key == "extruder_printable_area" || item.key == "printable_area" ||
+                item.key == "bed_exclude_area" || item.key == "nozzle_diameter";
+        });
+    }
+
+    QVariantList toolOnlyRegionsVariant(const libslicer::MachineVariantOption& variant) {
+        QVariantList tools;
+        if (variant.tool_only_regions[0].empty() && variant.tool_only_regions[1].empty())
+            return tools;
+        for (const auto& tool : variant.tool_only_regions) {
+            QVariantList regions;
+            for (const auto& region : tool) {
+                QVariantList holes;
+                for (const auto& hole : region.holes)
+                    holes.push_back(QVariant(areaPointsVariant(hole)));
+                regions.push_back(QVariantMap{{"outline", areaPointsVariant(region.outline)}, {"holes", holes}});
+            }
+            tools.push_back(QVariant(regions));
+        }
+        return tools;
     }
 
     std::pair<double, double> printableAreaOrigin(
@@ -346,6 +374,7 @@ SliceSettingsBridge::PreparedConfiguration SliceSettingsBridge::prepareConfigura
             {"width", variant.printable_width}, {"height", variant.printable_depth},
             {"printHeight", variant.printable_height}, {"nozzleDiameter", variant.nozzle_diameter},
             {"x", origin.first}, {"y", origin.second}, {"printableArea", printableAreaVariant(variant)},
+            {"toolOnlyRegions", toolOnlyRegionsVariant(variant)},
             {"physicalToolCount", QVariant::fromValue<qulonglong>(variant.physical_tool_count)},
             {"variableFilamentSlots", variant.variable_filament_slots},
             {"filamentSlotsBoundToPhysicalTools", variant.filament_slots_bound_to_physical_tools},
@@ -538,15 +567,24 @@ bool SliceSettingsBridge::printerPresetModified() const {
     return !m_modifiedPrinterKeys.isEmpty();
 }
 
-void SliceSettingsBridge::refreshPresetState() {
+void SliceSettingsBridge::refreshPresetState(bool refreshToolAreas) {
     if (machinePreparationPending() || m_stopping) return;
     const auto active = GPlatform::SlicingBackend::instance().activeConfigView();
     if (!active) return;
+    const auto machine = refreshToolAreas ? GPlatform::SlicingBackend::instance().activeProjectMachine()
+                                          : std::optional<libslicer::ProjectMachine>{};
+    bool areasChanged = false;
     bool slotsChanged = false;
     bool selectionChanged = false;
     bool schemaChanged = false;
     {
         QWriteLocker locker(&m_lock);
+        if (machine && !m_projectMachine.isEmpty()) {
+            const auto areas = toolOnlyRegionsVariant(machine->variant);
+            areasChanged = m_projectMachine.value("toolOnlyRegions").toList() != areas;
+            if (areasChanged)
+                m_projectMachine.insert("toolOnlyRegions", areas);
+        }
         schemaChanged = applyChangedItemsLocked(active->settings);
         m_modifiedProcessKeys = settingKeys(active->modified_process_keys);
         m_modifiedPrinterKeys = settingKeys(active->modified_printer_keys);
@@ -562,6 +600,7 @@ void SliceSettingsBridge::refreshPresetState() {
         publishActiveSlicingConfig(active->revision, active->filament_slots);
         emit presetSelectionChanged();
     }
+    if (areasChanged) emit machineSelectionChanged();
     if (slotsChanged) emit filamentSlotsChanged();
     if (schemaChanged) emit this->schemaChanged();
 }
@@ -585,6 +624,7 @@ void SliceSettingsBridge::setSettings(const QVariantMap& settings) {
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valuesChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto result = GPlatform::SlicingBackend::instance().applyConfigPatch(patch);
@@ -596,11 +636,12 @@ void SliceSettingsBridge::setSettings(const QVariantMap& settings) {
         }
         valuesChanged = !result.changed_items.empty();
         schemaChanged = applyChangedItemsLocked(result.changed_items);
+        toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
         if (valuesChanged)
             setPendingLocked(&pendingChanged);
     }
     if (valuesChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -628,6 +669,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valueChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto* item = findItemLocked(key.toStdString());
@@ -654,6 +696,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
             } else {
                 valueChanged = !result.changed_items.empty();
                 schemaChanged = applyChangedItemsLocked(result.changed_items);
+                toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
                 const auto* canonical = findItemLocked(key.toStdString());
                 canonicalDisplay = canonical == nullptr ? value
                                                         : displayValueLocked(*canonical, canonical->value);
@@ -673,7 +716,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
     if (valueChanged)
         emit settingChanged(key, canonicalDisplay);
     if (valueChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -701,6 +744,7 @@ void SliceSettingsBridge::removeSetting(const QString& key) {
     bool pendingChanged = false;
     bool schemaChanged = false;
     bool valueChanged = false;
+    bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
         const auto result = GPlatform::SlicingBackend::instance().resetConfigValue(key.toStdString());
@@ -708,11 +752,12 @@ void SliceSettingsBridge::removeSetting(const QString& key) {
             return;
         valueChanged = !result.changed_items.empty();
         schemaChanged = applyChangedItemsLocked(result.changed_items);
+        toolAreasChanged = toolAreaSettingsChanged(result.changed_items);
         if (valueChanged)
             setPendingLocked(&pendingChanged);
     }
     if (valueChanged) {
-        refreshPresetState();
+        refreshPresetState(toolAreasChanged);
         emit settingsChanged();
     }
     if (schemaChanged)
@@ -1555,6 +1600,28 @@ QString SliceSettingsBridge::selectedMachineVariantId() const {
     return QString::fromStdString(m_selection.machine_variant_id);
 }
 
+PrintBedToolRegions SliceSettingsBridge::bedToolRegions(const libslicer::MachineVariantOption& variant) {
+    const auto toPolygon = [](const std::vector<libslicer::PrintableAreaPoint>& points) {
+        Polygon2 polygon;
+        polygon.reserve(points.size());
+        for (const auto& point : points)
+            polygon.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
+        return polygon;
+    };
+
+    PrintBedToolRegions result;
+    for (std::size_t tool = 0; tool < result.size(); ++tool) {
+        for (const auto& source : variant.tool_only_regions[tool]) {
+            auto& region = result[tool].emplace_back();
+            region.reserve(1 + source.holes.size());
+            region.push_back(toPolygon(source.outline));
+            for (const auto& hole : source.holes)
+                region.push_back(toPolygon(hole));
+        }
+    }
+    return result;
+}
+
 QVariantMap SliceSettingsBridge::selectedMachine() const {
     {
         QReadLocker locker(&m_lock);
@@ -1594,6 +1661,7 @@ QVariantMap SliceSettingsBridge::selectedMachine() const {
             {QStringLiteral("x"), originX},
             {QStringLiteral("y"), originY},
             {QStringLiteral("printableArea"), printableAreaVariant(*variant)},
+            {QStringLiteral("toolOnlyRegions"), toolOnlyRegionsVariant(*variant)},
             {QStringLiteral("coverImageUrl"), QUrl::fromLocalFile(QString::fromStdString(machine.cover_image_path))},
             {QStringLiteral("bedModelPath"), QString::fromStdString(machine.bed_model_path)},
             {QStringLiteral("bedTexturePath"), QString::fromStdString(machine.bed_texture_path)}

@@ -130,6 +130,44 @@ bool sameFloat(float left, float right) {
     return std::abs(left - right) <= 0.001f;
 }
 
+PrintBedToolRegions toolOnlyRegionsFromParams(const QVariantMap& params) {
+    PrintBedToolRegions regions;
+    const auto tools = params.value("toolOnlyRegions").toList();
+    if (tools.size() != qsizetype(regions.size())) return regions;
+
+    const auto readRing = [](const QVariant& value) {
+        Polygon2 ring;
+        const auto points = value.toList();
+        if (points.size() < 3) return ring;
+        ring.reserve(static_cast<std::size_t>(points.size()));
+        for (const auto& value : points) {
+            const auto point = value.toMap();
+            bool xOk = false, yOk = false;
+            const auto x = point.value("x").toFloat(&xOk);
+            const auto y = point.value("y").toFloat(&yOk);
+            if (!xOk || !yOk || !std::isfinite(x) || !std::isfinite(y))
+                return Polygon2{};
+            ring.emplace_back(x, y);
+        }
+        return ring;
+    };
+    for (std::size_t tool = 0; tool < regions.size(); ++tool) {
+        for (const auto& value : tools[tool].toList()) {
+            const auto fields = value.toMap();
+            auto outline = readRing(fields.value("outline"));
+            if (outline.empty()) return {};
+            auto& region = regions[tool].emplace_back();
+            region.push_back(std::move(outline));
+            for (const auto& hole : fields.value("holes").toList()) {
+                auto ring = readRing(hole);
+                if (ring.empty()) return {};
+                region.push_back(std::move(ring));
+            }
+        }
+    }
+    return regions;
+}
+
 std::shared_ptr<PrintBedTemplateDB> findPrintBedTemplate(
     DocumentManager* document,
     const std::string& modelId,
@@ -152,6 +190,7 @@ std::shared_ptr<PrintBedTemplateDB> findPrintBedTemplate(
 void configurePrintBedTemplate(
     const std::shared_ptr<PrintBedTemplateDB>& definition,
     const QVariantMap& params,
+    const PrintBedToolRegions& toolOnlyRegions,
     const Vector3& origin,
     float width,
     float height,
@@ -174,6 +213,7 @@ void configurePrintBedTemplate(
     definition->setOrigin(origin);
     definition->setPrintableArea(
         printableAreaFromParams(params, origin.x, origin.y, width, height));
+    definition->setToolOnlyRegions(toolOnlyRegions);
     definition->setBedModelPath(
         params.value("bedModelPath").toString().toStdString());
     definition->setBedTexturePath(
@@ -475,8 +515,8 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
     }
 
     const float printHeight = params.value("printHeight", 200.0).toFloat();
-    configurePrintBedTemplate(printBedTemplate, params, origin, width, height,
-                              thickness, printHeight);
+    configurePrintBedTemplate(printBedTemplate, params, toolOnlyRegionsFromParams(params),
+                              origin, width, height, thickness, printHeight);
 
     // 设置显示属性
     bool showGrid = params.value("showGrid", true).toBool();
@@ -526,6 +566,7 @@ bool SceneHandler::syncPrintBed(const QVariantMap& params, bool fitCamera) {
     }
     // All real plates share the selected machine definition. Preserve each
     // plate's display transform and project-local printing semantics.
+    const auto toolOnlyRegions = toolOnlyRegionsFromParams(params);
     const auto syncOne = [&](const std::shared_ptr<AutoRegisterDB>& bedObject) -> bool {
         auto printBed = std::dynamic_pointer_cast<PrintBedDB>(bedObject);
         if (!printBed) {
@@ -567,7 +608,8 @@ bool SceneHandler::syncPrintBed(const QVariantMap& params, bool fitCamera) {
         const bool visualChanged = printBed->getBedVendor() != bedVendor ||
             printBed->getBedPrinterModel() != printerModel ||
             printBed->getBedModelPath() != bedModelPath ||
-            printBed->getBedTexturePath() != bedTexturePath;
+            printBed->getBedTexturePath() != bedTexturePath ||
+            (currentTemplate && !(currentTemplate->getToolOnlyRegions() == toolOnlyRegions));
 
         if (!identityChanged && !geometryChanged && !visualChanged) {
             return true;
@@ -587,8 +629,8 @@ bool SceneHandler::syncPrintBed(const QVariantMap& params, bool fitCamera) {
                 return false;
             }
         }
-        configurePrintBedTemplate(printBedTemplate, params, origin, width, height,
-                                  thickness, printHeight);
+        configurePrintBedTemplate(printBedTemplate, params, toolOnlyRegions,
+                                  origin, width, height, thickness, printHeight);
         if (printBed->getTemplateDBId() != printBedTemplate->getDBInstanceID()) {
             printBed->setTemplateDBId(printBedTemplate->getDBInstanceID());
         }

@@ -52,11 +52,16 @@ int main() {
     definition->setOrigin(Vector3(-150.0f, -165.0f, 0.0f));
 
     int templateProjectionChanges = 0;
+    int toolRegionChanges = 0;
     const auto listener = document->addChangeListener(
         [&](const DocumentManager::ChangeNotification& change) {
             if (change.id == bed->getDBInstanceID() &&
                 change.propertyName == "Width") {
                 ++templateProjectionChanges;
+            }
+            if (change.id == bed->getDBInstanceID() &&
+                change.propertyName == PrintBedTemplateDB::ToolOnlyRegionsProperty) {
+                ++toolRegionChanges;
             }
         });
 
@@ -67,6 +72,20 @@ int main() {
         std::fabs(bed->getWidth() - 300.0f) > 0.001f ||
         std::fabs(bed->getHeight() - 330.0f) > 0.001f) {
         return fail("real print bed did not resolve its template definition");
+    }
+    PrintBedToolRegions testRegions;
+    testRegions[0].push_back({{{0, 0}, {20, 0}, {20, 20}, {0, 20}},
+                              {{5, 5}, {5, 10}, {10, 10}, {10, 5}}});
+    definition->setToolOnlyRegions(testRegions);
+    definition->setToolOnlyRegions(testRegions);
+    document->flushPendingChanges();
+    if (!(bed->getTemplateDB()->getToolOnlyRegions() == testRegions) || toolRegionChanges != 1) {
+        return fail("changing a tool contour did not invalidate its print bed once");
+    }
+    definition->setToolOnlyRegions({});
+    document->flushPendingChanges();
+    if (!bed->getTemplateDB()->getToolOnlyRegions()[0].empty() || toolRegionChanges != 2) {
+        return fail("clearing tool contours did not invalidate their print bed");
     }
     if (document->getOwner(bed->getDBInstanceID()).isValid()) {
         return fail("template incorrectly owns the real print bed instance");

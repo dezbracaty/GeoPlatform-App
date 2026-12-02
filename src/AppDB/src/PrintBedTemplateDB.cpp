@@ -1,5 +1,19 @@
 #include "../include/PrintBedTemplateDB.hpp"
 
+PrintBedToolRegions PrintBedTemplateDB::getToolOnlyRegions() const {
+    const std::lock_guard lock(m_toolRegionsMutex);
+    return m_toolOnlyRegions;
+}
+
+void PrintBedTemplateDB::setToolOnlyRegions(PrintBedToolRegions regions) {
+    {
+        const std::lock_guard lock(m_toolRegionsMutex);
+        if (m_toolOnlyRegions == regions) return;
+        m_toolOnlyRegions = std::move(regions);
+    }
+    notifyChange(ChangeType::PROPERTY_CHANGED, ToolOnlyRegionsProperty);
+}
+
 void PrintBedTemplateDB::initializeProperties() {
     setModelId({});
     setVariantId({});
@@ -31,6 +45,7 @@ std::shared_ptr<AutoRegisterDB> PrintBedTemplateDB::clone() const {
     copy->setThickness(getThickness());
     copy->setPrintHeight(getPrintHeight());
     copy->setPrintableArea(getPrintableArea());
+    copy->setToolOnlyRegions(getToolOnlyRegions());
     copy->setOrigin(getOrigin());
     copy->setBedModelPath(getBedModelPath());
     copy->setBedTexturePath(getBedTexturePath());

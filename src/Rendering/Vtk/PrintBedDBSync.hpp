@@ -160,6 +160,8 @@ private:
     void updateBedTextureGeometry(const PrintBedDB& printBedDB);
     void rebuildBedDecorations(const PrintBedDB& printBedDB);
     void clearBedDecorations();
+    void rebuildToolOnlyAreas(const PrintBedDB& bed);
+    void clearToolOnlyAreas();
     void syncAuxiliaryTransforms();
     void configureGridActor(vtkActor* actor, bool major) const;
 
@@ -206,6 +208,7 @@ private:
     std::vector<vtkSmartPointer<vtkActor>> m_axisActors;  // Orca-style XYZ 小坐标轴
     vtkSmartPointer<vtkActor> m_printVolumeActor;         // 可打印区域盒子Actor，光墙效果
     vtkSmartPointer<vtkActor> m_gridActor;
+    std::vector<vtkSmartPointer<vtkActor>> m_toolOnlyActors;
     vtkSmartPointer<vtkActor> m_majorGridActor;
     vtkSmartPointer<vtkActor> m_bedTextureActor;
     vtkSmartPointer<vtkPlaneSource> m_bedTexturePlaneSource;
