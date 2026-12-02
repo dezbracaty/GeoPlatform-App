@@ -8,6 +8,9 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QUrl>
+#ifdef Q_OS_MACOS
+#include <QQuickWindow>
+#endif
 
 SettingsHelper* SettingsHelper::m_instance = nullptr;
 
@@ -41,6 +44,26 @@ void SettingsHelper::init(char* argv[]) {
         ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
         : configDirectory).filePath(iniFileName);
     m_settings.reset(new QSettings(iniFilePath, QSettings::IniFormat));
+}
+
+bool SettingsHelper::displaySyncCompatibilityAvailable() const {
+#ifdef Q_OS_MACOS
+    return QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL;
+#else
+    return false;
+#endif
+}
+
+bool SettingsHelper::displaySyncCompatibility() {
+    return get("rendering/displaySyncCompatibility", false).toBool();
+}
+
+void SettingsHelper::setDisplaySyncCompatibility(bool enabled) {
+    if (enabled == displaySyncCompatibility())
+        return;
+    save("rendering/displaySyncCompatibility", enabled);
+    m_settings->sync();
+    emit displaySyncCompatibilityChanged();
 }
 
 namespace {
