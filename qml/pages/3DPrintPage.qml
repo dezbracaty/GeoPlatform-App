@@ -30,6 +30,22 @@ ContentPage {
         : (activePageName === "realistic" ? (realisticPage ? realisticPage.workspaceContent : null)
                                            : preparePage.workspaceContent)
     readonly property var workspacePageNames: ["prepare", "preview", "realistic"]
+    property Item workspaceTabShell: null
+    readonly property rect workspaceTabBounds: {
+        const tabs = workspaceTabShell
+        if (!tabs)
+            return Qt.rect(0, 0, 0, 0)
+        // Observe the Dock items' offsets so moving a group also updates the row.
+        let x = 0
+        let y = 0
+        let item = tabs
+        while (item && item !== contentItem) {
+            x += item.x
+            y += item.y
+            item = item.parent
+        }
+        return item ? Qt.rect(x, y, tabs.width, tabs.height) : Qt.rect(0, 0, 0, 0)
+    }
     readonly property Item guidePrintBar: globalPrintBar
     property var guideTabs: ({})
     function guideTab(name) { return guideTabs[name] || null }
@@ -530,6 +546,11 @@ ContentPage {
 
             ToolbarSurface {
                 id: tabShell
+                Component.onCompleted: root.workspaceTabShell = tabShell
+                Component.onDestruction: {
+                    if (root.workspaceTabShell === tabShell)
+                        root.workspaceTabShell = null
+                }
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.leftMargin: 16
@@ -1115,10 +1136,22 @@ ContentPage {
         }
     }
 
+    Item {
+        id: printConfigurationTitleAnchor
+        y: root.workspaceTabBounds.y
+    }
+
     FloatingPrintConfiguration {
         id: printConfiguration
-        boundsItem: root
+        titleRowAnchor: printConfigurationTitleAnchor
+        leftLimit: root.workspaceTabBounds.x + root.workspaceTabBounds.width + PrintWorkspaceStyle.space12
+        rightLimit: root.contentItem.width - PrintWorkspaceStyle.space16
+        bottomLimit: globalPrintBar.y - PrintWorkspaceStyle.space12
         workspaceReady: root.dockReady && StartupState.ready && root.activePageName === "prepare"
+                        && root.workspaceTabBounds.width > 0
+        temporarilyCollapsed: workspaceSceneSettings.visible
+                              || !!(preparePage.workspaceContent
+                                    && preparePage.workspaceContent.workspaceOverlayVisible)
         onAddModelRequested: Global.starter.chooseModel({})
         onPresetSaveRequested: (domain, slot, sourceName, duplicate) =>
             presetSaveDialog.showFor(domain, slot, sourceName, duplicate)

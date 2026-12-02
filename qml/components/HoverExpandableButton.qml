@@ -19,8 +19,10 @@ Item {
     property int expandDirection: 0  // 0=右, 1=下, 2=左, 3=上
     property int hoverDelay: 300     // hover延迟毫秒
     property int hideDelay: 500      // 隐藏延迟毫秒
+    readonly property bool menuVisible: expandPopup.visible
+
     function guideState() {
-        return { opened: expandPopup.visible }
+        return { opened: menuVisible }
     }
     function restoreGuideState(state) {
         if (state.opened)

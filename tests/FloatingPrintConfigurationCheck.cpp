@@ -44,6 +44,9 @@ namespace {
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
+bool near(qreal actual, qreal expected) {
+    return std::abs(actual - expected) <= 0.5;
+}
 #ifdef GPLATFORM_TEST_RENDER_HOST_COMPONENTS
 void verifyCaptureDispatchesDueAlignment() {
     QQuickWindow window;
@@ -107,7 +110,6 @@ QQuickItem* find(QQuickItem* parent, const QString& name) {
     return nullptr;
 }
 void verifySectionHeaders(QQuickItem& panel) {
-    const auto near = [](qreal actual, qreal expected) { return std::abs(actual - expected) <= 0.5; };
     for (const QString name : {"details.printer", "filaments.remove", "filaments.add",
                                "filaments.fold", "details.process"}) {
         auto* action = find(&panel, "print.configuration." + name);
@@ -162,19 +164,20 @@ void verifyLayout(QQuickWindow& window, QQuickItem& bounds, QQuickItem& panel) {
     // Check initial placement and resize reactions without repairing them via
     // the component's positioning function in the test.
     logGeometry("nominal-layout", window, bounds, panel);
-    require(std::abs(panel.width()-344) < 1 && std::abs(panel.height()-649) < 1,
-            "Popup does not have reviewed 344 x 649 geometry at the nominal logical viewport");
+    require(near(panel.width(), 344) && near(panel.y(), 64)
+                && near(panel.y() + panel.height(), bounds.height() - 92),
+            "Popup did not extend from the workspace tab row to the command bar inset");
     require(std::abs(panel.x() - (bounds.width()-panel.width()-16)) < 1,
             "Popup is not initially placed on the right with a 16 px margin");
-    for (const QSizeF size : {QSizeF(800, 700), QSizeF(320, 700)}) {
+    for (const QSizeF size : {QSizeF(800, 700), QSizeF(580, 700)}) {
         settle(size, "smaller-layout");
         QTest::qWait(50);
         verifySectionHeaders(panel);
         require(panel.width() > 0 && panel.width() <= 344 && panel.height() > 42 && panel.height() < 649,
                 "Popup did not adapt to the smaller logical viewport");
-        require(panel.x() >= 16 && panel.x()+panel.width() <= bounds.width()-16+1 &&
-                panel.y() >= 0 && panel.y()+panel.height() <= bounds.height()+1,
-                "Popup extends outside the smaller logical viewport");
+        require(panel.x() >= 292 && panel.x()+panel.width() <= bounds.width()-16+1 &&
+                near(panel.y(), 64) && near(panel.y()+panel.height(), bounds.height()-92),
+                "Popup did not stay to the right of the tabs or above the command bar");
     }
     auto* action = find(&panel, "print.configuration.details.printer");
     auto* row = action->parentItem()->parentItem();
@@ -186,6 +189,19 @@ void verifyLayout(QQuickWindow& window, QQuickItem& bounds, QQuickItem& panel) {
                 action->width() < action->implicitWidth(),
             "Long parameter label did not yield space to the section title");
     verifySectionHeaders(panel);
+}
+void verifyHorizontalDrag(QQuickWindow& window, QQuickItem& panel, int direction) {
+    const auto originalPosition = panel.position();
+    auto* handle = find(&panel, "print.configuration.drag");
+    require(handle, "Missing title-bar drag handle");
+    const auto start = handle->mapToScene(QPointF(80, 20)).toPoint();
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(&window, start + QPoint(direction * 25, 10), 20);
+    QTest::mouseMove(&window, start + QPoint(direction * 55, 25), 20);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, start + QPoint(direction * 55, 25));
+    require((panel.x() - originalPosition.x()) * direction > 0
+                && near(panel.y(), originalPosition.y()),
+            "Title-bar mouse drag did not move the popup only horizontally");
 }
 QList<QQuickItem*> findAll(QQuickItem* parent, const QString& name) {
     QList<QQuickItem*> result;
@@ -305,10 +321,6 @@ int main(int argc, char** argv) {
         engine.addImportPath(QStringLiteral(POPUP_IMPORTS));
         QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/FloatingPrintConfiguration.qml")));
         require(component.isReady(), qPrintable(component.errorString()));
-        std::unique_ptr<QObject> object(component.create());
-        require(object != nullptr, qPrintable(component.errorString()));
-        auto* panel = qobject_cast<QQuickItem*>(object.get());
-        require(panel != nullptr, "Panel did not create an Item");
         QQuickWindow window;
         window.setGeometry(0, 0, 1382, 894);
         // Layout acceptance uses a fixed logical scene, independent of the
@@ -316,15 +328,57 @@ int main(int argc, char** argv) {
         QQuickItem layoutBounds(window.contentItem());
         layoutBounds.setSize(QSizeF(1382, 894));
         auto* bounds = layoutOnly ? &layoutBounds : window.contentItem();
+        // Model the tab row and reserved command-bar space supplied by the print page.
+        QQuickItem titleRowAnchor(bounds);
+        titleRowAnchor.setY(64);
+        std::unique_ptr<QObject> object(component.beginCreate(engine.rootContext()));
+        require(object != nullptr, qPrintable(component.errorString()));
+        auto* panel = qobject_cast<QQuickItem*>(object.get());
+        require(panel != nullptr, "Panel did not create an Item");
         panel->setParentItem(bounds);
-        panel->setProperty("boundsItem", QVariant::fromValue(bounds));
-        panel->setProperty("workspaceReady", true);
+        component.setInitialProperties(panel, {
+            {"titleRowAnchor", QVariant::fromValue(&titleRowAnchor)},
+            {"leftLimit", 292},
+            {"rightLimit", bounds->width() - 16},
+            {"bottomLimit", bounds->height() - 92},
+            {"workspaceReady", true}
+        });
+        component.completeCreate();
+        require(!component.isError(), qPrintable(component.errorString()));
+        QObject::connect(bounds, &QQuickItem::widthChanged, panel, [bounds, panel] {
+            panel->setProperty("rightLimit", bounds->width() - 16);
+        });
+        QObject::connect(bounds, &QQuickItem::heightChanged, panel, [bounds, panel] {
+            panel->setProperty("bottomLimit", bounds->height() - 92);
+        });
         window.show(); window.requestActivate(); QTest::qWait(200);
         logGeometry(layoutOnly ? "layout-initial" : "interaction-initial", window, *bounds, *panel);
         if (layoutOnly) {
             require(settings->setFilamentSlotCount(2), "Cannot create two AD5X slots for layout check");
             QTest::qWait(200);
             verifyLayout(window, *bounds, *panel);
+            const auto expandedHeight = panel->height();
+            const auto position = panel->position();
+            panel->setProperty("temporarilyCollapsed", true);
+            require(near(panel->height(), 42) && panel->position() == position
+                        && !panel->property("collapsed").toBool(),
+                    "Workspace overlay changed the manual fold state or moved the title");
+            panel->setProperty("temporarilyCollapsed", false);
+            require(near(panel->height(), expandedHeight) && panel->position() == position,
+                    "Closing the workspace overlay did not restore the expanded height");
+            panel->setProperty("collapsed", true);
+            panel->setProperty("temporarilyCollapsed", true);
+            panel->setProperty("temporarilyCollapsed", false);
+            require(near(panel->height(), 42) && panel->position() == position,
+                    "Closing the workspace overlay overrode the manual fold");
+            bounds->setSize(QSizeF(800, 700));
+            QTest::qWait(50);
+            verifyHorizontalDrag(window, *panel, 1);
+            panel->setProperty("collapsed", false);
+            verifyHorizontalDrag(window, *panel, -1);
+            titleRowAnchor.setY(80);
+            require(near(panel->y(), 80) && near(panel->y() + panel->height(), bounds->height() - 92),
+                    "Moving the tab row did not update the panel anchor and available height");
             std::cout << "Popup nominal and smaller logical viewport layout passed\n";
             return 0;
         }
@@ -653,15 +707,7 @@ int main(int argc, char** argv) {
         require(!find(panel, "print.configuration.sliceSettingSearchEditor_fiber_width"),
                 "Ordinary-machine search exposed a continuous-fiber editor");
         const auto beforeDrag = GPlatform::SlicingBackend::instance().configSnapshot();
-        const auto originalPosition = panel->position();
-        auto* dragHandle = find(panel, "print.configuration.drag");
-        const auto dragStart = dragHandle->mapToScene(QPointF(80, 20)).toPoint();
-        QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, dragStart);
-        QTest::mouseMove(&window, dragStart + QPoint(-25, 10), 20);
-        QTest::mouseMove(&window, dragStart + QPoint(-55, 25), 20);
-        QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, dragStart + QPoint(-55, 25));
-        require(panel->x() < originalPosition.x() && panel->y() >= originalPosition.y(),
-                "Title-bar mouse drag did not move the popup");
+        verifyHorizontalDrag(window, *panel, -1);
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(200, 300));
         require(panel->isVisible(), "Clicking outside dismissed the nonmodal popup");
         require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == beforeDrag->values(),

@@ -20,6 +20,9 @@ Item {
     readonly property bool renderActive: threadRenderer
                                          ? threadRenderer.renderActive
                                          : false
+    readonly property bool workspaceOverlayVisible: leftPrintToolbar.menuVisible || quickActionMenu.visible
+                                                     || fiberMaskSidebar.visible || cutToolPopup.visible
+                                                     || modelColorPaintPopup.visible
     onRenderActiveChanged: {
         if (!renderActive && !(Global.mainScreen && Global.mainScreen.userGuide.switchingWorkspace)) {
             const guide = Global.mainScreen ? Global.mainScreen.userGuide : null
