@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 #include <limits>
 
@@ -247,6 +248,21 @@ std::uint64_t PickService::requestForView(
     return request.requestId;
 }
 
+std::optional<WorldRay> PickService::cpuRayForView(
+    DBInstanceID viewId, const QPointF& position,
+    ViewportProjectionSnapshot* snapshot) const {
+    auto* document = DocumentManager::instance();
+    const auto window = document ? document->getDB<WindowDB>(viewId) : nullptr;
+    const auto coordinates = window ? window->getCoordinateSystem() : nullptr;
+    if (!coordinates) return {};
+
+    auto projection = coordinates->projectionSnapshot();
+    if (!projection.isValid()) return {};
+    const auto ray = projection.rayFromScreen(position);
+    if (snapshot) *snapshot = std::move(projection);
+    return ray;
+}
+
 RenderPickResult PickService::pickCpuForView(
     DBInstanceID viewId,
     const QPoint& screenPosition,
@@ -258,29 +274,19 @@ RenderPickResult PickService::pickCpuForView(
         return result;
     }
 
+    const auto ray = cpuRayForView(viewId, QPointF(screenPosition));
+    if (!ray) {
+        result.status = PickStatus::Unsupported;
+        return result;
+    }
+
     auto* document = DocumentManager::instance();
-    const auto window = document
-        ? std::dynamic_pointer_cast<WindowDB>(document->getDBInstance(viewId))
-        : nullptr;
-    const auto coordinates = window ? window->getCoordinateSystem() : nullptr;
-    if (!coordinates) {
-        result.status = PickStatus::Unsupported;
-        return result;
-    }
-
-    const auto projection = coordinates->projectionSnapshot();
-    if (!projection.isValid()) {
-        result.status = PickStatus::Unsupported;
-        return result;
-    }
-    const WorldRay ray = projection.rayFromScreen(QPointF(screenPosition));
-
     float nearest = std::numeric_limits<float>::infinity();
     const auto ids = candidates ? *candidates : document->getAllDBInstanceIds();
     for (const auto id : ids) {
         const auto actor = document->getDB<ActorDB>(id);
         if (!actor || !actor->isVisible() || !actor->isPickable() || !actor->isValid()) continue;
-        const auto hit = actor->intersectPickRay(ray.origin, ray.direction, nearest);
+        const auto hit = actor->intersectPickRay(ray->origin, ray->direction, nearest);
         if (!hit || hit->worldDistance >= nearest) continue;
         // Object-only actors must not replace a triangle/surface target for richer queries.
         if (detail != PickDetail::Object && !hit->partId) continue;
@@ -310,14 +316,10 @@ bool PickService::containsViewportPosition(DBInstanceID viewId, const QPoint& po
 DBInstanceID PickService::pickPrintBedForView(DBInstanceID viewId, const QPoint& position) const {
     if (roleForView(viewId) != RendererRole::Prepare || !containsViewportPosition(viewId, position))
         return INVALID_DB_ID;
-    auto* document = DocumentManager::instance();
-    const auto window = document->getDB<WindowDB>(viewId);
-    const auto coordinates = window ? window->getCoordinateSystem() : nullptr;
-    if (!coordinates) return INVALID_DB_ID;
-    const auto projection = coordinates->projectionSnapshot();
-    if (!projection.isValid()) return INVALID_DB_ID;
-    const auto ray = projection.rayFromScreen(QPointF(position));
+    const auto ray = cpuRayForView(viewId, QPointF(position));
+    if (!ray) return INVALID_DB_ID;
 
+    auto* document = DocumentManager::instance();
     float nearest = std::numeric_limits<float>::infinity();
     DBInstanceID hit;
     for (const auto& entry : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
@@ -326,12 +328,12 @@ DBInstanceID PickService::pickPrintBedForView(DBInstanceID viewId, const QPoint&
         // Plate display transforms are translations. Intersect the print surface
         // in its local coordinates and use the configured bed outline.
         const auto transform = bed->getTransformMatrix();
-        const Vector3 origin = ray.origin - Vector3(transform(0, 3), transform(1, 3), transform(2, 3));
-        if (std::abs(ray.direction.z) < 1e-6f) continue;
+        const Vector3 origin = ray->origin - Vector3(transform(0, 3), transform(1, 3), transform(2, 3));
+        if (std::abs(ray->direction.z) < 1e-6f) continue;
         const auto bedOrigin = bed->getOrigin();
-        const float distance = (bedOrigin.z - origin.z) / ray.direction.z;
+        const float distance = (bedOrigin.z - origin.z) / ray->direction.z;
         if (!(distance >= 0.0f && distance < nearest)) continue;
-        const auto point = origin + ray.direction * distance;
+        const auto point = origin + ray->direction * distance;
         const auto area = bed->getPrintableArea();
         bool contains = false;
         if (area.size() >= 3) {

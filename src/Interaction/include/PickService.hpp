@@ -7,6 +7,7 @@
 #include <QMutex>
 #include <QObject>
 #include <QPoint>
+#include <QPointF>
 
 #include <cstdint>
 #include <map>
@@ -14,6 +15,8 @@
 #include <optional>
 #include <vector>
 
+class ViewportProjectionSnapshot;
+struct WorldRay;
 
 enum class PickChannel : std::uint8_t {
     Hover,
@@ -93,6 +96,11 @@ public:
         GPlatform::Rendering::PickDetail detail =
             GPlatform::Rendering::PickDetail::Object,
         const std::vector<DBInstanceID>* candidates = nullptr) const;
+
+    /** Builds a ray from the current projection. Callers own their viewport bounds. */
+    std::optional<WorldRay> cpuRayForView(
+        DBInstanceID viewId, const QPointF& position,
+        ViewportProjectionSnapshot* snapshot = nullptr) const;
 
     DBInstanceID pickPrintBedForView(DBInstanceID viewId, const QPoint& position) const;
 

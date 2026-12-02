@@ -60,6 +60,12 @@ Item {
                 anchors.fill: parent
                 rendererRole: root.rendererRole
                 renderActive: root.renderActive
+                onViewIdChanged: plateButtons.clearButtonHover()
+
+                function hitsPlateButton(x, y) {
+                    return root.renderActive && hasPresentedFrame && viewId
+                        && PrintBedToolbarInput.containsButton(viewId, Qt.point(x, y))
+                }
 
                 // 鼠标控制区域
                 ControlMouseArea {
@@ -67,6 +73,52 @@ Item {
                     objectName: "print.viewport." + root.workspaceName + ".input"
                     anchors.fill: parent
                     rendererItem: threadRenderer
+                }
+
+                MouseArea {
+                    id: plateButtons
+                    anchors.fill: parent
+                    enabled: root.renderActive && threadRenderer.hasPresentedFrame
+                    acceptedButtons: Qt.LeftButton
+                    property var hoveredViewId: 0
+
+                    function clearButtonHover() {
+                        if (hoveredViewId)
+                            PrintBedToolbarInput.clearHover(hoveredViewId)
+                        hoveredViewId = 0
+                    }
+
+                    Component.onDestruction: clearButtonHover()
+
+                    HoverHandler {
+                        enabled: plateButtons.enabled && !plateButtons.pressed
+                            && !mouseControl.pressed && !dropArea.isDragging
+                        cursorShape: plateButtons.hoveredViewId ? Qt.PointingHandCursor : undefined
+
+                        function updateButtonHover() {
+                            const view = threadRenderer.viewId
+                            if (!enabled || !hovered || !view) {
+                                plateButtons.clearButtonHover()
+                                return
+                            }
+                            plateButtons.hoveredViewId = PrintBedToolbarInput.updateHover(view, point.position)
+                                ? view : 0
+                        }
+
+                        onHoveredChanged: updateButtonHover()
+                        onPointChanged: updateButtonHover()
+                        onEnabledChanged: {
+                            if (!enabled)
+                                plateButtons.clearButtonHover()
+                        }
+                    }
+                    onPressed: function(mouse) {
+                        plateButtons.clearButtonHover()
+                        mouse.accepted = !mouseControl.pressed
+                            && threadRenderer.hitsPlateButton(mouse.x, mouse.y)
+                        if (mouse.accepted)
+                            threadRenderer.activateView()
+                    }
                 }
             }
 
