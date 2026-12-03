@@ -723,10 +723,29 @@ vtkSmartPointer<vtkActor> plateQuad(vtkPlaneSource* plane) {
     actor->GetProperty()->LightingOff();
     actor->PickableOff();
     actor->UseBoundsOff();
+    return actor;
+}
+
+vtkSmartPointer<vtkActor> toolbarQuad(vtkPlaneSource* plane) {
+    auto actor = plateQuad(plane);
     actor->ForceTranslucentOn();
     auto keys = vtkSmartPointer<vtkInformation>::New();
     keys->Set(vtkOpenGLActor::GLDepthMaskOverride(), 0);
     actor->SetPropertyKeys(keys);
+    return actor;
+}
+
+vtkSmartPointer<vtkActor> plateNameQuad(vtkPlaneSource* plane) {
+    auto actor = plateQuad(plane);
+    actor->GetProperty()->SetColor(242.0 / 255.0, 117.0 / 255.0, 78.0 / 255.0);
+    actor->ForceOpaqueOn();
+    // Use the Qt glyph raster as coverage. Only the glyph writes color and depth.
+    actor->GetShaderProperty()->AddFragmentShaderReplacement("//VTK::TCoord::Impl", true,
+        "  vec3 nameColor = gl_FragData[0].rgb;\n"
+        "  //VTK::TCoord::Impl\n"
+        "  if (gl_FragData[0].a < 0.5) discard;\n"
+        "  gl_FragData[0] = vec4(nameColor, 1.0);\n",
+        false);
     return actor;
 }
 
@@ -868,7 +887,7 @@ QImage nameImage(const QString& name, double maxAspect) {
     painter.translate(0, image.height());
     painter.scale(1, -1);
     painter.setFont(font);
-    painter.setPen(QColor(242, 117, 78));
+    painter.setPen(Qt::white);
     painter.drawText(-area.topLeft(), display);
     painter.end();
     return image;
@@ -902,7 +921,7 @@ void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
                 toolbar = assembly;
             }
             auto plane = vtkSmartPointer<vtkPlaneSource>::New();
-            auto actor = plateQuad(plane);
+            auto actor = toolbarQuad(plane);
             toolbar->add({m_id, slot}, actor, plane, lock && bed.lockedForRendering());
             m_toolbarButtons[i] = {actor, plane};
         }
@@ -942,7 +961,7 @@ void PrintBedDBSync::syncName(const PrintBedDB& bed, bool visible) {
         if (m_nameAspect > 0.0) {
             if (!m_nameActor) {
                 m_namePlane = vtkSmartPointer<vtkPlaneSource>::New();
-                m_nameActor = plateQuad(m_namePlane);
+                m_nameActor = plateNameQuad(m_namePlane);
                 m_nameActor->SetUserMatrix(m_actor->GetUserMatrix());
                 m_vtkRenderer->AddActor(m_nameActor);
             }
@@ -1019,11 +1038,18 @@ void PrintBedDBSync::synchronizeView() {
     m_actor->SetVisibility(surfaceVisible);
     if (m_bedTextureActor) m_bedTextureActor->SetVisibility(surfaceVisible && !inactive);
     for (const auto& actor : m_toolOnlyActors) actor->SetVisibility(surfaceVisible && !inactive);
+    const auto gridColor = bed->getGridColor();
+    const double strength = m_viewPolicy.gridOpacity() *
+        (inactive ? PrintBedDB::kInactivePlateGridOpacity : 1.0f);
+    // Keep the underside and inactive grid subdued with the same bed shade.
+    // In particular, the renderer's clear color does not match an HDR backdrop.
+    const auto shade = [gray, strength](double channel) {
+        return std::lerp(static_cast<double>(gray), channel, strength);
+    };
     for (const auto& grid : {m_gridActor, m_majorGridActor}) {
         if (!grid) continue;
         grid->SetVisibility(bed->getVisible() && bed->getShowGrid());
-        grid->GetProperty()->SetOpacity(m_viewPolicy.gridOpacity() *
-            (inactive ? PrintBedDB::kInactivePlateGridOpacity : 1.0f));
+        grid->GetProperty()->SetColor(shade(gridColor.x), shade(gridColor.y), shade(gridColor.z));
     }
 }
 

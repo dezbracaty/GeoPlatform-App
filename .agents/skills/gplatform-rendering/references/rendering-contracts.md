@@ -26,6 +26,15 @@ App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` �
 App `src/Rendering/Common/ModelRenderAppearanceResolver.cpp` 处理共享模型外观语义；涉及耗材色/源外观时先查已有 resolver 与两个后端调用，不在 App、VTK、Filament 各维护一份规则。后端特有实现保持私有，不为了复用一小段代码扩大公共 SDK 面积。
 新增公共字段或能力前明确输入/输出、线程、坐标、资源归属及不支持时的结果，检查现有消费者能否继续遵守契约。只修改当前需求影响的路径；不能通过无条件全量 rebuild、复制场景或额外线程掩盖原有失效/调度错误。
 
+## macOS VTK 托盘装饰
+
+在 macOS 的 VTK 9.5.1 中，Prepare 主几何层的任一半透明装饰都可触发 OIT（顺序无关透明渲染）。Apple 路径会在该透明 pass 内再绘制一遍不透明几何来重建深度。
+
+- 在 [PrintBedDBSync.cpp](../../../../src/Rendering/Vtk/PrintBedDBSync.cpp) 中，保持非活动托盘的主、副栅格不透明。每次从 DB 基色计算 RGB 深浅，避免累计变暗。分别核对顶视和底视，切回活动盘时恢复该视角的活动盘颜色。
+- 盘名留在主几何层，用不透明 alpha cutout 保留字形覆盖和深度测试，让模型按深度遮挡盘名。丢弃透明背景片元，使它们既不写颜色也不写深度。
+- 独立 overlay 和真实透明模型沿用现有透明能力，保留全局 OIT。这些托盘装饰规则限定在上述 macOS VTK 路径，其他平台和 Filament 继续按各自契约处理。
+- 需要性能对照时，固定重场景、视口尺寸和显示模式，使用相同平移与旋转轨迹对比新纹理提交速率或管线耗时。核对托盘亮暗、盘名遮挡，以及调用栈中 OIT 透明 pass 内嵌套的不透明几何重绘。新纹理提交是软件指标，物理刷新需单独测量。
+
 ## 线程与文档更新
 
 `DocumentManager` 发布回调不保证 GUI 线程。VTK adapter 的 subscribe 回调只 scheduleUpdate，renderer-owned DBSync map 在渲染线程处理。
