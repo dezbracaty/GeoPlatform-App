@@ -27,6 +27,7 @@ REGISTER_INTERACTION_ACTION(
 #include <ModelGeometryDB.hpp>
 #include <ModelPartDB.hpp>
 #include <PrintBedDB.hpp>
+#include <UndoRedoManager.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 #include <WindowDBManager.hpp>
@@ -36,6 +37,7 @@ REGISTER_INTERACTION_ACTION(
 #include <QByteArray>
 #include <QtConcurrent/QtConcurrent>
 #include <cmath>
+#include <chrono>
 #include <vtkCell.h>
 #include <vtkCellArray.h>
 #include <vtkLine.h>
@@ -69,6 +71,11 @@ constexpr float kContactOverlayLiftMm = 0.08f;
 constexpr float kLowerModelHitEpsilonMm = 0.05f;
 constexpr quint32 kManualSupportStateMagic = 0x4D535354u; // "MSST"
 constexpr quint16 kManualSupportStateVersion = 1u;
+
+bool support_pick_timing_enabled() {
+    static const bool enabled = qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING");
+    return enabled;
+}
 
 int resolve_manual_support_overhang_threshold_deg() {
     auto* bridge = SliceSettingsBridge::instance();
@@ -141,7 +148,7 @@ vtkSmartPointer<vtkPolyData> create_empty_polydata() {
 }
 
 std::shared_ptr<const IndexedTriangleMesh> indexed_triangle_mesh_from_poly_data(
-    vtkPolyData* polyData) {
+    vtkPolyData* polyData, const Vector3& sourceOffset) {
     if (!polyData || polyData->GetNumberOfPoints() <= 0 ||
         polyData->GetNumberOfPolys() <= 0 ||
         static_cast<unsigned long long>(polyData->GetNumberOfPoints()) >
@@ -155,9 +162,9 @@ std::shared_ptr<const IndexedTriangleMesh> indexed_triangle_mesh_from_poly_data(
         double point[3]{};
         polyData->GetPoint(pointId, point);
         mesh->positions.emplace_back(
-            static_cast<float>(point[0]),
-            static_cast<float>(point[1]),
-            static_cast<float>(point[2]));
+            static_cast<float>(point[0] - sourceOffset.x),
+            static_cast<float>(point[1] - sourceOffset.y),
+            static_cast<float>(point[2] - sourceOffset.z));
     }
 
     for (vtkIdType cellId = 0; cellId < polyData->GetNumberOfCells(); ++cellId) {
@@ -230,43 +237,6 @@ QVector3D safe_normalized(const QVector3D& v, const QVector3D& fallback) {
         return fallback;
     }
     return v / std::sqrt(lenSqr);
-}
-
-bool resolve_pick_for_target_model(const DBInstanceID& targetModelId,
-                                   const DBInstanceID& viewId,
-                                   const QPoint& requestedScreenPos,
-                                   PickResult* pickResult) {
-    if (!pickResult) {
-        return false;
-    }
-
-    const auto strokePick = interactionPickService().cachedForView(
-        viewId,
-        PickChannel::ToolStroke,
-        GPlatform::Rendering::PickDetail::Primitive,
-        requestedScreenPos);
-    const auto previewPick = strokePick
-        ? std::optional<PickSnapshot>{}
-        : interactionPickService().cachedForView(
-              viewId,
-              PickChannel::ToolPreview,
-              GPlatform::Rendering::PickDetail::Primitive,
-              requestedScreenPos);
-    const auto& snapshot = strokePick ? strokePick : previewPick;
-    if (!snapshot || snapshot->status != GPlatform::Rendering::PickStatus::Hit) {
-        return false;
-    }
-    const PickResult& pick = snapshot->result;
-    if (!pick.objectId.isValid() || !pick.primitiveIndex ||
-        !pick.worldPosition) {
-        return false;
-    }
-    if (targetModelId.isValid() && pick.objectId != targetModelId) {
-        return false;
-    }
-
-    *pickResult = pick;
-    return true;
 }
 
 double signed_area_xy(const std::vector<int>& loopIndices,
@@ -1073,13 +1043,24 @@ ManualSupportHandler::ManualSupportHandler(QObject* parent)
                     handleToolPickCompleted(snapshot);
                 } else if (snapshot.channel == PickChannel::ToolPreview &&
                            snapshot.viewId == m_interactionViewId &&
-                           snapshot.requestId == m_previewPickRequestId) {
-                    m_previewPickRequestId = 0;
-                    if (snapshot.isReusable() && m_state != State::Inactive) {
+                           snapshot.viewId == m_pendingPreviewPick.view &&
+                           snapshot.requestId == m_pendingPreviewPick.id &&
+                           m_pendingPreviewPick.pose == m_poseGeneration) {
+                    m_pendingPreviewPick = {};
+                    const bool hit = confirmedHit(snapshot).has_value();
+                    rememberPick(snapshot, hit);
+                    if (!hit && m_verifyCurrentPosePicks && m_state == State::Ready) clearPickFeedback();
+                    if ((hit || (!m_verifyCurrentPosePicks && snapshot.isReusable())) &&
+                        m_state != State::Inactive && !m_poseCheckPending) {
                         refreshManualCursor();
                     }
                 }
             });
+    auto* history = DocumentManager::instance()->getUndoRedoManager();
+    connect(history, &UndoRedoManager::undoExecuted, this, &ManualSupportHandler::handleSettledPose);
+    connect(history, &UndoRedoManager::redoExecuted, this, &ManualSupportHandler::handleSettledPose);
+    connect(SlicingPreviewBridge::instance(), &SlicingPreviewBridge::documentTransactionSettled,
+            this, &ManualSupportHandler::handleSettledPose);
 }
 
 bool ManualSupportHandler::encodeSupportStateSnapshot(
@@ -1265,6 +1246,13 @@ void ManualSupportHandler::registerSupportStateChangeListener() {
     }
     m_supportStateListenerId = docManager->addChangeListener(
         [this](const DocumentManager::ChangeNotification& notification) {
+            if (m_scaffoldSource && m_state != State::Inactive &&
+                ((notification.id == m_scaffoldSource->bedId &&
+                  (notification.propertyName == "Transform" || notification.propertyName == "Origin")) ||
+                 (notification.id == m_targetModelId &&
+                  (notification.propertyName == "Transform" || notification.propertyName == "ParentPrintBedDBId")))) {
+                m_poseCheckPending = true;
+            }
             handleSupportStateChange(notification.id, notification.changeType, notification.propertyName);
         });
 }
@@ -1279,23 +1267,20 @@ void ManualSupportHandler::unregisterSupportStateChangeListener() {
     m_supportStateListenerId = 0;
 }
 
-bool ManualSupportHandler::applySupportStateFromDb(bool forceApply) {
+bool ManualSupportHandler::applySupportStateFromDb(bool forceApply, bool restoreEmpty) {
     if (!m_manualSupportDB) {
         return false;
     }
 
     const std::string blob = m_manualSupportDB->getSelectionStateBlob();
-    if (blob.empty()) {
-        LOG_DEBUG("ManualSupportHandler::applySupportStateFromDb skipped: empty blob");
-        return false;
-    }
+    if (blob.empty() && !restoreEmpty) return false;
     if (!forceApply && blob == m_lastAppliedSupportStateBlob) {
         LOG_DEBUG("ManualSupportHandler::applySupportStateFromDb skipped: blob unchanged");
         return false;
     }
 
     ManualSupportOrcaScaffold::TriangleSplittingData state;
-    if (!decodeSupportStateSnapshot(blob, &state)) {
+    if (!blob.empty() && !decodeSupportStateSnapshot(blob, &state)) {
         LOG_WARN("ManualSupportHandler: failed to decode support state snapshot, modelId={}",
                  m_targetModelId.getValue());
         return false;
@@ -1370,14 +1355,9 @@ void ManualSupportHandler::handleSupportStateChange(const DBInstanceID& id,
         return;
     }
 
-    LOG_DEBUG("ManualSupportHandler::handleSupportStateChange id={} changeType={} property='{}'",
-              id.getValue(),
-              static_cast<int>(changeType),
-              propertyName);
-    m_manualSupportDB->invalidateGeneratedGeometry();
-    if (applySupportStateFromDb(false)) {
-        queueSupportRegionComputation(true);
-    }
+    if (m_manualSupportDB->getSelectionStateBlob() == m_lastAppliedSupportStateBlob) return;
+    m_supportRevisionPending = true;
+    QMetaObject::invokeMethod(this, &ManualSupportHandler::handleSettledPose, Qt::QueuedConnection);
 }
 
 void ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context) {
@@ -1408,6 +1388,13 @@ void ManualSupportHandler::onExit() {
 
     ++m_gestureSequence;
     cancelPendingToolPicks();
+    m_reusablePreviewPick = {};
+    m_reusableStrokePick = {};
+    ++m_poseGeneration;
+    m_verifyCurrentPosePicks = false;
+    m_poseCheckPending = false;
+    m_supportRevisionPending = false;
+    m_scaffoldSource.reset();
     m_scaffoldPointerDown = false;
     cancelSupportRegionComputation();
     unregisterSupportStateChangeListener();
@@ -1476,7 +1463,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     if (!event || event->button() != Qt::LeftButton) {
         return false;
     }
-    if (m_state == State::Inactive) {
+    if (m_state == State::Inactive || m_poseCheckPending) {
         return false;
     }
 
@@ -1492,19 +1479,18 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
         abortPendingStroke();
     }
     m_interactionViewId = sourceView;
+    if (m_verifyCurrentPosePicks && support_pick_timing_enabled())
+        m_pressStarted = std::chrono::steady_clock::now();
     m_isPointerDown = true;
     m_state = State::Drawing;
     resetCurrentStroke();
     m_selectionStateBeforeStroke = m_orcaScaffold.snapshot_state();
     m_hasSelectionStateBeforeStroke = true;
+    m_revisionBeforeStroke = m_manualSupportDB ? m_manualSupportDB->getRevision() : -1;
 
     ++m_gestureSequence;
     cancelPendingToolPicks();
-    const auto cached = interactionPickService().cachedForView(
-        m_interactionViewId,
-        PickChannel::ToolPreview,
-        GPlatform::Rendering::PickDetail::Primitive,
-        event->pos());
+    const auto cached = reusablePick(PickChannel::ToolPreview, event->pos());
     if (cached) {
         if (cached->status != GPlatform::Rendering::PickStatus::Hit ||
             !beginStrokeFromPick(cached->result, event->pos(), event->modifiers())) {
@@ -1525,7 +1511,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
 }
 
 bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
-    if (!event) {
+    if (!event || m_poseCheckPending) {
         return false;
     }
 
@@ -1548,11 +1534,12 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
 
     if (!m_isPointerDown || m_state != State::Drawing) {
         if (m_state != State::Inactive) {
-            m_previewPickRequestId = interactionPickService().requestForView(
+            const auto request = interactionPickService().requestForView(
                 m_interactionViewId, event->pos(),
                 PickChannel::ToolPreview,
                 GPlatform::Rendering::PickDetail::Primitive,
                 PickDelivery::LatestOnly);
+            m_pendingPreviewPick = {request, m_interactionViewId, m_poseGeneration};
         }
         return false;
     }
@@ -1563,7 +1550,7 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
 }
 
 bool ManualSupportHandler::onMouseReleaseEvent(QMouseEvent* event) {
-    if (!event || event->button() != Qt::LeftButton || !m_isPointerDown) {
+    if (!event || event->button() != Qt::LeftButton || !m_isPointerDown || m_poseCheckPending) {
         return false;
     }
 
@@ -1574,11 +1561,7 @@ bool ManualSupportHandler::onMouseReleaseEvent(QMouseEvent* event) {
     }
     m_isPointerDown = false;
     if (m_state == State::Drawing) {
-        const auto cached = interactionPickService().cachedForView(
-            m_interactionViewId,
-            PickChannel::ToolStroke,
-            GPlatform::Rendering::PickDetail::Primitive,
-            event->pos());
+        const auto cached = reusablePick(PickChannel::ToolStroke, event->pos());
         if (cached && m_scaffoldPointerDown) {
             finishStrokeFromPick(cached->result, event->pos(), event->modifiers());
         } else {
@@ -1625,6 +1608,187 @@ bool ManualSupportHandler::onWheelEvent(QWheelEvent* event) {
 
     event->accept();
     return true;
+}
+
+bool ManualSupportHandler::loadScaffold(const std::shared_ptr<ModelInstanceDB>& model, QString* error) {
+    auto source = std::make_shared<ScaffoldSource>();
+    source->model = model;
+    source->object = model->object();
+    source->bedId = model->getParentPrintBedDBId();
+    auto* document = DocumentManager::instance();
+    const auto worldPose = model->getTransformMatrix();
+    source->localPose.setMatrix(worldPose);
+    if (source->bedId.isValid()) {
+        source->bed = document->getDB<PrintBedDB>(source->bedId);
+        if (!source->bed) {
+            *error = QStringLiteral("Manual support print plate is unavailable");
+            return false;
+        }
+        try {
+            source->offset = PrintBedPlacementUtil::sceneOffset(*source->bed);
+            source->groundZ = source->offset.z + source->bed->getOrigin().z;
+        } catch (const std::invalid_argument& cause) {
+            *error = QString::fromUtf8(cause.what());
+            return false;
+        }
+        source->localPose.translate(source->offset * -1.f);
+    }
+    std::vector<GeomTriangle> worldTriangles;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>>
+        sourceFacetKeys;
+    std::map<std::pair<std::uint64_t, std::uint64_t>, int> facets;
+    for (const auto& part : model->parts()) {
+        const auto geometry = part ? part->geometry() : nullptr;
+        const auto readHandle = geometry
+            ? geometry->read()
+            : ModelGeometryDB::ReadHandle{};
+        auto* polyData = readHandle
+            ? const_cast<vtkPolyData*>(&readHandle.polyData())
+            : nullptr;
+        if (part) source->parts.push_back({part, geometry, part->getLocalTransform(),
+            readHandle ? readHandle.revision() : (geometry ? geometry->revision() : 0), part->getRole()});
+        if (!polyData) continue;
+        const Transform::Matrix4 worldFromPart =
+            worldPose *
+            part->getLocalTransform().getMatrix();
+        for (vtkIdType cellId = 0;
+             cellId < polyData->GetNumberOfCells(); ++cellId) {
+            vtkCell* cell = polyData->GetCell(cellId);
+            if (!cell || cell->GetNumberOfPoints() != 3) continue;
+            Vector3 points[3];
+            for (int corner = 0; corner < 3; ++corner) {
+                double point[3] = {0.0, 0.0, 0.0};
+                polyData->GetPoint(cell->GetPointId(corner), point);
+                points[corner] = transform_point_with_matrix(
+                    {static_cast<float>(point[0]),
+                     static_cast<float>(point[1]),
+                     static_cast<float>(point[2])},
+                    worldFromPart);
+            }
+            worldTriangles.emplace_back(points[0], points[1], points[2]);
+            sourceFacetKeys.emplace_back(
+                part->getDBInstanceID().getValue(),
+                static_cast<std::uint64_t>(cellId));
+        }
+    }
+
+    OrcaIndexedMesh indexedMesh;
+    if (worldTriangles.empty() ||
+        !build_orca_indexed_mesh_for_manual_support(worldTriangles, indexedMesh, error)) return false;
+    if (indexedMesh.sourceFacetToIndexedFacet.size() != sourceFacetKeys.size()) {
+        *error = QStringLiteral("Manual support source-facet mapping is incomplete");
+        return false;
+    }
+    for (std::size_t sourceIndex = 0;
+         sourceIndex < sourceFacetKeys.size(); ++sourceIndex) {
+        const int scaffoldFacet =
+            indexedMesh.sourceFacetToIndexedFacet[sourceIndex];
+        if (scaffoldFacet >= 0) {
+            facets.emplace(
+                sourceFacetKeys[sourceIndex], scaffoldFacet);
+        }
+    }
+
+    m_partPrimitiveToScaffoldFacet = std::move(facets);
+    m_scaffoldSource = std::move(source);
+    m_orcaScaffold.load_mesh(indexedMesh.vertices,
+                             indexedMesh.triangles,
+                             indexedMesh.neighbors,
+                             indexedMesh.faceNormals);
+    m_targetMeshVertices = indexedMesh.vertices;
+    m_targetMeshTriangles = indexedMesh.triangles;
+    m_meshRayQuery = std::make_shared<MeshRayQuery>();
+    m_meshRayQuery->build(m_targetMeshVertices, m_targetMeshTriangles);
+    m_targetFacetNormals = indexedMesh.faceNormals;
+    LOG_INFO("ManualSupportHandler: loaded model graph faces={}, sharedVertices={}",
+             indexedMesh.triangles.size(), indexedMesh.vertices.size());
+    return m_orcaScaffold.has_mesh();
+}
+
+bool ManualSupportHandler::sourceMatches(const ScaffoldSource& source, bool requireSameOffset) const {
+    auto* document = DocumentManager::instance();
+    const auto model = document->getDB<ModelInstanceDB>(m_targetModelId);
+    if (!model || model != source.model || model->object() != source.object ||
+        model->getParentPrintBedDBId() != source.bedId) return false;
+    auto local = model->getTransform();
+    if (source.bedId.isValid()) {
+        const auto bed = document->getDB<PrintBedDB>(source.bedId);
+        if (!bed || bed != source.bed) return false;
+        try {
+            const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+            if (requireSameOffset &&
+                (!(offset == source.offset) || offset.z + bed->getOrigin().z != source.groundZ)) return false;
+            local.translate(offset * -1.f);
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+    }
+    auto difference = (local.getMatrix() - source.localPose.getMatrix()).eval();
+    if (!difference.allFinite() || std::abs(difference(0, 3)) > 0.002f) return false;
+    difference(0, 3) = 0.f;
+    if (difference.cwiseAbs().maxCoeff() >= 1e-6f) return false;
+
+    const auto parts = model->parts();
+    if (parts.size() != source.parts.size()) return false;
+    for (std::size_t index = 0; index < parts.size(); ++index) {
+        const auto& part = parts[index];
+        const auto& saved = source.parts[index];
+        if (!part || part != saved.part.lock() || part->getLocalTransform() != saved.local ||
+            part->getRole() != saved.role) return false;
+        const auto geometry = part->geometry();
+        if (geometry != saved.geometry.lock() || (geometry && geometry->revision() != saved.revision))
+            return false;
+    }
+    return true;
+}
+
+void ManualSupportHandler::handleSettledPose() {
+    if (m_state == State::Inactive || !m_scaffoldSource ||
+        TransactionManager::instance().isInTransaction()) return;
+    const bool posePending = std::exchange(m_poseCheckPending, false);
+    const bool revisionPending = std::exchange(m_supportRevisionPending, false);
+    if (!posePending || sourceMatches(*m_scaffoldSource, true)) {
+        if (revisionPending && applySupportStateFromDb(false, true))
+            m_manualSupportDB->invalidateGeneratedGeometry();
+        return;
+    }
+
+    const auto source = m_scaffoldSource;
+    const auto support = ManualSupportRelations::findForModel(m_targetModelId);
+    const int revision = support ? support->getRevision() : -1;
+    const bool hadPendingStroke = m_hasSelectionStateBeforeStroke;
+    const bool restoreBeforeStroke = hadPendingStroke &&
+        revision == m_revisionBeforeStroke && !revisionPending;
+    const auto selection = restoreBeforeStroke ? m_selectionStateBeforeStroke : m_orcaScaffold.snapshot_state();
+    abortPendingStroke();
+    clearDebugLayers();
+    ++m_poseGeneration;
+    m_reusablePreviewPick = {};
+    m_reusableStrokePick = {};
+    m_verifyCurrentPosePicks = true;
+
+    if (!support || support != m_manualSupportDB || !sourceMatches(*source, false)) {
+        onExit();
+        return;
+    }
+    const auto oldFacets = std::move(m_partPrimitiveToScaffoldFacet);
+    const auto oldTriangles = std::move(m_targetMeshTriangles);
+    QString error;
+    if (!loadScaffold(source->model, &error) ||
+        oldFacets != m_partPrimitiveToScaffoldFacet || oldTriangles != m_targetMeshTriangles) {
+        LOG_WARN("Manual support source changed during plate pose replay: {}", error.toStdString());
+        onExit();
+        return;
+    }
+    syncScaffoldOverhangFilter();
+    m_orcaScaffold.set_cursor_radius(static_cast<float>(m_brushSizeMm));
+    if (revisionPending || (hadPendingStroke && !restoreBeforeStroke)) {
+        if (!applySupportStateFromDb(true, true)) onExit();
+        return;
+    }
+    m_orcaScaffold.restore_state_snapshot(selection);
+    refreshSelectionDebugSnapshot();
+    updateDebugSelectionLayer(true, !support->hasGeneratedGeometry());
 }
 
 void ManualSupportHandler::handleEnterAction() {
@@ -1704,97 +1868,15 @@ void ManualSupportHandler::handleEnterAction() {
             bridge->setShowOriginalModel(bridge->showOriginalModel());
         }
 
-        std::vector<GeomTriangle> worldTriangles;
-        std::vector<std::pair<std::uint64_t, std::uint64_t>>
-            sourceFacetKeys;
-        m_partPrimitiveToScaffoldFacet.clear();
-        for (const auto& part : model->parts()) {
-            const auto geometry = part ? part->geometry() : nullptr;
-            const auto readHandle = geometry
-                ? geometry->read()
-                : ModelGeometryDB::ReadHandle{};
-            auto* polyData = readHandle
-                ? const_cast<vtkPolyData*>(&readHandle.polyData())
-                : nullptr;
-            if (!polyData) continue;
-            const Transform::Matrix4 worldFromPart =
-                model->getTransformMatrix() *
-                part->getLocalTransform().getMatrix();
-            for (vtkIdType cellId = 0;
-                 cellId < polyData->GetNumberOfCells(); ++cellId) {
-                vtkCell* cell = polyData->GetCell(cellId);
-                if (!cell || cell->GetNumberOfPoints() != 3) continue;
-                Vector3 points[3];
-                for (int corner = 0; corner < 3; ++corner) {
-                    double point[3] = {0.0, 0.0, 0.0};
-                    polyData->GetPoint(cell->GetPointId(corner), point);
-                    points[corner] = transform_point_with_matrix(
-                        {static_cast<float>(point[0]),
-                         static_cast<float>(point[1]),
-                         static_cast<float>(point[2])},
-                        worldFromPart);
-                }
-                worldTriangles.emplace_back(points[0], points[1], points[2]);
-                sourceFacetKeys.emplace_back(
-                    part->getDBInstanceID().getValue(),
-                    static_cast<std::uint64_t>(cellId));
-            }
-        }
-
-        OrcaIndexedMesh indexedMesh;
         QString buildError;
-        if (worldTriangles.empty() ||
-            !build_orca_indexed_mesh_for_manual_support(
-                worldTriangles, indexedMesh, &buildError)) {
-            const QString error = QString(
-                "Failed to build Orca indexed mesh for modelId=%1: %2")
-                                      .arg(m_targetModelId.getValue())
-                                      .arg(buildError);
-            if (m_context) {
-                m_context->setError(ActionErrorCode::Internal, error);
-            }
-            LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
-            m_orcaScaffold.clear_mesh();
-            m_targetFacetNormals.clear();
+        if (!loadScaffold(model, &buildError)) {
+            const QString error = QString("Failed to build manual support mesh for modelId=%1: %2")
+                .arg(m_targetModelId.getValue()).arg(buildError);
+            if (m_context) m_context->setError(ActionErrorCode::Internal, error);
+            LOG_WARN("{}", error.toStdString());
             onExit();
             return;
         }
-
-        if (indexedMesh.sourceFacetToIndexedFacet.size() !=
-            sourceFacetKeys.size()) {
-            const QString error = QStringLiteral(
-                "Manual support source-facet mapping is incomplete");
-            if (m_context) {
-                m_context->setError(ActionErrorCode::Internal, error);
-            }
-            LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}",
-                     error.toStdString());
-            m_orcaScaffold.clear_mesh();
-            m_targetFacetNormals.clear();
-            onExit();
-            return;
-        }
-        for (std::size_t sourceIndex = 0;
-             sourceIndex < sourceFacetKeys.size(); ++sourceIndex) {
-            const int scaffoldFacet =
-                indexedMesh.sourceFacetToIndexedFacet[sourceIndex];
-            if (scaffoldFacet >= 0) {
-                m_partPrimitiveToScaffoldFacet.emplace(
-                    sourceFacetKeys[sourceIndex], scaffoldFacet);
-            }
-        }
-
-        m_orcaScaffold.load_mesh(indexedMesh.vertices,
-                                 indexedMesh.triangles,
-                                 indexedMesh.neighbors,
-                                 indexedMesh.faceNormals);
-        m_targetMeshVertices = indexedMesh.vertices;
-        m_targetMeshTriangles = indexedMesh.triangles;
-        m_meshRayQuery = std::make_shared<MeshRayQuery>();
-        m_meshRayQuery->build(m_targetMeshVertices, m_targetMeshTriangles);
-        m_targetFacetNormals = indexedMesh.faceNormals;
-        LOG_INFO("ManualSupportHandler: loaded model graph faces={}, sharedVertices={}",
-                 indexedMesh.triangles.size(), indexedMesh.vertices.size());
     }
 
     if (!m_orcaScaffold.has_mesh()) {
@@ -2043,37 +2125,14 @@ int ManualSupportHandler::brushCursorRadiusPx() const {
     return SurfaceBrushCursor::radiusPxForSize(m_brushSizeMm);
 }
 
-bool ManualSupportHandler::tryComputeProjectedBrushRadiusWorld(const QPoint& requestedScreenPos,
+bool ManualSupportHandler::tryComputeProjectedBrushRadiusWorld(const Vector3& worldPosition,
                                                                float* radiusWorld) const {
-    if (!radiusWorld || requestedScreenPos.x() < 0 || requestedScreenPos.y() < 0) {
-        return false;
-    }
-
-    PickResult pick;
-    if (!resolve_pick_for_target_model(
-            m_targetModelId, m_interactionViewId,
-            requestedScreenPos, &pick)) {
-        return false;
-    }
-
+    if (!radiusWorld) return false;
     SurfaceBrushProjection::ScreenContext projection;
     return SurfaceBrushProjection::screenContextAt(
-               viewport_projection(m_interactionViewId), *pick.worldPosition,
+               viewport_projection(m_interactionViewId), worldPosition,
                brushCursorRadiusPx(), &projection) &&
            projection.worldRadius(radiusWorld);
-}
-
-float ManualSupportHandler::resolvePrintBedTopZ() const {
-    auto* docManager = DocumentManager::instance();
-    if (!docManager) {
-        return 0.0f;
-    }
-
-    const auto target = docManager->getDB<ModelInstanceDB>(m_targetModelId);
-    const auto printBed = target ? docManager->getDB<PrintBedDB>(target->getParentPrintBedDBId()) : nullptr;
-    if (printBed) return PrintBedPlacementUtil::plateToScene(*printBed, printBed->getOrigin()).z;
-
-    return 0.0f;
 }
 
 vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidatePolyData(
@@ -2094,7 +2153,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
     return buildProjectedSupportCandidatePolyDataForTask(
         selectedSurfaceMesh,
         m_meshRayQuery.get(),
-        resolvePrintBedTopZ(),
+        m_scaffoldSource ? m_scaffoldSource->groundZ : 0.0f,
         m_brushShape,
         m_brushSizeMm,
         m_densityPercent,
@@ -2500,13 +2559,16 @@ void ManualSupportHandler::syncContactDiagnosticsToBridge() const {
     }
 }
 
-void ManualSupportHandler::queueSupportRegionComputation(bool committed) {
+void ManualSupportHandler::queueSupportRegionComputation(bool committed, bool installGeometry) {
+    if (!m_scaffoldSource || m_poseCheckPending) return;
     SupportRegionComputationRequest request;
     request.generation = ++m_supportRegionRequestSequence;
     request.sourceRevision = m_manualSupportDB
         ? m_manualSupportDB->getRevision() : 0;
     request.committed = committed;
-    request.groundZ = resolvePrintBedTopZ();
+    request.installGeometry = installGeometry;
+    request.source = m_scaffoldSource;
+    request.support = m_manualSupportDB;
     request.brushShape = m_brushShape;
     request.brushSizeMm = m_brushSizeMm;
     request.densityPercent = m_densityPercent;
@@ -2583,11 +2645,14 @@ void ManualSupportHandler::startSupportRegionComputation(const SupportRegionComp
         result.generation = request.generation;
         result.sourceRevision = request.sourceRevision;
         result.committed = request.committed;
+        result.installGeometry = request.installGeometry;
+        result.source = request.source;
+        result.support = request.support;
 
         result.candidatePolyData = ManualSupportHandler::buildProjectedSupportCandidatePolyDataForTask(
             request.surfaceMesh,
             request.meshRayQuery.get(),
-            request.groundZ,
+            request.source->groundZ,
             request.brushShape,
             request.brushSizeMm,
             request.densityPercent,
@@ -2626,7 +2691,13 @@ void ManualSupportHandler::finishSupportRegionComputation(const SupportRegionCom
 
     const bool shouldApply =
         m_state != State::Inactive &&
-        result.generation == m_latestSupportRegionRequestGeneration;
+        !m_poseCheckPending &&
+        result.generation == m_latestSupportRegionRequestGeneration &&
+        result.source && result.source == m_scaffoldSource &&
+        sourceMatches(*result.source, true) &&
+        result.support.lock() == m_manualSupportDB &&
+        ManualSupportRelations::findForModel(m_targetModelId) == m_manualSupportDB &&
+        (!m_manualSupportDB || result.sourceRevision == m_manualSupportDB->getRevision());
 
     if (shouldApply) {
         if (!result.committed && m_debugActor) {
@@ -2639,7 +2710,7 @@ void ManualSupportHandler::finishSupportRegionComputation(const SupportRegionCom
         m_contactDiagnostics = result.diagnostics;
         syncContactDiagnosticsToBridge();
 
-        if (result.committed) {
+        if (result.committed && result.installGeometry) {
             if (auto* settingsBridge = SliceSettingsBridge::instance()) {
                 settingsBridge->markNeedsReslice();
             }
@@ -2651,10 +2722,14 @@ void ManualSupportHandler::finishSupportRegionComputation(const SupportRegionCom
                 result.candidatePolyData->GetNumberOfPoints() > 0 &&
                 result.candidatePolyData->GetNumberOfPolys() > 0) {
                 const auto geometry = indexed_triangle_mesh_from_poly_data(
-                    result.candidatePolyData);
-                hasCommittedMesh = m_manualSupportDB && geometry &&
-                    m_manualSupportDB->setGeneratedGeometry(
-                        geometry, result.sourceRevision);
+                    result.candidatePolyData, result.source->offset);
+                if (m_manualSupportDB && geometry) {
+                    TransientUpdateGuard transient;
+                    Transform pose;
+                    pose.setPosition(result.source->offset);
+                    m_manualSupportDB->setTransform(pose);
+                    hasCommittedMesh = m_manualSupportDB->setGeneratedGeometry(geometry, result.sourceRevision);
+                }
                 pointCount = static_cast<int>(result.candidatePolyData->GetNumberOfPoints());
                 polygonCount = static_cast<int>(result.candidatePolyData->GetNumberOfPolys());
             } else if (m_manualSupportDB &&
@@ -2688,7 +2763,7 @@ void ManualSupportHandler::maybeStartPendingSupportRegionComputation() {
         return;
     }
 
-    const SupportRegionComputationRequest request = m_pendingSupportRegionRequest;
+    const auto request = std::exchange(m_pendingSupportRegionRequest, {});
     m_hasPendingSupportRegionRequest = false;
     startSupportRegionComputation(request);
 }
@@ -2700,6 +2775,7 @@ void ManualSupportHandler::cancelSupportRegionComputation() {
         m_supportRegionGenerationToken->store(m_latestSupportRegionRequestGeneration, std::memory_order_relaxed);
     }
     m_hasPendingSupportRegionRequest = false;
+    m_pendingSupportRegionRequest = {};
 
     if (!m_supportRegionTaskId.isEmpty()) {
         TaskStateNotifier::instance()->endTask(m_supportRegionTaskId);
@@ -2853,11 +2929,74 @@ std::uint64_t ManualSupportHandler::requestToolPick(
         m_pendingToolPicks.erase(m_latestMovePickRequestId);
     }
     m_pendingToolPicks[requestId] = PendingToolPick{
-        phase, screenPos, modifiers, m_gestureSequence};
+        phase, screenPos, modifiers, m_gestureSequence, m_interactionViewId, m_poseGeneration};
     if (phase == ToolPickPhase::Move) {
         m_latestMovePickRequestId = requestId;
     }
     return requestId;
+}
+
+std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot& snapshot) const {
+    using namespace GPlatform::Rendering;
+    if (m_state == State::Inactive || m_poseCheckPending || snapshot.viewId != m_interactionViewId ||
+        snapshot.status != PickStatus::Hit) return {};
+    auto hit = snapshot.result;
+    if (m_verifyCurrentPosePicks) {
+        if (!m_scaffoldSource || !sourceMatches(*m_scaffoldSource, true)) return {};
+        const bool timing = support_pick_timing_enabled();
+        const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        std::vector<DBInstanceID> candidates;
+        for (const auto& entry : DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+            const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+            if (model && model->isVisible() && model->isPickable()) candidates.push_back(model->getDBInstanceID());
+        }
+        const auto live = interactionPickService().pickCpuForView(snapshot.viewId, snapshot.screenPosition,
+            PickDetail::Primitive, &candidates);
+        const bool matches = live.status == PickStatus::Hit && live.payload.worldPosition &&
+            live.payload.objectId == hit.objectId && live.payload.partId == hit.partId &&
+            live.payload.primitiveIndex == hit.primitiveIndex;
+        if (timing) {
+            LOG_INFO("[SUPPORT PICK] cpu_ns={} request={} channel={} x={} y={} candidates={} matches={}",
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - started).count(),
+                snapshot.requestId, int(snapshot.channel), snapshot.screenPosition.x(), snapshot.screenPosition.y(),
+                candidates.size(), matches);
+        }
+        if (!matches) return {};
+        hit = live.payload;
+    }
+    if (hit.objectId != m_targetModelId || !hit.partId || !hit.primitiveIndex || !hit.worldPosition ||
+        !m_partPrimitiveToScaffoldFacet.count({hit.partId->getValue(), *hit.primitiveIndex})) return {};
+    const auto part = DocumentManager::instance()->getDB<ModelPartDB>(*hit.partId);
+    if (!part || part->getRole() != int(ModelPartRole::Model)) return {};
+    return hit;
+}
+
+void ManualSupportHandler::rememberPick(const PickSnapshot& snapshot, bool hit) {
+    if (m_poseCheckPending || m_state == State::Inactive ||
+        (!hit && (m_verifyCurrentPosePicks || snapshot.status != GPlatform::Rendering::PickStatus::Miss))) return;
+    auto& last = snapshot.channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
+    if (snapshot.requestId > last.id)
+        last = {snapshot.requestId, snapshot.viewId, m_poseGeneration};
+}
+
+std::optional<PickSnapshot> ManualSupportHandler::reusablePick(PickChannel channel, const QPoint& position) {
+    using namespace GPlatform::Rendering;
+    auto& last = channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
+    if (!last.id || last.view != m_interactionViewId || last.pose != m_poseGeneration) return {};
+    auto cached = interactionPickService().cachedForView(last.view, channel, PickDetail::Primitive, position);
+    if (!cached || cached->requestId != last.id) return {};
+    if (!m_verifyCurrentPosePicks && cached->status == PickStatus::Miss) return cached;
+    if (auto current = confirmedHit(*cached)) {
+        cached->result = std::move(*current);
+        return cached;
+    }
+    last = {};
+    return {};
+}
+
+void ManualSupportHandler::clearPickFeedback() {
+    m_orcaScaffold.update_external_hit({});
+    if (m_debugActorPick) m_debugActorPick->setGeometry(create_empty_polydata());
 }
 
 void ManualSupportHandler::handleToolPickCompleted(
@@ -2874,44 +3013,48 @@ void ManualSupportHandler::handleToolPickCompleted(
     if (snapshot.requestId == m_latestMovePickRequestId) {
         m_latestMovePickRequestId = 0;
     }
-    if (pending.gesture != m_gestureSequence || m_state != State::Drawing) {
+    if (pending.gesture != m_gestureSequence || pending.pose != m_poseGeneration ||
+        pending.view != snapshot.viewId || snapshot.viewId != m_interactionViewId ||
+        snapshot.screenPosition != pending.screenPos || m_state != State::Drawing || m_poseCheckPending) {
+        return;
+    }
+    if (pending.phase == ToolPickPhase::Release && !m_scaffoldPointerDown && m_pressPickRequestId != 0) {
+        m_deferredReleasePick = std::make_pair(pending, snapshot);
         return;
     }
 
-    const bool hit =
-        snapshot.status == GPlatform::Rendering::PickStatus::Hit;
+    const auto hit = confirmedHit(snapshot);
+    rememberPick(snapshot, hit.has_value());
+    if (!hit && m_verifyCurrentPosePicks) clearPickFeedback();
     switch (pending.phase) {
     case ToolPickPhase::Press:
         if (!hit || !beginStrokeFromPick(
-                        snapshot.result, pending.screenPos, pending.modifiers)) {
+                        *hit, pending.screenPos, pending.modifiers)) {
             abortPendingStroke();
             return;
         }
         if (m_deferredReleasePick) {
             const auto deferred = std::move(*m_deferredReleasePick);
             m_deferredReleasePick.reset();
+            const auto releaseHit = confirmedHit(deferred.second);
+            rememberPick(deferred.second, releaseHit.has_value());
+            if (!releaseHit && m_verifyCurrentPosePicks) clearPickFeedback();
             finishStrokeFromPick(
-                deferred.second.status == GPlatform::Rendering::PickStatus::Hit
-                    ? deferred.second.result
-                    : empty_pick_result(),
+                releaseHit.value_or(empty_pick_result()),
                 deferred.first.screenPos,
                 deferred.first.modifiers);
         }
         break;
     case ToolPickPhase::Move:
         if (m_scaffoldPointerDown && snapshot.isReusable()) {
-            moveStrokeFromPick(snapshot.result,
+            moveStrokeFromPick(hit.value_or(empty_pick_result()),
                                pending.screenPos,
                                pending.modifiers);
         }
         break;
     case ToolPickPhase::Release:
-        if (!m_scaffoldPointerDown && m_pressPickRequestId != 0) {
-            m_deferredReleasePick = std::make_pair(pending, snapshot);
-            return;
-        }
         finishStrokeFromPick(
-            hit ? snapshot.result : empty_pick_result(),
+            hit.value_or(empty_pick_result()),
             pending.screenPos,
             pending.modifiers);
         break;
@@ -2932,7 +3075,7 @@ bool ManualSupportHandler::beginStrokeFromPick(
     input.altDown = modifiers.testFlag(Qt::AltModifier);
     input.controlDown = modifiers.testFlag(Qt::ControlModifier);
     float projectedRadiusWorld = 0.0f;
-    if (tryComputeProjectedBrushRadiusWorld(screenPos, &projectedRadiusWorld)) {
+    if (tryComputeProjectedBrushRadiusWorld(m_currentStroke.back().worldPos, &projectedRadiusWorld)) {
         m_orcaScaffold.set_cursor_radius(projectedRadiusWorld);
     }
     const bool selected = m_orcaScaffold.on_mouse_left_down(input);
@@ -2943,6 +3086,11 @@ bool ManualSupportHandler::beginStrokeFromPick(
         refreshSelectionDebugSnapshot();
         updateDebugSelectionLayer(false);
     }
+    if (m_verifyCurrentPosePicks && support_pick_timing_enabled()) {
+        LOG_INFO("[SUPPORT PICK] first_feedback_ns={} selected={}",
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - m_pressStarted).count(), selected);
+    }
     return true;
 }
 
@@ -2950,7 +3098,8 @@ void ManualSupportHandler::moveStrokeFromPick(
     const PickResult& pick,
     const QPoint& screenPos,
     Qt::KeyboardModifiers modifiers) {
-    if (!appendPointFromPickResult(pick, screenPos, true)) {
+    const bool sampled = appendPointFromPickResult(pick, screenPos, true);
+    if (!sampled) {
         LOG_DEBUG("ManualSupportHandler::moveStrokeFromPick sample skipped at ({}, {})",
                   screenPos.x(), screenPos.y());
     }
@@ -2961,7 +3110,7 @@ void ManualSupportHandler::moveStrokeFromPick(
     input.altDown = modifiers.testFlag(Qt::AltModifier);
     input.controlDown = modifiers.testFlag(Qt::ControlModifier);
     float projectedRadiusWorld = 0.0f;
-    if (tryComputeProjectedBrushRadiusWorld(screenPos, &projectedRadiusWorld)) {
+    if (sampled && tryComputeProjectedBrushRadiusWorld(m_currentStroke.back().worldPos, &projectedRadiusWorld)) {
         m_orcaScaffold.set_cursor_radius(projectedRadiusWorld);
     }
     m_orcaScaffold.on_mouse_dragging(input);
@@ -3014,6 +3163,8 @@ void ManualSupportHandler::abortPendingStroke() {
     m_isPointerDown = false;
     m_scaffoldPointerDown = false;
     m_hasSelectionStateBeforeStroke = false;
+    m_orcaScaffold.reset_session();
+    m_orcaScaffold.update_external_hit({});
     resetCurrentStroke();
     if (m_state != State::Inactive) {
         m_state = State::Ready;
@@ -3029,9 +3180,9 @@ void ManualSupportHandler::cancelPendingToolPicks() {
     m_deferredReleasePick.reset();
     m_pressPickRequestId = 0;
     m_latestMovePickRequestId = 0;
-    if (m_previewPickRequestId != 0) {
-        interactionPickService().cancel(m_previewPickRequestId);
-        m_previewPickRequestId = 0;
+    if (m_pendingPreviewPick.id != 0) {
+        interactionPickService().cancel(m_pendingPreviewPick.id);
+        m_pendingPreviewPick = {};
     }
 }
 
@@ -3378,7 +3529,7 @@ void ManualSupportHandler::updateDebugPickLayer(const StrokePoint& point, const 
 
     float ringRadiusWorld = 0.0f;
     if (m_showProjectedRing &&
-        tryComputeProjectedBrushRadiusWorld(point.screenPos, &ringRadiusWorld) &&
+        tryComputeProjectedBrushRadiusWorld(point.worldPos, &ringRadiusWorld) &&
         ringRadiusWorld > 1e-6f) {
         const QVector3D axisDir = safe_normalized(hit - cameraPos, QVector3D(0.0f, 0.0f, 1.0f));
         QVector3D tangent = QVector3D::crossProduct(axisDir, QVector3D(0.0f, 0.0f, 1.0f));
@@ -3462,7 +3613,7 @@ void ManualSupportHandler::updateDebugPickLayer(const StrokePoint& point, const 
               lines->GetNumberOfCells(), point.cellId);
 }
 
-void ManualSupportHandler::updateDebugSelectionLayer(bool committed) {
+void ManualSupportHandler::updateDebugSelectionLayer(bool committed, bool installGeometry) {
     auto leaves = m_orcaScaffold.collect_leaf_triangles();
     if (!committed && !m_debugActor) {
         LOG_WARN("ManualSupportHandler::updateDebugSelectionLayer preview actor missing");
@@ -3479,7 +3630,7 @@ void ManualSupportHandler::updateDebugSelectionLayer(bool committed) {
         }
     }
 
-    queueSupportRegionComputation(committed);
+    queueSupportRegionComputation(committed, installGeometry);
     LOG_DEBUG("ManualSupportHandler::updateDebugSelectionLayer committed={} leaves={} enforcer={} blocker={}",
               committed ? "true" : "false",
               leaves.size(),

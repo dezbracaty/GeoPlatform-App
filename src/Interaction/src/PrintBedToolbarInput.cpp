@@ -28,6 +28,7 @@ public:
         if (target->button == PrintBedToolbar::Button::Delete) actionCode = QStringLiteral("plate.delete");
         if (target->button == PrintBedToolbar::Button::Lock) actionCode = QStringLiteral("plate.toggle_lock");
         if (target->button == PrintBedToolbar::Button::EditName) actionCode = QStringLiteral("plate.rename");
+        if (target->button == PrintBedToolbar::Button::MoveFront) actionCode = QStringLiteral("plate.move_to_front");
         if (target->button == PrintBedToolbar::Button::Orient) {
             actionCode = QStringLiteral("model.autoOrient");
             if (timing)

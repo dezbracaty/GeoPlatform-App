@@ -55,6 +55,9 @@ bool SliceOutputRecord::isModelSlice() const {
 bool SliceOutputRecord::hasValidSourceTransforms() const {
     if (!isModelSlice() || !sourceTransforms || sourceModelIds.empty() ||
         sourceTransforms->size() != sourceModelIds.size()) return false;
+    if (sourceBedOffset &&
+        !std::all_of(sourceBedOffset->begin(), sourceBedOffset->end(), [](double v) { return std::isfinite(v); }))
+        return false;
     for (std::size_t index = 0; index < sourceModelIds.size(); ++index) {
         const auto& source = (*sourceTransforms)[index];
         if (!source.modelId.isValid() || source.modelId != sourceModelIds[index] ||
@@ -69,6 +72,16 @@ bool SliceOutputRecord::matchesSourceTransforms() const {
     if (!hasValidSourceTransforms()) return false;
 
     auto* document = DocumentManager::instance();
+    if (sourceBedOffset) {
+        const auto bed = document->getDB<PrintBedDB>(printBedId);
+        if (!bed) return false;
+        try {
+            const auto live = PrintBedPlacementUtil::sceneOffset(*bed);
+            if (*sourceBedOffset != std::array<double, 3>{live.x, live.y, live.z}) return false;
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+    }
     for (const auto& source : *sourceTransforms) {
         const auto model = document->getDB<ModelInstanceDB>(source.modelId);
         if (!model || model->getParentPrintBedDBId() != printBedId) return false;

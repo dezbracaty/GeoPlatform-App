@@ -5,12 +5,24 @@
 #include <ActionContext.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
+#include <ManualSupportDB.hpp>
+#include <DebugActorDB.hpp>
+#include <FiberMaskDB.hpp>
+#include <ManualSupportHandler.hpp>
+#include <ManualSupportRelations.hpp>
+#include <InteractionRuntime.hpp>
+#include <ViewportCoordinateSystem.hpp>
+#include <CameraDB.hpp>
+#include <WindowDB.hpp>
 #include <ModelGraphUtil.hpp>
 #include <ModelGraphRelations.hpp>
 #include <ModelObjectDB.hpp>
 #include <ModelPartDB.hpp>
 #include <ModelGeometryDB.hpp>
 #include <vtkPolyData.h>
+#include <vtkCellArray.h>
+#include <vtkPoints.h>
+#include <vtkSTLReader.h>
 #include <PrintBedPlacementUtil.hpp>
 #include <SlicingHandler.hpp>
 #include <GCodeImportHandler.hpp>
@@ -76,6 +88,37 @@ struct ToolpathHandlerTestAccess {
         handler.onEnter(context);
     }
     static void cancel(SlicingHandler& handler) { handler.onExit(); }
+    static QString exportSupport(DBInstanceID modelId) {
+        SlicingHandler handler;
+        handler.m_modelId = modelId.toQString();
+        return handler.getOrExportSupportMeshSTL();
+    }
+};
+
+struct ManualSupportPlateReplayTestAccess {
+    static auto selection(const ManualSupportHandler& handler) { return handler.m_orcaScaffold.snapshot_state().bitstream; }
+    static bool down(const ManualSupportHandler& handler) { return handler.m_scaffoldPointerDown; }
+    static bool verified(const ManualSupportHandler& handler) { return handler.m_verifyCurrentPosePicks; }
+    static auto previewCache(const ManualSupportHandler& handler) { return handler.m_reusablePreviewPick.id; }
+    static auto strokeCache(const ManualSupportHandler& handler) { return handler.m_reusableStrokePick.id; }
+    static auto beforeStroke(const ManualSupportHandler& handler) { return handler.m_selectionStateBeforeStroke.bitstream; }
+    static auto computation(const ManualSupportHandler& handler) {
+        ManualSupportHandler::SupportRegionComputationResult result;
+        result.generation = handler.m_latestSupportRegionRequestGeneration;
+        result.committed = true;
+        result.source = handler.m_scaffoldSource;
+        result.support = handler.m_manualSupportDB;
+        result.sourceRevision = handler.m_manualSupportDB->getRevision();
+        return result;
+    }
+    static void deliver(ManualSupportHandler& handler, const ManualSupportHandler::SupportRegionComputationResult& result) {
+        handler.finishSupportRegionComputation(result);
+    }
+    static auto acceptedPoint(const ManualSupportHandler& handler) { return handler.m_currentStroke.back().worldPos; }
+    static bool hasPickFeedback(const ManualSupportHandler& handler) {
+        const auto geometry = handler.m_debugActorPick ? handler.m_debugActorPick->getGeometry() : nullptr;
+        return geometry && geometry->GetNumberOfCells() != 0;
+    }
 };
 
 namespace {
@@ -99,6 +142,473 @@ void write(const QString& path, const QString& text) {
     QFile file(path);
     check(file.open(QIODevice::WriteOnly), path);
     file.write(text.toUtf8());
+}
+
+class SupportReplayPick final : public GPlatform::Rendering::IRenderPickCapability {
+public:
+    DBInstanceID view;
+    std::vector<std::uint64_t> requests;
+    GPlatform::Rendering::PickFeatures capabilities() const noexcept override {
+        using namespace GPlatform::Rendering;
+        return pickFeature(PickFeature::Object) | pickFeature(PickFeature::Surface) | pickFeature(PickFeature::Primitive);
+    }
+    void requestPick(const GPlatform::Rendering::RenderPickRequest& request) override { requests.push_back(request.requestId); }
+    void cancelPick(std::uint64_t) override {}
+    void complete(std::uint64_t id, const PickResult& payload) {
+        using namespace GPlatform::Rendering;
+        emit pickCompleted({id, view, payload.objectId.isValid() ? PickStatus::Hit : PickStatus::Miss, payload});
+        QCoreApplication::sendPostedEvents(&interactionPickService(), QEvent::MetaCall);
+    }
+};
+
+void checkManualSupportPlateReplay(bool highPoly) {
+    using namespace GPlatform;
+    using namespace GPlatform::Rendering;
+    using Access = ManualSupportPlateReplayTestAccess;
+    auto* document = DocumentManager::instance();
+    auto* history = document->getUndoRedoManager();
+    registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    ModelGraphRelations::registerRelations();
+    ManualSupportRelations::registerRelations();
+    const auto makeBed = [](float left, float width) {
+        const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+        definition->setWidth(width);
+        const auto bed = trans::TransDB::create<PrintBedDB>();
+        bed->setTemplateDBId(definition->getDBInstanceID());
+        bed->setPosition({left, 0, 0});
+        return bed;
+    };
+    const auto first = makeBed(0, 60);
+    const auto target = makeBed(80, 110);
+    ModelGraphUtil::InstanceCreateInfo modelInfo;
+    modelInfo.printBedId = target->getDBInstanceID();
+    modelInfo.transform.setPosition({80, 0, 0});
+    const auto model = ModelGraphUtil::createSinglePartObject({"Support source"},
+        std::vector<GeomTriangle>{{{10,10,20},{230,10,20},{10,170,20}}}, modelInfo);
+    check(bool(model) && model.instance, "Create support source triangle");
+    const auto higherGeometry = ModelGraphUtil::createSinglePartObject({"Higher geometry"},
+        std::vector<GeomTriangle>{{{27,36,35},{64,36,35},{27,68,35}}});
+    check(bool(higherGeometry), "Create higher triangle source");
+    ModelGraphUtil::PartCreateInfo part;
+    part.name = "Visible higher modifier";
+    const auto higherMesh = higherGeometry.parts[0]->geometry()->read();
+    part.geometry = vtkSmartPointer<vtkPolyData>::New();
+    part.geometry->ShallowCopy(const_cast<vtkPolyData*>(&higherMesh.polyData()));
+    part.role = ModelPartRole::ParameterModifier;
+    part.orderIndex = 1;
+    const auto higherPart = ModelGraphUtil::addPart(model.object->getDBInstanceID(), std::move(part));
+    check(bool(higherPart), "Add same-model occluder");
+    if (highPoly) {
+        constexpr int divisions = 224;
+        auto points = vtkSmartPointer<vtkPoints>::New();
+        auto cells = vtkSmartPointer<vtkCellArray>::New();
+        for (int row = 0; row <= divisions; ++row)
+            for (int column = 0; column <= divisions; ++column)
+                points->InsertNextPoint((column + 1) * 0.75, (row + 1) * 0.75, 2);
+        for (int row = 0; row < divisions; ++row) {
+            for (int column = 0; column < divisions; ++column) {
+                const vtkIdType root = row * (divisions + 1) + column;
+                const vtkIdType firstTriangle[] = {root, root + 1, root + divisions + 2};
+                const vtkIdType secondTriangle[] = {root, root + divisions + 2, root + divisions + 1};
+                cells->InsertNextCell(3, firstTriangle);
+                cells->InsertNextCell(3, secondTriangle);
+            }
+        }
+        ModelGraphUtil::PartCreateInfo densePart;
+        densePart.name = "Dense lower printable part";
+        densePart.geometry = vtkSmartPointer<vtkPolyData>::New();
+        densePart.geometry->SetPoints(points);
+        densePart.geometry->SetPolys(cells);
+        densePart.orderIndex = 2;
+        check(bool(ModelGraphUtil::addPart(model.object->getDBInstanceID(), std::move(densePart))),
+              "Add 100352-triangle part to the active support source");
+        std::cout << "Active model fixture has " << cells->GetNumberOfCells() + 2 << " facets\n";
+    }
+    ModelGraphUtil::InstanceCreateInfo otherInfo;
+    otherInfo.printBedId = first->getDBInstanceID();
+    const auto other = ModelGraphUtil::createSinglePartObject({"Other visible instance"},
+        std::vector<GeomTriangle>{{{5,39,38},{31,39,38},{5,65,38}}}, otherInfo);
+    check(bool(other) && other.instance, "Create other-model occluder");
+
+    const auto view = trans::TransDB::create<WindowDB>();
+    const auto camera = trans::TransDB::create<CameraDB>();
+    document->registerDBInstance(view, TypeID::WINDOW_DB);
+    camera->setOrbitMode(false);
+    camera->setPosition({140, 61, 250});
+    camera->setTarget({140, 61, 0});
+    camera->setUpVector({0, 1, 0});
+    camera->setProjectionTypeEnum(CameraDB::ProjectionType::ORTHOGRAPHIC);
+    camera->setOrthographicSize(125);
+    check(view->bindCameraId(camera->getDBInstanceID()), "Bind fixed support fixture camera");
+    view->updateActiveCamera();
+    view->getCoordinateSystem()->setLogicalViewportSize({1000, 800});
+    auto pick = std::make_shared<SupportReplayPick>();
+    pick->view = view->getDBInstanceID();
+    RenderViewAttachment attachment;
+    attachment.viewId = pick->view;
+    attachment.role = RendererRole::Prepare;
+    attachment.generation = 1;
+    attachment.logicalSize = QSizeF(1000, 800);
+    attachment.pickCapability = pick;
+    interactionPickService().attachRenderView(attachment);
+    const auto detach = qScopeGuard([&] { interactionPickService().detachRenderView(pick->view, 1); });
+    const auto position = [&](float x, float y) {
+        const auto point = view->getCoordinateSystem()->worldToScreen({x, y, 20});
+        return QPoint(qRound(point.x), qRound(point.y));
+    };
+    const auto cpuHit = [&](const QPoint& point, bool onlyTarget = false) {
+        std::vector<DBInstanceID> candidates{model.instance->getDBInstanceID()};
+        if (!onlyTarget) candidates.push_back(other.instance->getDBInstanceID());
+        const auto hit = interactionPickService().pickCpuForView(pick->view, point, PickDetail::Primitive, &candidates);
+        check(hit.status == PickStatus::Hit, "Fixture has no CPU hit at chosen interior point");
+        return hit.payload;
+    };
+
+    history->clear();
+    const auto moved = ActionManager::getInstance()->invokeActionWithReceipt("plate.move_to_front",
+        {{"printBedId", target->getDBInstanceID().toQString()}});
+    check(moved.value("result").toMap().value("moved").toBool(), "Move target before active support test");
+    ActionManager::getInstance()->setEnvironment("slicing");
+    ManualSupportHandler handler;
+    const auto exit = qScopeGuard([&] { handler.onExit(); });
+    auto context = std::make_shared<ActionContext>();
+    context->setActionCode("support.manual.enter");
+    context->setParam("modelId", model.instance->getDBInstanceID().toQString());
+    context->setParam("overhangThresholdDeg", 45);
+    context->setParam("clipToOverhang", false);
+    context->setParam("switchEnvironment", false);
+    handler.onEnter(context);
+    check(!context->hasError(), "Enter production manual support session: " + context->getError());
+    const auto support = ManualSupportRelations::findForModel(model.instance->getDBInstanceID());
+    check(bool(support), "Registered support in active session");
+    auto& input = static_cast<IActionHandlerBase&>(handler);
+    const auto event = [&](QEvent::Type type, const QPoint& point, bool held = false) {
+        const QPointF pos(point);
+        QMouseEvent mouse(type, pos, pos, pos, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type == QEvent::MouseButtonRelease || (!held && type == QEvent::MouseMove) ? Qt::NoButton : Qt::LeftButton,
+            Qt::NoModifier);
+        const MouseInputEvent data{std::uint64_t(pick->view.getValue()), &mouse};
+        if (type == QEvent::MouseButtonPress) return input.onMousePressEvent(data);
+        if (type == QEvent::MouseButtonRelease) return input.onMouseReleaseEvent(data);
+        return input.onMouseMoveEvent(data);
+    };
+    const auto hovered = position(122, 44);
+    const auto oldHit = cpuHit(hovered);
+    check(oldHit.partId == model.parts[0]->getDBInstanceID(), "Preview cache fixture starts on lower facet");
+    event(QEvent::MouseMove, hovered);
+    const auto oldPreview = pick->requests.back();
+    pick->complete(oldPreview, oldHit);
+    check(Access::previewCache(handler) == oldPreview, "Prewarm completed ToolPreview");
+    const auto prior = Access::selection(handler);
+    const auto before = support->getSelectionStateBlob();
+    const auto revision = support->getRevision();
+    check(event(QEvent::MouseButtonPress, hovered) && Access::down(handler), "Press reused original preview cache");
+    const auto sampled = position(129, 44);
+    event(QEvent::MouseMove, sampled, true);
+    const auto oldStroke = pick->requests.back();
+    const auto sampledHit = cpuHit(sampled);
+    pick->complete(oldStroke, sampledHit);
+    check(Access::strokeCache(handler) == oldStroke && Access::beforeStroke(handler) == prior &&
+          Access::selection(handler) != prior, "Half stroke and completed ToolStroke cache were not established");
+    event(QEvent::MouseButtonRelease, hovered);
+    const auto lateRelease = pick->requests.back();
+    check(lateRelease != oldStroke, "Half stroke remained open waiting for Release Pick");
+    const auto oldComputation = Access::computation(handler);
+    history->undo();
+    check(Access::verified(handler) && !Access::down(handler) && Access::selection(handler) == prior &&
+          Access::previewCache(handler) == 0 && Access::strokeCache(handler) == 0 &&
+          history->redoDescription() == "Move Print Plate to Front" &&
+          support->getSelectionStateBlob() == before && support->getRevision() == revision,
+          "Undo did not cancel the half stroke without writing history or blob");
+    pick->complete(lateRelease, oldHit);
+    pick->complete(oldStroke, sampledHit);
+    pick->complete(oldPreview, oldHit);
+    Access::deliver(handler, oldComputation);
+    check(Access::selection(handler) == prior && support->getRevision() == revision && history->canRedo(),
+          "Old callbacks or generation changed the cancelled stroke");
+
+    const auto currentOccluder = cpuHit(hovered);
+    check(currentOccluder.objectId == oldHit.objectId && currentOccluder.partId == higherPart->getDBInstanceID(),
+          "Live CPU nearest hit did not detect higher part of the same model");
+    const auto oldPointInCurrentPart = *oldHit.worldPosition - model.instance->getPosition();
+    const auto currentFacet = model.parts[0]->intersectPartLocalRay(
+        oldPointInCurrentPart + Vector3{0, 0, 10}, {0, 0, -1}, 20);
+    check(currentFacet && currentFacet->primitiveIndex == oldHit.primitiveIndex,
+          "Old world point no longer overlaps the same target facet");
+    check(handler.applySettingsCommand({{"paintMode", "erase"}}), "Use empty selection to test old same-pixel release");
+    const auto clearPixel = position(101, 50);
+    event(QEvent::MouseMove, clearPixel);
+    pick->complete(pick->requests.back(), cpuHit(clearPixel));
+    const auto countBeforeCachedPress = pick->requests.size();
+    check(event(QEvent::MouseButtonPress, clearPixel) && Access::down(handler) &&
+          pick->requests.size() == countBeforeCachedPress, "Fresh preview did not start the second stroke");
+    const auto untrustedCache = interactionPickService().cachedForView(pick->view, PickChannel::ToolStroke,
+        PickDetail::Primitive, sampled);
+    check(untrustedCache && untrustedCache->requestId == oldStroke, "Old ToolStroke snapshot was not retained by the service");
+    event(QEvent::MouseButtonRelease, sampled);
+    check(pick->requests.size() == countBeforeCachedPress + 1, "Same-pixel release re-used a snapshot from before Undo");
+    pick->complete(pick->requests.back(), sampledHit);
+    check(!Access::down(handler) && !Access::hasPickFeedback(handler) &&
+          support->getRevision() == revision && history->canRedo(),
+          "Rejected release retained old pick feedback or modified the registered stroke");
+
+    const auto requestCount = pick->requests.size();
+    check(event(QEvent::MouseButtonPress, hovered) && pick->requests.size() == requestCount + 1,
+          "Same-pixel press re-used a snapshot from before Undo");
+    pick->complete(pick->requests.back(), oldHit);
+    check(!Access::down(handler) && Access::selection(handler) == prior && !Access::strokeCache(handler) &&
+          !Access::hasPickFeedback(handler),
+          "Current request accepted a stale frame hidden by a higher part");
+    const auto pressWaiting = position(111, 61);
+    const auto oldPressHit = cpuHit(pressWaiting);
+    check(event(QEvent::MouseButtonPress, pressWaiting) && !Access::down(handler), "Queue old Press before Redo");
+    const auto oldPress = pick->requests.back();
+    history->redo();
+    pick->complete(oldPress, oldPressHit);
+    check(history->undoDescription() == "Move Print Plate to Front" && !history->canRedo() &&
+          Access::verified(handler) && !Access::down(handler) && support->getRevision() == revision,
+          "Redo could not replay the cancelled move or consumed the old Press");
+    check(handler.applySettingsCommand({{"paintMode", "enforce"}}), "Restore selection paint mode");
+    const auto otherPixel = position(143, 45);
+    const auto unobscuredSubject = cpuHit(otherPixel, true);
+    check(cpuHit(otherPixel).objectId == other.instance->getDBInstanceID(),
+          "Live CPU nearest hit did not detect the other visible model");
+    event(QEvent::MouseButtonPress, otherPixel);
+    pick->complete(pick->requests.back(), unobscuredSubject);
+    check(!Access::down(handler) && !Access::strokeCache(handler) && Access::selection(handler) == prior &&
+          !Access::hasPickFeedback(handler),
+          "Old hit was accepted through another visible model");
+
+    const auto good = position(101, 45);
+    auto staleWorld = cpuHit(good);
+    const auto expectedWorld = *staleWorld.worldPosition;
+    staleWorld.worldPosition->z -= 7.f;
+    event(QEvent::MouseButtonPress, good);
+    pick->complete(pick->requests.back(), staleWorld);
+    check(Access::down(handler) && Access::acceptedPoint(handler) == expectedWorld,
+          "Unobstructed matching facet did not use the current CPU world coordinate");
+    const auto previousRequests = pick->requests.size();
+    event(QEvent::MouseButtonRelease, good);
+    check(pick->requests.size() == previousRequests, "Current accepted same-pixel release did not reuse confirmed ToolStroke");
+    check(support->getRevision() == revision + 1 && history->undoDescription() == "Manual Support Stroke",
+          "New verified stroke did not persist independently of the move");
+    if (!highPoly) {
+        check(QTest::qWaitFor([&] {
+            return support->hasGeneratedGeometry() && !TaskStateNotifier::instance()->isBusy();
+        }, 5000), "New valid stroke did not generate the support mesh");
+        const auto generated = support->getGeneratedGeometry();
+        const auto firstExport = ToolpathHandlerTestAccess::exportSupport(model.instance->getDBInstanceID());
+        const auto cleanFirst = qScopeGuard([&] { if (!firstExport.isEmpty()) QFile::remove(firstExport); });
+        check(!firstExport.isEmpty(), "Export original generated support STL");
+        const auto movedBack = ActionManager::getInstance()->invokeActionWithReceipt("plate.move_to_front",
+            {{"printBedId", first->getDBInstanceID().toQString()}});
+        check(movedBack.value("result").toMap().value("moved").toBool(), "Shift the generated mesh to a nonfirst plate");
+        QCoreApplication::processEvents();
+        check(support->getGeneratedGeometry() == generated && support->getPosition().x == 80,
+              "Repositioning changed the generated cache instead of its Actor transform");
+        const auto secondExport = ToolpathHandlerTestAccess::exportSupport(model.instance->getDBInstanceID());
+        const auto cleanSecond = qScopeGuard([&] { if (!secondExport.isEmpty()) QFile::remove(secondExport); });
+        check(!secondExport.isEmpty(), "Export shifted generated support STL");
+        const auto readSTL = [](const QString& path) {
+            auto reader = vtkSmartPointer<vtkSTLReader>::New();
+            reader->SetFileName(QFile::encodeName(path).constData());
+            reader->Update();
+            const auto* bounds = reader->GetOutput()->GetBounds();
+            return std::pair(reader->GetOutput()->GetNumberOfPolys(),
+                             std::array{bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], bounds[5]});
+        };
+        const auto stl = readSTL(firstExport);
+        check(stl.first > 0 && stl == readSTL(secondExport) && stl.second[0] < 110,
+              "Support STL exported scene offsets after the source plate moved");
+        std::cout << "Generated support STL cells=" << stl.first << " local x bounds=" << stl.second[0]
+                  << "," << stl.second[1] << " after +80 mm Actor shift\n";
+    }
+    std::cout << "Active support half stroke, completed caches, stale callbacks, both occluders and current facet passed\n";
+}
+
+void checkMovePrintPlate(const QTemporaryDir& fixture) {
+    using namespace GPlatform;
+    auto* document = DocumentManager::instance();
+    auto* actions = ActionManager::getInstance();
+    auto* bridge = SlicingPreviewBridge::instance();
+    auto* history = document->getUndoRedoManager();
+    registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    ModelGraphRelations::registerRelations();
+    ManualSupportRelations::registerRelations();
+    const auto makeBed = [](float left, float width, const Vector3& origin) {
+        const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+        definition->setWidth(width);
+        definition->setOrigin(origin);
+        const auto bed = trans::TransDB::create<PrintBedDB>();
+        bed->setTemplateDBId(definition->getDBInstanceID());
+        bed->setPosition({left - origin.x, 2, 3});
+        return bed;
+    };
+    const auto a = makeBed(0, 110, {5, 9, 2});
+    const auto b = makeBed(131, 150, {-17, 13, 1});
+    const auto c = makeBed(313, 90, {23, 7, 4});
+    const auto d = makeBed(455, 70, {-23, 19, 4});
+    b->setPlateName("Locked plate");
+    b->setLocked(true);
+    const auto config = SlicingConfigDB::createDefault();
+    config->setActivePrintBedDBId(c->getDBInstanceID());
+
+    const Vector3 p{0,0,0}, q{5,0,0}, r{0,5,0}, s{0,0,5};
+    const auto mesh = std::vector<GeomTriangle>{{p,r,q},{p,q,s},{p,s,r},{q,r,s}};
+    const auto addModel = [&](const auto& bed) {
+        ModelGraphUtil::InstanceCreateInfo info;
+        info.printBedId = bed->getDBInstanceID();
+        info.transform.setPosition(PrintBedPlacementUtil::sceneOffset(*bed) + Vector3{30,38,9});
+        info.transform.getMatrix()(0, 0) = -1;
+        const auto graph = ModelGraphUtil::createSinglePartObject({"Move fixture"}, mesh, info);
+        check(bool(graph), "Create mirrored move model");
+        return graph.instance;
+    };
+    const auto model = addModel(b);
+    const auto suffixModel = addModel(d);
+    const auto mirroredPart = model->parts().front();
+    const auto mirrorMesh = mirroredPart->geometry()->read();
+    ModelGraphUtil::PartCreateInfo modifier;
+    modifier.name = "Mirrored modifier";
+    modifier.role = ModelPartRole::ParameterModifier;
+    modifier.orderIndex = 1;
+    modifier.localTransform.setPosition({1, 2, 3});
+    modifier.geometry = vtkSmartPointer<vtkPolyData>::New();
+    modifier.geometry->ShallowCopy(const_cast<vtkPolyData*>(&mirrorMesh.polyData()));
+    const auto part = ModelGraphUtil::addPart(model->object()->getDBInstanceID(), std::move(modifier));
+    check(bool(part), "Add part to mirrored model");
+    const auto partPose = part->getLocalTransform();
+    document->registerOwnershipRelation(TypeID::MODEL_INSTANCE_DB, TypeID::FIBER_MASK_DB,
+        FiberMaskDB::kOwnerRelation, true, DBRelationDeletePolicy::CascadeDelete);
+    const auto mask = trans::TransDB::create<FiberMaskDB>();
+    check(document->attachOwnedChild(model->getDBInstanceID(), mask->getDBInstanceID(), FiberMaskDB::kOwnerRelation),
+          "Attach fiber mask to moved model");
+    mask->setPosition({2, 3, 4});
+    mask->setDimensions({8, 9, 5});
+    const auto maskPose = mask->getTransform();
+    const auto support = trans::TransDB::create<ManualSupportDB>();
+    document->attachOwnedChild(model->getDBInstanceID(), support->getDBInstanceID(),
+        ManualSupportRelations::ManualSupportRelation);
+    support->setPosition(PrintBedPlacementUtil::sceneOffset(*b));
+    support->replaceSelectionSnapshot("move fixture blob", 4);
+    auto geometry = std::make_shared<IndexedTriangleMesh>();
+    geometry->positions = {p, q, r};
+    geometry->indices = {0, 1, 2};
+    geometry->rebuildVertexNormals();
+    check(support->setGeneratedGeometry(geometry, 4), "Install support cache in local coordinates");
+    history->clear();
+
+    const auto move = [&](const auto& bed) {
+        return actions->invokeActionWithReceipt("plate.move_to_front", {{"printBedId", bed->getDBInstanceID().toQString()}});
+    };
+    const auto assertLayout = [&](const std::vector<std::shared_ptr<PrintBedDB>>& expected,
+                                  const std::array<double, 4>& left) {
+        check(PrintBedPlacementUtil::physicalOrder(*document) == expected, "Physical plate order changed");
+        for (std::size_t index = 0; index < expected.size(); ++index)
+            check(PrintBedPlacementUtil::leftEdge(*expected[index]) == left[index], "Plate left edge or gap changed");
+        const auto local = PrintBedPlacementUtil::instancePlateMatrix(*model);
+        check(local(0, 0) == -1 && local(0, 3) == 30 && local(1, 3) == 38 && local(2, 3) == 9,
+              "Mirrored model lost its plate-local pose");
+        check(part->getLocalTransform() == partPose && mask->getTransform() == maskPose &&
+              mask->getDimensions() == Vector3{8, 9, 5}, "Move changed a part or fiber-mask local pose");
+        check(support->getPosition() == PrintBedPlacementUtil::sceneOffset(*b) &&
+              support->getGeneratedGeometry() == geometry && support->getRevision() == 4 &&
+              support->getSelectionStateBlob() == "move fixture blob" &&
+              b->getLocked() && b->getPlateName() == "Locked plate" &&
+              config->getActivePrintBedDBId() == c->getDBInstanceID(),
+              "Move changed support cache, plate settings or active plate");
+    };
+    const auto buildOutput = [&](const auto& bed, const auto& instance, const QString& path) {
+        write(path, QStringLiteral("G90\nG1 X40 E2 F600\n"));
+        auto output = std::make_shared<SliceOutputRecord>();
+        output->setArtifacts(path, true, {}, false);
+        output->sourceScope = ToolpathPreviewSourceScope::Plate;
+        output->printBedId = bed->getDBInstanceID();
+        output->sourceModelIds = {instance->getDBInstanceID()};
+        const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+        output->sourceBedOffset = std::array<double, 3>{offset.x, offset.y, offset.z};
+        const auto local = PrintBedPlacementUtil::instancePlateMatrix(*instance);
+        SliceOutputRecord::SourceTransform source{instance->getDBInstanceID(), {}};
+        for (int row = 0; row < 4; ++row)
+            for (int col = 0; col < 4; ++col) source.matrix[row * 4 + col] = local(row, col);
+        output->sourceTransforms = {source};
+        return output;
+    };
+    const auto oldPath = fixture.filePath("source.gcode");
+    auto affected = buildOutput(b, model, oldPath);
+    check(publishToolpathResult(affected, {}, bridge->beginOutputTask()).accepted, "Publish movable output");
+    auto held = bridge->findOutputLease(oldPath);
+    check(bool(held), "Hold source file for an in-flight consumer");
+    const auto suffixPath = fixture.filePath("suffix.gcode");
+    auto suffix = buildOutput(d, suffixModel, suffixPath);
+    assertLayout({a,b,c,d}, {0,131,313,455});
+    const auto moved = move(b);
+    check(moved.value("success").toBool() && moved.value("result").toMap().value("moved").toBool() &&
+          history->undoDescription() == "Move Print Plate to Front", "Move did not commit one ordinary DB transaction");
+    assertLayout({b,a,c,d}, {0,171,313,455});
+    check(!affected->matchesSourceTransforms() && suffix->matchesSourceTransforms() &&
+          !bridge->canExportPrintOutput("gcode"), "Source offset alone did not invalidate the moved result");
+    check(!publishToolpathResult(affected, {}, bridge->beginOutputTask()).accepted,
+          "Pre-move model slice published after its bed moved");
+    check(publishToolpathResult(suffix, {}, bridge->beginOutputTask()).accepted,
+          "Source recheck queue prevented replacing an invalid result with the valid suffix");
+    QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+    affected.reset();
+    check(bridge->currentOutput() == suffix && QFile::exists(oldPath), "Retirement released a held file or the replacement");
+    held.reset();
+    check(!QFile::exists(oldPath), "Final holder did not release temporary output");
+
+    history->undo();
+    assertLayout({a,b,c,d}, {0,131,313,455});
+    const auto noOp = move(a);
+    check(noOp.value("success").toBool() && !noOp.value("result").toMap().value("moved").toBool() &&
+          history->canRedo() && !history->canUndo(), "First-plate no-op consumed Redo");
+    const auto waiting = buildOutput(b, model, fixture.filePath("captured-between-undo-redo.gcode"));
+    history->redo();
+    assertLayout({b,a,c,d}, {0,171,313,455});
+    check(!publishToolpathResult(waiting, {}, bridge->beginOutputTask()).accepted,
+          "Model slice captured between Undo and Redo survived a changed source offset");
+    QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+    check(bridge->currentOutput() == suffix && bridge->canExportPrintOutput("gcode"),
+          "Layout replay retired a matching suffix");
+    for (const auto scope : {ToolpathPreviewSourceScope::ImportedGCode, ToolpathPreviewSourceScope::Calibration}) {
+        const auto path = fixture.filePath(scope == ToolpathPreviewSourceScope::ImportedGCode ? "external.gcode" : "calibration.gcode");
+        write(path, QStringLiteral("G90\nG1 X40 E2 F600\n"));
+        auto anchored = std::make_shared<SliceOutputRecord>();
+        anchored->sourceScope = scope;
+        anchored->printBedId = b->getDBInstanceID();
+        anchored->calibrationValidity = std::make_shared<std::atomic_bool>(true);
+        anchored->setArtifacts(path, scope == ToolpathPreviewSourceScope::Calibration, {}, false);
+        PreparedToolpathPreview geometry;
+        geometry.geometryAvailable = true;
+        const auto result = publishToolpathResult(anchored, geometry, bridge->beginOutputTask());
+        check(result.accepted && result.preview && result.preview->getPosition() == PrintBedPlacementUtil::sceneOffset(*b),
+              "Publish anchored import or calibration");
+        history->clear();
+        const auto epoch = bridge->publicationEpoch();
+        const auto lease = bridge->findOutputLease(path);
+        const auto verifyAnchor = [&] {
+            QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+            check(document->getDBInstance(result.preview->getDBInstanceID()) == result.preview &&
+                  result.preview->getPosition() == PrintBedPlacementUtil::sceneOffset(*b) &&
+                  bridge->currentOutput() == anchored && bridge->publicationEpoch() == epoch &&
+                  bridge->findOutputLease(path) == lease && anchored->calibrationValidity->load() &&
+                  bridge->canExportPrintOutput("gcode") && QFile::exists(path),
+                  "Changing preview anchor lost its identity, lease, export qualification or calibration validity");
+        };
+        check(move(a).value("result").toMap().value("moved").toBool(), "Move adjacent plate to shift preview anchor");
+        verifyAnchor();
+        history->undo();
+        verifyAnchor();
+        history->redo();
+        verifyAnchor();
+        history->undo();
+    }
+    std::cout << "Move plate transaction, mixed widths and origins, support pose, output source and held file passed\n";
 }
 
 void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
@@ -1144,6 +1654,17 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     try {
         QTemporaryDir fixture;
+        const bool highSupportFixture = app.arguments().contains("--support-plate-replay-high");
+        if (highSupportFixture || app.arguments().contains("--support-plate-replay-only")) {
+            if (qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING"))
+                Log::setup(argv, "PrintPlateMoveFrontSupportCheck", static_cast<int>(LogLevel::Info));
+            checkManualSupportPlateReplay(highSupportFixture);
+            return 0;
+        }
+        if (app.arguments().contains("--plate-move-front-only")) {
+            checkMovePrintPlate(fixture);
+            return 0;
+        }
         const bool rename = app.arguments().contains("--plate-rename-only");
         if (rename || app.arguments().contains("--plate-lock-only")) {
             checkPlateEdit(fixture, rename);

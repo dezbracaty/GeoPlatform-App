@@ -1,4 +1,5 @@
 #include "ModelFileExportHandler.hpp"
+#include "PlateTowerSettings.hpp"
 #include "InteractionRegistration.hpp"
 #include "ModelFileController.hpp"
 #include "ModelMeshSnapshot.hpp"
@@ -99,19 +100,8 @@ bool ModelFileExportHandler::onInitialize() {
         auto ids=params.contains("modelIds") ? params.value("modelIds").toList() : ModelFileController::instance()->exportTargets(scope);
         if(ids.empty())throw std::runtime_error("There are no models to export");
         const auto activeBed=ModelCreationUtil::resolvePrintBed(params.value("printBedId"));
-        std::map<DBInstanceID,std::size_t> objects,plates;
-        if(scope=="project") {
-            // Empty plates are also authored project state.
-            auto all=document->getDBInstancesByType(TypeID::PRINT_BED_DB);
-            std::sort(all.begin(),all.end(),[](const auto& a,const auto& b){return a->getDBInstanceID().getValue()<b->getDBInstanceID().getValue();});
-            for(const auto& db:all)if(auto bed=std::dynamic_pointer_cast<PrintBedDB>(db)) {
-                auto plate=format=="3mf"?libslicer::decode_project_plate_semantics(bed->getProjectSemantics()):libslicer::ProjectPlate{};
-                plate.id=std::to_string(bed->getDBInstanceID().getValue());plate.name=bed->getPlateName();
-                if(format=="3mf")plate.locked=bed->getLocked();
-                if(activeBed && activeBed==bed)captured->request.scene.active_plate_index=plates.size();
-                plates.emplace(bed->getDBInstanceID(),plates.size());captured->request.scene.plates.push_back(std::move(plate));
-            }
-        }
+        std::map<DBInstanceID,std::size_t> objects;
+        std::set<DBInstanceID> referencedBeds;
         std::set<DBInstanceID> seen;
         for(const auto& value:ids) {
             const DBInstanceID id(value.toULongLong());
@@ -122,12 +112,7 @@ bool ModelFileExportHandler::onInitialize() {
             if(!instance || !object)throw std::runtime_error("An export model is unavailable");
             if(!bed && instance->getParentPrintBedDBId().isValid())throw std::runtime_error("The assigned export print bed is unavailable");
             if(scope=="plate" && (!activeBed || bed!=activeBed))throw std::runtime_error("Export model is not on the requested plate");
-            if(bed && !plates.count(bed->getDBInstanceID())) {
-                auto plate=format=="3mf"?libslicer::decode_project_plate_semantics(bed->getProjectSemantics()):libslicer::ProjectPlate{};
-                plate.id=std::to_string(bed->getDBInstanceID().getValue());plate.name=bed->getPlateName();
-                if(format=="3mf")plate.locked=bed->getLocked();
-                plates.emplace(bed->getDBInstanceID(),plates.size());captured->request.scene.plates.push_back(std::move(plate));
-            }
+            if(bed)referencedBeds.insert(bed->getDBInstanceID());
             auto found=objects.find(object->getDBInstanceID());
             std::size_t oi;
             if(found==objects.end()) {
@@ -187,6 +172,25 @@ bool ModelFileExportHandler::onInitialize() {
             }
             captured->request.scene.objects[oi].instances.push_back(std::move(placement));
         }
+        auto& scene = captured->request.scene;
+        std::vector<PlateTowerSettings::Row> towerRows;
+        for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*document)) {
+            const auto id = bed->getDBInstanceID();
+            const bool referenced = referencedBeds.erase(id) != 0;
+            if (scope != "project" && !referenced) continue;
+            auto plate = format == "3mf"
+                ? libslicer::decode_project_plate_semantics(bed->getProjectSemantics()) : libslicer::ProjectPlate{};
+            plate.id = std::to_string(id.getValue());
+            plate.name = bed->getPlateName();
+            if (format == "3mf") {
+                plate.locked = bed->getLocked();
+                towerRows.push_back(PlateTowerSettings::capture(*snapshot, plate));
+            }
+            if (activeBed == bed) scene.active_plate_index = scene.plates.size();
+            scene.plates.push_back(std::move(plate));
+        }
+        if (!referencedBeds.empty()) throw std::runtime_error("An export print bed template is unavailable");
+        if (format == "3mf") captured->request.config = PlateTowerSettings::project(*snapshot, towerRows);
         m_snapshot=std::move(captured);m_cancelled=std::make_shared<std::atomic_bool>(false);return true;
     } catch(const std::exception& error) {
         m_context->setError(ActionErrorCode::InvalidParams,QString::fromUtf8(error.what()));

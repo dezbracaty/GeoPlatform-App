@@ -1,4 +1,5 @@
 #include "PrintBedDBSync.hpp"
+#include <PrintBedPlacementUtil.hpp>
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include "Foundation/Log.h"
@@ -825,12 +826,12 @@ QString plateName(const PrintBedDB& bed, const IDocumentReadView& document) {
     const auto name = bed.plateNameForRendering();
     if (name && !name->empty()) return QString::fromStdString(*name);
 
-    // Match the sidebar: real print beds are numbered in instance ID order.
+    // Match the sidebar's physical plate order.
     int number = 1;
-    for (const auto& entry : document.getDBs(TypeID::PRINT_BED_DB)) {
-        const auto other = std::dynamic_pointer_cast<const PrintBedDB>(entry);
-        if (other && other->getDBInstanceID() < id && other->getTemplateDBId().isValid())
-            ++number;
+    for (const auto& other : PrintBedPlacementUtil::physicalOrder<const PrintBedDB>(
+             document.getDBs(TypeID::PRINT_BED_DB))) {
+        if (other->getDBInstanceID() == id) break;
+        ++number;
     }
     return QCoreApplication::translate("centralPart", "Plate %1").arg(number);
 }

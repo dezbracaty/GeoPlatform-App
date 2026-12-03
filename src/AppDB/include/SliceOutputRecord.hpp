@@ -38,6 +38,7 @@ struct SliceOutputRecord {
         std::array<double, 16> matrix;
     };
     std::optional<std::vector<SourceTransform>> sourceTransforms;
+    std::optional<std::array<double, 3>> sourceBedOffset;
     bool isModelSlice() const;
     bool hasValidSourceTransforms() const;
     bool matchesSourceTransforms() const;

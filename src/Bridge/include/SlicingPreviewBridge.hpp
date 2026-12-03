@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <map>
 
 class MaterialDB;
 
@@ -72,6 +73,7 @@ public:
     std::uint64_t publicationEpoch() const { return m_publicationEpoch.load(); }
     std::uint64_t beginOutputTask();
     void queueDocumentRecheck(const std::vector<DBInstanceID>& models = {});
+    void queuePrintBedRecheck(const std::vector<DBInstanceID>& beds);
     void notifyDocumentEditFinished();
     std::shared_ptr<GPlatform::TemporaryPrintOutput> findOutputLease(const QString& path) const;
     bool retireInvalidOutputForReplacement(std::uint64_t epoch, QString* error);
@@ -265,8 +267,15 @@ private:
     void checkDocumentChanges();
     void advancePublicationEpoch();
     std::vector<RetiredPreview> m_retiredPreviews;
+    struct HistoricalSource {
+        std::weak_ptr<GPlatform::ToolpathPreviewDB> preview;
+        GPlatform::SliceOutputRecord provenance;
+    };
+    std::map<DBInstanceID, HistoricalSource> m_historicalSources;
+    std::vector<std::weak_ptr<GPlatform::ToolpathPreviewDB>> m_restoredPreviews;
     std::vector<std::shared_ptr<const GPlatform::SliceOutputRecord>> m_outputLeaseScopes;
     std::set<DBInstanceID> m_changedModels;
+    std::set<DBInstanceID> m_changedBeds;
     std::set<DBInstanceID> m_deletedPreviews;
     bool m_checkSources = false;
     bool m_documentCheckQueued = false;

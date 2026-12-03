@@ -809,6 +809,7 @@ void SlicingHandler::performSlice() {
     m_pendingOutput->name = m_modelName;
     m_pendingOutput->sourceScope = m_sliceSourceScope;
     m_pendingOutput->sourceModelId = m_sliceSourceModelId;
+    m_pendingOutput->sourceBedOffset = session->sourceBedOffset;
     auto& snapshot = m_pendingOutput->sourceTransforms.emplace();
     if (session->sources.size() == session->request.objects.size()) {
         for (std::size_t index = 0; index < session->sources.size(); ++index) {
@@ -1072,9 +1073,10 @@ void SlicingHandler::clearAllSliceData() {
 QString SlicingHandler::getOrExportSupportMeshSTL() {
     m_needCleanupSupportMeshStl = false;
 
-    auto* document = DocumentManager::instance();
     const auto support = ManualSupportRelations::findForModel(
         DBInstanceID(m_modelId));
+    // The generated cache shares the slicer's plate-local coordinates. The
+    // Actor transform is solely its placement in the editing view.
     const auto geometry = support ? support->getGeneratedGeometry() : nullptr;
     const auto supportPolyData = geometry && support->hasGeneratedGeometry()
         ? vtk_poly_data_from_indexed_mesh(*geometry)

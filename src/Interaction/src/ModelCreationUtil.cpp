@@ -65,12 +65,7 @@ std::shared_ptr<PrintBedDB> ModelCreationUtil::resolvePrintBed(const QVariant& r
         if (usable(bed)) return bed;
         return {};
     }
-    auto beds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
-    std::sort(beds.begin(), beds.end(), [](const auto& a, const auto& b) {
-        return a->getDBInstanceID().getValue() < b->getDBInstanceID().getValue();
-    });
-    for (const auto& object : beds) {
-        auto bed = std::dynamic_pointer_cast<PrintBedDB>(object);
+    for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*document)) {
         if (usable(bed)) return bed;
     }
     return {};
