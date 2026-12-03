@@ -29,6 +29,7 @@ description: 开发或调试 GPlatform 的渲染、DBSync、拾取与帧交换�
 ## 阅读入口
 
 接口、实际后端、帧交换、拾取和相关检查见 [渲染源码与契约](references/rendering-contracts.md)。路径分别以 `APP_ROOT` 和存在时的 `HOST_ROOT` 为基准。
+修改托盘外观时，先核对 [macOS VTK 托盘装饰](references/rendering-contracts.md#macos-vtk-托盘装饰) 的绘制层与深度契约。
 
 ## 修改边界
 
