@@ -1594,7 +1594,8 @@ void PrintBedDBSync::rebuildToolOnlyAreas(const PrintBedDB& bed) {
     if (!m_vtkRenderer || !definition) return;
     const auto regions = definition->getToolOnlyRegions();
 
-    constexpr double colors[2][3] = {{0.25, 0.72, 0.96}, {0.98, 0.63, 0.26}};
+    constexpr double fillColors[2][3] = {{0.25, 0.42, 0.50}, {0.59, 0.43, 0.28}};
+    constexpr double labelColors[2][3] = {{0.25, 0.72, 0.96}, {0.98, 0.63, 0.26}};
     const auto add = [&](vtkActor* actor) {
         actor->PickableOff();
         actor->UseBoundsOff();
@@ -1655,8 +1656,9 @@ void PrintBedDBSync::rebuildToolOnlyAreas(const PrintBedDB& bed) {
         mapper->SetInputConnection(areas->GetOutputPort());
         auto area = vtkSmartPointer<vtkActor>::New();
         area->SetMapper(mapper);
-        area->GetProperty()->SetColor(colors[tool][0], colors[tool][1], colors[tool][2]);
-        area->GetProperty()->SetOpacity(0.30);
+        // The fill sits above the bed and below the grid. Opaque RGB avoids
+        // redrawing the Prepare geometry in the macOS VTK transparency pass.
+        area->GetProperty()->SetColor(fillColors[tool][0], fillColors[tool][1], fillColors[tool][2]);
         add(area);
 
         auto text = vtkSmartPointer<vtkVectorText>::New();
@@ -1673,7 +1675,7 @@ void PrintBedDBSync::rebuildToolOnlyAreas(const PrintBedDB& bed) {
         label->SetScale(labelScale);
         label->SetPosition(labelCenter[0] - (bounds[0] + bounds[1]) * labelScale / 2,
                            labelCenter[1] - (bounds[2] + bounds[3]) * labelScale / 2, kGridZ + 0.02);
-        label->GetProperty()->SetColor(colors[tool][0], colors[tool][1], colors[tool][2]);
+        label->GetProperty()->SetColor(labelColors[tool][0], labelColors[tool][1], labelColors[tool][2]);
         add(label);
     }
 }
