@@ -63,7 +63,9 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME PrintPlateLock3MFCheck COMMAND Model3MFIntegrationCheck --plate-lock-only)
     add_test(NAME PrintPlateRename3MFCheck COMMAND Model3MFIntegrationCheck --plate-name-only)
     add_test(NAME PrintPlateMoveFront3MFCheck COMMAND Model3MFIntegrationCheck --plate-move-front-only)
-    set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PrintPlateMoveFront3MFCheck PROPERTIES TIMEOUT 90)
+    add_test(NAME PrintPlateDeleteCompact3MFCheck COMMAND Model3MFIntegrationCheck --plate-delete-compact-only)
+    set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PrintPlateMoveFront3MFCheck
+        PrintPlateDeleteCompact3MFCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(Model3MFIntegrationCheck PROPERTIES TIMEOUT 90)
 endif()
@@ -79,7 +81,7 @@ set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 if(WIN32)
     if(TARGET Model3MFIntegrationCheck)
         set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
-            PrintPlateMoveFront3MFCheck PROPERTIES
+            PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck PROPERTIES
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
@@ -169,9 +171,11 @@ add_test(NAME PrintCommandBarLayoutCheck COMMAND PrintCommandBarLayoutCheck)
 add_test(NAME PrintPlateLockActionCheck COMMAND PrintCommandBarLayoutCheck --plate-lock-only)
 add_test(NAME PrintPlateRenameActionCheck COMMAND PrintCommandBarLayoutCheck --plate-rename-only)
 add_test(NAME PrintPlateMoveFrontActionCheck COMMAND PrintCommandBarLayoutCheck --plate-move-front-only)
+add_test(NAME PrintPlateDeleteCompactActionCheck COMMAND PrintCommandBarLayoutCheck --plate-delete-compact-only)
 add_test(NAME PrintPlateMoveFrontSupportCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-only)
 add_test(NAME PrintPlateMoveFrontSupportHighCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-high)
-set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck PrintPlateMoveFrontSupportCheck
+set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
+    PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 set_tests_properties(PrintPlateMoveFrontSupportHighCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
@@ -182,7 +186,7 @@ set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
 if(WIN32)
     set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck
         PrintCommandBarLayoutCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
-        PrintPlateMoveFrontSupportCheck PrintPlateMoveFrontSupportHighCheck
+        PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck PrintPlateMoveFrontSupportHighCheck
         SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
         ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
