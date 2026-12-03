@@ -7,7 +7,22 @@
 #include "Foundation/Log.h"
 #include <QPropertyBindingSourceLocation>
 #include <ModelInstanceDB.hpp>
+#include <PrintBedDB.hpp>
+#include <PrintBedPlacementUtil.hpp>
+#include <SlicingConfigDB.hpp>
 #include <algorithm>
+
+namespace {
+DBInstanceID documentActivePrintBedId() {
+    auto* document = DocumentManager::instance();
+    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto config = configs.empty() ? nullptr :
+        std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+    if (!config) return INVALID_DB_ID;
+    const auto bed = document->getDB<PrintBedDB>(config->getActivePrintBedDBId());
+    return bed && bed->getTemplateDBId().isValid() ? bed->getDBInstanceID() : INVALID_DB_ID;
+}
+}
 
 QVariantList DBPropertyBridge::models() const {
     auto instances = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB);
@@ -22,6 +37,31 @@ QVariantList DBPropertyBridge::models() const {
                                       {"name", QString::fromStdString(model->getDisplayName())}});
     }
     return result;
+}
+
+QVariantList DBPropertyBridge::printBeds() const {
+    QVariantList result;
+    for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*DocumentManager::instance())) {
+        const auto id = QString::number(bed->getDBInstanceID().getValue());
+        const auto name = QString::fromStdString(bed->getPlateName());
+        result.append(QVariantMap{{"id", id}, {"name", name}, {"number", result.size() + 1}});
+    }
+    return result;
+}
+
+QString DBPropertyBridge::activePrintBedId() const {
+    const auto id = documentActivePrintBedId();
+    return id.isValid() ? QString::number(id.getValue()) : QString{};
+}
+
+int DBPropertyBridge::activePlatePrintableCount() const {
+    const auto bedId = documentActivePrintBedId();
+    if (!bedId.isValid()) return 0;
+    const auto models = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB);
+    return static_cast<int>(std::count_if(models.begin(), models.end(), [bedId](const auto& entry) {
+        const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+        return model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == bedId;
+    }));
 }
 
 DBPropertyBridge::DBPropertyBridge(QObject* parent) : ObservableBridgeBase(parent) {
@@ -69,6 +109,28 @@ void DBPropertyBridge::setupBindings() {
     // LOG_INFO("DBPropertyBridge bindings setup completed");
 }
 void DBPropertyBridge::handleDatabaseChange(const DocumentManager::ChangeNotification& notification) {
+    const bool lifecycleChange = notification.changeType == ChangeType::OBJECT_CREATED ||
+        notification.changeType == ChangeType::OBJECT_DELETED;
+    if (notification.dbType == TypeID::PRINT_BED_DB &&
+        (notification.propertyName == "Transform" || notification.propertyName == "Origin")) {
+        emit printBedsChanged();
+        return;
+    }
+    if (notification.dbType == TypeID::PRINT_BED_DB &&
+        (lifecycleChange || notification.propertyName == "TemplateDBId" ||
+         notification.propertyName == PrintBedDB::PROP_PlateName().nameView())) {
+        emit printBedsChanged();
+        emit activePrintBedChanged();
+        emit activePlatePrintableCountChanged();
+    } else if (notification.dbType == TypeID::SLICING_CONFIG_DB &&
+               (lifecycleChange || notification.propertyName == "ActivePrintBedDBId")) {
+        emit activePrintBedChanged();
+        emit activePlatePrintableCountChanged();
+    } else if (notification.dbType == TypeID::MODEL_INSTANCE_DB &&
+               (lifecycleChange || notification.propertyName == "ParentPrintBedDBId" ||
+                notification.propertyName == "Printable")) {
+        emit activePlatePrintableCountChanged();
+    }
     // 当文档发生变化时，Qt6 的绑定系统会自动重新计算
     // 我们只需要确保绑定表达式能够被重新求值
 

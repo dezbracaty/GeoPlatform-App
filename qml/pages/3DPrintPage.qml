@@ -30,6 +30,23 @@ ContentPage {
         : (activePageName === "realistic" ? (realisticPage ? realisticPage.workspaceContent : null)
                                            : preparePage.workspaceContent)
     readonly property var workspacePageNames: ["prepare", "preview", "realistic"]
+    property Item workspaceTabShell: null
+    readonly property rect workspaceTabBounds: {
+        const tabs = workspaceTabShell
+        if (!tabs)
+            return Qt.rect(0, 0, 0, 0)
+        // Observe the Dock items' offsets so moving a group also updates the row.
+        let x = 0
+        let y = 0
+        let item = tabs
+        while (item && item !== contentItem) {
+            x += item.x
+            y += item.y
+            item = item.parent
+        }
+        return item ? Qt.rect(x, y, tabs.width, tabs.height) : Qt.rect(0, 0, 0, 0)
+    }
+    readonly property var printBeds: preparePage.workspaceContent ? preparePage.workspaceContent.printBeds : []
     readonly property Item guidePrintBar: globalPrintBar
     property var guideTabs: ({})
     function guideTab(name) { return guideTabs[name] || null }
@@ -77,6 +94,21 @@ ContentPage {
         workspaceSceneSettings.open()
     }
 
+    function openPlateRename(page, viewId, printBedId) {
+        const renderer = rendererForPage(page)
+        if (renamePlateDialog.visible || activePageName !== page || !renderer
+                || !renderer.renderActive || renderer.viewId !== viewId)
+            return
+        const plate = printBeds.find(entry => entry.id === printBedId)
+        if (!plate)
+            return
+        renamePlateDialog.sourcePage = page
+        renamePlateDialog.sourceViewId = viewId
+        renamePlateDialog.printBedId = plate.id
+        plateNameInput.text = plate.name
+        renamePlateDialog.open()
+    }
+
     // Capture an immutable send intent. Never submit from a connection callback.
     function availablePrintFormat() {
         const formats = PrinterService.supportedPrintFormats
@@ -122,12 +154,13 @@ ContentPage {
         const path = sendConfirmation.filePath
         const name = sendConfirmation.destinationName
         const format = sendConfirmation.formatId
+        const deviceId = sendConfirmation.deviceId
         const leveling = printNow && PrinterService.supportsVendorOptions
             && format === "gcode-3mf" && levelingOption.checked
         sendConfirmation.invalidated = true
         sendConfirmation.close()
-        PrinterService.submitJob(path, name, format, printNow,
-                                 leveling, false, false, false, false)
+        if (!SlicingPreviewBridge.submitConfirmedPrint(format, path, deviceId, name, printNow, leveling))
+            return
         openPrinterControl()
     }
 
@@ -253,6 +286,84 @@ ContentPage {
                         presetSwitch.choose("save")
                     }
                 }
+            }
+        }
+    }
+
+    ContentDialog {
+        id: renamePlateDialog
+        objectName: "print.plate.rename.dialog"
+        width: Math.min(root.width, 380)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        title: qsTr("Rename Print Plate")
+        property string sourcePage: ""
+        property var sourceViewId: 0
+        property string printBedId: ""
+        property string errorMessage: ""
+        readonly property var sourceRenderer: sourcePage ? root.rendererForPage(sourcePage) : null
+        readonly property var plate: printBedId ? root.printBeds.find(entry => entry.id === printBedId) : null
+        readonly property bool targetValid: !!plate && root.activePageName === sourcePage
+            && !!sourceRenderer && sourceRenderer.renderActive && sourceRenderer.viewId === sourceViewId
+
+        function submit() {
+            if (!confirmPlateName.enabled)
+                return
+            const previousSeq = ActionManager.lastActionOutcome().seq
+            if (ActionManager.triggerAction("plate.rename", {printBedId: printBedId, name: plateNameInput.text})) {
+                close()
+                return
+            }
+            const outcome = ActionManager.lastActionOutcome()
+            errorMessage = outcome.seq !== previousSeq && outcome.actionCode === "plate.rename" && outcome.error
+                ? outcome.error : qsTr("The print plate could not be renamed.")
+        }
+
+        onTargetValidChanged: if (!targetValid && visible) close()
+        onOpened: {
+            plateNameInput.forceActiveFocus()
+            plateNameInput.selectAll()
+        }
+        onClosed: {
+            printBedId = ""
+            sourceViewId = 0
+            sourcePage = ""
+            plateNameInput.clear()
+            errorMessage = ""
+        }
+
+        ColumnLayout {
+            width: renamePlateDialog.availableWidth
+            TextField {
+                id: plateNameInput
+                objectName: "print.plate.rename.name"
+                Layout.fillWidth: true
+                placeholderText: renamePlateDialog.plate ? qsTr("Plate %1").arg(renamePlateDialog.plate.number) : ""
+                onTextEdited: renamePlateDialog.errorMessage = ""
+                onAccepted: renamePlateDialog.submit()
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.res.systemFillColorCritical
+                text: renamePlateDialog.errorMessage
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                objectName: "print.plate.rename.cancel"
+                text: qsTr("Cancel")
+                onClicked: renamePlateDialog.close()
+            }
+            Button {
+                id: confirmPlateName
+                objectName: "print.plate.rename.confirm"
+                text: qsTr("Rename")
+                enabled: renamePlateDialog.targetValid && plateNameInput.text.trim().length > 0
+                onClicked: renamePlateDialog.submit()
             }
         }
     }
@@ -530,6 +641,11 @@ ContentPage {
 
             ToolbarSurface {
                 id: tabShell
+                Component.onCompleted: root.workspaceTabShell = tabShell
+                Component.onDestruction: {
+                    if (root.workspaceTabShell === tabShell)
+                        root.workspaceTabShell = null
+                }
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.leftMargin: 16
@@ -911,6 +1027,9 @@ ContentPage {
                     anchors.fill: parent
                     workspaceContext: sharedWorkspaceContext
                     renderActive: StartupState.sceneReady && prepareViewport.selected && !prepareViewport.pending
+                    onPlateRenameRequested: function(printBedId, viewId) {
+                        root.openPlateRename("prepare", viewId, printBedId)
+                    }
                     onWorkspaceRequested: function(workspaceName) {
                         root.activatePage(workspaceName, true)
                     }
@@ -940,6 +1059,9 @@ ContentPage {
                         Preview3DPrintPage {
                             workspaceContext: sharedWorkspaceContext
                             renderActive: StartupState.ready && previewViewport.selected && !previewViewport.pending
+                            onPlateRenameRequested: function(printBedId, viewId) {
+                                root.openPlateRename("preview", viewId, printBedId)
+                            }
                             onWorkspaceRequested: function(workspaceName) {
                                 root.activatePage(workspaceName, true)
                             }
@@ -1115,10 +1237,22 @@ ContentPage {
         }
     }
 
+    Item {
+        id: printConfigurationTitleAnchor
+        y: root.workspaceTabBounds.y
+    }
+
     FloatingPrintConfiguration {
         id: printConfiguration
-        boundsItem: root
+        titleRowAnchor: printConfigurationTitleAnchor
+        leftLimit: root.workspaceTabBounds.x + root.workspaceTabBounds.width + PrintWorkspaceStyle.space12
+        rightLimit: root.contentItem.width - PrintWorkspaceStyle.space16
+        bottomLimit: globalPrintBar.y - PrintWorkspaceStyle.space12
         workspaceReady: root.dockReady && StartupState.ready && root.activePageName === "prepare"
+                        && root.workspaceTabBounds.width > 0
+        temporarilyCollapsed: workspaceSceneSettings.visible
+                              || !!(preparePage.workspaceContent
+                                    && preparePage.workspaceContent.toolPanelVisible)
         onAddModelRequested: Global.starter.chooseModel({})
         onPresetSaveRequested: (domain, slot, sourceName, duplicate) =>
             presetSaveDialog.showFor(domain, slot, sourceName, duplicate)
@@ -1155,6 +1289,9 @@ ContentPage {
         popupHost: root
         objectCount: preparePage.workspaceContent
                      ? preparePage.workspaceContent.objectCount : 0
+        hasMultiplePrintBeds: preparePage.workspaceContent ? preparePage.workspaceContent.hasMultiplePrintBeds : false
+        activePlateName: preparePage.workspaceContent ? preparePage.workspaceContent.activePlateName : ""
+        activePlatePrintableCount: preparePage.workspaceContent ? preparePage.workspaceContent.activePlatePrintableCount : 0
         hasSelection: SelectionBridge.hasSelection
         selectedFileName: SelectionBridge.selectedModel
                           ? SelectionBridge.selectedModel.name : ""
@@ -1163,7 +1300,11 @@ ContentPage {
         onMachinePopupOpening: if (printerControlPopup) printerControlPopup.close()
         onPrinterControlRequested: root.togglePrinterControl()
         onAddModelRequested: Global.starter.chooseModel({})
-        onSliceRequested: ActionManager.triggerAction("model.sliceAll", {})
+        onSliceRequested: {
+            const host = preparePage.workspaceContent
+            if (host && host.activePrintBedId.length > 0 && !TaskStateNotifier.isBusy)
+                ActionManager.triggerAction("model.sliceAll", { printBedId: host.activePrintBedId })
+        }
         onExportRequested: function(formatId) {
             const page = root.ensureWorkspacePage("preview")
             if (page && page.workspaceContent)

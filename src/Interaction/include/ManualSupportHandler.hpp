@@ -6,11 +6,13 @@
 #include "ManualSupportOrcaScaffold.hpp"
 #include "SurfaceBrushCursor.hpp"
 #include <ChangeTypes.hpp>
+#include <Transform.hpp>
 #include <QCursor>
 #include <QPoint>
 #include <QString>
 #include <QVector3D>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <limits>
 #include <map>
@@ -21,6 +23,11 @@
 
 class DebugActorDB;
 class ManualSupportDB;
+class ModelInstanceDB;
+class ModelObjectDB;
+class ModelPartDB;
+class ModelGeometryDB;
+class PrintBedDB;
 class vtkPolyData;
 
 /**
@@ -63,6 +70,8 @@ Q_SIGNALS:
                                    int polygonCount = 0);
 
 private:
+    friend struct ManualSupportPlateReplayTestAccess;
+
     enum class State {
         Inactive,
         Ready,
@@ -80,6 +89,32 @@ private:
         QPoint screenPos;
         Qt::KeyboardModifiers modifiers{Qt::NoModifier};
         std::uint64_t gesture{0};
+        DBInstanceID view{INVALID_DB_ID};
+        std::uint64_t pose{0};
+    };
+
+    struct PickIdentity {
+        std::uint64_t id{0};
+        DBInstanceID view{INVALID_DB_ID};
+        std::uint64_t pose{0};
+    };
+
+    struct ScaffoldSource {
+        struct Part {
+            std::weak_ptr<ModelPartDB> part;
+            std::weak_ptr<ModelGeometryDB> geometry;
+            Transform local;
+            std::uint64_t revision;
+            int role;
+        };
+        std::shared_ptr<ModelInstanceDB> model;
+        std::shared_ptr<ModelObjectDB> object;
+        std::shared_ptr<PrintBedDB> bed;
+        DBInstanceID bedId;
+        Transform localPose;
+        Vector3 offset;
+        float groundZ{0.0f};
+        std::vector<Part> parts;
     };
 
     struct StrokePoint {
@@ -102,7 +137,9 @@ private:
         quint64 generation{0};
         int sourceRevision{0};
         bool committed{false};
-        float groundZ{0.0f};
+        bool installGeometry{true};
+        std::shared_ptr<const ScaffoldSource> source;
+        std::weak_ptr<ManualSupportDB> support;
         QString brushShape;
         double brushSizeMm{1.0};
         double densityPercent{100.0};
@@ -114,6 +151,9 @@ private:
         quint64 generation{0};
         int sourceRevision{0};
         bool committed{false};
+        bool installGeometry{true};
+        std::shared_ptr<const ScaffoldSource> source;
+        std::weak_ptr<ManualSupportDB> support;
         vtkSmartPointer<vtkPolyData> candidatePolyData;
         vtkSmartPointer<vtkPolyData> contactPolyData;
         SupportContactDiagnostics diagnostics;
@@ -131,6 +171,10 @@ private:
                                   ToolPickPhase phase,
                                   PickDelivery delivery);
     void handleToolPickCompleted(const PickSnapshot& snapshot);
+    std::optional<PickResult> confirmedHit(const PickSnapshot& snapshot) const;
+    std::optional<PickSnapshot> reusablePick(PickChannel channel, const QPoint& position);
+    void rememberPick(const PickSnapshot& snapshot, bool hit);
+    void clearPickFeedback();
     void cancelPendingToolPicks();
     bool beginStrokeFromPick(const PickResult& pick,
                              const QPoint& screenPos,
@@ -151,9 +195,12 @@ private:
     void ensureManualSupportDB();
     void registerSupportStateChangeListener();
     void unregisterSupportStateChangeListener();
-    bool applySupportStateFromDb(bool forceApply);
+    bool applySupportStateFromDb(bool forceApply, bool restoreEmpty = false);
     bool persistSupportStateSnapshot(bool useTransaction, const char* description);
     void handleSupportStateChange(const DBInstanceID& id, ChangeType changeType, const std::string& propertyName);
+    bool loadScaffold(const std::shared_ptr<ModelInstanceDB>& model, QString* error);
+    bool sourceMatches(const ScaffoldSource& source, bool requireSameOffset) const;
+    void handleSettledPose();
     static bool encodeSupportStateSnapshot(const ManualSupportOrcaScaffold::TriangleSplittingData& state,
                                            std::string* encodedBlob);
     static bool decodeSupportStateSnapshot(const std::string& encodedBlob,
@@ -167,13 +214,13 @@ private:
     void applyDebugVisibility();
     void resetCommittedSupportMeshState();
     void updateDebugPickLayer(const StrokePoint& point, const QVector3D& cameraPos);
-    void updateDebugSelectionLayer(bool committed);
+    void updateDebugSelectionLayer(bool committed, bool installGeometry = true);
     void refreshSelectionDebugSnapshot();
     static QVariantList toVariantList(const std::vector<int>& values);
     void clearDebugLayers();
     void applySettingsFromParams(const QVariantMap& params);
     void applyDebugVisibilityFromParams(const QVariantMap& params);
-    void queueSupportRegionComputation(bool committed);
+    void queueSupportRegionComputation(bool committed, bool installGeometry = true);
     void startSupportRegionComputation(const SupportRegionComputationRequest& request);
     void finishSupportRegionComputation(const SupportRegionComputationResult& result);
     void maybeStartPendingSupportRegionComputation();
@@ -182,8 +229,7 @@ private:
     void clearManualCursor();
     Qt::CursorShape cursorShapeForCurrentTool() const;
     int brushCursorRadiusPx() const;
-    bool tryComputeProjectedBrushRadiusWorld(const QPoint& requestedScreenPos, float* radiusWorld) const;
-    float resolvePrintBedTopZ() const;
+    bool tryComputeProjectedBrushRadiusWorld(const Vector3& worldPosition, float* radiusWorld) const;
     vtkSmartPointer<vtkPolyData> buildProjectedSupportCandidatePolyData(
         const ManualSupportOrcaScaffold::SelectedSurfaceMesh* surfaceMesh = nullptr,
         SupportContactDiagnostics* diagnostics = nullptr) const;
@@ -217,7 +263,15 @@ private:
     std::uint64_t m_gestureSequence{0};
     std::uint64_t m_pressPickRequestId{0};
     std::uint64_t m_latestMovePickRequestId{0};
-    std::uint64_t m_previewPickRequestId{0};
+    PickIdentity m_pendingPreviewPick;
+    PickIdentity m_reusablePreviewPick;
+    PickIdentity m_reusableStrokePick;
+    bool m_verifyCurrentPosePicks{false};
+    bool m_poseCheckPending{false};
+    bool m_supportRevisionPending{false};
+    int m_revisionBeforeStroke{-1};
+    std::chrono::steady_clock::time_point m_pressStarted;
+    std::uint64_t m_poseGeneration{0};
     std::map<std::uint64_t, PendingToolPick> m_pendingToolPicks;
     std::optional<std::pair<PendingToolPick, PickSnapshot>> m_deferredReleasePick;
     QPoint m_lastSampleScreenPos;
@@ -257,6 +311,7 @@ private:
     bool m_mergedSurfaceOutlineDirty{true};
     ManualSupportOrcaScaffold m_orcaScaffold;
     std::shared_ptr<MeshRayQuery> m_meshRayQuery;
+    std::shared_ptr<const ScaffoldSource> m_scaffoldSource;
     std::vector<QVector3D> m_targetMeshVertices;
     std::vector<std::array<int, 3>> m_targetMeshTriangles;
     std::vector<QVector3D> m_targetFacetNormals;

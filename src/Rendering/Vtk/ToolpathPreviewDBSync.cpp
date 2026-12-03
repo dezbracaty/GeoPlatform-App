@@ -226,19 +226,22 @@ void ToolpathPreviewDBSync::update(
         return;
     }
 
+    const auto preview = documentDB<ToolpathPreviewDB>(m_id);
+    if (preview && preview->isRetired()) {
+        setVisible(false);
+        return;
+    }
     switch (changeType) {
     case ChangeType::OBJECT_CREATED:
         updateGeometry(propertyName);
-        if (const auto db = documentDB<ToolpathPreviewDB>(m_id)) {
-            setVisible(db->getVisible());
-        }
+        if (preview) setVisible(preview->getVisible());
         break;
     case ChangeType::PROPERTY_CHANGED:
         if (propertyName == "Visible") {
-            if (const auto db = documentDB<ToolpathPreviewDB>(m_id)) {
-                setVisible(db->getVisible());
+            if (preview) {
+                setVisible(preview->getVisible());
                 m_hasEventCache = false;
-                if (m_hasGeometry) rebuildEventMarkers(db);
+                if (m_hasGeometry) rebuildEventMarkers(preview);
             }
         } else if (propertyName == "Transform") {
             syncTransformFromDB();
@@ -268,6 +271,10 @@ void ToolpathPreviewDBSync::updateGeometry(const std::string& prop) {
         return;
     }
 
+    if (db->isRetired()) {
+        setVisible(false);
+        return;
+    }
     const auto geometryInputs = captureGeometryInputs(*db);
     const bool geometryInputsChanged = !m_hasCachedGeometryInputs ||
                                        !(geometryInputs == m_cachedGeometryInputs);

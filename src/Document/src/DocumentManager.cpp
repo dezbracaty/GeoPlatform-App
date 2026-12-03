@@ -100,12 +100,22 @@ DocumentManager::~DocumentManager() {
 
 void DocumentManager::notifyChange(void* object, ChangeType changeType,
                                    const std::string& fieldName) {
+    notifyChange(object, changeType, fieldName, ListenerErrors::Propagate);
+}
+
+void DocumentManager::notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object,
+                                                               const std::string& fieldName) {
+    notifyChange(object, ChangeType::PROPERTY_CHANGED, fieldName, ListenerErrors::Isolate);
+}
+
+void DocumentManager::notifyChange(void* object, ChangeType changeType,
+                                   const std::string& fieldName, ListenerErrors listenerErrors) {
     if (isInBatchMode()) {
         // 批量模式：累积变化
         ChangeRecord record(object, changeType, fieldName);
         record.renderTargets = determineRenderTargets(changeType);
 
-        m_pendingChanges.push_back(record);
+        m_pendingChanges.push_back({std::move(record), listenerErrors});
 
         if (m_debugMode) {
             LOG_DEBUG("DocumentManager: Batched change {} for field {}",
@@ -113,7 +123,7 @@ void DocumentManager::notifyChange(void* object, ChangeType changeType,
         }
     } else {
         // 即时模式：立即处理
-        processChange(object, changeType, fieldName);
+        processChange(object, changeType, fieldName, listenerErrors);
     }
 }
 
@@ -972,13 +982,18 @@ void DocumentManager::notifyActiveWindowListeners(
 }
 
 void DocumentManager::notifyListeners(const ChangeNotification& notification) {
-    std::vector<ChangeListener> listeners;
+    notifyListeners(notification, ListenerErrors::Propagate);
+}
+
+void DocumentManager::notifyListeners(const ChangeNotification& notification,
+                                      ListenerErrors listenerErrors) {
+    std::vector<std::pair<ListenerID, ChangeListener>> listeners;
     {
         std::shared_lock<std::shared_mutex> lock(m_listenerMutex);
         listeners.reserve(m_changeListeners.size());
         for (const auto& [id, listener] : m_changeListeners) {
             if (listener) {
-                listeners.push_back(listener);
+                listeners.emplace_back(id, listener);
             } else {
                 LOG_WARN("DocumentManager::notifyListeners - Listener {} is null!", id);
             }
@@ -987,7 +1002,21 @@ void DocumentManager::notifyListeners(const ChangeNotification& notification) {
 
     // Never hold the registry lock while invoking application code. A
     // concrete relationship may emit a targeted parent invalidation here.
-    for (const auto& listener : listeners) listener(notification);
+    for (const auto& [id, listener] : listeners) {
+        if (listenerErrors == ListenerErrors::Propagate) {
+            listener(notification);
+            continue;
+        }
+        try {
+            listener(notification);
+        } catch (const std::exception& error) {
+            LOG_WARN("DocumentManager: Listener {} failed for object {} property '{}': {}",
+                     id, notification.id.getValue(), notification.propertyName, error.what());
+        } catch (...) {
+            LOG_WARN("DocumentManager: Listener {} failed for object {} property '{}'",
+                     id, notification.id.getValue(), notification.propertyName);
+        }
+    }
 }
 
 void DocumentManager::onTransactionCompleted() {
@@ -1014,6 +1043,11 @@ bool DocumentManager::isInBatchMode() const {
 
 void DocumentManager::processChange(void* object, ChangeType changeType,
                                     const std::string& fieldName) {
+    processChange(object, changeType, fieldName, ListenerErrors::Propagate);
+}
+
+void DocumentManager::processChange(void* object, ChangeType changeType,
+                                    const std::string& fieldName, ListenerErrors listenerErrors) {
 
     if (m_debugMode) {
         LOG_DEBUG("DocumentManager: Processing immediate change {} field: {}",
@@ -1035,7 +1069,7 @@ void DocumentManager::processChange(void* object, ChangeType changeType,
         notification.propertyName = fieldName;
 
         // 通知所有监听器
-        notifyListeners(notification);
+        notifyListeners(notification, listenerErrors);
 
         // 触发级联更新系统
         ChainUpdateSystem::instance().triggerUpdate(instanceId, changeType, fieldName);
@@ -1059,7 +1093,7 @@ void DocumentManager::processBatchChanges() {
     }
 
     // 批量通知监听器
-    for (const auto& record : pendingChanges) {
+    for (const auto& [record, listenerErrors] : pendingChanges) {
         // 尝试获取DB实例信息
         if (auto* dbObject = static_cast<AutoRegisterDB*>(record.object)) {
             DBInstanceID instanceId = dbObject->getDBInstanceID();
@@ -1075,7 +1109,7 @@ void DocumentManager::processBatchChanges() {
             ChangeNotification notification(instanceId, dbType, record.changeType);
             notification.propertyName = record.fieldName;
 
-            notifyListeners(notification);
+            notifyListeners(notification, listenerErrors);
 
             // 触发级联更新系统
             ChainUpdateSystem::instance().triggerUpdate(instanceId, record.changeType, record.fieldName);

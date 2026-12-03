@@ -249,13 +249,15 @@ struct Fixture {
               "completion identity was not retained");
         return result;
     }
-    void submit(uint64_t id, bool printNow = false, const std::string& name = "friendly.gcode") {
+    void submit(uint64_t id, bool printNow = false, const std::string& name = "friendly.gcode",
+                std::shared_ptr<const void> sourceLease = {}) {
         PrintJob job;
         job.requestId = id;
         job.formatId = "gcode";
         job.filePath = path.toStdString();
         job.destinationName = name;
         job.printNow = printNow;
+        job.sourceLease = std::move(sourceLease);
         agent->submitJob(job);
     }
 };
@@ -273,8 +275,18 @@ void cancellationStopsOnlyTheSubmission() {
                     && f.http.count("/server/files/upload") > 0)) { held = i; return true; }
             return false;
         };
-        f.submit(101, true);
-        if (phase != 0) until([&] { return held >= 0; }, "cancellation phase was never reached");
+        // Model the publisher releasing its file as soon as the job is accepted.
+        auto source = std::shared_ptr<const QString>(new QString(f.path), [](const QString* path) {
+            QFile::remove(*path);
+            delete path;
+        });
+        f.submit(101, true, "friendly.gcode", std::move(source));
+        if (phase != 0) {
+            until([&] { return held >= 0; }, "cancellation phase was never reached");
+            check(!QFile::exists(f.path), "upload held the source file after the snapshot completed");
+        } else {
+            check(QFile::exists(f.path), "queued snapshot did not retain its source file");
+        }
         check(f.agent->cancelSubmission(101), "active pre-start submission cannot be cancelled");
         const auto cancelled = f.awaitDone(101);
         check(cancelled.cancelled && !cancelled.success && !cancelled.outcomeUnknown,
@@ -282,6 +294,7 @@ void cancellationStopsOnlyTheSubmission() {
         check(!f.agent->cancelSubmission(101), "already finished submission was cancelled twice");
         f.http.intercept = {};
         if (held >= 0) f.http.respondDefault(held);
+        if (phase == 0) until([&] { return !QFile::exists(f.path); }, "cancelled copy retained its source file");
         pump(50);
         check(f.http.count("/printer/print/start") == 0, "cancelled continuation dispatched print/start");
         f.write("G90\n; distinct-next-job\nG1 X2\n");

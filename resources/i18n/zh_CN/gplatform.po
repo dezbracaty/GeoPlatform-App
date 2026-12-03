@@ -30,6 +30,12 @@ msgstr "尚未生成 G-code"
 msgid "No models on the build plate"
 msgstr "打印平台上没有模型"
 
+msgid "No printable models on the current plate"
+msgstr "当前盘没有可打印模型"
+
+msgid "No printable models on the current plate."
+msgstr "当前盘没有可打印模型。"
+
 msgid "Open printer details for more information"
 msgstr "打开打印机详情以查看更多信息"
 
@@ -356,6 +362,9 @@ msgstr "取消"
 
 msgid "Cancel Task"
 msgstr "取消任务"
+
+msgid "Cannot open the folder shortcut."
+msgstr "无法打开文件夹快捷方式。"
 
 msgid "Capture"
 msgstr "采集"
@@ -1755,6 +1764,9 @@ msgstr "开始新打印"
 msgid "Start Slicing"
 msgstr "开始切片"
 
+msgid "Slice Current Plate"
+msgstr "切片当前盘"
+
 msgid "Starting device service"
 msgstr "正在启动设备服务"
 
@@ -2552,6 +2564,24 @@ msgstr "缩放"
 
 msgid "Scale selected model (Alt+S)"
 msgstr "缩放选中的模型 (Alt+S)"
+
+msgid "World coordinates"
+msgstr "世界坐标"
+
+msgid "Scale (%)"
+msgstr "比例 (%)"
+
+msgid "Size (mm)"
+msgstr "尺寸 (mm)"
+
+msgid "Uniform scale"
+msgstr "等比缩放"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Enter a valid value."
+msgstr "请输入有效的数值。"
 
 msgid "Mirror X"
 msgstr "沿 X 轴镜像"
@@ -3687,6 +3717,45 @@ msgstr "模型对象"
 msgid "Current plate"
 msgstr "当前平台"
 
+msgid "Plate %1"
+msgstr "打印盘 %1"
+
+msgid "Add Print Plate"
+msgstr "增加打印盘"
+
+msgid "Delete Print Plate"
+msgstr "删除打印盘"
+
+msgid "Auto Orient Models on This Plate"
+msgstr "自动摆向本盘模型"
+
+msgid "Lock Print Plate"
+msgstr "锁定打印盘"
+
+msgid "Unlock Print Plate"
+msgstr "解锁打印盘"
+
+msgid "Rename Print Plate"
+msgstr "重命名打印盘"
+
+msgid "Move Print Plate to Front"
+msgstr "移到最前"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "The print plate could not be renamed."
+msgstr "无法重命名打印盘。"
+
+msgid "Enter a print plate name."
+msgstr "请输入打印盘名称。"
+
+msgid "The print plate name contains an invalid character."
+msgstr "打印盘名称包含无效字符。"
+
+msgid "Wait for the current operation before renaming a print plate."
+msgstr "请等待当前操作完成后再重命名打印盘。"
+
 msgid "Select one model to edit its properties"
 msgstr "请选择一个模型以编辑属性"
 
@@ -4614,6 +4683,39 @@ msgstr "清空对话？"
 msgid "This removes the current chat history."
 msgstr "这会清除当前聊天记录。"
 
+msgid "Cut Model"
+msgstr "切割模型"
+
+msgid "Cutting plane"
+msgstr "切割平面"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Planar"
+msgstr "平面"
+
+msgid "Build volume"
+msgstr "模型尺寸"
+
+msgid "Cut position"
+msgstr "切割位置"
+
+msgid "Flip cutting plane"
+msgstr "翻转切割平面"
+
+msgid "Reset cutting plane"
+msgstr "重置切割平面"
+
+msgid "Drag the plane or yellow handle to move it. Drag the red and green handles to rotate it; hold Shift to snap."
+msgstr "拖动切割平面或黄色手柄可移动平面，拖动红色或绿色手柄可旋转平面。按住 Shift 键可吸附。"
+
+msgid "Add connectors"
+msgstr "添加连接件"
+
+msgid "After cut"
+msgstr "切割后"
+
 msgid "Keep"
 msgstr "保留"
 
@@ -4739,3 +4841,42 @@ msgstr "查看操作详情"
 
 msgid "Waiting for operation results…"
 msgstr "正在等待操作结果…"
+
+msgid "Place on cut"
+msgstr "切割面放置到热床"
+
+msgid "Flip"
+msgstr "翻转"
+
+msgid "Upper part"
+msgstr "上半部分"
+
+msgid "Keep upper part"
+msgstr "保留上半部分"
+
+msgid "Place upper part on cut"
+msgstr "将上半部分的切割面放置到热床"
+
+msgid "Flip upper part"
+msgstr "翻转上半部分"
+
+msgid "Lower part"
+msgstr "下半部分"
+
+msgid "Keep lower part"
+msgstr "保留下半部分"
+
+msgid "Place lower part on cut"
+msgstr "将下半部分的切割面放置到热床"
+
+msgid "Flip lower part"
+msgstr "翻转下半部分"
+
+msgid "Cut to parts"
+msgstr "切割为零件"
+
+msgid "Grouping cut sides as parts is not available yet."
+msgstr "暂不支持将切割后的两部分保留为同一模型的独立零件。"
+
+msgid "Perform cut"
+msgstr "执行切割"

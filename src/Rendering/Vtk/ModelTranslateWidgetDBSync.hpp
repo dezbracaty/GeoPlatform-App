@@ -6,7 +6,7 @@
 
 // VTK components
 #include <vtkActor.h>
-#include <vtkPolyData.h>
+#include <vtkLineSource.h>
 #include <vtkConeSource.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
@@ -44,6 +44,7 @@ public:
      * 重写基类方法以从主渲染器中移除actors
      */
     void cleanup(const DBInstanceID& id) override;
+    void synchronizeView() override;
 
     // === Widget识别接口重写 ===
 
@@ -123,7 +124,7 @@ private:
 
     // === Orca move 组件 (3个轴向) ===
 
-    vtkSmartPointer<vtkPolyData> m_connectionGeometry[3];
+    vtkSmartPointer<vtkLineSource> m_connectionSources[3];
     vtkSmartPointer<vtkPolyDataMapper> m_connectionMappers[3];
     vtkSmartPointer<vtkActor> m_connectionActors[3];
 
@@ -133,10 +134,6 @@ private:
 
     // === 参数 ===
 
-    double m_grabberHeight = 8.0;        // 末端锥体高度
-    double m_grabberRadius = 3.0;        // 末端锥体底面半径
-    double m_connectionLineWidth = 2.0;  // 轴向虚线宽度
-    int m_resolution = 16;               // 几何分辨率
 
     // === 标记状态 ===
 

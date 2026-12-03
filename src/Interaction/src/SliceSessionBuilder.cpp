@@ -4,6 +4,7 @@
 #include "ModelSurfaceColorDB.hpp"
 #include "SlicingBackend.hpp"
 #include "ModelMeshSnapshot.hpp"
+#include "PlateTowerSettings.hpp"
 
 #include <DocumentManager.hpp>
 #include <Geometry.hpp>
@@ -72,6 +73,7 @@ public:
     std::string plateSemantics;
     int defaultFilamentSlot{1};
     DBInstanceID printBedId;
+    std::optional<std::array<double, 3>> sourceBedOffset;
     bool generateGcode3mf{true};
     bool beltSupportDebugOnly{false};
     std::string beltSupportDebugOutputPath;
@@ -147,8 +149,25 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
             result.error = "Slice session requires instances from one assigned print bed";
             return result;
         }
-        captured->printBedId = bed->getDBInstanceID();
-        captured->plateSemantics = bed->getProjectSemantics();
+        if (!captured->printBedId.isValid()) {
+            captured->printBedId = bed->getDBInstanceID();
+            try {
+                const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+                captured->sourceBedOffset = std::array<double, 3>{offset.x, offset.y, offset.z};
+                const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+                const auto position = std::find(beds.begin(), beds.end(), bed);
+                if (position == beds.end()) throw std::runtime_error("Slice print bed template is unavailable");
+                auto plate = libslicer::decode_project_plate_semantics(bed->getProjectSemantics());
+                const auto tower = PlateTowerSettings::capture(captured->profile.config, plate);
+                plate.native_plate_index = int(position - beds.begin());
+                captured->profile.config = PlateTowerSettings::project(captured->profile.config,
+                    std::vector<PlateTowerSettings::Row>(plate.native_plate_index + 1, tower));
+                captured->plateSemantics = libslicer::encode_project_plate_semantics(plate);
+            } catch (const std::exception& error) {
+                result.error = error.what();
+                return result;
+            }
+        }
         captured->defaultFilamentSlot = slicingConfig ? slicingConfig->getDefaultFilamentSlot() : 1;
         const auto owner = instance->object();
         if (!owner) {
@@ -334,6 +353,7 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
     session->id = "slice-" + std::to_string(milliseconds) + "-" +
         std::to_string(++g_sessionSequence);
     session->profileRevision = captured.profile.revision;
+    session->sourceBedOffset = captured.sourceBedOffset;
     session->request.config = captured.profile.config;
     session->request.project_semantics = captured.plateSemantics;
     session->request.default_filament_slot = captured.defaultFilamentSlot;

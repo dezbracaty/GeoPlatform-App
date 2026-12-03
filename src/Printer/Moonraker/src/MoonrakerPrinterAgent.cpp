@@ -440,7 +440,8 @@ void MoonrakerPrinterAgentImpl::snapshotChunk(PrintJob job, std::shared_ptr<QFil
         finishCommand("send", job.requestId, failed); return;
     }
     input->close();
-    upload(job, snapshot);
+    job.sourceLease.reset();
+    upload(std::move(job), snapshot);
 }
 void MoonrakerPrinterAgentImpl::upload(PrintJob job, std::shared_ptr<QTemporaryFile> snapshot) {
     if (job.requestId != m_activeRequestId) return;

@@ -13,6 +13,7 @@
 #include <vtkTransformPolyDataFilter.h>
 #include <vtkTexture.h>
 #include <vtkTextureMapToPlane.h>
+#include <QString>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -160,6 +161,11 @@ private:
     void updateBedTextureGeometry(const PrintBedDB& printBedDB);
     void rebuildBedDecorations(const PrintBedDB& printBedDB);
     void clearBedDecorations();
+    void syncToolbarGeometry(const PrintBedDB& bed);
+    void syncName(const PrintBedDB& bed, bool visible);
+    void clearPlateDecorations();
+    void rebuildToolOnlyAreas(const PrintBedDB& bed);
+    void clearToolOnlyAreas();
     void syncAuxiliaryTransforms();
     void configureGridActor(vtkActor* actor, bool major) const;
 
@@ -206,12 +212,25 @@ private:
     std::vector<vtkSmartPointer<vtkActor>> m_axisActors;  // Orca-style XYZ 小坐标轴
     vtkSmartPointer<vtkActor> m_printVolumeActor;         // 可打印区域盒子Actor，光墙效果
     vtkSmartPointer<vtkActor> m_gridActor;
+    std::vector<vtkSmartPointer<vtkActor>> m_toolOnlyActors;
     vtkSmartPointer<vtkActor> m_majorGridActor;
     vtkSmartPointer<vtkActor> m_bedTextureActor;
     vtkSmartPointer<vtkPlaneSource> m_bedTexturePlaneSource;
     vtkSmartPointer<vtkTextureMapToPlane> m_bedTextureMap;
     vtkSmartPointer<vtkTexture> m_bedTexture;
     std::string m_bedTexturePath;
+
+    vtkSmartPointer<vtkRenderer> m_toolbarRenderer;
+    struct ToolbarButton {
+        vtkSmartPointer<vtkActor> actor;
+        vtkSmartPointer<vtkPlaneSource> plane;
+    };
+    std::vector<ToolbarButton> m_toolbarButtons;
+    vtkSmartPointer<vtkActor> m_nameActor;
+    vtkSmartPointer<vtkPlaneSource> m_namePlane;
+    QString m_nameText;
+    double m_nameAspect = 0.0;
+    double m_nameMaxAspect = 0.0;
 
     // === 碰撞墙面渲染组件 ===
     std::array<vtkSmartPointer<vtkActor>, 6> m_collisionWallActors;  // 6个墙面的Actor

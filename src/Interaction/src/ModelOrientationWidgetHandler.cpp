@@ -1,3 +1,4 @@
+#include <SlicingPreviewBridge.hpp>
 #include "ModelOrientationWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -17,10 +18,12 @@ REGISTER_INTERACTION_ACTION(
 #include "Foundation/Log.h"
 #include "ActorDB.hpp"
 #include "SelectionBridge.hpp"
+#include "ModelTransformBridge.hpp"
 #include "TransactionManager.hpp"
 #include "AIDescriptorHelper.hpp"
 #include <ImmediateNotifyGuard.hpp>
 #include <QVariantList>
+#include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
 
@@ -71,35 +74,48 @@ Eigen::Matrix3f mousePlaneTransformForPart(int partId) {
     return rotation;
 }
 
-Transform::Matrix4 rotationAroundPivot(float angleDeg,
-                                       const Vector3& axis,
+Transform::Matrix4 rotationAroundPivot(const Transform::Matrix3& rotation,
                                        const Vector3& pivot) {
-    const Vector3 unitAxis = normalized(axis);
-    const Eigen::Vector3f eigenAxis(unitAxis.x, unitAxis.y, unitAxis.z);
-    if (eigenAxis.norm() <= 1e-6f) {
-        return Transform::Matrix4::Identity();
-    }
+    const Eigen::Vector3f center(pivot.x, pivot.y, pivot.z);
+    Transform::Matrix4 result = Transform::Matrix4::Identity();
+    result.block<3, 3>(0, 0) = rotation;
+    result.block<3, 1>(0, 3) = center - rotation * center;
+    return result;
+}
 
-    Transform::Matrix4 toPivot = Transform::Matrix4::Identity();
-    toPivot(0, 3) = pivot.x;
-    toPivot(1, 3) = pivot.y;
-    toPivot(2, 3) = pivot.z;
+// Extract orientation without discarding the scale/shear in the stored matrix.
+Transform::Matrix3 rotationPart(const Transform::Matrix4& matrix) {
+    Transform::Matrix3 linear = matrix.block<3, 3>(0, 0);
+    if (linear.determinant() < 0.0f) linear.col(0) *= -1.0f;
+    const Eigen::JacobiSVD<Transform::Matrix3> svd(linear, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    return svd.matrixU() * svd.matrixV().transpose();
+}
 
-    Transform::Matrix4 fromPivot = Transform::Matrix4::Identity();
-    fromPivot(0, 3) = -pivot.x;
-    fromPivot(1, 3) = -pivot.y;
-    fromPivot(2, 3) = -pivot.z;
-
-    Transform::Matrix4 rotation = Transform::Matrix4::Identity();
-    rotation.block<3, 3>(0, 0) = Eigen::AngleAxisf(
-        angleDeg * kPi / 180.0f, eigenAxis.normalized()).toRotationMatrix();
-    return toPivot * rotation * fromPivot;
+QVector3D rotationAngles(const Transform::Matrix3& rotation) {
+    const float y = std::asin(std::clamp(rotation(0, 2), -1.0f, 1.0f));
+    const bool singular = std::abs(std::cos(y)) < 1e-4f;
+    const float x = singular ? std::atan2(rotation(2, 1), rotation(1, 1))
+                             : std::atan2(-rotation(1, 2), rotation(2, 2));
+    const float z = singular ? 0.0f : std::atan2(-rotation(0, 1), rotation(0, 0));
+    return QVector3D(x, y, z) * (180.0f / kPi);
 }
 
 } // namespace
 
 ModelOrientationWidgetHandler::ModelOrientationWidgetHandler(QObject* parent)
     : StandardActionHandler(parent) {
+    auto* bridge = ModelTransformBridge::instance();
+    connect(bridge, &ModelTransformBridge::refreshRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Rotate) refreshNumericRotation();
+    });
+    connect(bridge, &ModelTransformBridge::editRequested, this,
+            [this](auto mode, int axes, const QVector3D& values, bool, int, bool& accepted) {
+        if (mode == ModelTransformBridge::Rotate && isActive())
+            accepted = applyNumericRotation(axes, values);
+    });
+    connect(bridge, &ModelTransformBridge::cancelRequested, this, [this](auto mode) {
+        if (mode == ModelTransformBridge::Rotate && isActive()) emit requestExit();
+    });
 }
 
 ModelOrientationWidgetHandler::~ModelOrientationWidgetHandler() {
@@ -182,7 +198,9 @@ void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> conte
         }
         m_activeModelId = DBInstanceID();
         StandardActionHandler::onExit();
+        return;
     }
+    ModelTransformBridge::instance()->openSession(ModelTransformBridge::Rotate, m_activeModelId);
 }
 
 void ModelOrientationWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
@@ -335,6 +353,7 @@ bool ModelOrientationWidgetHandler::executeAIRotate(std::shared_ptr<ActionContex
 }
 
 void ModelOrientationWidgetHandler::onExit() {
+    ModelTransformBridge::instance()->closeSession(ModelTransformBridge::Rotate);
 
     // 如果正在拖拽，先结束拖拽
     if (m_dragState.isDragging) {
@@ -355,7 +374,49 @@ void ModelOrientationWidgetHandler::onExit() {
     StandardActionHandler::onExit();
 }
 
+void ModelOrientationWidgetHandler::refreshNumericRotation() {
+    if (!isActive() || m_dragState.isDragging || !m_widgetId.isValid()) return;
+    const auto actor = DocumentManager::instance()->getDB<ActorDB>(m_activeModelId);
+    if (!actor) return;
+    const auto transform = actor->getTransform();
+    if (transform.getMatrix().allFinite())
+        ModelTransformBridge::instance()->projectValues(rotationAngles(rotationPart(transform.getMatrix())));
+}
+
+bool ModelOrientationWidgetHandler::applyNumericRotation(int axes, const QVector3D& values) {
+    if (!isActive() || m_dragState.isDragging) return false;
+    auto* document = DocumentManager::instance();
+    const auto actor = document->getDB<ActorDB>(m_activeModelId);
+    const auto widget = document->getDB<ModelOrientationWidgetDB>(m_widgetId);
+    if (!actor || !widget || widget->getLinkedActorID() != m_activeModelId) return false;
+    const auto initial = actor->getTransform();
+    const auto bounds = actor->worldBounds();
+    if (!initial.getMatrix().allFinite() || !bounds.valid) return false;
+
+    const auto rotation = rotationPart(initial.getMatrix());
+    const auto angles = rotationAngles(rotation);
+    Transform target;
+    target.rotateX(axes & 1 ? std::remainder(values.x(), 360.0f) : angles.x());
+    target.rotateY(axes & 2 ? std::remainder(values.y(), 360.0f) : angles.y());
+    target.rotateZ(axes & 4 ? std::remainder(values.z(), 360.0f) : angles.z());
+    const Transform::Matrix3 delta = target.getMatrix().block<3, 3>(0, 0) * rotation.transpose();
+    if (delta.isApprox(Transform::Matrix3::Identity(), 1e-6f)) return true;
+
+    Transform result;
+    result.setMatrix(rotationAroundPivot(delta, bounds.getCenter()) * initial.getMatrix());
+    if (!result.getMatrix().allFinite()) return false;
+    TransactionGuard transaction("Model Rotation");
+    actor->setTransform(result);
+    if (!performSnapToGround(*actor)) {
+        transaction.rollback();
+        return false;
+    }
+    transaction.commit();
+    return true;
+}
+
 void ModelOrientationWidgetHandler::deleteModelOrientationWidget() {
+    m_handleHover.clear();
     TransientUpdateGuard widgetUpdate;
     ImmediateNotifyGuard widgetNotifications;
     auto* docManager = DocumentManager::instance();
@@ -505,6 +566,7 @@ bool ModelOrientationWidgetHandler::onMouseMoveEvent(QMouseEvent* event) {
         return true;  // 消费事件
     }
 
+    m_handleHover.request(m_interactionViewId, m_widgetId, *event);
     return false;
 }
 
@@ -514,6 +576,7 @@ bool ModelOrientationWidgetHandler::onMouseReleaseEvent(QMouseEvent* event) {
 
     if (m_dragState.isDragging && event->button() == Qt::LeftButton) {
         endDrag();
+        m_handleHover.request(m_interactionViewId, m_widgetId, *event);
         return true;  // 消费事件
     }
 
@@ -586,6 +649,7 @@ bool ModelOrientationWidgetHandler::startDrag(const DBInstanceID& widgetId,
     m_dragState.isDragging = true;
     TransactionManager::instance().beginTransaction("Model Rotation");
     m_dragState.hasActiveTransaction = true;
+    m_handleHover.beginDrag(m_interactionViewId, widgetId, partId);
     return true;
 }
 
@@ -604,36 +668,20 @@ void ModelOrientationWidgetHandler::updateDrag(const QPoint& currentPos) {
     }
 }
 
-bool ModelOrientationWidgetHandler::performSnapToGround() {
-    if (!m_dragState.isDragging) {
-        return false;
-    }
-
-    auto* docManager = DocumentManager::instance();
-    if (!docManager) {
-        return false;
-    }
-    auto actorInstance = docManager->getDBInstance(m_dragState.linkedActorId);
-    auto actor = std::dynamic_pointer_cast<ActorDB>(actorInstance);
-
-    if (!actor) {
-        LOG_ERROR("Failed to get ActorDB for snap to ground");
-        return false;
-    }
-
-    const auto worldBounds = actor->worldBounds();
+bool ModelOrientationWidgetHandler::performSnapToGround(ActorDB& actor) {
+    const auto worldBounds = actor.worldBounds();
     if (!worldBounds.valid) {
         LOG_ERROR("ModelOrientationWidgetHandler::performSnapToGround - Invalid world bounds");
         return false;
     }
 
     if (std::abs(worldBounds.min.z) > 0.001f) {
-        Vector3 position = actor->getPosition();
+        Vector3 position = actor.getPosition();
         position.z -= worldBounds.min.z;
-        actor->setPosition(position);
+        actor.setPosition(position);
     }
 
-    const auto verifyBounds = actor->worldBounds();
+    const auto verifyBounds = actor.worldBounds();
     if (!verifyBounds.valid || std::abs(verifyBounds.min.z) > 0.001f) {
         LOG_ERROR("ModelOrientationWidgetHandler::performSnapToGround - Verification failed, minZ={}",
                   verifyBounds.valid ? verifyBounds.min.z : 0.0f);
@@ -651,19 +699,21 @@ void ModelOrientationWidgetHandler::endDrag(bool commit) {
     if (!m_dragState.isDragging) {
         return;
     }
+    m_handleHover.clear();
 
     const DBInstanceID widgetId = m_dragState.widgetId;
     // 旋转会改变模型的世界包围盒；鼠标释放时必须主动重新贴底。
     // 贴底发生在同一个事务提交前，因此一次撤销可同时恢复旋转和位移。
-    const bool success = commit && performSnapToGround();
-
     auto* docManager = DocumentManager::instance();
+    const auto actor = docManager ? docManager->getDB<ActorDB>(m_dragState.linkedActorId) : nullptr;
+    const bool success = commit && actor && performSnapToGround(*actor);
     auto widget = docManager
         ? std::dynamic_pointer_cast<ModelOrientationWidgetDB>(
               docManager->getDBInstance(widgetId))
         : nullptr;
 
-    if (m_dragState.hasActiveTransaction) {
+    const bool editedDocument = m_dragState.hasActiveTransaction;
+    if (editedDocument) {
         if (success && docManager) {
             TransactionManager::instance().commitTransaction();
         } else {
@@ -678,6 +728,9 @@ void ModelOrientationWidgetHandler::endDrag(bool commit) {
     }
 
     m_dragState = DragState();
+    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
+    if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Rotate)
+        refreshNumericRotation();
 }
 
 ModelOrientationWidgetHandler::RotationSample
@@ -779,9 +832,10 @@ bool ModelOrientationWidgetHandler::applyRotationToLinkedActor(float angleDeg) {
     }
 
     Transform transform;
-    transform.setMatrix(rotationAroundPivot(angleDeg,
-                                            m_dragState.worldAxis,
-                                            m_dragState.pivot) *
+    const auto& axis = m_dragState.worldAxis;
+    const auto rotation = Eigen::AngleAxisf(angleDeg * kPi / 180.0f,
+        Eigen::Vector3f(axis.x, axis.y, axis.z)).toRotationMatrix();
+    transform.setMatrix(rotationAroundPivot(rotation, m_dragState.pivot) *
                         m_dragState.initialTransform);
     actor->setTransform(transform);
     m_dragState.currentAngleDeg = angleDeg;

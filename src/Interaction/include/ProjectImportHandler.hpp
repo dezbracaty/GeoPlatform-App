@@ -6,6 +6,7 @@
 #include <QFutureWatcher>
 #include <QPointer>
 #include <atomic>
+#include <map>
 
 // One application workflow for project replacement and geometry append.
 // Preparation owns values; only commit() may edit the document.
@@ -42,13 +43,18 @@ private:
     std::shared_ptr<std::atomic_bool> m_cancelled;
     struct DecisionWait;
     std::shared_ptr<DecisionWait> m_decisionWait;
-    QFutureWatcher<libslicer::ProjectReadResult> m_watcher;
+    struct PreparedProject {
+        libslicer::ProjectReadResult project;
+        std::map<int, std::string> restoredPlateNames;
+    };
+    QFutureWatcher<PreparedProject> m_watcher;
     libslicer::ProjectReadResult m_candidate;
+    std::map<int, std::string> m_restoredPlateNames;
     QPointer<QObject> m_dialog;
     bool m_pending{false}, m_terminal{false}, m_resuming{false};
 };
 
-// Existing workflow controls: cancellation and active-plate selection.
+// Synchronous project cancellation and print plate controls.
 class ProjectControlHandler final : public StandardActionHandler {
     Q_OBJECT
 public:

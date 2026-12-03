@@ -327,6 +327,9 @@
     patch('record-history-list', array(state.records).map(record => '<div class="record-history-row"><div><button data-record-history="' + esc(record.id) + '">' + esc(record.name || record.id) + '</button><small>' + esc(record.error || date(record.mtime)) + '</small></div><div class="record-history-meta"><span>' + esc(record.checkpointCount == null ? '' : record.checkpointCount + ' 个检查点') + '</span><button data-record-history="' + esc(record.id) + '">查看 ↗</button></div></div>').join('') || '<div class="record-point-empty">还没有已保存的录制。</div>');
     const chosen = recordById(selectedRecord); $('record-detail').hidden = !chosen;
     if (chosen) { $('record-detail-name').textContent = chosen.name || chosen.id; $('record-detail-caption').textContent = chosen.error || '已保存 · ' + date(chosen.mtime) + ' · ' + (chosen.checkpointCount || 0) + ' 个候选检查点'; }
+    const exportLink = $('record-export');
+    exportLink.hidden = !chosen || !!chosen.error || !online;
+    if (!exportLink.hidden) exportLink.href = '/api/record/export?id=' + encodeURIComponent(chosen.id);
     disable('record-replay', !chosen || !!chosen.error || recordingBusy() || taskBusy() || busy('record-replay') || !online);
     disable('record-point-save', busy('record-point') || taskBusy() || !active || !online);
   }

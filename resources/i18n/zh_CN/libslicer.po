@@ -16941,3 +16941,18 @@ msgstr "每 N 个模型层铺设一次纤维轮廓。1 表示每层铺设；2 �
 
 msgid "Lay fiber infill once every N model layers, independently of fiber contours. 1 means every layer; 2 skips one layer between infill layers."
 msgstr "每 N 个模型层铺设一次纤维填充，与纤维轮廓独立。1 表示每层铺设；2 表示铺一层、跳过一层。"
+
+msgid "Unclassified"
+msgstr "未分类"
+
+msgid "Reinforced contours"
+msgstr "增强轮廓"
+
+msgid "Reinforced infill"
+msgstr "增强填充"
+
+msgid "Fiber routing"
+msgstr "纤维走线"
+
+msgid "Fiber tool"
+msgstr "纤维工具"

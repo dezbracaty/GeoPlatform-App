@@ -1,6 +1,12 @@
 #pragma once
 
 #include <AutoRegisterDB.hpp>
+#include <array>
+#include <mutex>
+
+// Physical tool -> connected region -> rings. The first ring is the outline;
+// subsequent rings are holes. Rings are implicitly closed.
+using PrintBedToolRegions = std::array<std::vector<std::vector<Polygon2>>, 2>;
 
 /**
  * Reusable definition of one machine build volume.
@@ -25,6 +31,12 @@ public:
     FIELD_VALUE(PrintBedTemplateDB, Polygon2, PrintableArea)
     FIELD_VALUE(PrintBedTemplateDB, Vector3, Origin)
 
+    // Millimetre contours indexed by physical tool, rebuilt from the active
+    // machine configuration when projecting it into the document.
+    static constexpr const char* ToolOnlyRegionsProperty = "ToolOnlyRegions";
+    PrintBedToolRegions getToolOnlyRegions() const;
+    void setToolOnlyRegions(PrintBedToolRegions regions);
+
     FIELD_VALUE(PrintBedTemplateDB, std::string, BedModelPath)
     FIELD_VALUE(PrintBedTemplateDB, std::string, BedTexturePath)
     FIELD_VALUE_SIMPLE(PrintBedTemplateDB, float, MaxTemperature)
@@ -39,6 +51,10 @@ public:
 
 protected:
     void initializeProperties() override;
+
+private:
+    mutable std::mutex m_toolRegionsMutex;
+    PrintBedToolRegions m_toolOnlyRegions;
 };
 
 namespace PrintBedDefaults {

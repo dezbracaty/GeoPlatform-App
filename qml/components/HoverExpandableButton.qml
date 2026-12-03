@@ -220,13 +220,14 @@ Item {
                         id: expandItemButton
                         objectName: itemData.targetName || ""
                         Layout.fillWidth: true
-                        Layout.preferredHeight: PrintWorkspaceStyle.popoverRowHeight
+                        Layout.preferredHeight: itemData.rowHeight || PrintWorkspaceStyle.popoverRowHeight
                         Layout.minimumWidth: 136
                         Layout.maximumWidth: 232
 
                         property var itemData: modelData
 
                         enabled: root.enabled && (itemData.enabled !== undefined ? itemData.enabled : true)
+                        highlighted: itemData.active === true
                         hoverEnabled: true
 
                         // 使用计数器来跟踪 hover 状态
@@ -254,8 +255,8 @@ Item {
 
                             // 图标
                             Icon {
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
+                                Layout.preferredWidth: itemData.iconSize || 16
+                                Layout.preferredHeight: itemData.iconSize || 16
                                 source: itemData.icon || ""
                                 color: expandItemButton.SmoothUI.textColor
                             }

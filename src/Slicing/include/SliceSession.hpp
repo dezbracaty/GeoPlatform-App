@@ -3,6 +3,8 @@
 #include <libslicer/Library.hpp>
 
 #include <cstdint>
+#include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,7 @@ struct SliceSession {
     std::string id;
     std::uint64_t profileRevision{0};
     std::vector<SliceSessionSourceRevision> sources;
+    std::optional<std::array<double, 3>> sourceBedOffset;
     libslicer::SliceRequest request;
 
     bool valid() const noexcept {

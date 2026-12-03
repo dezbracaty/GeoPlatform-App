@@ -7,6 +7,7 @@
 #include <QMetaProperty>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QUrl>
 #include <QThread>
 #include <QTimer>
@@ -666,7 +667,22 @@ int main(int argc, char* argv[]) {
         const auto formatsProperty = changing.metaObject()->property(formatsIndex);
         if (!require(!formatsProperty.isConstant() && formatsProperty.hasNotifySignal(),
                      "formats must notify when backend/capabilities change")) return EXIT_FAILURE;
-        changing.submitJob(gcodePath, "user-name.gcode", "gcode", true, false, false, false, false, false);
+        auto source = std::make_shared<QTemporaryFile>(printDirectory.filePath("queued-XXXXXX.gcode"));
+        const QByteArray queuedCode("G90\nG1 X18 F500\n");
+        if (!require(source->open() && source->write(queuedCode) == queuedCode.size(),
+                     "could not prepare the queued source file")) return EXIT_FAILURE;
+        const auto queuedPath = source->fileName();
+        source->close();
+        changing.submitJobWithSource(queuedPath, "user-name.gcode", "gcode", true,
+                                     false, false, false, false, false, source);
+        source.reset();
+        QFile delayedRead(QString::fromStdString(neutral->lastJob.filePath));
+        if (!require(delayedRead.open(QIODevice::ReadOnly) && delayedRead.readAll() == queuedCode,
+                     "queued job could not open its file after the publisher released it")) return EXIT_FAILURE;
+        delayedRead.close();
+        neutral->lastJob.sourceLease.reset();
+        if (!require(!QFile::exists(queuedPath), "facade retained the source after the consumer released it"))
+            return EXIT_FAILURE;
         if (!require(changing.submissionDisplayName() == "user-name.gcode", "pending send lost its readable name")) return EXIT_FAILURE;
         Event renamed = sent;
         renamed.status.fileName = "gplatform-unique.gcode";
@@ -738,9 +754,22 @@ int main(int argc, char* argv[]) {
         if (!require(!changing.connectMoonraker("http://user:secret@127.0.0.1:1", "key")
                      && changing.selectedDeviceId() == oldId,
                      "invalid endpoint replaced the working backend")) return EXIT_FAILURE;
+        auto retiredSource = std::make_shared<QTemporaryFile>(printDirectory.filePath("retired-XXXXXX.gcode"));
+        if (!require(retiredSource->open() && retiredSource->write(queuedCode) == queuedCode.size(),
+                     "could not prepare the old backend source file")) return EXIT_FAILURE;
+        const auto retiredPath = retiredSource->fileName();
+        retiredSource->close();
+        neutral->caps.upload = true;
+        neutral->publish(capsChanged);
+        changing.submitJobWithSource(retiredPath, "retired.gcode", "gcode", false,
+                                     false, false, false, false, false, std::move(retiredSource));
+        neutral->publish(sent);
+        if (!require(QFile::exists(retiredPath), "old backend did not retain its queued source"))
+            return EXIT_FAILURE;
         if (!require(changing.connectMoonraker("http://127.0.0.1:1", "memory-key")
                      && changing.backendName() == "Moonraker"
-                     && !changing.supportsAccount() && changing.supportedPrintFormats().isEmpty(),
+                     && !changing.supportsAccount() && changing.supportedPrintFormats().isEmpty()
+                     && !QFile::exists(retiredPath),
                      "Moonraker did not replace/reset runtime capabilities")) return EXIT_FAILURE;
         Event staleAvailability; staleAvailability.type = EventType::Availability;
         staleAvailability.available = true; staleAvailability.version = "stale vendor";

@@ -127,9 +127,10 @@ bool GCodeImportHandler::onInitialize() {
     }
 
     // Pin a managed input before the deferred start can release the old result.
-    m_publicationEpoch = bridge->beginOutputTask();
     m_pendingOutput = std::make_shared<GPlatform::SliceOutputRecord>();
-    m_pendingOutput->setArtifacts(m_filePath, false, {}, false, bridge->currentOutput());
+    m_pendingOutput->setArtifacts(m_filePath, false, {}, false, {},
+        [bridge](const QString& path) { return bridge->findOutputLease(path); });
+    m_publicationEpoch = bridge->beginOutputTask();
     m_pendingOutput->name = m_name;
     m_pendingOutput->sourceScope = GPlatform::ToolpathPreviewSourceScope::ImportedGCode;
 

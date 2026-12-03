@@ -47,10 +47,10 @@ list(REMOVE_DUPLICATES GPLATFORM_QML_IMPORT_ROOTS)
 set(QML_IMPORT_PATH "${GPLATFORM_QML_IMPORT_ROOTS}" CACHE STRING "QML module import roots" FORCE)
 
 if(CMAKE_HOST_WIN32)
-    find_package(Qt6 CONFIG REQUIRED COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets
+    find_package(Qt6 CONFIG REQUIRED COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg
         PATHS "${Qt6_DIR}" NO_DEFAULT_PATH)
 else()
-    find_package(Qt6 COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets REQUIRED)
+    find_package(Qt6 COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg REQUIRED)
 endif()
 
 # Find spdlog package
@@ -141,6 +141,7 @@ set(QML_FILES
     qml/workspaces/normal/components/FiberMaskPanel.qml
     qml/workspaces/normal/components/FiberMaskListPanel.qml
     qml/workspaces/normal/components/CutToolPanel.qml
+    qml/workspaces/normal/components/ModelTransformPanel.qml
     qml/workspaces/normal/centralPart.qml
     qml/workspaces/slicing/centralPart.qml
     qml/workspaces/realistic/centralPart.qml
@@ -209,6 +210,13 @@ endif()
 set(RESOURCES_FILES
     qml/components/CalibrationLabels.js
     res/images/logo.png
+    res/images/print-bed-add.svg
+    res/images/print-bed-delete.svg
+    res/images/print-bed-orient.svg
+    res/images/print-bed-lock.svg
+    res/images/print-bed-locked.svg
+    res/images/print-bed-edit-name.svg
+    res/images/print-bed-move-front.svg
     res/icons/favicon/favicon.ico
     res/icons/favicon/favicon.png
     qml/js/PrinterManager.js
@@ -701,6 +709,7 @@ if (LINUX)
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${DIST_PATH} ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_APP_NAME}
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postinst
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postrm
+        DEPENDS ${PROJECT_NAME}
         COMMENT "LINUX Deploying Qt Dependencies After Build........."
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

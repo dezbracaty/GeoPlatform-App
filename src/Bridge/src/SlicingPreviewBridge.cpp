@@ -4,6 +4,10 @@
 
 #include "DocumentManager.hpp"
 #include "ModelInstanceDB.hpp"
+#include "MaterialDB.hpp"
+#include "PrintBedDB.hpp"
+#include <PrintBedPlacementUtil.hpp>
+#include <Printer/PrinterQtFacade.hpp>
 #include "ToolpathPreviewDB.hpp"
 #include "ToolpathPreviewUtils.hpp"
 #include <TransactionManager.hpp>
@@ -11,6 +15,9 @@
 #include <ImmediateNotifyGuard.hpp>
 #include <QPointer>
 #include <QThread>
+#include <QScopeGuard>
+#include <QScopedValueRollback>
+#include <utility>
 #include "Foundation/Log.h"
 #include <QColor>
 #include <QDir>
@@ -24,10 +31,17 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 #include <vector>
+
+namespace {
+bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
+    return !output.printBedId.isValid() || DocumentManager::instance()->getDB<PrintBedDB>(output.printBedId);
+}
+}
 
 SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     : bridge::BridgeBase(parent) {
@@ -38,18 +52,42 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     });
     const QPointer<SlicingPreviewBridge> self(this);
     m_documentListenerId = DocumentManager::instance()->addChangeListener([self](const auto& change) {
-        if (!self || change.changeType != ChangeType::OBJECT_DELETED ||
-            (change.dbType != TypeID::TOOLPATH_PREVIEW_DB &&
-             change.dbType != TypeID::MODEL_INSTANCE_DB && change.dbType != TypeID::PRINT_BED_DB)) return;
-        QMetaObject::invokeMethod(self.data(), [self, change] {
-            if (self && !self->m_shuttingDown.load()) self->checkDocumentDeletion(change);
-        }, Qt::QueuedConnection);
+        if (!self) return;
+        const bool transform = change.dbType == TypeID::MODEL_INSTANCE_DB &&
+            change.changeType == ChangeType::PROPERTY_CHANGED && change.propertyName == "Transform";
+        const bool bedTransform = change.dbType == TypeID::PRINT_BED_DB &&
+            change.changeType == ChangeType::PROPERTY_CHANGED && change.propertyName == "Transform";
+        const bool deletion = change.changeType == ChangeType::OBJECT_DELETED &&
+            (change.dbType == TypeID::TOOLPATH_PREVIEW_DB || change.dbType == TypeID::MODEL_INSTANCE_DB ||
+             change.dbType == TypeID::PRINT_BED_DB);
+        std::shared_ptr<GPlatform::ToolpathPreviewDB> replayed;
+        if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB && change.changeType == ChangeType::OBJECT_CREATED)
+            replayed = DocumentManager::instance()->getDB<GPlatform::ToolpathPreviewDB>(change.id);
+        if (!transform && !bedTransform && !deletion && !replayed) return;
+        const auto collect = [self, change, transform, bedTransform, deletion, replayed] {
+            if (!self || self->m_shuttingDown.load()) return;
+            if (deletion) {
+                self->m_checkSources = true;
+                if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB)
+                    self->m_deletedPreviews.insert(change.id);
+            }
+            if (replayed) self->m_restoredPreviews.push_back(replayed);
+            if (bedTransform) self->queuePrintBedRecheck({change.id});
+            if (transform) self->queueDocumentRecheck({change.id});
+            else self->queueDocumentRecheck();
+        };
+        if (QThread::currentThread() == self->thread()) collect();
+        else QMetaObject::invokeMethod(self.data(), collect, Qt::QueuedConnection);
     });
+    m_committedListenerId = TransactionManager::instance().addTransactionCommittedListener(
+        [self](const auto&) { if (self) self->queueDocumentRecheck(); });
     LOG_INFO("SlicingPreviewBridge created");
 }
 
 SlicingPreviewBridge::~SlicingPreviewBridge() {
     if (m_documentListenerId) DocumentManager::instance()->removeChangeListener(m_documentListenerId);
+    if (m_committedListenerId)
+        TransactionManager::instance().removeTransactionCommittedListener(m_committedListenerId);
 }
 
 SlicingPreviewBridge* SlicingPreviewBridge::instance() {
@@ -69,21 +107,50 @@ SlicingPreviewBridge* SlicingPreviewBridge::create(QQmlEngine* qmlEngine, QJSEng
 }
 
 std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPreview() const {
-    return m_activePreview;
+    return (!m_currentOutput || !m_currentOutput->sourceBedOffset ||
+            m_currentOutput->matchesSourceTransforms()) ? m_activePreview : nullptr;
+}
+
+std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
+    return m_currentOutput && outputPrintBedAvailable(*m_currentOutput) &&
+        (!m_currentOutput->sourceBedOffset || m_currentOutput->matchesSourceTransforms()) ? m_currentOutput : nullptr;
+}
+
+std::shared_ptr<GPlatform::TemporaryPrintOutput> SlicingPreviewBridge::findOutputLease(const QString& path) const {
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (m_currentOutput)
+        if (auto lease = m_currentOutput->leaseFor(path)) return lease;
+    for (auto it = m_outputLeaseScopes.rbegin(); it != m_outputLeaseScopes.rend(); ++it)
+        if (auto lease = (*it)->leaseFor(path)) return lease;
+    return {};
+}
+
+void SlicingPreviewBridge::advancePublicationEpoch() {
+    ++m_publicationEpoch;
+    emit publicationEpochChanged();
+}
+
+std::uint64_t SlicingPreviewBridge::beginOutputTask() {
+    if (m_shuttingDown.load()) return 0;
+    const auto epoch = ++m_publicationEpoch;
+    emit publicationEpochChanged();
+    return epoch;
 }
 
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath() const {
-    return m_currentOutput ? m_currentOutput->gcode.path : QString();
+    return resolveCurrentPrintOutputPath(QStringLiteral("gcode"));
 }
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath(const QString& formatId) const {
-    if (!m_currentOutput) return {};
-    if (formatId == QStringLiteral("gcode-3mf")) return m_currentOutput->package.path;
-    if (formatId == QStringLiteral("gcode")) return m_currentOutput->gcode.path;
+    const auto output = currentOutput();
+    if (!output || !output->matchesSourceTransforms()) return {};
+    if (formatId == QStringLiteral("gcode-3mf")) return output->package.path;
+    if (formatId == QStringLiteral("gcode")) return output->gcode.path;
     return {};
 }
 QString SlicingPreviewBridge::previewStatusMessage() const {
-    if (!m_currentOutput) return {};
-    if (!m_activePreview) return tr("Slicing completed. Preview unavailable: %1").arg(m_currentOutput->previewError);
+    const auto output = currentOutput();
+    if (!output) return {};
+    if (!m_activePreview) return tr("Slicing completed. Preview unavailable: %1").arg(output->previewError);
     return {};
 }
 void SlicingPreviewBridge::beginShutdown() {
@@ -92,7 +159,11 @@ void SlicingPreviewBridge::beginShutdown() {
         DocumentManager::instance()->removeChangeListener(m_documentListenerId);
         m_documentListenerId = 0;
     }
-    ++m_publicationEpoch;
+    if (m_committedListenerId) {
+        TransactionManager::instance().removeTransactionCommittedListener(m_committedListenerId);
+        m_committedListenerId = 0;
+    }
+    advancePublicationEpoch();
 }
 void SlicingPreviewBridge::notifyCalibrationOutputInvalidated() {
     if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration)
@@ -122,11 +193,15 @@ SlicingPreviewBridge::PreparedOutputPublication SlicingPreviewBridge::makeOutput
 std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBridge::prepareOutputPublication(
     std::shared_ptr<GPlatform::SliceOutputRecord> output,
     std::shared_ptr<GPlatform::ToolpathPreviewDB> preview, std::uint64_t epoch, QString* error) const {
-    if (!output || !acceptsPublication(epoch)) {
+    if (!output || (preview && preview->isRetired()) || !acceptsPublication(epoch)) {
         if (error) *error = QStringLiteral("Task cancelled or superseded");
         return std::nullopt;
     }
     if (!output->validate(error)) return std::nullopt;
+    if (!outputPrintBedAvailable(*output)) {
+        if (error) *error = QStringLiteral("The output print bed is unavailable");
+        return std::nullopt;
+    }
     if (output->sourceScope == GPlatform::ToolpathPreviewSourceScope::ImportedGCode && !preview) {
         if (error) *error = QStringLiteral("G-code has no compatible preview");
         return std::nullopt;
@@ -135,6 +210,10 @@ std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBri
          output->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate) &&
         !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId)) {
         if (error) *error = QStringLiteral("Slice source models are missing or no longer belong to the print bed");
+        return std::nullopt;
+    }
+    if (!output->matchesSourceTransforms()) {
+        if (error) *error = QStringLiteral("Slice source transforms changed. Slice again.");
         return std::nullopt;
     }
     return makeOutputPublication(std::move(output), std::move(preview));
@@ -146,6 +225,18 @@ void SlicingPreviewBridge::installCommittedOutput(PreparedOutputPublication prep
     auto previousOutput = std::move(m_currentOutput);
     m_currentOutput = std::move(prepared.output);
     m_activePreview = std::move(prepared.preview);
+    if (m_activePreview && m_currentOutput->sourceTransforms) {
+        // History can restore the preview Actor after this output's file lease
+        // has ended. Keep the source predicate without retaining the files.
+        GPlatform::SliceOutputRecord source;
+        source.sourceScope = m_currentOutput->sourceScope;
+        source.printBedId = m_currentOutput->printBedId;
+        source.sourceModelIds = m_currentOutput->sourceModelIds;
+        source.sourceTransforms = m_currentOutput->sourceTransforms;
+        source.sourceBedOffset = m_currentOutput->sourceBedOffset;
+        m_historicalSources.insert_or_assign(m_activePreview->getDBInstanceID(),
+            HistoricalSource{m_activePreview, std::move(source)});
+    }
     m_currentOutput->geometryAvailable = bool(m_activePreview);
     m_activePreviewName = std::move(prepared.modelName);
     m_currentModelId = prepared.displayModelId;
@@ -160,7 +251,8 @@ void SlicingPreviewBridge::installCommittedOutput(PreparedOutputPublication prep
         m_previewInspectModifierPressed = false;
         m_previewCursorSnapEnabled = false;
     }
-    ++m_publicationEpoch;
+    // Publish the epoch after installing all fields. Its task listeners queue their work.
+    advancePublicationEpoch();
     // Every newly accepted result starts in Line Type, including repeated imports and slices.
     if (m_activePreview) setPreviewPanelViewType(QStringLiteral("lineType"));
     if (wasLoading) emit isLoadingChanged();
@@ -1371,18 +1463,17 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
     std::shared_ptr<GPlatform::ToolpathPreviewDB> preview,
     const QString& artifactPath, const QString& printOutputPath, QString* error) {
     const auto epoch = publicationEpoch();
-    if (!preview || !acceptsPublication(epoch)) {
+    if (!preview || preview->isRetired() || !acceptsPublication(epoch)) {
         if (error) *error = QStringLiteral("Preview unavailable, cancelled or superseded");
         return false;
     }
     auto* document = DocumentManager::instance();
     const auto previousOutput = m_currentOutput;
-    const auto previousPreview = m_activePreview;
-    const auto previousMaterial = previousPreview ? previousPreview->getMaterial() : nullptr;
     const auto candidateMaterial = preview->getMaterial();
     auto output = std::make_shared<GPlatform::SliceOutputRecord>();
     output->setArtifacts(printOutputPath, false,
-        QString::fromStdString(preview->getPrintGCode3mfPath()), false, m_currentOutput);
+        QString::fromStdString(preview->getPrintGCode3mfPath()), false, {},
+        [this](const QString& path) { return findOutputLease(path); });
     output->sourceScope = preview->getSourceScope();
     output->name = modelName.trimmed();
     // This compatibility entry receives a raw model name, unlike published slice titles.
@@ -1404,6 +1495,10 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
     output->printBedId = document->getOwner(preview->getDBInstanceID());
     output->displayModelId = modelId;
     output->stats = preview->getStats();
+    if (modelSlice && TransactionManager::instance().isInTransaction()) {
+        if (error) *error = QStringLiteral("A document edit is still in progress");
+        return false;
+    }
     if (modelSlice && !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId)) {
         if (error) *error = QStringLiteral("Legacy slice preview has no valid source models");
         return false;
@@ -1413,7 +1508,15 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
                              : std::optional<PreparedOutputPublication>(makeOutputPublication(output, preview));
     if (!prepared) return false;
     prepared->artifactPath = artifactPath;
+    if (!retireInvalidOutputForReplacement(epoch, error)) return false;
+    const auto previousPreview = m_activePreview;
+    const auto previousMaterial = previousPreview ? previousPreview->getMaterial() : nullptr;
+    if (preview->isRetired() || document->getDBInstance(preview->getDBInstanceID()) != preview) {
+        if (error) *error = QStringLiteral("Preview unavailable, cancelled or superseded");
+        return false;
+    }
     {
+
         TransactionGuard transaction("Replace legacy toolpath preview");
         try {
             if (modelSlice) {
@@ -1423,7 +1526,7 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
                 if (!ToolpathPreviewRelations::sourceEdgesMatch(preview->getDBInstanceID(), output->sourceModelIds))
                     throw std::runtime_error("Failed to bind legacy slice source models");
             }
-            if (previousPreview && previousPreview != preview && document->getDBInstance(previousPreview->getDBInstanceID()) &&
+            if (previousPreview && previousPreview != preview && document->getDBInstance(previousPreview->getDBInstanceID()) == previousPreview &&
                 !document->unregisterDBInstance(previousPreview->getDBInstanceID()))
                 throw std::runtime_error("Failed to remove previous toolpath preview");
             if (!acceptsPublication(epoch)) throw std::runtime_error("Task cancelled or superseded");
@@ -1452,56 +1555,248 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
 void SlicingPreviewBridge::removeToolpathPreview(int modelId) {
     if (modelId == m_currentModelId) clearAllToolpathPreviews();
 }
-void SlicingPreviewBridge::forgetCurrentOutput() {
-    stop();
-    setPreviewPanelVisible(false);
+void SlicingPreviewBridge::forgetCurrentOutput(bool cancelLoad, const std::function<void()>& beforeSignals) {
     m_activePreview.reset();
     m_currentOutput.reset();
     m_activePreviewName.clear();
     m_currentModelId = -1;
     m_previewArtifactPath.clear();
+    const bool panelChanged = std::exchange(m_previewPanelVisible, false);
+    const bool modifierChanged = panelChanged && std::exchange(m_previewInspectModifierPressed, false);
+    const bool snapChanged = panelChanged && std::exchange(m_previewCursorSnapEnabled, false);
+    const bool loadingChanged = cancelLoad && std::exchange(m_isLoading, false);
+    if (beforeSignals) beforeSignals();
+    // All old fields are detached before invoking callbacks that can publish a replacement.
+    if (!m_currentOutput && !m_activePreview) stop();
+    if (panelChanged) emit previewPanelVisibleChanged();
+    if (modifierChanged) emit previewInspectModifierPressedChanged();
+    if (snapChanged) emit previewCursorSnapEnabledChanged();
+    if (loadingChanged) emit isLoadingChanged();
 }
 
-void SlicingPreviewBridge::checkDocumentDeletion(const DocumentManager::ChangeNotification& change) {
+void SlicingPreviewBridge::queueDocumentRecheck(const std::vector<DBInstanceID>& models) {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, models] { queueDocumentRecheck(models); }, Qt::QueuedConnection);
+        return;
+    }
+    if (m_shuttingDown.load()) return;
+    m_changedModels.insert(models.begin(), models.end());
+    if (std::exchange(m_documentCheckQueued, true)) return;
+    QMetaObject::invokeMethod(this, &SlicingPreviewBridge::checkDocumentChanges, Qt::QueuedConnection);
+}
+
+void SlicingPreviewBridge::notifyDocumentEditFinished() {
+    if (!TransactionManager::instance().isInTransaction())
+        DocumentManager::instance()->flushPendingChanges();
+    queueDocumentRecheck();
+}
+
+void SlicingPreviewBridge::queuePrintBedRecheck(const std::vector<DBInstanceID>& beds) {
     Q_ASSERT(QThread::currentThread() == thread());
-    Q_ASSERT(!TransactionManager::instance().isInTransaction());
-    auto* document = DocumentManager::instance();
-    const bool removedPreview = m_activePreview && change.id == m_activePreview->getDBInstanceID() &&
-        !document->getDBInstance(change.id);
-    // File-only slice results have no DB target. Reuse the same source predicate,
-    // only for this branch; normal previews are retired by their dependency rule.
-    const bool removedOutputOnlySource = !m_activePreview && m_currentOutput &&
-        (m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel ||
-         m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate) &&
-        !ToolpathPreviewRelations::sourceModelsAvailable(m_currentOutput->sourceModelIds, m_currentOutput->printBedId);
-    if (removedPreview || removedOutputOnlySource) {
-        forgetCurrentOutput();
-        notifyCurrentOutput();
+    m_changedBeds.insert(beds.begin(), beds.end());
+    queueDocumentRecheck();
+}
+
+void SlicingPreviewBridge::queueRetiredPreview(RetiredPreview retired) {
+    const auto queued = std::find_if(m_retiredPreviews.begin(), m_retiredPreviews.end(),
+        [&](const auto& entry) { return entry.preview == retired.preview; });
+    if (queued == m_retiredPreviews.end()) m_retiredPreviews.push_back(std::move(retired));
+    else {
+        if (retired.output) queued->output = std::move(retired.output);
+        if (retired.material) queued->material = std::move(retired.material);
+        queued->dataCleared |= retired.dataCleared;
     }
 }
 
-void SlicingPreviewBridge::clearAllToolpathPreviewsInternal(int preservedModelId) {
-    ++m_publicationEpoch;
+bool SlicingPreviewBridge::cleanRetiredPreview(RetiredPreview& retired) {
+    auto& history = TransactionManager::instance();
+    if (history.isInTransaction()) return false;
+    auto* document = DocumentManager::instance();
+    const auto id = retired.preview->getDBInstanceID();
+    if (retired.output) m_outputLeaseScopes.push_back(retired.output);
+    const auto scope = qScopeGuard([&] { if (retired.output) m_outputLeaseScopes.pop_back(); });
+    document->flushPendingChanges();
+    if (history.isInTransaction()) return false;
+
+    const auto registered = [&] { return document->getDBInstance(id) == retired.preview; };
+    if (!registered()) return true;
+    if (!retired.dataCleared) {
+        retired.dataCleared = true;
+        retired.preview->clearPreviewData();
+    }
+    if (history.isInTransaction()) return false;
+
+    // Remove the captured material first. Its synchronous deletion observers
+    // can open a tool transaction before the preview itself is unregistered.
+    if (registered()) {
+        const auto material = retired.preview->getMaterial();
+        if (material && (!retired.material || material == retired.material)) {
+            if (!retired.material) retired.material = material;
+            retired.preview->removeMaterial();
+            if (history.isInTransaction()) return false;
+        } else if (material) {
+            document->detachOwnedChild(material->getDBInstanceID());
+        }
+    }
+    if (history.isInTransaction()) return false;
+    if (registered()) document->unregisterDBInstance(id);
+    if (history.isInTransaction()) return false;
+    document->flushPendingChanges();
+    return !history.isInTransaction();
+}
+
+void SlicingPreviewBridge::retireCurrentOutput(bool clear, const std::function<void()>& beforeSignals) {
+    RetiredPreview retired{m_activePreview, m_activePreview ? m_activePreview->getMaterial() : nullptr, m_currentOutput};
+    if (retired.preview) retired.preview->markRetired();
+    if (retired.output) m_outputLeaseScopes.push_back(retired.output);
+    const bool hasLeaseScope = bool(retired.output);
+    const auto scope = qScopeGuard([&] { if (hasLeaseScope) m_outputLeaseScopes.pop_back(); });
+    const auto cleanup = qScopeGuard([&] {
+        if (retired.preview) {
+            queueRetiredPreview(std::move(retired));
+            queueDocumentRecheck();
+        }
+    });
+    forgetCurrentOutput(clear, beforeSignals);
+    if (retired.preview && cleanRetiredPreview(retired)) retired.preview.reset();
+    notifyCurrentOutput();
+}
+
+void SlicingPreviewBridge::checkDocumentChanges() {
+    m_documentCheckQueued = false;
+    auto& history = TransactionManager::instance();
+    if (m_shuttingDown.load() || history.isInTransaction()) return;
+    const auto transforms = std::exchange(m_changedModels, {});
+    auto beds = std::exchange(m_changedBeds, {});
+    const auto deleted = std::exchange(m_deletedPreviews, {});
+    const bool checkSources = std::exchange(m_checkSources, false);
+    auto* document = DocumentManager::instance();
+    const auto output = m_currentOutput;
+    const auto preview = m_activePreview;
+    const bool removedPreview = preview && deleted.count(preview->getDBInstanceID()) &&
+        document->getDBInstance(preview->getDBInstanceID()) != preview;
+    const bool removedBed = output && checkSources && !outputPrintBedAvailable(*output);
+    const bool removedFileSource = output && !preview && checkSources && output->isModelSlice() &&
+        !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId);
+    const bool movedSource = output && output->sourceTransforms &&
+        (beds.count(output->printBedId) ||
+         std::any_of(output->sourceModelIds.begin(), output->sourceModelIds.end(),
+            [&](const auto& id) { return transforms.count(id) != 0; })) && !output->matchesSourceTransforms();
+    if (removedPreview || removedBed || removedFileSource || movedSource) retireCurrentOutput(false);
+
+    std::erase_if(m_historicalSources, [](const auto& entry) { return entry.second.preview.expired(); });
+    auto restoredPreviews = std::exchange(m_restoredPreviews, {});
+    for (const auto& [id, recorded] : m_historicalSources) {
+        if (!beds.count(recorded.provenance.printBedId) &&
+            std::none_of(recorded.provenance.sourceModelIds.begin(), recorded.provenance.sourceModelIds.end(),
+                         [&](const auto& model) { return transforms.count(model) != 0; })) continue;
+        const auto previous = recorded.preview.lock();
+        if (previous && previous != m_activePreview && document->getDBInstance(id) == previous)
+            restoredPreviews.push_back(previous);
+    }
+    for (const auto& restored : restoredPreviews) {
+        const auto item = restored.lock();
+        if (!item) continue;
+        if (history.isInTransaction()) {
+            m_restoredPreviews.push_back(item);
+            continue;
+        }
+        const auto id = item->getDBInstanceID();
+        if (document->getDBInstance(id) != item) continue;
+        const auto owner = document->getOwner(id);
+        const auto recorded = m_historicalSources.find(id);
+        if (recorded != m_historicalSources.end() && recorded->second.preview.lock() == item) {
+            const auto& provenance = recorded->second.provenance;
+            if (owner != provenance.printBedId ||
+                !ToolpathPreviewRelations::sourceEdgesMatch(id, provenance.sourceModelIds) ||
+                !provenance.matchesSourceTransforms()) item->markRetired();
+        }
+        if (item->isRetired() && item == m_activePreview) retireCurrentOutput(false);
+        else if (item->isRetired()) queueRetiredPreview({item, item->getMaterial(), {}});
+        else if (owner.isValid()) beds.insert(owner);
+    }
+    auto retired = std::exchange(m_retiredPreviews, {});
+    for (auto& entry : retired)
+        if (!cleanRetiredPreview(entry)) queueRetiredPreview(std::move(entry));
+    for (const auto& bedId : beds) {
+        if (history.isInTransaction()) {
+            m_changedBeds.insert(bedId);
+            continue;
+        }
+        const auto bed = document->getDB<PrintBedDB>(bedId);
+        if (!bed) continue;
+        const auto children = document->getOwnedChildren(bedId, ToolpathPreviewRelations::PrintBedPreviewsRelation);
+        for (const auto& id : children) {
+            if (history.isInTransaction() || document->getDBInstance(bedId) != bed) {
+                m_changedBeds.insert(bedId);
+                break;
+            }
+            const auto child = document->getDB<GPlatform::ToolpathPreviewDB>(id);
+            if (!child || child->isRetired() || document->getOwner(id) != bedId) continue;
+            const auto scope = child->getSourceScope();
+            if (scope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
+                scope != GPlatform::ToolpathPreviewSourceScope::Calibration) continue;
+            Transform anchor;
+            try {
+                anchor.setPosition(PrintBedPlacementUtil::sceneOffset(*bed));
+            } catch (const std::invalid_argument&) {
+                break;
+            }
+            if (child->getTransform() != anchor) {
+                TransientUpdateGuard transient;
+                child->setTransform(anchor);
+            }
+        }
+    }
+    if (!history.isInTransaction()) {
+        static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+        if (timing && !transforms.empty())
+            LOG_INFO("[ORIENT TIMING] source check ns={} models={} retired={}",
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count(),
+                transforms.size(), movedSource);
+        emit documentTransactionSettled();
+    }
+}
+
+bool SlicingPreviewBridge::retireInvalidOutputForReplacement(std::uint64_t epoch, QString* error) {
+    const auto output = m_currentOutput;
+    if (!output || !output->sourceTransforms) return true;
+    auto& history = TransactionManager::instance();
+    if (!history.isInTransaction()) {
+        if (output->matchesSourceTransforms()) return true;
+        const auto preview = m_activePreview;
+        retireCurrentOutput(false);
+        const bool oldStillRegistered = preview &&
+            DocumentManager::instance()->getDBInstance(preview->getDBInstanceID()) == preview;
+        if (acceptsPublication(epoch) && !history.isInTransaction() &&
+            !m_currentOutput && !m_activePreview && !oldStillRegistered) return true;
+    }
+    if (error) *error = QStringLiteral("Preview replacement cancelled or a document edit is in progress");
+    return false;
+}
+
+void SlicingPreviewBridge::clearAllToolpathPreviewsInternal(int preservedModelId,
+    const std::function<void()>& settleTask) {
+    if (m_clearingPreview) return;
+    const QScopedValueRollback<bool> clearing(m_clearingPreview, true);
     const bool preserve = preservedModelId >= 0 && m_currentOutput &&
         m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel &&
         m_currentOutput->sourceModelId == DBInstanceID(std::uint64_t(preservedModelId));
-    if (!preserve) {
-        const auto preview = m_activePreview;
-        const auto output = m_currentOutput;
-        const auto material = preview ? preview->getMaterial() : nullptr;
-        forgetCurrentOutput();
-        if (preview) {
-            preview->releasePrintOutputArtifacts();
-            preview->removeMaterial();
-            DocumentManager::instance()->unregisterDBInstance(preview->getDBInstanceID());
-        }
+    const auto invalidateTask = [&] {
+        advancePublicationEpoch();
+        if (settleTask) settleTask();
+    };
+    if (preserve) {
+        const bool loadingChanged = std::exchange(m_isLoading, false);
+        invalidateTask();
+        if (loadingChanged) emit isLoadingChanged();
+        notifyCurrentOutput();
+    } else {
+        retireCurrentOutput(true, invalidateTask);
     }
-    notifyCurrentOutput();
 }
-void SlicingPreviewBridge::clearAllToolpathPreviews() {
-    cancelPreviewLoad();
-    clearAllToolpathPreviewsInternal(-1);
-}
+void SlicingPreviewBridge::clearAllToolpathPreviews() { clearAllToolpathPreviewsInternal(-1); }
 void SlicingPreviewBridge::clearAllDBReferences() { clearAllToolpathPreviews(); }
 
 bool SlicingPreviewBridge::showFiberFillDiagnostics(const QString& previewToken) {
@@ -1618,22 +1913,13 @@ void SlicingPreviewBridge::cancelPreviewLoad() {
     }
 }
 
-void SlicingPreviewBridge::clearPreview() {
-    // Clearing a preview is destructive in the current workspace architecture. Hide the
-    // presentation state first so QML cannot keep stale preview controls visible while DB/render
-    // teardown is being processed. The future Preview workspace will replace this compatibility
-    // behavior with separate preview.exit and preview.clear lifecycles.
-    setPreviewPanelVisible(false);
-    cancelPreviewLoad();
-    clearAllToolpathPreviewsInternal(-1);
-    m_previewArtifactPath.clear();
-    emit previewArtifactPathChanged();
-    emit printOutputPathChanged();
-    emit previewLegendItemsChanged();
+void SlicingPreviewBridge::clearPreview() { clearAllToolpathPreviewsInternal(-1); }
+
+void SlicingPreviewBridge::clearPreviewForAction(const std::function<void()>& settleTask) {
+    clearAllToolpathPreviewsInternal(-1, settleTask);
 }
 
 void SlicingPreviewBridge::clearPreviewPreservingModel(int modelId) {
-    cancelPreviewLoad();
     clearAllToolpathPreviewsInternal(modelId);
 }
 
@@ -1642,6 +1928,17 @@ bool SlicingPreviewBridge::canExportPrintOutput(const QString& formatId) const {
         (!m_currentOutput->calibrationValidity || !m_currentOutput->calibrationValidity->load())) return false;
     const QString sourcePath = resolveCurrentPrintOutputPath(formatId);
     return !sourcePath.isEmpty() && QFileInfo::exists(sourcePath);
+}
+
+bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const QString& path,
+        const QString& deviceId, const QString& destinationName, bool printNow, bool leveling) {
+    const auto output = currentOutput();
+    auto* printer = GPlatform::Printer::PrinterQtFacade::instance();
+    if (!output || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
+        path != resolveCurrentPrintOutputPath(formatId)) return false;
+    printer->submitJobWithSource(path, destinationName, formatId, printNow, leveling,
+        false, false, false, false, output->leaseFor(path));
+    return true;
 }
 
 bool SlicingPreviewBridge::exportCurrentPrintOutputAs(const QString& formatId, const QString& savePath) {

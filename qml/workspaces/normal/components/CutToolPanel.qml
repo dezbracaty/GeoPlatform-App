@@ -201,7 +201,7 @@ Item {
                         }
 
                         Label {
-                            text: qsTr("●  Upper part")
+                            text: "●  " + qsTr("Upper part")
                             color: "#00FFFF"
                         }
                         CheckBox {
@@ -232,7 +232,7 @@ Item {
                         }
 
                         Label {
-                            text: qsTr("●  Lower part")
+                            text: "●  " + qsTr("Lower part")
                             color: "#FF00FF"
                         }
                         CheckBox {

@@ -69,6 +69,26 @@
             <key>CFBundleTypeIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
             <key>LSHandlerRank</key><string>Alternate</string>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>GPlatform Journal</string>
+            <key>LSItemContentTypes</key><array><string>com.gplatform.app.journal</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleTypeIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.gplatform.app.journal</string>
+            <key>UTTypeDescription</key><string>GPlatform Journal</string>
+            <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key><array><string>gpjournal</string></array>
+                <key>public.mime-type</key><string>application/vnd.gplatform.journal+json</string>
+            </dict>
+        </dict>
     </array>
 </dict>
 </plist>

@@ -843,6 +843,14 @@ void PrinterQtFacade::submitJob(const QString& filePath,
                                 bool firstLayerInspection,
                                 bool timeLapseVideo,
                                 bool useMaterialStation) {
+    submitJobWithSource(filePath, destinationName, formatId, printNow, levelingBeforePrint,
+        flowCalibration, firstLayerInspection, timeLapseVideo, useMaterialStation, {});
+}
+
+void PrinterQtFacade::submitJobWithSource(const QString& filePath, const QString& destinationName,
+        const QString& formatId, bool printNow, bool levelingBeforePrint, bool flowCalibration,
+        bool firstLayerInspection, bool timeLapseVideo, bool useMaterialStation,
+        std::shared_ptr<const void> sourceLease) {
     if (transferBusy()) return; // Never replace a pending or unresolved submission.
     m_jobNoticeDismissed = false;
     m_submissionNotice = true;
@@ -906,6 +914,7 @@ void PrinterQtFacade::submitJob(const QString& filePath,
     job.firstLayerInspection = firstLayerInspection;
     job.timeLapseVideo = timeLapseVideo;
     job.useMaterialStation = useMaterialStation;
+    job.sourceLease = std::move(sourceLease);
     m_requestedDisplayName = destination;
     m_submissionDisplayName = destination;
     m_displayRemotePath.clear();

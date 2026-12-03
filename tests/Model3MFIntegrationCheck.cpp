@@ -50,9 +50,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+#include <QXmlStreamReader>
 #include <vtkCellArray.h>
 #include <vtkPolyData.h>
 #include <vtkPoints.h>
+#include <miniz.h>
 
 #include <algorithm>
 #include <array>
@@ -1017,6 +1019,544 @@ void checkContextFileMenus() {
     }
 }
 
+QVariantMap runExport(const QString& action, const QVariantMap& params,
+                      const std::function<void()>& afterCapture = {}) {
+    auto* actions=ActionManager::getInstance();
+    QVariantMap terminal;QString id;bool cleaned=false;
+    const auto cleanupConnection=QObject::connect(actions,&ActionManager::actionCompleted,actions,[&](const QString& completed,bool){if(completed=="ModelFileExportHandler")cleaned=true;});
+    const auto cleanupDisconnect=qScopeGuard([&]{QObject::disconnect(cleanupConnection);});
+    const auto connection=QObject::connect(actions,&ActionManager::invocationCompleted,actions,[&](const QString& completed,const QVariantMap& outcome){if(completed==id)terminal=outcome;});
+    const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
+    const auto receipt=actions->invokeActionByAI(action,params);id=receipt.value("invocationId").toString();
+    require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),qPrintable(action+": "+receipt.value("error").toString()));
+    if (afterCapture) afterCapture();
+    require(QTest::qWaitFor([&]{return cleaned && !terminal.empty() && !TaskStateNotifier::instance()->isBusy();},20000),"Export action did not reach its terminal outcome");
+    return terminal;
+}
+
+void rewritePlateFixture(const QString& destination, const std::function<void(QByteArray&)>& edit) {
+    const auto source = bytes(QStringLiteral(THREE_MF_FIXTURES) + "/complete-project.3mf");
+    mz_zip_archive reader{};
+    require(mz_zip_reader_init_mem(&reader, source.constData(), source.size(), 0), "Open native fixture ZIP");
+    const auto endRead = qScopeGuard([&] { mz_zip_reader_end(&reader); });
+    mz_zip_archive writer{};
+    require(mz_zip_writer_init_file(&writer, QFile::encodeName(destination).constData(), 0), "Create legacy ZIP");
+    const auto endWrite = qScopeGuard([&] { mz_zip_writer_end(&writer); });
+    bool edited = false;
+    for (mz_uint index = 0; index < mz_zip_reader_get_num_files(&reader); ++index) {
+        mz_zip_archive_file_stat entry{};
+        require(mz_zip_reader_file_stat(&reader, index, &entry), "Read native fixture ZIP entry");
+        if (QByteArray(entry.m_filename) != "Metadata/model_settings.config") {
+            require(mz_zip_writer_add_from_zip_reader(&writer, &reader, index), "Copy native fixture ZIP entry");
+            continue;
+        }
+        size_t size = 0;
+        auto* data = mz_zip_reader_extract_to_heap(&reader, index, &size, 0);
+        require(data, "Extract native fixture plate metadata");
+        const auto freeData = qScopeGuard([&] { mz_free(data); });
+        QByteArray xml(static_cast<const char*>(data), qsizetype(size));
+        edit(xml);
+        require(mz_zip_writer_add_mem(&writer, entry.m_filename, xml.constData(), xml.size(), 0), "Write independent plate metadata");
+        edited = true;
+    }
+    require(edited && mz_zip_writer_finalize_archive(&writer), "Finalize edited 3MF fixture");
+}
+
+void copyLegacyLockFixture(const QString& destination) {
+    rewritePlateFixture(destination, [](QByteArray& xml) {
+        const QByteArray lock = "<metadata key=\"locked\" value=\"false\"/>";
+        require(xml.count(lock) == 2, "Expected two native lock fields");
+        xml.replace(lock, "");
+    });
+}
+
+void checkPlateLock3MF() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create plate-lock 3MF fixture directory");
+    const auto legacy = directory.filePath("legacy.3mf");
+    copyLegacyLockFixture(legacy);
+    importAndWait(legacy, "project");
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(beds.size() == 2 && models.size() == 2 && !beds[0]->getLocked() && !beds[1]->getLocked(),
+            "Native project without lock fields did not open with both plates unlocked");
+    auto* actions = ActionManager::getInstance();
+    const auto activate = [&](const auto& bed) {
+        require(actions->invokeActionWithReceipt("plate.activate", {{"printBedId", bed->getDBInstanceID().toQString()}})
+                    .value("success").toBool() && configurationActivePlate() == bed->getDBInstanceID(), "Activate 3MF fixture plate");
+    };
+    const auto toggle = [&](const auto& bed) {
+        require(actions->invokeActionWithReceipt("plate.toggle_lock", {{"printBedId", bed->getDBInstanceID().toQString()}})
+                    .value("success").toBool() && bed->getLocked(), "Lock 3MF fixture plate");
+    };
+    activate(beds[0]);
+    toggle(beds[1]);
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add empty plate from the locked source");
+    const auto all = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    require(all.size() == 3 && !all.back()->getLocked(), "Adding from a locked source created a locked plate");
+    toggle(all.back());
+    activate(beds[0]);
+    auto& backend = GPlatform::SlicingBackend::instance();
+    const auto inspect = [&](const QString& name, std::initializer_list<bool> expected) {
+        const auto result = backend.readProject({directory.filePath(name).toStdString(), libslicer::ProjectReadMode::Project});
+        require(result && result.scene && result.scene->plates.size() == expected.size(), "Native 3MF plate count changed");
+        require(std::equal(expected.begin(), expected.end(), result.scene->plates.begin(),
+            [](bool lock, const auto& plate) { return lock == plate.locked; }), "Native 3MF lock bits did not match real plate order");
+    };
+    const auto save = directory.filePath("locked.3mf");
+    require(runExport("project.save", {{"filePath", save}}).value("success").toBool(), "Save mixed lock states");
+    inspect("locked.3mf", {false,true,true});
+    const auto secondId = models[1]->getDBInstanceID().toQString();
+    require(runExport("model.export", {{"filePath", directory.filePath("plate.3mf")}, {"format", "3mf"},
+        {"scope","plate"}, {"printBedId",beds[1]->getDBInstanceID().toQString()}, {"modelIds",QVariantList{secondId}}})
+        .value("success").toBool(), "Export the locked non-active plate");
+    inspect("plate.3mf", {true});
+    SelectionBridge::instance()->setSelectedObjects({models[1]->getDBInstanceID()});
+    require(runExport("model.export", {{"filePath", directory.filePath("selection.3mf")}, {"format", "3mf"}, {"scope","selection"}})
+        .value("success").toBool(), "Export selection on another locked plate");
+    inspect("selection.3mf", {true});
+    importAndWait(save, "project");
+    const auto reopened = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    require(reopened.size() == 3 && !reopened[0]->getLocked() && reopened[1]->getLocked() && reopened[2]->getLocked(),
+            "Project open did not restore per-plate lock flags including the empty plate");
+    const auto reopenedModels = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(reopenedModels.size() == 2 && std::none_of(reopenedModels.begin(), reopenedModels.end(), [&](const auto& model) {
+        return model->getParentPrintBedDBId() == reopened[2]->getDBInstanceID(); }), "Locked empty plate gained a model");
+    for (const auto& bed : {reopened[0], reopened[1]}) {
+        activate(bed);
+        const bool original = bed->getLocked();
+        const auto modelCount = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB).size();
+        importAndWait(directory.filePath(original ? "selection.3mf" : "plate.3mf"), "geometry");
+        const auto appended = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+        require(appended.size() == modelCount + 1 && appended.back()->getParentPrintBedDBId() == bed->getDBInstanceID() &&
+                bed->getLocked() == original, "Geometry import changed its existing target plate or lock state");
+    }
+    std::cout << "Native 3MF lock bits passed for legacy, mixed project, empty plate, single plate, selection and geometry import\n";
+}
+
+void checkPlateName3MF() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create isolated 3MF name fixtures");
+    auto& backend = GPlatform::SlicingBackend::instance();
+    auto* actions = ActionManager::getInstance();
+    const auto read = [&](const QString& path, bool configured = true) {
+        const auto result = backend.readProject({path.toStdString(), libslicer::ProjectReadMode::Project});
+        require(result && result.scene && !result.scene->plates.empty() && result.load_config == configured,
+                "SDK did not accept the expected 3MF configuration mode");
+        return result.scene;
+    };
+    const auto names = [&] {
+        std::vector<std::string> result;
+        for (const auto& bed : objects<PrintBedDB>(TypeID::PRINT_BED_DB)) result.push_back(bed->getPlateName());
+        return result;
+    };
+    const auto nativeNames = [&](const QString& path) {
+        const auto archive = bytes(path);
+        mz_zip_archive zip{};
+        require(mz_zip_reader_init_mem(&zip, archive.constData(), archive.size(), 0), "Read saved 3MF ZIP");
+        const auto close = qScopeGuard([&] { mz_zip_reader_end(&zip); });
+        size_t size = 0;
+        auto* member = mz_zip_reader_extract_file_to_heap(&zip, "Metadata/model_settings.config", &size, 0);
+        require(member, "Read saved native name metadata");
+        const auto release = qScopeGuard([&] { mz_free(member); });
+        QXmlStreamReader reader(QByteArray(static_cast<const char*>(member), qsizetype(size)));
+        std::vector<std::string> result;
+        while (!reader.atEnd()) {
+            if (reader.readNext() == QXmlStreamReader::StartElement && reader.name() == u"metadata" &&
+                reader.attributes().value(u"key") == u"plater_name")
+                result.push_back(reader.attributes().value(u"value").toString().toStdString());
+        }
+        require(!reader.hasError(), "Native export did not produce valid XML");
+        return result;
+    };
+    const auto legacy = directory.filePath("absent-and-empty.3mf");
+    rewritePlateFixture(legacy, [](QByteArray& xml) {
+        xml.replace("<metadata key=\"plater_name\" value=\"Independent Plate 1\"/>", "");
+        xml.replace("value=\"Independent Plate 2\"", "value=\"\"");
+    });
+    auto dto = read(legacy);
+    require(dto->plates.size() == 2 && dto->plates[0].name == "Plate 1" && dto->plates[1].name == "Plate 2",
+            "SDK did not synthesize both missing and empty plate names");
+    importAndWait(legacy, "project");
+    require(names() == std::vector<std::string>{"", ""}, "App persisted synthesized names for empty and missing fields");
+
+    const auto withoutRows = directory.filePath("no-plate-record.3mf");
+    rewritePlateFixture(withoutRows, [](QByteArray& xml) {
+        const auto first = xml.indexOf("<plate>");
+        const auto end = xml.lastIndexOf("</plate>");
+        require(first >= 0 && end > first, "Find complete native rows in input");
+        xml.remove(first, end + 8 - first);
+    });
+    dto = read(withoutRows);
+    require(dto->plates.front().name == "Plate 1", "SDK did not synthesize a name with no corresponding native row");
+    importAndWait(withoutRows, "project");
+    require(names() == std::vector<std::string>(dto->plates.size()), "Missing rows became storage names");
+
+    const auto input = directory.filePath("literal-and-duplicate.3mf");
+    const std::string literal = " <b>盘名</b> &amp; &lt; & &gt; \" ";
+    const std::string sdkName = " <b>盘名</b> & < & > \" ";
+    rewritePlateFixture(input, [](QByteArray& xml) {
+        xml.replace("<metadata key=\"plater_id\" value=\"1\"/>",
+                    "<metadata key=\"plater_id\" value=\"2\"/><metadata key=\"plater_id\" value=\"1\"/>");
+        xml.replace("value=\"Independent Plate 1\"/>",
+                    "value=\"ignored earlier name\"/><metadata key=\"plater_name\" value=\" &lt;b&gt;盘名&lt;/b&gt; &amp;amp; &amp;lt; &amp; &amp;gt; &quot; \"/>");
+        xml.replace("value=\"Independent Plate 2\"", "value=\"Plate 2\"");
+        xml.replace("</config>", "<plate><metadata key=\"plater_id\" value=\"1\"/>"
+                    "<metadata key=\"plater_name\" value=\"duplicate final row\"/></plate></config>");
+    });
+    require(nativeNames(input) == std::vector<std::string>{"ignored earlier name", literal, "Plate 2", "duplicate final row"},
+            "Independent native metadata does not match the test inputs");
+    dto = read(input);
+    require(dto->plates.size() == 2 && dto->plates[0].name == sdkName && dto->plates[1].name == "Plate 2",
+            "SDK did not use last fields, first row or its entity conversion");
+    importAndWait(input, "project");
+    require(names() == std::vector<std::string>{literal, "Plate 2"}, "App did not restore literal name or explicit synthetic-shaped name");
+
+    const auto parseFailure = directory.filePath("native-accepted-xml-limit.3mf");
+    const QByteArray expanded(4200, 'x');
+    rewritePlateFixture(parseFailure, [&](QByteArray& xml) {
+        xml.replace("<config>", "<!DOCTYPE config [<!ENTITY longname \"" + expanded + "\">]><config>");
+        xml.replace("value=\"Independent Plate 1\"", "value=\"&longname;&amp;amp;\"");
+    });
+    dto = read(parseFailure);
+    const auto acceptedName = expanded.toStdString() + '&';
+    require(dto->plates.front().name == acceptedName, "SDK did not accept the test entity and normalize its value");
+    importAndWait(parseFailure, "project");
+    require(names().front() == acceptedName, "Failed native side read did not preserve SDK value");
+
+    importAndWait(input, "project");
+    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto objectLike = "Object_" + beds[1]->getDBInstanceID().toString();
+    const auto rename = [&](const auto& bed, const std::string& name) {
+        return actions->invokeActionWithReceipt("plate.rename", {{"printBedId", bed->getDBInstanceID().toQString()},
+            {"name", QString::fromStdString(name)}}).value("success").toBool();
+    };
+    require(models.size() == 2 && rename(beds[1], objectLike), "Could not set explicit internal-shaped plate name");
+    require(actions->invokeActionWithReceipt("plate.toggle_lock", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Lock non-active named plate");
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", beds[1]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add empty plate from named source");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "New plate inherited a custom name");
+    const auto project = directory.filePath("saved.3mf");
+    require(runExport("project.save", {{"filePath", project}}).value("success").toBool(), "Save names in complete project");
+    require(nativeNames(project) == std::vector<std::string>{literal, objectLike, ""}, "Project writer altered raw plate names");
+    const auto single = directory.filePath("single.3mf");
+    require(runExport("model.export", {{"filePath", single}, {"format", "3mf"}, {"scope", "plate"},
+        {"printBedId", beds[1]->getDBInstanceID().toQString()}, {"modelIds", QVariantList{models[1]->getDBInstanceID().toQString()}}})
+        .value("success").toBool() && nativeNames(single) == std::vector<std::string>{objectLike}, "Single export lost name");
+    const auto selection = directory.filePath("selection.3mf");
+    SelectionBridge::instance()->setSelectedObjects({models.front()->getDBInstanceID()});
+    require(runExport("model.export", {{"filePath", selection}, {"format", "3mf"}, {"scope", "selection"}})
+        .value("success").toBool() && nativeNames(selection) == std::vector<std::string>{literal}, "Selection export lost literal name");
+
+    importAndWait(project, "project");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "Saved project changed names on reopen");
+    const auto reopened = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto reopenedModels = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    require(reopened.size() == 3 && configurationActivePlate() == reopened[0]->getDBInstanceID(),
+            "Reopen did not select the baseline first plate");
+    require(!reopened[0]->getLocked() && reopened[1]->getLocked() && !reopened[2]->getLocked(),
+            "Reopened names interfered with lock restoration");
+    require(reopened[0]->getTemplateDB() && reopened[0]->getTemplateDBId() == reopened[1]->getTemplateDBId() &&
+            reopened[1]->getTemplateDBId() == reopened[2]->getTemplateDBId(), "Reopen changed the shared template");
+    // Native rebuild may allocate instances in a different order from their plate IDs.
+    const auto onPlate = [&](std::size_t index) {
+        return std::count_if(reopenedModels.begin(), reopenedModels.end(), [&](const auto& model) {
+            return model->getParentPrintBedDBId() == reopened[index]->getDBInstanceID();
+        });
+    };
+    require(reopenedModels.size() == 2 && onPlate(0) == 1 && onPlate(1) == 1 && onPlate(2) == 0,
+            "Reopen assigned models to the wrong named plates");
+    importAndWait(single, "geometry");
+    require(names() == std::vector<std::string>{literal, objectLike, ""}, "Geometry append changed a target plate name");
+    const auto neutral = QStringLiteral(THREE_MF_FIXTURES) + "/tetrahedron.3mf";
+    read(neutral, false);
+    importAndWait(neutral, "project");
+    require(names() == std::vector<std::string>{""}, "Non-configuration project opened with synthetic custom name");
+    std::cout << "Native metadata, SDK DTO and App names matched through compatibility, export, save, reopen and geometry import\n";
+}
+
+QJsonObject nativeSliceConfiguration(const QString& path) {
+    mz_zip_archive zip{};
+    require(mz_zip_reader_init_file(&zip, QFile::encodeName(path).constData(), 0), "Open generated G-code 3MF");
+    const auto close = qScopeGuard([&] { mz_zip_reader_end(&zip); });
+    std::size_t uncompressed = 0;
+    auto* contents = mz_zip_reader_extract_file_to_heap(&zip, "Metadata/project_settings.config", &uncompressed, 0);
+    require(contents, "Find generated package project settings");
+    const auto freeContents = qScopeGuard([&] { mz_free(contents); });
+    const auto json = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(contents), qsizetype(uncompressed)));
+    require(json.isObject(), "Read generated package project settings");
+    return json.object();
+}
+
+void checkMovedPlateTowerSettings() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create move-plate archive directory");
+    importAndWait("complete-project-two-filaments.3mf", "project");
+    const auto beds = PrintBedPlacementUtil::physicalOrder(*DocumentManager::instance());
+    require(beds.size() == 2, "Expected two native source rows");
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    auto& backend = GPlatform::SlicingBackend::instance();
+    require(bool(backend.applyConfigPatch({{"wipe_tower_x", "41,68"}, {"wipe_tower_y", "73"},
+        {"wipe_tower_position_mode", "auto,manual"}})), "Install independent and short global tower rows");
+    const auto setup = [](const auto& bed, libslicer::ProjectSettings settings, const std::string& marker) {
+        auto plate = libslicer::decode_project_plate_semantics(bed->getProjectSemantics());
+        plate.settings = std::move(settings);
+        plate.custom_gcode_mode = 1;
+        plate.custom_gcodes = {{0.8, 4, 0, "", marker}};
+        bed->setProjectSemantics(libslicer::encode_project_plate_semantics(plate));
+    };
+    beds[0]->setPlateName("Source row zero");
+    beds[1]->setPlateName("Source row one");
+    setup(beds[0], {{"wipe_tower_x", "46"}}, ";ROW_ZERO");
+    setup(beds[1], {{"wipe_tower_y", "82"}, {"wipe_tower_position_mode", "auto"}}, ";ROW_ONE");
+    const auto original = backend.configSnapshot()->values();
+    const auto originalSemantics = beds[1]->getProjectSemantics();
+    auto* actions = ActionManager::getInstance();
+    const auto move = [&](const auto& bed) {
+        require(actions->invokeActionWithReceipt("plate.move_to_front", {{"printBedId", bed->getDBInstanceID().toQString()}})
+                    .value("result").toMap().value("moved").toBool(), "Move native source plate");
+    };
+    move(beds[1]);
+    const auto checkRequest = [&](DBInstanceID model, int index, const std::string& x, const std::string& y,
+                                   const std::string& mode, const std::string& marker) {
+        SliceSessionBuilder::Request request;
+        request.modelIds = {model};
+        const auto result = SliceSessionBuilder::build(request);
+        if (!result) throw std::runtime_error(result.error);
+        const auto& capture = result.session->request;
+        const auto plate = libslicer::decode_project_plate_semantics(capture.project_semantics);
+        const auto expected = [index](const std::string& value) {
+            return index == 0 ? value : value + "," + value;
+        };
+        require(plate.native_plate_index == index && plate.settings.empty() &&
+                plate.custom_gcodes.size() == 1 && plate.custom_gcodes.front().extra == marker &&
+                capture.config.value("wipe_tower_x") == expected(x) &&
+                capture.config.value("wipe_tower_y") == expected(y) &&
+                capture.config.value("wipe_tower_position_mode") == expected(mode),
+                "Slice capture did not fold the effective tower row and preserve native custom G-code");
+    };
+    const auto modelOn = [](const auto& instances, const auto& bed) {
+        const auto model = std::find_if(instances.begin(), instances.end(), [&](const auto& instance) {
+            return instance->getParentPrintBedDBId() == bed->getDBInstanceID();
+        });
+        require(model != instances.end(), "Missing model on fixture plate");
+        return (*model)->getDBInstanceID();
+    };
+    const auto zeroModel = modelOn(models, beds[0]);
+    const auto oneModel = modelOn(models, beds[1]);
+    checkRequest(oneModel, 0, "68", "82", "auto", ";ROW_ONE");
+    checkRequest(zeroModel, 1, "46", "73", "manual", ";ROW_ZERO");
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", beds[0]->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add empty archive plate");
+    const auto save = directory.filePath("moved.3mf");
+    require(runExport("project.save", {{"filePath", save}}).value("success").toBool(), "Save moved project");
+    const auto saved = backend.readProject({save.toStdString(), libslicer::ProjectReadMode::Project});
+    require(saved && saved.scene && saved.scene->plates.size() == 3 &&
+            saved.scene->plates[0].name == "Source row one" && saved.scene->plates[1].name == "Source row zero",
+            "Native archive plate order, names or empty plate changed");
+    const auto config = saved.configuration.snapshot();
+    require(config.value("wipe_tower_x") == "68,46,41" && config.value("wipe_tower_y") == "82,73,73" &&
+            config.value("wipe_tower_position_mode") == "auto,manual,auto", "Native saved tower rows changed");
+
+    const auto subset = directory.filePath("single.3mf");
+    require(runExport("model.export", {{"filePath", subset}, {"format", "3mf"}, {"scope", "selection"},
+        {"modelIds", QVariantList{zeroModel.toQString()}}}).value("success").toBool(), "Export moved plate subset");
+    const auto selected = backend.readProject({subset.toStdString(), libslicer::ProjectReadMode::Project});
+    require(selected && selected.scene && selected.scene->plates.size() == 1 &&
+            selected.configuration.snapshot().value("wipe_tower_x") == "46" &&
+            selected.configuration.snapshot().value("wipe_tower_position_mode") == "manual",
+            "Subset archive did not project source values into row zero");
+    require(backend.configSnapshot()->values() == original && beds[1]->getProjectSemantics() == originalSemantics,
+            "Saving or slicing rewrote source settings");
+
+    importAndWait(save, "project");
+    const auto reopened = PrintBedPlacementUtil::physicalOrder(*DocumentManager::instance());
+    const auto restored = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    checkRequest(modelOn(restored, reopened[0]), 0, "68", "82", "auto", ";ROW_ONE");
+    checkRequest(modelOn(restored, reopened[1]), 1, "46", "73", "manual", ";ROW_ZERO");
+    const auto sliceNative = [&](const auto& bed, int index, const QString& marker) {
+        SliceSessionBuilder::Request request;
+        auto* document = DocumentManager::instance();
+        const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+        for (int slot = 1; slot <= 2; ++slot) {
+            const auto receipt = actions->invokeActionWithReceipt("geometry.create.cube",
+                {{"printBedId", bed->getDBInstanceID().toQString()}, {"size", 10},
+                 {"x", offset.x + 30 + 50 * slot}, {"y", offset.y + 130}, {"z", offset.z + 5}});
+            const auto id = DBInstanceID(receipt.value("result").toMap().value("modelId").toULongLong());
+            const auto model = document->getDB<ModelInstanceDB>(id);
+            require(receipt.value("success").toBool() && model && model->parts().size() == 1,
+                "Create native two-material slice fixture");
+            const auto part = model->parts().front();
+            part->setDefaultFilamentSlot(slot);
+            part->setFilamentBindingMode(int(ModelFilamentBindingMode::ExplicitSlot));
+            request.modelIds.push_back(id);
+        }
+        const auto prepared = SliceSessionBuilder::build(request);
+        if (!prepared) throw std::runtime_error(prepared.error);
+        auto native = prepared.session->request;
+        const auto gcode = directory.filePath(QString("row-%1.gcode").arg(index));
+        const auto package = directory.filePath(QString("row-%1.gcode.3mf").arg(index));
+        native.output_gcode_path = gcode.toStdString();
+        native.output_gcode_3mf_path = package.toStdString();
+        const auto result = backend.slice(native);
+        if (!result.success) {
+            std::string why;
+            for (const auto& diagnostic : result.diagnostics) why += diagnostic.code + ": " + diagnostic.message + "\n";
+            throw std::runtime_error(why);
+        }
+        require(result.summary.layer_count > 0 && QFileInfo(package).size() > 0 &&
+                bytes(gcode).contains(marker.toUtf8()), "Real slice package lost layers or native per-plate custom G-code");
+        const auto settings = nativeSliceConfiguration(package);
+        const auto x = settings.value("wipe_tower_x").toArray();
+        const auto y = settings.value("wipe_tower_y").toArray();
+        const auto modes = settings.value("wipe_tower_position_mode").toArray();
+        require(x.size() == 1 && y.size() == 1 && modes.size() == 1, "Native G-code package retained multiple source rows");
+        if (index == 0)
+            require(modes[0].toString() == "auto" && (x[0].toString() != "68" || y[0].toString() != "82"),
+                "Native automatic tower position was not calculated");
+        else
+            require(modes[0].toString() == "manual" && x[0].toString() == "46" && y[0].toString() == "73",
+                "Nonfirst native slice lost the explicit manual tower position");
+        std::cout << "Native slice row " << index << " layers=" << result.summary.layer_count
+                  << " tower=" << x[0].toString().toStdString() << "," << y[0].toString().toStdString()
+                  << " " << modes[0].toString().toStdString() << "\n";
+    };
+    sliceNative(reopened[0], 0, ";ROW_ONE");
+    sliceNative(reopened[1], 1, ";ROW_ZERO");
+    move(reopened[1]);
+    checkRequest(modelOn(restored, reopened[1]), 0, "46", "73", "manual", ";ROW_ZERO");
+    std::cout << "Moved native archive, subset, reopen, second move, tower rows and slice capture passed\n";
+}
+
+void checkCompactedPlateTowerSettings() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create compacted project archive directory");
+    importAndWait("complete-project-two-filaments.3mf", "project");
+    auto* document = DocumentManager::instance();
+    auto* actions = ActionManager::getInstance();
+    auto& backend = GPlatform::SlicingBackend::instance();
+    const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+    require(beds.size() == 2, "Expected two native source plates");
+    const auto& left = beds[0];
+    const auto& right = beds[1];
+    left->setPlateName("Left source");
+    right->setPlateName("Right source");
+    right->setLocked(true);
+    require(bool(backend.applyConfigPatch({{"wipe_tower_x", "41,117,68"},
+        {"wipe_tower_y", "73,142,82"}, {"wipe_tower_position_mode", "auto,manual,manual"}})),
+        "Install distinguishable native tower rows");
+    const auto sourceSettings = backend.configSnapshot()->values();
+    auto rightSemantics = libslicer::decode_project_plate_semantics(right->getProjectSemantics());
+    rightSemantics.native_plate_index = 2;
+    rightSemantics.custom_gcode_mode = 1;
+    rightSemantics.custom_gcodes = {{0.8, 4, 0, "", ";COMPACTED_RIGHT_SOURCE"}};
+    right->setProjectSemantics(libslicer::encode_project_plate_semantics(rightSemantics));
+    const auto pickModel = [](DBInstanceID bedId) {
+        const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+        const auto found = std::find_if(models.begin(), models.end(), [&](const auto& model) {
+            return model->getParentPrintBedDBId() == bedId;
+        });
+        require(found != models.end(), "Missing model on compacted fixture plate");
+        return *found;
+    };
+    const auto leftModel = pickModel(left->getDBInstanceID());
+    const auto rightModel = pickModel(right->getDBInstanceID());
+    const auto leftLocal = PrintBedPlacementUtil::instancePlateMatrix(*leftModel);
+    const auto rightLocal = PrintBedPlacementUtil::instancePlateMatrix(*rightModel);
+    const auto originalRight = right->getPosition();
+    const auto added = actions->invokeActionWithReceipt("plate.add",
+        {{"printBedId", right->getDBInstanceID().toQString()}});
+    const auto emptyId = DBInstanceID(added.value("result").toMap().value("printBedId").toString().toULongLong());
+    const auto empty = document->getDB<PrintBedDB>(emptyId);
+    require(added.value("success").toBool() && bool(empty), "Add empty native fixture plate");
+    // Give the empty fixture its own native row between the two model-bearing plates.
+    rightModel->setPosition(rightModel->getPosition() + (empty->getPosition() - originalRight));
+    right->setPosition(empty->getPosition());
+    empty->setPosition(originalRight);
+    empty->setPlateName("Deleted middle");
+    libslicer::ProjectPlate middleSemantics;
+    middleSemantics.native_plate_index = 1;
+    empty->setProjectSemantics(libslicer::encode_project_plate_semantics(middleSemantics));
+    require(PrintBedPlacementUtil::physicalOrder(*document) == std::vector{left,empty,right},
+        "Archive fixture does not have a deletable middle plate");
+    require(actions->invokeActionWithReceipt("plate.delete", {{"printBedId", emptyId.toQString()}})
+        .value("success").toBool(), "Delete middle native fixture plate");
+    require(PrintBedPlacementUtil::physicalOrder(*document) == std::vector{left,right} &&
+            right->getPosition() == originalRight &&
+            PrintBedPlacementUtil::instancePlateMatrix(*rightModel).isApprox(rightLocal, 1e-5f),
+        "Native source plate did not compact with its local model intact");
+
+    const auto path = directory.filePath("compacted.3mf");
+    require(runExport("project.save", {{"filePath", path}}).value("success").toBool(),
+        "Write compacted native project");
+    const auto saved = backend.readProject({path.toStdString(), libslicer::ProjectReadMode::Project});
+    require(saved && saved.scene && saved.scene->plates.size() == 2 &&
+        saved.scene->plates[0].name == "Left source" && saved.scene->plates[1].name == "Right source" &&
+        saved.scene->plates[1].locked && saved.scene->plates[1].native_plate_index == 1,
+        "Native archive lost surviving order, names, lock or plate number");
+    const auto savedConfig = saved.configuration.snapshot();
+    require(savedConfig.value("wipe_tower_x") == "41,68" && savedConfig.value("wipe_tower_y") == "73,82" &&
+        savedConfig.value("wipe_tower_position_mode") == "auto,manual" &&
+        backend.configSnapshot()->values() == sourceSettings,
+        "Project archive remapped the wrong native tower row or changed the live configuration");
+
+    importAndWait(path, "project");
+    const auto reopened = PrintBedPlacementUtil::physicalOrder(*document);
+    require(reopened.size() == 2 && reopened[0]->getPlateName() == "Left source" &&
+        reopened[1]->getPlateName() == "Right source" && reopened[1]->getLocked() &&
+        PrintBedPlacementUtil::instancePlateMatrix(*pickModel(reopened[0]->getDBInstanceID())).isApprox(leftLocal, 1e-5f) &&
+        PrintBedPlacementUtil::instancePlateMatrix(*pickModel(reopened[1]->getDBInstanceID())).isApprox(rightLocal, 1e-5f),
+        "Reopening changed the surviving project plate/model assignment");
+
+    SliceSessionBuilder::Request request;
+    const auto offset = PrintBedPlacementUtil::sceneOffset(*reopened[1]);
+    const auto sourceId = reopened[1]->getDBInstanceID();
+    reopened[1]->setLocked(false); // Add a controlled two-material slice input after checking the restored lock.
+    for (int slot = 1; slot <= 2; ++slot) {
+        const auto receipt = actions->invokeActionWithReceipt("geometry.create.cube",
+            {{"printBedId", sourceId.toQString()}, {"size", 10}, {"x", offset.x + 30 + 50 * slot},
+             {"y", offset.y + 130}, {"z", offset.z + 5}});
+        const auto id = DBInstanceID(receipt.value("result").toMap().value("modelId").toULongLong());
+        const auto model = document->getDB<ModelInstanceDB>(id);
+        require(receipt.value("success").toBool() && model && model->parts().size() == 1,
+            "Create two-material input on reopened compacted plate");
+        const auto part = model->parts().front();
+        part->setDefaultFilamentSlot(slot);
+        part->setFilamentBindingMode(int(ModelFilamentBindingMode::ExplicitSlot));
+        request.modelIds.push_back(id);
+    }
+    const auto prepared = SliceSessionBuilder::build(request);
+    if (!prepared) throw std::runtime_error(prepared.error);
+    auto native = prepared.session->request;
+    const auto plate = libslicer::decode_project_plate_semantics(native.project_semantics);
+    require(plate.native_plate_index == 1 && native.config.value("wipe_tower_x") == "68,68" &&
+        native.config.value("wipe_tower_y") == "82,82" &&
+        native.config.value("wipe_tower_position_mode") == "manual,manual",
+        "Reopened slice did not use the new plate number and the original tower settings");
+    const auto gcode = directory.filePath("compacted.gcode");
+    const auto package = directory.filePath("compacted.gcode.3mf");
+    native.output_gcode_path = gcode.toStdString();
+    native.output_gcode_3mf_path = package.toStdString();
+    const auto sliced = backend.slice(native);
+    if (!sliced.success) {
+        std::string reason;
+        for (const auto& diagnostic : sliced.diagnostics) reason += diagnostic.code + ": " + diagnostic.message + "\n";
+        throw std::runtime_error(reason);
+    }
+    require(sliced.summary.layer_count > 0 && QFileInfo(package).size() > 0 &&
+        bytes(gcode).contains(";COMPACTED_RIGHT_SOURCE"), "Re-slice lost the original plate's custom G-code");
+    const auto settings = nativeSliceConfiguration(package);
+    require(settings.value("wipe_tower_x").toArray() == QJsonArray{"68"} &&
+        settings.value("wipe_tower_y").toArray() == QJsonArray{"82"} &&
+        settings.value("wipe_tower_position_mode").toArray() == QJsonArray{"manual"},
+        "Compacted package contains incorrect tower settings");
+    std::cout << "Compacted native 3MF saved and reopened; source row 1 re-sliced "
+              << sliced.summary.layer_count << " layers with manual tower (68,82)\n";
+}
+
 void checkModelFileExport() {
     checkContextFileMenus();
     importAndWait("complete-project.3mf","project");
@@ -1034,21 +1574,8 @@ void checkModelFileExport() {
     QTemporaryDir directory;require(directory.isValid(),"Cannot create export test directory");
     const auto savePath=directory.filePath("editable.3mf");
     const auto oldPath=ModelFileController::instance()->projectFile();
-    auto* actions=ActionManager::getInstance();
-    const auto run=[&](const QString& action,QVariantMap params,const std::function<void()>& afterCapture = {}) {
-        QVariantMap terminal;QString id;bool cleaned=false;
-        const auto cleanupConnection=QObject::connect(actions,&ActionManager::actionCompleted,actions,[&](const QString& completed,bool){if(completed=="ModelFileExportHandler")cleaned=true;});
-        const auto cleanupDisconnect=qScopeGuard([&]{QObject::disconnect(cleanupConnection);});
-        const auto connection=QObject::connect(actions,&ActionManager::invocationCompleted,actions,[&](const QString& completed,const QVariantMap& outcome){if(completed==id)terminal=outcome;});
-        const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
-        const auto receipt=actions->invokeActionByAI(action,params);id=receipt.value("invocationId").toString();
-        require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),qPrintable(action+": "+receipt.value("error").toString()));
-        if (afterCapture) afterCapture();
-        require(QTest::qWaitFor([&]{return cleaned && !terminal.empty() && !TaskStateNotifier::instance()->isBusy();},20000),"Export action did not reach its terminal outcome");
-        return terminal;
-    };
     const auto sourcePosition=instances[0]->getPosition();
-    auto saved=run("project.save",{{"filePath",savePath}},[&] { instances[0]->setPosition(sourcePosition+Vector3(13,0,0)); });
+    auto saved=runExport("project.save",{{"filePath",savePath}},[&] { instances[0]->setPosition(sourcePosition+Vector3(13,0,0)); });
     require(saved.value("success").toBool(),qPrintable(saved.value("error").toString()));
     require(QFileInfo(savePath).size()>0 && ModelFileController::instance()->projectFile()!=oldPath,"Successful project save did not publish its path");
     auto snapshot=GPlatform::SlicingBackend::instance().configSnapshot();require(bool(snapshot),"No saved configuration");
@@ -1080,29 +1607,29 @@ void checkModelFileExport() {
     require(modifier!=parts.end() && SelectionBridge::instance()->setSelectedModifier(selectedId,(*modifier)->getDBInstanceID()),"Cannot select the export modifier fixture");
     require(menu->getCurrentContext()=="ModelPart" && !ModelFileController::instance()->canExportSelection() &&
         ModelFileController::instance()->exportTargets("owner")==QVariantList{QString::number(selectedId.getValue())},"Modifier export silently targeted a selection or the entire scene");
-    auto owner=run("model.export",{{"filePath",directory.filePath("owner.3mf")},{"format","3mf"},{"scope","owner"}});
+    auto owner=runExport("model.export",{{"filePath",directory.filePath("owner.3mf")},{"format","3mf"},{"scope","owner"}});
     require(owner.value("success").toBool(),"Explicit owning-model export failed");
     SelectionBridge::instance()->setSelectedObjects({selectedId});
     require(menu->getCurrentContext()=="SingleModel","Single model export context was not selected");
-    auto exported=run("model.export",{{"filePath",directory.filePath("selected.stl")},{"format","stl"},{"scope","selection"}});
+    auto exported=runExport("model.export",{{"filePath",directory.filePath("selected.stl")},{"format","stl"},{"scope","selection"}});
     require(exported.value("success").toBool() && QFileInfo(directory.filePath("selected.stl")).size()>84,"Selected STL export failed");
     require(ModelFileController::instance()->projectFile().endsWith("editable.3mf"),"STL export replaced the editable project path");
     SelectionBridge::instance()->setSelectedObjects({instances[0]->getDBInstanceID(),selectedId});
-    exported=run("model.export",{{"filePath",directory.path()},{"format","stl"},{"scope","selection"},{"individualFiles",true}});
+    exported=runExport("model.export",{{"filePath",directory.path()},{"format","stl"},{"scope","selection"},{"individualFiles",true}});
     require(exported.value("success").toBool() && exported.value("result").toMap().value("files").toList().size()==2,"Individual STL export did not write two selected instances");
-    exported=run("model.export",{{"filePath",directory.filePath("plate.3mf")},{"format","3mf"},{"scope","plate"}});
+    exported=runExport("model.export",{{"filePath",directory.filePath("plate.3mf")},{"format","3mf"},{"scope","plate"}});
     require(exported.value("success").toBool(),"Current-plate 3MF export failed");
     auto plate=GPlatform::SlicingBackend::instance().readProject({directory.filePath("plate.3mf").toStdString(),libslicer::ProjectReadMode::Project});
     require(plate && plate.scene && plate.scene->plates.size()==1 && plate.scene->objects.front().instances.size()==1,"Current-plate export included other plates");
     const auto savedBytes=bytes(savePath);
-    saved=run("project.save",{{"filePath",directory.filePath("missing/failed.3mf")}});
+    saved=runExport("project.save",{{"filePath",directory.filePath("missing/failed.3mf")}});
     require(!saved.value("success").toBool() && bytes(savePath)==savedBytes && ModelFileController::instance()->projectFile().endsWith("editable.3mf"),"Failed save changed the previous file or project path");
     importAndWait(savePath,"project");
     instances=objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
     auto masks=objects<FiberMaskDB>(TypeID::FIBER_MASK_DB);
     require(instances.size()==2 && masks.size()==1 && masks[0]->getDisplayName()=="Editable region" && !masks[0]->getEnabled(),"Application reimport lost authored region state");
     importAndWait("complete-project-unassigned.3mf","project");
-    saved=run("project.save",{{"filePath",directory.filePath("unassigned.3mf")}});
+    saved=runExport("project.save",{{"filePath",directory.filePath("unassigned.3mf")}});
     require(saved.value("success").toBool(),"Saving an unassigned model failed");
     const auto unassigned=GPlatform::SlicingBackend::instance().readProject({directory.filePath("unassigned.3mf").toStdString(),libslicer::ProjectReadMode::Project});
     require(unassigned && unassigned.scene && unassigned.scene->objects.front().instances.size()==3 &&
@@ -1166,6 +1693,22 @@ int main(int argc,char** argv) {
         QQmlEngine engine;
         auto* configuration=SliceSettingsBridge::instance();
         require(selectMachineAndWait(*configuration, "Flashforge AD5X","0.4"),"Cannot activate the initial real slicer configuration");
+        if (app.arguments().contains("--plate-lock-only")) {
+            checkPlateLock3MF();
+            return 0;
+        }
+        if (app.arguments().contains("--plate-name-only")) {
+            checkPlateName3MF();
+            return 0;
+        }
+        if (app.arguments().contains("--plate-move-front-only")) {
+            checkMovedPlateTowerSettings();
+            return 0;
+        }
+        if (app.arguments().contains("--plate-delete-compact-only")) {
+            checkCompactedPlateTowerSettings();
+            return 0;
+        }
         if (!app.arguments().contains("--model-file-export")) checkSavedRootUpdatesChildPreset(*configuration);
         auto definition=trans::TransDB::create<PrintBedTemplateDB>();
         auto bed=trans::TransDB::create<PrintBedDB>();

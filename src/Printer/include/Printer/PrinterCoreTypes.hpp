@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,7 @@ struct PrintJob {
     bool firstLayerInspection{false};
     bool timeLapseVideo{false};
     bool useMaterialStation{false};
+    std::shared_ptr<const void> sourceLease;
 };
 
 struct Capabilities {

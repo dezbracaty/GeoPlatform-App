@@ -3,7 +3,9 @@
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 
+#include <atomic>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 class PrintBedTemplateDB;
@@ -50,9 +52,36 @@ public:
     void setMaxTemperature(float value);
     void setHeated(bool value);
     void notifyTemplateChanged(const std::string& propertyName);
+    static constexpr const char* kActivePlateAppearance = "ActivePlateAppearance";
+    static constexpr float kInactivePlateGray = 0.38f;
+    static constexpr float kInactivePlateGridOpacity = 0.5f;
+
+    bool hasInactiveAppearance(DBInstanceID activePrintBedId) const {
+        return activePrintBedId.isValid() && activePrintBedId != getDBInstanceID();
+    }
 
     // Imported project semantics; each field has one document owner.
     FIELD_VALUE(PrintBedDB, std::string, ProjectSemantics)
+
+    static inline const trans::Prop& PROP_PlateName() {
+        static const trans::Prop prop(typeid(PrintBedDB), "PlateName");
+        return prop;
+    }
+    std::string getPlateName() const { return trans::TransDB::getProperty<std::string>(PROP_PlateName()); }
+    void setPlateName(const std::string& name) { trans::TransDB::setProperty(PROP_PlateName(), name); }
+    void setDisplayName(const std::string& name) { setPlateName(name); }
+    std::string getDisplayName() const override;
+    std::shared_ptr<const std::string> plateNameForRendering() const {
+        return std::atomic_load_explicit(&m_renderPlateName, std::memory_order_acquire);
+    }
+
+    static inline const trans::Prop& PROP_Locked() {
+        static const trans::Prop prop(typeid(PrintBedDB), "Locked");
+        return prop;
+    }
+    bool getLocked() const { return trans::TransDB::getProperty<bool>(PROP_Locked()); }
+    void setLocked(bool locked) { trans::TransDB::setProperty(PROP_Locked(), locked); }
+    bool lockedForRendering() const { return m_renderLocked.load(std::memory_order_acquire); }
 
     // Per-instance presentation.
     FIELD_GEOMETRY_VALUE_SIMPLE(PrintBedDB, bool, ShowGrid)
@@ -112,6 +141,7 @@ public:
         const std::vector<DBRelationReplacement>& replacements) override;
 
 protected:
+    void setPropertyImpl(const trans::Prop& prop, const std::any& value) override;
     void initializeSubActorProperties() override;
     void onFullyInitialized() override;
     std::vector<std::string_view> getPropertyNames() const override;
@@ -119,6 +149,9 @@ protected:
     bool deserialize(const PropertyMap& properties) override;
 
 private:
+    std::shared_ptr<const std::string> m_renderPlateName;
+    std::atomic_bool m_renderLocked{false};
+
     void markGeometryChanged(const trans::Prop& prop) {
         notifyGeometryChange(prop.name());
     }
