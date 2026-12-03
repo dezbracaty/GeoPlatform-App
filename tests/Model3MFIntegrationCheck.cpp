@@ -19,6 +19,7 @@
 #include "PrintBedDB.hpp"
 #include "PrintBedTemplateDB.hpp"
 #include "PrintBedPlacementUtil.hpp"
+#include "SceneHandler.hpp"
 #include "SliceSettingsBridge.hpp"
 #include "SliceSessionBuilder.hpp"
 #include "SlicingBackend.hpp"
@@ -1557,6 +1558,68 @@ void checkCompactedPlateTowerSettings() {
               << sliced.summary.layer_count << " layers with manual tower (68,82)\n";
 }
 
+void checkAlpha500ToolArea() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create Alpha500 tool area fixture directory");
+    importAndWait("complete-project.3mf", "project");
+    SceneHandler scene;
+    auto* bridge = SliceSettingsBridge::instance();
+    auto& backend = GPlatform::SlicingBackend::instance();
+    const auto decision = QObject::connect(bridge, &SliceSettingsBridge::printerSwitchDecisionRequested,
+        bridge, [bridge](const QVariantMap&) { bridge->resolvePrinterSwitch("discard"); });
+    const auto disconnect = qScopeGuard([&] { QObject::disconnect(decision); });
+    require(selectMachineAndWait(*bridge, "CFSYS Alpha500 Printer", "0.4") &&
+            bridge->selectProcessPreset("0.20mm Standard @CFSYS"),
+            "Cannot select the Alpha500 0.4 thermoplastic fixture");
+    require(bool(backend.applyConfigPatch({{"enable_prime_tower", "0"}, {"brim_type", "no_brim"},
+            {"generate_reinforced_infills", "0"}, {"generate_reinforced_perimeters", "0"}})),
+            "Cannot set up the ordinary T0 fixture");
+
+    const auto beds = PrintBedPlacementUtil::physicalOrder(*DocumentManager::instance());
+    require(beds.size() == 2, "Expected two Alpha500 plates");
+    const auto& bed = beds[1];
+    const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+    require(std::abs(offset.x) > 1. || std::abs(offset.y) > 1., "Expected a nonzero source plate origin");
+    require(QTest::qWaitFor([&] {
+        const auto bedTemplate = bed->getTemplateDB();
+        if (!bedTemplate) return false;
+        const auto regions = bedTemplate->getToolOnlyRegions();
+        return !regions[0].empty() && !regions[1].empty();
+    }, 5000),
+            "Both Alpha500 tool regions must reach the second plate");
+    auto* actions = ActionManager::getInstance();
+    const auto slice = [&](int localX, const QString& filename) {
+        const auto receipt = actions->invokeActionWithReceipt("geometry.create.cube",
+            {{"printBedId", bed->getDBInstanceID().toQString()}, {"size", 8},
+             {"x", offset.x + localX}, {"y", offset.y + 175}, {"z", offset.z + 4}});
+        const auto id = DBInstanceID(receipt.value("result").toMap().value("modelId").toULongLong());
+        require(receipt.value("success").toBool() && id.isValid(), "Cannot add the Alpha500 test cube");
+        SliceSessionBuilder::Request request;
+        request.modelIds = {id};
+        const auto prepared = SliceSessionBuilder::build(request);
+        if (!prepared) throw std::runtime_error(prepared.error);
+        auto native = prepared.session->request;
+        native.output_gcode_path = filename.toStdString();
+        return backend.slice(native);
+    };
+    const auto good = directory.filePath("right.gcode");
+    const auto success = slice(414, good);
+    if (!success.success) {
+        std::string diagnostics;
+        for (const auto& entry : success.diagnostics) diagnostics += entry.message + '\n';
+        throw std::runtime_error(diagnostics);
+    }
+    const auto previous = bytes(good);
+    require(previous.contains("TOOL_BINDING filament=0 physical=0") &&
+            previous.contains("CENTER=414,175"), "T0 right strip lost its tool or plate-local coordinates");
+    const auto rejected = slice(13, good);
+    require(!rejected.success && std::any_of(rejected.diagnostics.begin(), rejected.diagnostics.end(), [](const auto& entry) {
+        return entry.message.find("T0 deposition is outside the configured printable area") != std::string::npos;
+    }), "T0 must reject the other nozzle's exclusive strip on the second plate");
+    require(bytes(good) == previous && !QFileInfo::exists(good + ".tmp"),
+            "Failed tool-area validation replaced the previous G-code or left a temporary file");
+}
+
 void checkModelFileExport() {
     checkContextFileMenus();
     importAndWait("complete-project.3mf","project");
@@ -1707,6 +1770,10 @@ int main(int argc,char** argv) {
         }
         if (app.arguments().contains("--plate-delete-compact-only")) {
             checkCompactedPlateTowerSettings();
+            return 0;
+        }
+        if (app.arguments().contains("--alpha500-tool-area")) {
+            checkAlpha500ToolArea();
             return 0;
         }
         if (!app.arguments().contains("--model-file-export")) checkSavedRootUpdatesChildPreset(*configuration);
