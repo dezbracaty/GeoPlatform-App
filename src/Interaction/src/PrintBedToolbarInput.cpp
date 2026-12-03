@@ -23,31 +23,26 @@ public:
         const auto target = targetAt(DBInstanceID(view), position);
         if (!target) return {{"hit", false}};
 
-        QString actionCode;
-        if (target->button == PrintBedToolbar::Button::Add) actionCode = QStringLiteral("plate.add");
-        if (target->button == PrintBedToolbar::Button::Delete) actionCode = QStringLiteral("plate.delete");
-        if (target->button == PrintBedToolbar::Button::Lock) actionCode = QStringLiteral("plate.toggle_lock");
-        if (target->button == PrintBedToolbar::Button::EditName) actionCode = QStringLiteral("plate.rename");
-        if (target->button == PrintBedToolbar::Button::MoveFront) actionCode = QStringLiteral("plate.move_to_front");
-        if (target->button == PrintBedToolbar::Button::Orient) {
-            actionCode = QStringLiteral("model.autoOrient");
-            if (timing)
-                LOG_INFO("[ORIENT TIMING] hit ns={} bed={} x={} y={}",
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count(),
-                    target->bed.getValue(), position.x(), position.y());
+        if (timing && target->target.button == PrintBedToolbar::Button::Orient) {
+            LOG_INFO("[ORIENT TIMING] hit ns={} bed={} x={} y={}",
+                std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count(),
+                target->target.bed.getValue(), position.x(), position.y());
         }
-        return {{"hit", true}, {"printBedId", target->bed.toQString()}, {"actionCode", actionCode}};
+        return {{"hit", true}, {"printBedId", target->target.bed.toQString()},
+                {"actionCode", actionCode(target->target.button)}};
     }
 
     Q_INVOKABLE bool exceedsDragThreshold(const QPointF& start, const QPointF& current) const {
         return PanRotateBGHandler::exceedsDragThreshold(start, current);
     }
 
-    Q_INVOKABLE bool updateHover(qulonglong view, const QPointF& position) const {
+    Q_INVOKABLE QVariantMap updateHover(qulonglong view, const QPointF& position) const {
         const DBInstanceID viewId(view);
         const auto target = targetAt(viewId, position);
-        PrintBedToolbar::setHover(viewId, target);
-        return target.has_value();
+        PrintBedToolbar::setHover(viewId, target ? std::optional(target->target) : std::nullopt);
+        if (!target) return {{"hit", false}};
+        return {{"hit", true}, {"printBedId", target->target.bed.toQString()},
+                {"actionCode", actionCode(target->target.button)}, {"locked", target->locked}};
     }
 
     Q_INVOKABLE void clearHover(qulonglong view) const {
@@ -55,7 +50,25 @@ public:
     }
 
 private:
-    std::optional<PrintBedToolbar::Target> targetAt(
+    struct Hit {
+        PrintBedToolbar::Target target;
+        bool locked;
+    };
+
+    static QString actionCode(PrintBedToolbar::Button button) {
+        using Button = PrintBedToolbar::Button;
+        switch (button) {
+        case Button::Add: return QStringLiteral("plate.add");
+        case Button::Delete: return QStringLiteral("plate.delete");
+        case Button::Orient: return QStringLiteral("model.autoOrient");
+        case Button::Lock: return QStringLiteral("plate.toggle_lock");
+        case Button::EditName: return QStringLiteral("plate.rename");
+        case Button::MoveFront: return QStringLiteral("plate.move_to_front");
+        }
+        return {};
+    }
+
+    std::optional<Hit> targetAt(
         DBInstanceID viewId, const QPointF& position) const {
         using namespace GPlatform::Rendering;
         const auto& pickService = interactionPickService();
@@ -70,7 +83,7 @@ private:
               position.x() < size.x && position.y() < size.y)) return {};
         if (std::abs(ray->direction.z) <= 1e-6f) return {};
 
-        std::optional<PrintBedToolbar::Target> hit;
+        std::optional<Hit> hit;
         float nearest = std::numeric_limits<float>::infinity();
         auto* document = DocumentManager::instance();
         for (const auto& entry : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
@@ -91,12 +104,12 @@ private:
                 const auto v = (point.y - quad[0].y) / (quad[2].y - quad[0].y);
                 const PrintBedToolbar::Target candidate{bed->getDBInstanceID(),
                                                         PrintBedToolbar::buttonSlots[i].button};
-                if (distance == nearest && hit && !PrintBedToolbar::tiePrecedes(candidate, *hit))
+                if (distance == nearest && hit && !PrintBedToolbar::tiePrecedes(candidate, hit->target))
                     continue;
-                if (PrintBedToolbar::covers(candidate.button, u, v,
-                        candidate.button == PrintBedToolbar::Button::Lock && bed->getLocked())) {
+                const bool locked = candidate.button == PrintBedToolbar::Button::Lock && bed->getLocked();
+                if (PrintBedToolbar::covers(candidate.button, u, v, locked)) {
                     nearest = distance;
-                    hit = candidate;
+                    hit = Hit{candidate, locked};
                 }
             }
         }
