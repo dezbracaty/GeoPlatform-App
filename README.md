@@ -105,6 +105,19 @@ SDK 动态库会自动复制到应用包中。Qt 开发环境由本机提供；W
 libslicer 运行库和预设资源由现有部署任务跟踪；增量更新运行库时，即使主程序不重新链接，也会复制到运行目录。
 `debug` 预设需要 SDK 中已有相应架构的 `Debug/` 产物，不能混用 Release 库。
 
+## macOS OpenGL 显示同步
+
+macOS OpenGL 主窗口默认使用 Qt DisplayLink 调度，原生交换间隔为 0（Qt/原生为 1/0）。
+在「设置 → 渲染」开启「兼容显示同步」，重启应用后恢复原生垂直同步（1/1）。关闭此项并重启可回到 1/0。
+
+显式 `GP_MACOS_GL_SWAP_INTERVAL_ZERO=0` 使用 1/1，`=1` 使用 1/0，两者都优先于保存的偏好。
+显式 `GP_DISABLE_VSYNC=1` 优先使用全局 0/0。退出已有实例后可用下列命令启动。
+
+```sh
+open -n /path/to/GPlatform.app
+open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
+```
+
 ## Windows 安装包
 
 安装 Inno Setup 7，并完成上面的 Release configure 后，在 App 根目录执行：
