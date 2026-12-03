@@ -14,6 +14,7 @@ Item {
     property alias radius: surface.radius
     property alias elevation: surface.elevation
     property alias shadowOpacity: surface.shadowOpacity
+    property alias backgroundHoverEnabled: surface.hoverEnabled
     property real surfaceRadius: Theme.panelRadius
 
     radius: surfaceRadius

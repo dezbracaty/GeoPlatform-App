@@ -3720,8 +3720,26 @@ msgstr "当前平台"
 msgid "Plate %1"
 msgstr "打印盘 %1"
 
+msgid "Add Print Plate"
+msgstr "增加打印盘"
+
+msgid "Delete Print Plate"
+msgstr "删除打印盘"
+
+msgid "Auto Orient Models on This Plate"
+msgstr "自动摆向本盘模型"
+
+msgid "Lock Print Plate"
+msgstr "锁定打印盘"
+
+msgid "Unlock Print Plate"
+msgstr "解锁打印盘"
+
 msgid "Rename Print Plate"
 msgstr "重命名打印盘"
+
+msgid "Move Print Plate to Front"
+msgstr "移到最前"
 
 msgid "Rename"
 msgstr "重命名"

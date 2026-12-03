@@ -1,4 +1,5 @@
 #include <SlicingPreviewBridge.hpp>
+#include <NotificationManager.h>
 #include <ActionManager.hpp>
 #include <ActionRegistration.hpp>
 #include <ToolpathResultPublication.hpp>
@@ -16,6 +17,8 @@
 #include <WindowDB.hpp>
 #include <ModelGraphUtil.hpp>
 #include <ModelGraphRelations.hpp>
+#include <ModelTranslateWidgetDB.hpp>
+#include <ModelWidgetRelations.hpp>
 #include <ModelObjectDB.hpp>
 #include <ModelPartDB.hpp>
 #include <ModelGeometryDB.hpp>
@@ -428,6 +431,26 @@ void checkManualSupportPlateReplay(bool highPoly) {
     std::cout << "Active support half stroke, completed caches, stale callbacks, both occluders and current facet passed\n";
 }
 
+std::shared_ptr<GPlatform::SliceOutputRecord> makePlateSourceOutput(
+    const std::shared_ptr<PrintBedDB>& bed, const std::shared_ptr<ModelInstanceDB>& instance,
+    const QString& path) {
+    using namespace GPlatform;
+    write(path, QStringLiteral("G90\nG1 X40 E2 F600\n"));
+    auto output = std::make_shared<SliceOutputRecord>();
+    output->setArtifacts(path, true, {}, false);
+    output->sourceScope = ToolpathPreviewSourceScope::Plate;
+    output->printBedId = bed->getDBInstanceID();
+    output->sourceModelIds = {instance->getDBInstanceID()};
+    const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
+    output->sourceBedOffset = std::array<double, 3>{offset.x, offset.y, offset.z};
+    const auto local = PrintBedPlacementUtil::instancePlateMatrix(*instance);
+    SliceOutputRecord::SourceTransform source{instance->getDBInstanceID(), {}};
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < 4; ++col) source.matrix[row * 4 + col] = local(row, col);
+    output->sourceTransforms = {source};
+    return output;
+}
+
 void checkMovePrintPlate(const QTemporaryDir& fixture) {
     using namespace GPlatform;
     auto* document = DocumentManager::instance();
@@ -522,29 +545,13 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
               config->getActivePrintBedDBId() == c->getDBInstanceID(),
               "Move changed support cache, plate settings or active plate");
     };
-    const auto buildOutput = [&](const auto& bed, const auto& instance, const QString& path) {
-        write(path, QStringLiteral("G90\nG1 X40 E2 F600\n"));
-        auto output = std::make_shared<SliceOutputRecord>();
-        output->setArtifacts(path, true, {}, false);
-        output->sourceScope = ToolpathPreviewSourceScope::Plate;
-        output->printBedId = bed->getDBInstanceID();
-        output->sourceModelIds = {instance->getDBInstanceID()};
-        const auto offset = PrintBedPlacementUtil::sceneOffset(*bed);
-        output->sourceBedOffset = std::array<double, 3>{offset.x, offset.y, offset.z};
-        const auto local = PrintBedPlacementUtil::instancePlateMatrix(*instance);
-        SliceOutputRecord::SourceTransform source{instance->getDBInstanceID(), {}};
-        for (int row = 0; row < 4; ++row)
-            for (int col = 0; col < 4; ++col) source.matrix[row * 4 + col] = local(row, col);
-        output->sourceTransforms = {source};
-        return output;
-    };
     const auto oldPath = fixture.filePath("source.gcode");
-    auto affected = buildOutput(b, model, oldPath);
+    auto affected = makePlateSourceOutput(b, model, oldPath);
     check(publishToolpathResult(affected, {}, bridge->beginOutputTask()).accepted, "Publish movable output");
     auto held = bridge->findOutputLease(oldPath);
     check(bool(held), "Hold source file for an in-flight consumer");
     const auto suffixPath = fixture.filePath("suffix.gcode");
-    auto suffix = buildOutput(d, suffixModel, suffixPath);
+    auto suffix = makePlateSourceOutput(d, suffixModel, suffixPath);
     assertLayout({a,b,c,d}, {0,131,313,455});
     const auto moved = move(b);
     check(moved.value("success").toBool() && moved.value("result").toMap().value("moved").toBool() &&
@@ -567,7 +574,7 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
     const auto noOp = move(a);
     check(noOp.value("success").toBool() && !noOp.value("result").toMap().value("moved").toBool() &&
           history->canRedo() && !history->canUndo(), "First-plate no-op consumed Redo");
-    const auto waiting = buildOutput(b, model, fixture.filePath("captured-between-undo-redo.gcode"));
+    const auto waiting = makePlateSourceOutput(b, model, fixture.filePath("captured-between-undo-redo.gcode"));
     history->redo();
     assertLayout({b,a,c,d}, {0,171,313,455});
     check(!publishToolpathResult(waiting, {}, bridge->beginOutputTask()).accepted,
@@ -609,6 +616,282 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
         history->undo();
     }
     std::cout << "Move plate transaction, mixed widths and origins, support pose, output source and held file passed\n";
+}
+
+void checkCompactPrintPlate(const QTemporaryDir& fixture) {
+    using namespace GPlatform;
+    auto* document = DocumentManager::instance();
+    auto* menu = document->getUndoRedoManager();
+    auto& history = TransactionManager::instance();
+    auto* selection = SelectionBridge::instance();
+    auto* preview = SlicingPreviewBridge::instance();
+    auto* actions = ActionManager::getInstance();
+    registerSharedActionHandler<ProjectControlHandler>({"plate.delete"});
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    ModelGraphRelations::registerRelations();
+    ManualSupportRelations::registerRelations();
+    ModelWidgetRelations::registerRelations();
+
+    const auto makeBed = [](float left, float width, Vector3 origin) {
+        auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+        definition->setWidth(width);
+        definition->setOrigin(origin);
+        auto bed = trans::TransDB::create<PrintBedDB>();
+        bed->setTemplateDBId(definition->getDBInstanceID());
+        bed->setPosition({left - origin.x, 2, 3});
+        return bed;
+    };
+    const auto a = makeBed(0, 110, {5, 9, 2});
+    const auto b = makeBed(131, 150, {-17, 13, 1});
+    const auto c = makeBed(313, 90, {23, 7, 4});
+    const auto d = makeBed(455, 70, {-23, 19, 4});
+    const auto config = SlicingConfigDB::createDefault();
+    config->setActivePrintBedDBId(c->getDBInstanceID());
+    c->setLocked(true);
+    c->setPlateName("Locked suffix");
+    const auto makeModel = [](const std::shared_ptr<PrintBedDB>& bed) {
+        const Vector3 p{0,0,0}, q{5,0,0}, r{0,5,0}, s{0,0,5};
+        ModelGraphUtil::InstanceCreateInfo info;
+        info.printBedId = bed->getDBInstanceID();
+        info.transform.setPosition(PrintBedPlacementUtil::sceneOffset(*bed) + Vector3{30,38,9});
+        info.transform.getMatrix()(0, 0) = -1;
+        const auto graph = ModelGraphUtil::createSinglePartObject({"Compact fixture"},
+            std::vector<GeomTriangle>{{p,r,q},{p,q,s},{q,r,s},{r,p,s}}, info);
+        check(bool(graph), "Create mirrored model on surviving plate");
+        return graph.instance;
+    };
+    const auto model = makeModel(c);
+    const auto modelId = model->getDBInstanceID();
+    selection->setSelectedObjects({modelId});
+    const auto gizmo = trans::TransDB::create<ModelTranslateWidgetDB>(modelId, model->getPosition());
+    const auto support = trans::TransDB::create<ManualSupportDB>();
+    check(document->attachOwnedChild(modelId, support->getDBInstanceID(),
+        ManualSupportRelations::ManualSupportRelation), "Attach generated support");
+    support->setPosition(PrintBedPlacementUtil::sceneOffset(*c));
+    support->replaceSelectionSnapshot("compact fixture", 4);
+    auto geometry = std::make_shared<IndexedTriangleMesh>();
+    geometry->positions = {{0,0,0},{1,0,0},{0,1,0}};
+    geometry->indices = {0, 1, 2};
+    geometry->rebuildVertexNormals();
+    check(support->setGeneratedGeometry(geometry, 4), "Install plate-local generated support");
+
+    const auto tailPose = d->getTransform();
+    const auto modelLocal = PrintBedPlacementUtil::instancePlateMatrix(*model);
+    const auto bId = b->getDBInstanceID();
+    const auto material = b->getMaterial();
+    const auto drain = [&] {
+        document->flushPendingChanges();
+        QCoreApplication::sendPostedEvents(preview, QEvent::MetaCall);
+    };
+    const auto invoke = [&](const auto& bed, bool succeeds = true) {
+        const auto receipt = actions->invokeActionWithReceipt("plate.delete",
+            {{"printBedId", bed->getDBInstanceID().toQString()}});
+        check(receipt.value("success").toBool() == succeeds, "Unexpected delete receipt: " +
+              QJsonDocument::fromVariant(receipt).toJson(QJsonDocument::Compact));
+    };
+    const auto verifyLayout = [&](const std::vector<std::shared_ptr<PrintBedDB>>& expected,
+                                  const std::vector<double>& leftEdges) {
+        check(PrintBedPlacementUtil::physicalOrder(*document) == expected, "Unexpected compacted plate order");
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            const auto offset = PrintBedPlacementUtil::sceneOffset(*expected[i]);
+            check(PrintBedPlacementUtil::leftEdge(*expected[i]) == leftEdges[i] && offset.y == 2 && offset.z == 3,
+                  "Compaction changed the reference gap or a non-X offset");
+        }
+        check(PrintBedPlacementUtil::instancePlateMatrix(*model) == modelLocal &&
+              model->getParentPrintBedDBId() == c->getDBInstanceID() &&
+              support->getPosition() == PrintBedPlacementUtil::sceneOffset(*c) &&
+              support->getGeneratedGeometry() == geometry && support->getRevision() == 4 &&
+              support->getSelectionStateBlob() == "compact fixture" && c->getLocked() &&
+              c->getPlateName() == "Locked suffix", "Compaction changed local model/support or plate state");
+        check(selection->getSelectedIds() == std::vector{modelId} &&
+              document->getDBInstance(gizmo->getDBInstanceID()) == gizmo &&
+              gizmo->getWidgetCenter() == model->worldBounds().getCenter(),
+              "Selected model or linked Gizmo failed to follow the active plate");
+    };
+    const auto verifyRestored = [&] {
+        verifyLayout({a,b,c,d}, {0,131,313,455});
+        check(document->getDB<PrintBedDB>(bId) == b && b->getMaterial() == material &&
+              document->getOwner(material->getDBInstanceID()) == bId, "Deleted plate material was not restored");
+    };
+    const auto verifyMiddle = [&] {
+        verifyLayout({a,c,d}, {0,131,273});
+        check(!document->getDBInstance(bId) && !document->getDBInstance(material->getDBInstanceID()) &&
+              config->getActivePrintBedDBId() == c->getDBInstanceID() &&
+              history.getUndoStackSize() == 1 && !menu->canRedo() && menu->undoDescription() == "Delete Print Plate",
+              "Compaction did not commit one ordinary delete transaction");
+    };
+
+    menu->clear();
+    invoke(b);
+    verifyMiddle();
+    menu->undo();
+    verifyRestored();
+    check(!menu->canUndo() && menu->canRedo(), "One undo must restore the entire row");
+    menu->redo();
+    verifyMiddle();
+    menu->undo();
+    menu->clear();
+    invoke(a);
+    verifyLayout({b,c,d}, {0,182,324});
+    menu->undo();
+    verifyRestored();
+    invoke(d);
+    verifyLayout({a,b,c}, {0,131,313});
+    check(d->getTransform() == tailPose, "Tail removal prepared an unnecessary transform");
+    menu->undo();
+    verifyRestored();
+
+    const auto redoCount = history.getRedoStackSize();
+    invoke(c, false);
+    const auto task = TaskStateNotifier::instance()->beginTask("compact-busy", "Compact busy fixture");
+    invoke(b, false);
+    TaskStateNotifier::instance()->endTask(task);
+    d->setPosition({373, 2, 3}); // Left edge 350 overlaps the preceding 90 mm plate.
+    invoke(b, false);
+    d->setTransform(tailPose);
+    const auto cPose = c->getTransform();
+    const auto bPose = b->getTransform();
+    c->getTemplateDB()->setOrigin({16777216.0f, 7, 4});
+    c->setPosition({313.0f - 16777216.0f, 2, 3});
+    b->setPosition({148.25f, 2, 3});
+    invoke(b, false); // C's float offset cannot represent the requested left edge 131.25.
+    c->getTemplateDB()->setOrigin({23, 7, 4});
+    c->setTransform(cPose);
+    b->setTransform(bPose);
+    verifyRestored();
+    check(!menu->canUndo() && history.getRedoStackSize() == redoCount, "Rejected compaction changed history");
+
+    config->setActivePrintBedDBId(bId);
+    bool interruptedAfterWrite = false;
+    const auto rejectDeletion = document->addChangeListener([&](const auto& change) {
+        if (change.changeType == ChangeType::OBJECT_DELETED && change.id == bId) {
+            interruptedAfterWrite = PrintBedPlacementUtil::leftEdge(*c) == 131 &&
+                config->getActivePrintBedDBId() == c->getDBInstanceID();
+            throw std::runtime_error("Injected one-shot lifecycle failure before commit");
+        }
+    });
+    invoke(b, false);
+    document->removeChangeListener(rejectDeletion);
+    verifyRestored();
+    check(interruptedAfterWrite && !history.isInTransaction() && !menu->canUndo() &&
+          history.getRedoStackSize() == redoCount && config->getActivePrintBedDBId() == bId,
+          "Pre-install failure did not restore history, active plate and graph");
+    config->setActivePrintBedDBId(c->getDBInstanceID());
+    unsigned lateTransform = 0;
+    unsigned lateBounds = 0;
+    {
+        const auto early = document->addChangeListener([&](const auto& change) {
+            if (change.id == modelId && change.propertyName == "Transform")
+                throw std::runtime_error("Injected a propagating Transform observer after history installation");
+        });
+        const auto late = document->addChangeListener([&](const auto& change) {
+            if (change.id != modelId) return;
+            lateTransform += change.propertyName == "Transform";
+            lateBounds += change.propertyName == "WorldBounds";
+        });
+        const auto remove = qScopeGuard([&] {
+            document->removeChangeListener(early);
+            document->removeChangeListener(late);
+        });
+        invoke(b);
+        verifyMiddle();
+        check(lateTransform == 1 && lateBounds == 1 && !history.isInTransaction(),
+              "Committed Transform exception lost the late observer or left the transaction open");
+    }
+    menu->undo();
+    verifyRestored();
+    {
+        const auto original = history.onTransactionCommitted;
+        const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
+        history.onTransactionCommitted = [](const auto&) { throw std::runtime_error("Before document dispatch"); };
+        invoke(b);
+        verifyMiddle();
+        check(!history.isInTransaction(), "Pre-dispatch commit observer left history open");
+    }
+    menu->undo();
+    {
+        const auto late = history.addTransactionCommittedListener([](const auto&) {
+            throw std::runtime_error("After document dispatch");
+        });
+        const auto remove = qScopeGuard([&] { history.removeTransactionCommittedListener(late); });
+        invoke(b);
+        verifyMiddle();
+        check(!history.isInTransaction(), "Post-dispatch commit observer left history open");
+    }
+    menu->undo();
+    verifyRestored();
+
+    const auto stationaryModel = makeModel(a);
+    const auto movingPath = fixture.filePath("compacted-source.gcode");
+    auto moving = makePlateSourceOutput(c, model, movingPath);
+    const auto stationary = makePlateSourceOutput(a, stationaryModel, fixture.filePath("stationary-source.gcode"));
+    check(publishToolpathResult(moving, {}, preview->beginOutputTask()).accepted, "Publish moving plate source");
+    auto held = preview->findOutputLease(movingPath);
+    check(bool(held), "Acquire lease before compaction");
+    invoke(b);
+    check(!preview->canExportPrintOutput("gcode") &&
+          !publishToolpathResult(moving, {}, preview->beginOutputTask()).accepted,
+          "Compaction left a stale source exportable or publishable");
+    moving.reset();
+    drain();
+    check(!preview->currentOutput() && QFile::exists(movingPath), "Compaction lost an in-flight file lease");
+    held.reset();
+    check(!QFile::exists(movingPath), "Compacted source file remained after its final reader");
+    menu->undo();
+    check(publishToolpathResult(stationary, {}, preview->beginOutputTask()).accepted, "Publish stationary plate source");
+    menu->redo();
+    drain();
+    check(preview->currentOutput() == stationary && preview->canExportPrintOutput("gcode"),
+          "Compaction retired a stationary source");
+    menu->undo();
+
+    for (const auto scope : {ToolpathPreviewSourceScope::ImportedGCode, ToolpathPreviewSourceScope::Calibration}) {
+        const QString path = fixture.filePath(scope == ToolpathPreviewSourceScope::ImportedGCode
+            ? "compact-imported.gcode" : "compact-calibration.gcode");
+        write(path, "G90\nG1 X20 E2 F600\n");
+        auto anchored = std::make_shared<SliceOutputRecord>();
+        anchored->setArtifacts(path, true, {}, false);
+        anchored->sourceScope = scope;
+        anchored->printBedId = c->getDBInstanceID();
+        anchored->calibrationValidity = std::make_shared<std::atomic_bool>(true);
+        PreparedToolpathPreview prepared;
+        prepared.geometryAvailable = true;
+        const auto result = publishToolpathResult(anchored, prepared, preview->beginOutputTask());
+        check(result.accepted && bool(result.preview), "Publish anchored preview");
+        const auto lease = preview->findOutputLease(path);
+        const auto verifyAnchor = [&] {
+            drain();
+            check(result.preview->getPosition() == PrintBedPlacementUtil::sceneOffset(*c) &&
+                  preview->currentOutput() == anchored && preview->findOutputLease(path) == lease &&
+                  QFile::exists(path) && preview->canExportPrintOutput("gcode"),
+                  "Compaction did not preserve and re-anchor the preview");
+        };
+        invoke(c, false);
+        invoke(b);
+        verifyAnchor();
+        menu->undo();
+        verifyAnchor();
+        menu->redo();
+        verifyAnchor();
+        menu->undo();
+        verifyAnchor();
+    }
+    const auto firstOverlap = makeBed(600, 60, {13, 7, 0});
+    const auto secondOverlap = makeBed(600, 40, {-12, 7, 0});
+    config->setActivePrintBedDBId(firstOverlap->getDBInstanceID());
+    menu->clear();
+    const auto secondPose = secondOverlap->getTransform();
+    invoke(firstOverlap);
+    check(!document->getDBInstance(firstOverlap->getDBInstanceID()) &&
+          secondOverlap->getTransform() == secondPose && config->getActivePrintBedDBId() == secondOverlap->getDBInstanceID() &&
+          selection->getSelectedIds().empty() && history.getUndoStackSize() == 1,
+          "Coincident left edges must retain the old no-movement delete path");
+    menu->undo();
+    check(document->getDBInstance(firstOverlap->getDBInstanceID()) == firstOverlap &&
+          config->getActivePrintBedDBId() == firstOverlap->getDBInstanceID(),
+          "Undo did not restore the legacy overlapping plate and active ID");
+    std::cout << "Delete compaction, rollback, observer recovery, replay, Gizmo and toolpath sources passed\n";
 }
 
 void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
@@ -1663,6 +1946,11 @@ int main(int argc, char** argv) {
         }
         if (app.arguments().contains("--plate-move-front-only")) {
             checkMovePrintPlate(fixture);
+            return 0;
+        }
+        if (app.arguments().contains("--plate-delete-compact-only")) {
+            NotificationManager::initialize(app);
+            checkCompactPrintPlate(fixture);
             return 0;
         }
         const bool rename = app.arguments().contains("--plate-rename-only");

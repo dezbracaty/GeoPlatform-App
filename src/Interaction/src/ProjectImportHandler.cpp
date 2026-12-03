@@ -491,6 +491,86 @@ bool usablePrintBed(const std::shared_ptr<PrintBedDB>& bed) {
         std::isfinite(bed->getHeight()) && bed->getHeight() > 0.0f;
 }
 
+constexpr double plateLayoutTolerance = 0.002; // mm at the supported scene scale
+
+struct PrintBedRow {
+    std::vector<double> leftEdges;
+    std::vector<double> gaps;
+};
+
+PrintBedRow readPrintBedRow(const std::vector<std::shared_ptr<PrintBedDB>>& beds) {
+    PrintBedRow row;
+    for (const auto& bed : beds) {
+        if (!usablePrintBed(bed))
+            throw std::runtime_error("Invalid print plate layout");
+        const auto origin = bed->getOrigin();
+        const double left = PrintBedPlacementUtil::leftEdge(*bed);
+        if (!std::isfinite(left) || !std::isfinite(origin.y) || !std::isfinite(origin.z))
+            throw std::runtime_error("Invalid print plate origin");
+        if (!row.leftEdges.empty()) {
+            const double gap = left - row.leftEdges.back() - beds[row.leftEdges.size() - 1]->getWidth();
+            if (gap < 0) throw std::runtime_error("Print plates overlap");
+            row.gaps.push_back(gap);
+        }
+        row.leftEdges.push_back(left);
+    }
+    return row;
+}
+
+struct PrintBedMove {
+    struct Write {
+        std::shared_ptr<ActorDB> actor;
+        Transform transform;
+    };
+    std::vector<Write> writes;
+    std::vector<DBInstanceID> changedBeds;
+};
+
+Transform printBedTransformAtLeft(const PrintBedDB& bed, double left) {
+    auto next = bed.getTransform();
+    next.getMatrix()(0, 3) = float(left - bed.getOrigin().x);
+    return next;
+}
+
+void appendPrintBedXMove(const std::shared_ptr<PrintBedDB>& bed, const Transform& next,
+    const std::vector<std::shared_ptr<ModelInstanceDB>>& models, PrintBedMove& move,
+    bool verifyFloatLocalX = false) {
+    if (next == bed->getTransform()) return;
+    const auto oldOffsetX = PrintBedPlacementUtil::sceneOffset(*bed).x;
+    const auto offsetX = next.getMatrix()(0, 3);
+    const auto bedId = bed->getDBInstanceID();
+    move.changedBeds.push_back(bedId);
+    move.writes.push_back({bed, next});
+
+    const auto translate = [&](const std::shared_ptr<ActorDB>& actor) {
+        const auto before = actor->getTransform();
+        auto after = before;
+        auto& matrix = after.getMatrix();
+        const auto beforeX = before.getMatrix()(0, 3);
+        const double localX = double(beforeX) - oldOffsetX;
+        matrix(0, 3) = float(localX + offsetX);
+        if (!matrix.allFinite() || std::abs(double(matrix(0, 3)) - offsetX - localX) > plateLayoutTolerance)
+            throw std::runtime_error("An actor cannot retain its plate-local transform");
+        const bool changed = after != before;
+        if (verifyFloatLocalX) {
+            // The setter skips equivalent matrices. Slicing reads float plate-local coordinates.
+            const float actualX = changed ? matrix(0, 3) : beforeX;
+            const float actualLocalX = actualX - offsetX;
+            const float beforeLocalX = beforeX - oldOffsetX;
+            if (!std::isfinite(actualLocalX) || !std::isfinite(beforeLocalX) ||
+                std::abs(double(actualLocalX) - beforeLocalX) > plateLayoutTolerance)
+                throw std::runtime_error("An actor cannot retain its plate-local transform");
+        }
+        if (changed) move.writes.push_back({actor, after});
+    };
+    for (const auto& model : models) {
+        if (model->getParentPrintBedDBId() != bedId) continue;
+        translate(model);
+        if (const auto support = ManualSupportRelations::findForModel(model->getDBInstanceID()))
+            translate(support);
+    }
+}
+
 QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     const auto id = requiredPrintBedId(requestedId);
     ensurePrintBedEditAvailable("Wait for the current operation before moving a print plate");
@@ -506,74 +586,32 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     QVariantMap result{{"printBedId", id.toQString()}, {"moved", false}};
     if (target == beds.begin()) return result;
 
-    constexpr double tolerance = 0.002; // mm, absolute at the supported multi-plate scene scale
-    std::vector<double> leftEdges, gaps;
-    for (const auto& bed : beds) {
-        if (!usablePrintBed(bed))
-            throw std::runtime_error("Invalid print plate layout");
-        const auto origin = bed->getOrigin();
-        const double left = PrintBedPlacementUtil::leftEdge(*bed);
-        if (!std::isfinite(left) || !std::isfinite(origin.y) || !std::isfinite(origin.z))
-            throw std::runtime_error("Invalid print plate origin");
-        if (!leftEdges.empty()) {
-            const double gap = left - leftEdges.back() - beds[leftEdges.size() - 1]->getWidth();
-            if (gap < 0) throw std::runtime_error("Print plates overlap");
-            gaps.push_back(gap);
-        }
-        leftEdges.push_back(left);
-    }
-
-    struct Write {
-        std::shared_ptr<ActorDB> actor;
-        Transform transform;
-    };
-    std::vector<Write> writes;
-    std::vector<DBInstanceID> changedBeds;
+    const auto [leftEdges, gaps] = readPrintBedRow(beds);
+    PrintBedMove move;
     const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
     const auto prefixLast = static_cast<std::size_t>(target - beds.begin());
     double left = leftEdges.front();
     double previousRight = left;
     for (std::size_t position = 0; position <= prefixLast; ++position) {
         const auto& bed = beds[position == 0 ? prefixLast : position - 1];
-        const auto bedId = bed->getDBInstanceID();
-        const auto oldOffset = PrintBedPlacementUtil::sceneOffset(*bed);
-        auto next = bed->getTransform();
-        next.getMatrix()(0, 3) = float(left - bed->getOrigin().x);
+        const auto next = printBedTransformAtLeft(*bed, left);
         const double offsetX = next.getMatrix()(0, 3);
         const double actualLeft = offsetX + bed->getOrigin().x;
-        if (!std::isfinite(actualLeft) || std::abs(actualLeft - left) > tolerance ||
+        if (!std::isfinite(actualLeft) || std::abs(actualLeft - left) > plateLayoutTolerance ||
             (position > 0 && (actualLeft < previousRight ||
-                std::abs(actualLeft - previousRight - gaps[position - 1]) > tolerance))) {
+                std::abs(actualLeft - previousRight - gaps[position - 1]) > plateLayoutTolerance))) {
             throw std::runtime_error("The print plate layout exceeds transform precision");
         }
         previousRight = actualLeft + bed->getWidth();
         if (position < gaps.size()) left += bed->getWidth() + gaps[position];
-        if (next == bed->getTransform()) continue;
-        changedBeds.push_back(bedId);
-        writes.push_back({bed, next});
-
-        const auto translate = [&](const std::shared_ptr<ActorDB>& actor) {
-            auto transform = actor->getTransform();
-            auto& matrix = transform.getMatrix();
-            const double localX = double(matrix(0, 3)) - oldOffset.x;
-            matrix(0, 3) = float(localX + offsetX);
-            if (!matrix.allFinite() || std::abs(double(matrix(0, 3)) - offsetX - localX) > tolerance)
-                throw std::runtime_error("An actor cannot retain its plate-local transform");
-            writes.push_back({actor, transform});
-        };
-        for (const auto& model : models) {
-            if (model->getParentPrintBedDBId() != bedId) continue;
-            translate(model);
-            if (const auto support = ManualSupportRelations::findForModel(model->getDBInstanceID()))
-                translate(support);
-        }
+        appendPrintBedXMove(bed, next, models, move);
     }
     if (prefixLast + 1 < beds.size() &&
         (leftEdges[prefixLast + 1] < previousRight ||
-            std::abs(leftEdges[prefixLast + 1] - previousRight - gaps[prefixLast]) > tolerance)) {
+         std::abs(leftEdges[prefixLast + 1] - previousRight - gaps[prefixLast]) > plateLayoutTolerance)) {
         throw std::runtime_error("The print plate layout exceeds transform precision");
     }
-    if (writes.empty()) throw std::runtime_error("The print plates cannot be reordered");
+    if (move.writes.empty()) throw std::runtime_error("The print plates cannot be reordered");
 
     auto& history = TransactionManager::instance();
     const auto previousCommitId = history.getUndoTransactionSummary().id;
@@ -582,7 +620,7 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate move transaction");
-        for (const auto& write : writes) write.actor->setTransform(write.transform);
+        for (const auto& write : move.writes) write.actor->setTransform(write.transform);
         transaction.commit();
     } catch (...) {
         if (history.getUndoTransactionSummary().id == previousCommitId) {
@@ -596,7 +634,7 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     }
 
     auto* preview = SlicingPreviewBridge::instance();
-    preview->queuePrintBedRecheck(changedBeds);
+    preview->queuePrintBedRecheck(move.changedBeds);
     try {
         preview->notifyDocumentEditFinished();
         if (observerFailed && history.onUndoStackChanged) history.onUndoStackChanged();
@@ -612,6 +650,7 @@ struct PrintBedDeletion {
     std::shared_ptr<GPlatform::SlicingConfigDB> config;
     DBInstanceID previousActive;
     DBInstanceID nextActive;
+    std::vector<std::shared_ptr<PrintBedDB>> beds;
 };
 
 PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
@@ -626,7 +665,7 @@ PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
 
     auto config = documentConfig();
     const auto previousActive = config->getActivePrintBedDBId();
-    const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+    auto beds = PrintBedPlacementUtil::physicalOrder(*document);
     DBInstanceID alternative = INVALID_DB_ID;
     bool passedTarget = false;
     for (const auto& bed : beds) {
@@ -651,12 +690,48 @@ PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
         throw std::runtime_error("A print plate containing toolpaths cannot be deleted");
 
     const auto nextActive = previousActive == id ? alternative : previousActive;
-    return {std::move(target), std::move(config), previousActive, nextActive};
+    return {std::move(target), std::move(config), previousActive, nextActive, std::move(beds)};
+}
+
+PrintBedMove preparePrintBedCompaction(const PrintBedDeletion& deletion) {
+    const auto& beds = deletion.beds;
+    const auto target = std::find(beds.begin(), beds.end(), deletion.target);
+    if (target == beds.end()) throw std::runtime_error("The requested print plate is unavailable");
+    const auto targetIndex = static_cast<std::size_t>(target - beds.begin());
+    const auto firstMoved = targetIndex + 1;
+    if (firstMoved == beds.size()) return {};
+
+    const double shift = PrintBedPlacementUtil::leftEdge(*beds[firstMoved]) -
+        PrintBedPlacementUtil::leftEdge(*deletion.target);
+    if (shift == 0.0) return {}; // Preserve deletion in legacy layouts with coincident left edges.
+
+    const auto [leftEdges, gaps] = readPrintBedRow(beds);
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    PrintBedMove move;
+    double previousRight = targetIndex == 0 ? leftEdges.front() :
+        leftEdges[targetIndex - 1] + beds[targetIndex - 1]->getWidth();
+    for (std::size_t index = firstMoved; index < beds.size(); ++index) {
+        const auto& bed = beds[index];
+        const double left = index == firstMoved ? leftEdges[targetIndex] : leftEdges[index] - shift;
+        const auto before = bed->getTransform();
+        const auto next = printBedTransformAtLeft(*bed, left);
+        const auto& effective = next == before ? before : next;
+        const double actualLeft = double(effective.getMatrix()(0, 3)) + bed->getOrigin().x;
+        const bool hasLeftNeighbor = index > firstMoved || targetIndex > 0;
+        if (!std::isfinite(actualLeft) || std::abs(actualLeft - left) > plateLayoutTolerance ||
+            (hasLeftNeighbor && (actualLeft < previousRight ||
+                std::abs(actualLeft - previousRight -
+                    gaps[index == firstMoved ? targetIndex - 1 : index - 1]) > plateLayoutTolerance))) {
+            throw std::runtime_error("The print plate layout exceeds transform precision");
+        }
+        previousRight = actualLeft + bed->getWidth();
+        appendPrintBedXMove(bed, next, models, move, true);
+    }
+    return move;
 }
 
 void refreshAfterPrintBedDeletion(const PrintBedDeletion& deletion) {
     try {
-        DocumentManager::instance()->flushPendingChanges();
         if (deletion.previousActive != deletion.nextActive) {
             TransientUpdateGuard transient;
             SelectionBridge::instance()->clearSelection();
@@ -670,6 +745,7 @@ void refreshAfterPrintBedDeletion(const PrintBedDeletion& deletion) {
 
 QVariantMap deletePrintBed(DBInstanceID id) {
     const auto deletion = validatePrintBedDeletion(id);
+    const auto move = preparePrintBedCompaction(deletion);
     // The document's Actor ownership unregisters the material. Keep both alive
     // until the queued deletion or rollback notifications have drained.
     const auto material = deletion.target->getMaterial();
@@ -677,11 +753,13 @@ QVariantMap deletePrintBed(DBInstanceID id) {
     auto& history = TransactionManager::instance();
     const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Delete Print Plate");
+    bool observerFailed = false;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate transaction");
         if (deletion.previousActive != deletion.nextActive)
             deletion.config->setActivePrintBedDBId(deletion.nextActive);
+        for (const auto& write : move.writes) write.actor->setTransform(write.transform);
         if (!document->unregisterDBInstance(id))
             throw std::runtime_error("Cannot remove the requested print plate");
         transaction.commit();
@@ -693,9 +771,38 @@ QVariantMap deletePrintBed(DBInstanceID id) {
             throw;
         }
         transaction.commit();
+        observerFailed = true;
         LOG_WARN("Print plate deleted, but a transaction observer failed");
     }
 
+    const auto refresh = [](const char* step, const auto& update) {
+        try {
+            update();
+        } catch (...) {
+            LOG_WARN("Print plate deleted, but {} failed", step);
+        }
+    };
+    refresh("draining document changes", [&] { document->flushPendingChanges(); });
+    if (observerFailed) {
+        const auto publish = [&](const auto& object, const char* field) {
+            refresh(field, [&] {
+                if (document->getDBInstance(object->getDBInstanceID()) == object)
+                    document->notifyPropertyChangeIsolatingListeners(object.get(), field);
+            });
+        };
+        if (deletion.previousActive != deletion.nextActive)
+            publish(deletion.config, "ActivePrintBedDBId");
+        for (const auto& write : move.writes) {
+            publish(write.actor, "Transform");
+            publish(write.actor, "WorldBounds");
+        }
+        refresh("refreshing the history menu", [&] { if (history.onUndoStackChanged) history.onUndoStackChanged(); });
+    }
+    if (!move.changedBeds.empty()) {
+        auto* preview = SlicingPreviewBridge::instance();
+        refresh("queuing the moved print plates", [&] { preview->queuePrintBedRecheck(move.changedBeds); });
+        refresh("notifying the slicing preview", [&] { preview->notifyDocumentEditFinished(); });
+    }
     refreshAfterPrintBedDeletion(deletion);
     return {{"printBedId", id.toQString()}, {"activePrintBedId", deletion.nextActive.toQString()}};
 }

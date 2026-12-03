@@ -1278,6 +1278,19 @@ void checkPlateName3MF() {
     std::cout << "Native metadata, SDK DTO and App names matched through compatibility, export, save, reopen and geometry import\n";
 }
 
+QJsonObject nativeSliceConfiguration(const QString& path) {
+    mz_zip_archive zip{};
+    require(mz_zip_reader_init_file(&zip, QFile::encodeName(path).constData(), 0), "Open generated G-code 3MF");
+    const auto close = qScopeGuard([&] { mz_zip_reader_end(&zip); });
+    std::size_t uncompressed = 0;
+    auto* contents = mz_zip_reader_extract_file_to_heap(&zip, "Metadata/project_settings.config", &uncompressed, 0);
+    require(contents, "Find generated package project settings");
+    const auto freeContents = qScopeGuard([&] { mz_free(contents); });
+    const auto json = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(contents), qsizetype(uncompressed)));
+    require(json.isObject(), "Read generated package project settings");
+    return json.object();
+}
+
 void checkMovedPlateTowerSettings() {
     QTemporaryDir directory;
     require(directory.isValid(), "Create move-plate archive directory");
@@ -1364,18 +1377,6 @@ void checkMovedPlateTowerSettings() {
     const auto restored = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
     checkRequest(modelOn(restored, reopened[0]), 0, "68", "82", "auto", ";ROW_ONE");
     checkRequest(modelOn(restored, reopened[1]), 1, "46", "73", "manual", ";ROW_ZERO");
-    const auto packageConfiguration = [](const QString& path) {
-        mz_zip_archive zip{};
-        require(mz_zip_reader_init_file(&zip, QFile::encodeName(path).constData(), 0), "Open generated G-code 3MF");
-        const auto close = qScopeGuard([&] { mz_zip_reader_end(&zip); });
-        std::size_t uncompressed = 0;
-        auto* contents = mz_zip_reader_extract_file_to_heap(&zip, "Metadata/project_settings.config", &uncompressed, 0);
-        require(contents, "Find generated package project settings");
-        const auto freeContents = qScopeGuard([&] { mz_free(contents); });
-        const auto json = QJsonDocument::fromJson(QByteArray(static_cast<const char*>(contents), qsizetype(uncompressed)));
-        require(json.isObject(), "Read generated package project settings");
-        return json.object();
-    };
     const auto sliceNative = [&](const auto& bed, int index, const QString& marker) {
         SliceSessionBuilder::Request request;
         auto* document = DocumentManager::instance();
@@ -1408,7 +1409,7 @@ void checkMovedPlateTowerSettings() {
         }
         require(result.summary.layer_count > 0 && QFileInfo(package).size() > 0 &&
                 bytes(gcode).contains(marker.toUtf8()), "Real slice package lost layers or native per-plate custom G-code");
-        const auto settings = packageConfiguration(package);
+        const auto settings = nativeSliceConfiguration(package);
         const auto x = settings.value("wipe_tower_x").toArray();
         const auto y = settings.value("wipe_tower_y").toArray();
         const auto modes = settings.value("wipe_tower_position_mode").toArray();
@@ -1428,6 +1429,132 @@ void checkMovedPlateTowerSettings() {
     move(reopened[1]);
     checkRequest(modelOn(restored, reopened[1]), 0, "46", "73", "manual", ";ROW_ZERO");
     std::cout << "Moved native archive, subset, reopen, second move, tower rows and slice capture passed\n";
+}
+
+void checkCompactedPlateTowerSettings() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create compacted project archive directory");
+    importAndWait("complete-project-two-filaments.3mf", "project");
+    auto* document = DocumentManager::instance();
+    auto* actions = ActionManager::getInstance();
+    auto& backend = GPlatform::SlicingBackend::instance();
+    const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+    require(beds.size() == 2, "Expected two native source plates");
+    const auto& left = beds[0];
+    const auto& right = beds[1];
+    left->setPlateName("Left source");
+    right->setPlateName("Right source");
+    right->setLocked(true);
+    require(bool(backend.applyConfigPatch({{"wipe_tower_x", "41,117,68"},
+        {"wipe_tower_y", "73,142,82"}, {"wipe_tower_position_mode", "auto,manual,manual"}})),
+        "Install distinguishable native tower rows");
+    const auto sourceSettings = backend.configSnapshot()->values();
+    auto rightSemantics = libslicer::decode_project_plate_semantics(right->getProjectSemantics());
+    rightSemantics.native_plate_index = 2;
+    rightSemantics.custom_gcode_mode = 1;
+    rightSemantics.custom_gcodes = {{0.8, 4, 0, "", ";COMPACTED_RIGHT_SOURCE"}};
+    right->setProjectSemantics(libslicer::encode_project_plate_semantics(rightSemantics));
+    const auto pickModel = [](DBInstanceID bedId) {
+        const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+        const auto found = std::find_if(models.begin(), models.end(), [&](const auto& model) {
+            return model->getParentPrintBedDBId() == bedId;
+        });
+        require(found != models.end(), "Missing model on compacted fixture plate");
+        return *found;
+    };
+    const auto leftModel = pickModel(left->getDBInstanceID());
+    const auto rightModel = pickModel(right->getDBInstanceID());
+    const auto leftLocal = PrintBedPlacementUtil::instancePlateMatrix(*leftModel);
+    const auto rightLocal = PrintBedPlacementUtil::instancePlateMatrix(*rightModel);
+    const auto originalRight = right->getPosition();
+    const auto added = actions->invokeActionWithReceipt("plate.add",
+        {{"printBedId", right->getDBInstanceID().toQString()}});
+    const auto emptyId = DBInstanceID(added.value("result").toMap().value("printBedId").toString().toULongLong());
+    const auto empty = document->getDB<PrintBedDB>(emptyId);
+    require(added.value("success").toBool() && bool(empty), "Add empty native fixture plate");
+    // Give the empty fixture its own native row between the two model-bearing plates.
+    rightModel->setPosition(rightModel->getPosition() + (empty->getPosition() - originalRight));
+    right->setPosition(empty->getPosition());
+    empty->setPosition(originalRight);
+    empty->setPlateName("Deleted middle");
+    libslicer::ProjectPlate middleSemantics;
+    middleSemantics.native_plate_index = 1;
+    empty->setProjectSemantics(libslicer::encode_project_plate_semantics(middleSemantics));
+    require(PrintBedPlacementUtil::physicalOrder(*document) == std::vector{left,empty,right},
+        "Archive fixture does not have a deletable middle plate");
+    require(actions->invokeActionWithReceipt("plate.delete", {{"printBedId", emptyId.toQString()}})
+        .value("success").toBool(), "Delete middle native fixture plate");
+    require(PrintBedPlacementUtil::physicalOrder(*document) == std::vector{left,right} &&
+            right->getPosition() == originalRight &&
+            PrintBedPlacementUtil::instancePlateMatrix(*rightModel).isApprox(rightLocal, 1e-5f),
+        "Native source plate did not compact with its local model intact");
+
+    const auto path = directory.filePath("compacted.3mf");
+    require(runExport("project.save", {{"filePath", path}}).value("success").toBool(),
+        "Write compacted native project");
+    const auto saved = backend.readProject({path.toStdString(), libslicer::ProjectReadMode::Project});
+    require(saved && saved.scene && saved.scene->plates.size() == 2 &&
+        saved.scene->plates[0].name == "Left source" && saved.scene->plates[1].name == "Right source" &&
+        saved.scene->plates[1].locked && saved.scene->plates[1].native_plate_index == 1,
+        "Native archive lost surviving order, names, lock or plate number");
+    const auto savedConfig = saved.configuration.snapshot();
+    require(savedConfig.value("wipe_tower_x") == "41,68" && savedConfig.value("wipe_tower_y") == "73,82" &&
+        savedConfig.value("wipe_tower_position_mode") == "auto,manual" &&
+        backend.configSnapshot()->values() == sourceSettings,
+        "Project archive remapped the wrong native tower row or changed the live configuration");
+
+    importAndWait(path, "project");
+    const auto reopened = PrintBedPlacementUtil::physicalOrder(*document);
+    require(reopened.size() == 2 && reopened[0]->getPlateName() == "Left source" &&
+        reopened[1]->getPlateName() == "Right source" && reopened[1]->getLocked() &&
+        PrintBedPlacementUtil::instancePlateMatrix(*pickModel(reopened[0]->getDBInstanceID())).isApprox(leftLocal, 1e-5f) &&
+        PrintBedPlacementUtil::instancePlateMatrix(*pickModel(reopened[1]->getDBInstanceID())).isApprox(rightLocal, 1e-5f),
+        "Reopening changed the surviving project plate/model assignment");
+
+    SliceSessionBuilder::Request request;
+    const auto offset = PrintBedPlacementUtil::sceneOffset(*reopened[1]);
+    const auto sourceId = reopened[1]->getDBInstanceID();
+    reopened[1]->setLocked(false); // Add a controlled two-material slice input after checking the restored lock.
+    for (int slot = 1; slot <= 2; ++slot) {
+        const auto receipt = actions->invokeActionWithReceipt("geometry.create.cube",
+            {{"printBedId", sourceId.toQString()}, {"size", 10}, {"x", offset.x + 30 + 50 * slot},
+             {"y", offset.y + 130}, {"z", offset.z + 5}});
+        const auto id = DBInstanceID(receipt.value("result").toMap().value("modelId").toULongLong());
+        const auto model = document->getDB<ModelInstanceDB>(id);
+        require(receipt.value("success").toBool() && model && model->parts().size() == 1,
+            "Create two-material input on reopened compacted plate");
+        const auto part = model->parts().front();
+        part->setDefaultFilamentSlot(slot);
+        part->setFilamentBindingMode(int(ModelFilamentBindingMode::ExplicitSlot));
+        request.modelIds.push_back(id);
+    }
+    const auto prepared = SliceSessionBuilder::build(request);
+    if (!prepared) throw std::runtime_error(prepared.error);
+    auto native = prepared.session->request;
+    const auto plate = libslicer::decode_project_plate_semantics(native.project_semantics);
+    require(plate.native_plate_index == 1 && native.config.value("wipe_tower_x") == "68,68" &&
+        native.config.value("wipe_tower_y") == "82,82" &&
+        native.config.value("wipe_tower_position_mode") == "manual,manual",
+        "Reopened slice did not use the new plate number and the original tower settings");
+    const auto gcode = directory.filePath("compacted.gcode");
+    const auto package = directory.filePath("compacted.gcode.3mf");
+    native.output_gcode_path = gcode.toStdString();
+    native.output_gcode_3mf_path = package.toStdString();
+    const auto sliced = backend.slice(native);
+    if (!sliced.success) {
+        std::string reason;
+        for (const auto& diagnostic : sliced.diagnostics) reason += diagnostic.code + ": " + diagnostic.message + "\n";
+        throw std::runtime_error(reason);
+    }
+    require(sliced.summary.layer_count > 0 && QFileInfo(package).size() > 0 &&
+        bytes(gcode).contains(";COMPACTED_RIGHT_SOURCE"), "Re-slice lost the original plate's custom G-code");
+    const auto settings = nativeSliceConfiguration(package);
+    require(settings.value("wipe_tower_x").toArray() == QJsonArray{"68"} &&
+        settings.value("wipe_tower_y").toArray() == QJsonArray{"82"} &&
+        settings.value("wipe_tower_position_mode").toArray() == QJsonArray{"manual"},
+        "Compacted package contains incorrect tower settings");
+    std::cout << "Compacted native 3MF saved and reopened; source row 1 re-sliced "
+              << sliced.summary.layer_count << " layers with manual tower (68,82)\n";
 }
 
 void checkModelFileExport() {
@@ -1576,6 +1703,10 @@ int main(int argc,char** argv) {
         }
         if (app.arguments().contains("--plate-move-front-only")) {
             checkMovedPlateTowerSettings();
+            return 0;
+        }
+        if (app.arguments().contains("--plate-delete-compact-only")) {
+            checkCompactedPlateTowerSettings();
             return 0;
         }
         if (!app.arguments().contains("--model-file-export")) checkSavedRootUpdatesChildPreset(*configuration);

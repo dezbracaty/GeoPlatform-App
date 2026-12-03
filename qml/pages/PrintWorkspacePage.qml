@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
@@ -61,8 +63,12 @@ Item {
                 anchors.fill: parent
                 rendererRole: root.rendererRole
                 renderActive: root.renderActive
+                onRenderActiveChanged: {
+                    if (!renderActive && plateButtons)
+                        plateButtons.leaveButtonHover()
+                }
                 onViewIdChanged: {
-                    plateButtons.clearButtonHover()
+                    plateButtons.leaveButtonHover()
                     plateButtons.clearButtonPress()
                 }
 
@@ -80,6 +86,21 @@ Item {
                     enabled: root.renderActive && threadRenderer.hasPresentedFrame
                     acceptedButtons: Qt.LeftButton
                     property var hoveredViewId: 0
+                    property var entry: null
+                    property var lastPosition: null
+                    property bool shownForEntry: false
+                    property bool hintLocked: false
+                    readonly property var viewportWindow: threadRenderer.Window.window
+                    readonly property Item overlay: Controls.Overlay.overlay
+                    readonly property bool popupOpen: overlay
+                        ? overlay.children.some(item => item instanceof T.Page && item.visible)
+                        : false
+                    readonly property bool canHover: enabled && threadRenderer.visible
+                        && !!viewportWindow && viewportWindow.visible && viewportWindow.active
+                        && Qt.application.state === Qt.ApplicationActive
+                        && !pressed && !mouseControl.pressed && !dropArea.isDragging
+                        && !popupOpen && !FilePicker.busy
+
                     property var pressViewId: 0
                     property string pressBedId: ""
                     property string pressActionCode: ""
@@ -92,34 +113,84 @@ Item {
                     }
 
                     function clearButtonHover() {
+                        hoverDelay.stop()
+                        hintAnimation.stop()
                         if (hoveredViewId)
                             PrintBedToolbarInput.clearHover(hoveredViewId)
                         hoveredViewId = 0
                     }
 
-                    Component.onDestruction: clearButtonHover()
+                    function leaveButtonHover() {
+                        clearButtonHover()
+                        entry = null
+                        shownForEntry = false
+                        lastPosition = null
+                    }
 
-                    HoverHandler {
-                        enabled: plateButtons.enabled && !plateButtons.pressed
-                            && !mouseControl.pressed && !dropArea.isDragging
-                        cursorShape: plateButtons.hoveredViewId ? Qt.PointingHandCursor : undefined
+                    function sameEntry(view, hit) {
+                        return hit.hit && entry && entry.view === view
+                            && entry.printBedId === hit.printBedId && entry.actionCode === hit.actionCode
+                    }
 
-                        function updateButtonHover() {
+                    function updateButtonHover(position) {
+                        const view = threadRenderer.viewId
+                        if (!view || (lastPosition && lastPosition.x === position.x
+                                     && lastPosition.y === position.y))
+                            return
+                        lastPosition = position
+                        const hit = PrintBedToolbarInput.updateHover(view, position)
+                        hoveredViewId = hit.hit ? view : 0
+                        if (!sameEntry(view, hit)) {
+                            hoverDelay.stop()
+                            hintAnimation.stop()
+                            entry = hit.hit ? {view: view, printBedId: hit.printBedId,
+                                               actionCode: hit.actionCode} : null
+                            shownForEntry = false
+                        }
+                        if (entry && !shownForEntry)
+                            hoverDelay.start()
+                    }
+
+                    Component.onDestruction: {
+                        if (hoveredViewId)
+                            PrintBedToolbarInput.clearHover(hoveredViewId)
+                    }
+
+                    Connections {
+                        target: mouseControl
+                        function onWheel() { plateButtons.clearButtonHover() }
+                    }
+
+                    Timer {
+                        id: hoverDelay
+                        interval: Theme.tooltipDelay
+                        onTriggered: {
+                            if (!plateButtons.canHover || !plateHover.hovered
+                                    || !plateButtons.entry || plateButtons.shownForEntry)
+                                return
                             const view = threadRenderer.viewId
-                            if (!enabled || !hovered || !view) {
+                            const hit = PrintBedToolbarInput.updateHover(view, plateButtons.lastPosition)
+                            if (!plateButtons.sameEntry(view, hit)) {
                                 plateButtons.clearButtonHover()
+                                plateButtons.entry = null
                                 return
                             }
-                            plateButtons.hoveredViewId = PrintBedToolbarInput.updateHover(view, point.position)
-                                ? view : 0
+                            plateButtons.hintLocked = hit.locked
+                            if (!hint.fits)
+                                return
+                            plateButtons.shownForEntry = true
+                            hintAnimation.start()
                         }
+                    }
 
-                        onHoveredChanged: updateButtonHover()
-                        onPointChanged: updateButtonHover()
-                        onEnabledChanged: {
-                            if (!enabled)
-                                plateButtons.clearButtonHover()
-                        }
+                    HoverHandler {
+                        id: plateHover
+                        enabled: plateButtons.canHover
+                        cursorShape: plateButtons.hoveredViewId ? Qt.PointingHandCursor : undefined
+
+                        onPointChanged: if (enabled && hovered) plateButtons.updateButtonHover(point.position)
+                        onHoveredChanged: if (enabled && !hovered) plateButtons.leaveButtonHover()
+                        onEnabledChanged: if (!enabled) plateButtons.clearButtonHover()
                     }
                     onPressed: function(mouse) {
                         plateButtons.clearButtonHover()
@@ -176,6 +247,69 @@ Item {
                 anchors.fill: parent
                 z: 50
                 source: "qrc:/qt/qml/GPlatform/qml/workspaces/" + root.workspaceName + "/centralPart.qml"
+            }
+
+            AppSurface {
+                id: hint
+                objectName: "print.viewport." + root.workspaceName + ".plateTooltip"
+                z: 51
+                backgroundHoverEnabled: false
+                opacity: 0
+                readonly property point pointer: plateButtons.lastPosition || Qt.point(0, 0)
+                readonly property int gap: PrintWorkspaceStyle.space8
+                readonly property int paddingX: PrintWorkspaceStyle.space12
+                readonly property bool fitsBelow: pointer.y + gap + height <= centralArea.height - gap
+                readonly property bool fits: width > 2 * paddingX && (fitsBelow || y >= gap)
+                width: Math.min(caption.implicitWidth + 2 * paddingX,
+                                Math.max(0, centralArea.width - 2 * gap))
+                height: caption.implicitHeight + 2 * gap
+                x: Math.max(gap, Math.min(centralArea.width - width - gap,
+                        pointer.x + gap + width <= centralArea.width - gap
+                            ? pointer.x + gap : pointer.x - gap - width))
+                y: fitsBelow ? pointer.y + gap : pointer.y - gap - height
+                visible: hintAnimation.running && fits
+
+                Text {
+                    id: caption
+                    x: hint.paddingX
+                    y: hint.gap
+                    width: Math.max(0, hint.width - 2 * x)
+                    font: Typography.body
+                    color: hint.SmoothUI.theme.res.textFillColorPrimary
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: {
+                        switch (plateButtons.entry ? plateButtons.entry.actionCode : "") {
+                        case "plate.add": return qsTr("Add Print Plate")
+                        case "plate.delete": return qsTr("Delete Print Plate")
+                        case "model.autoOrient": return qsTr("Auto Orient Models on This Plate")
+                        case "plate.toggle_lock":
+                            return plateButtons.hintLocked ? qsTr("Unlock Print Plate") : qsTr("Lock Print Plate")
+                        case "plate.rename": return qsTr("Rename Print Plate")
+                        case "plate.move_to_front": return qsTr("Move Print Plate to Front")
+                        default: return ""
+                        }
+                    }
+                }
+
+                SequentialAnimation {
+                    id: hintAnimation
+                    NumberAnimation {
+                        target: hint
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: Theme.fasterAnimationDuration
+                    }
+                    PauseAnimation { duration: 3000 }
+                    NumberAnimation {
+                        target: hint
+                        property: "opacity"
+                        from: 1
+                        to: 0
+                        duration: Theme.fasterAnimationDuration
+                    }
+                }
             }
 
             // 拖拽文件支持
