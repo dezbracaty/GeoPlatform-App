@@ -69,6 +69,7 @@ public:
     }
     std::string getPlateName() const { return trans::TransDB::getProperty<std::string>(PROP_PlateName()); }
     void setPlateName(const std::string& name) { trans::TransDB::setProperty(PROP_PlateName(), name); }
+    void setDisplayName(const std::string& name) { setPlateName(name); }
     std::string getDisplayName() const override;
     std::shared_ptr<const std::string> plateNameForRendering() const {
         return std::atomic_load_explicit(&m_renderPlateName, std::memory_order_acquire);

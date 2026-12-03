@@ -113,7 +113,7 @@ std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPr
 
 std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
     return m_currentOutput && outputPrintBedAvailable(*m_currentOutput) &&
-        m_currentOutput->matchesSourceTransforms() ? m_currentOutput : nullptr;
+        (!m_currentOutput->sourceBedOffset || m_currentOutput->matchesSourceTransforms()) ? m_currentOutput : nullptr;
 }
 
 std::shared_ptr<GPlatform::TemporaryPrintOutput> SlicingPreviewBridge::findOutputLease(const QString& path) const {
