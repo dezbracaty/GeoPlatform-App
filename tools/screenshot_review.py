@@ -20,13 +20,15 @@ def attempt_stage_label(stage):
 
 def checkpoint_declarations(document):
     rows = []
-    for index, entry in enumerate(document['entries'], 1):
+    operations = (entry for entry in document['entries'] if not isinstance(entry, str))
+    for index, entry in enumerate(operations, 1):
         payload = entry['payload']
         if entry['kind'] != 'verify.screenshot' and not (
                 entry['kind'] == 'action' and payload.get('code') == 'screenshot.capture'):
             continue
         rows.append(dict(index=index, atMs=entry['atMs'], kind=entry['kind'],
-                         label=payload.get('label') or payload.get('params', {}).get('filepath') or f'截图 {index}',
+                         label=payload.get('label') or payload.get('baselineId') or
+                         payload.get('params', {}).get('filepath') or f'截图 {index}',
                          regions=payload.get('regions') or ([payload['region']] if 'region' in payload else None)))
     return rows
 
@@ -34,18 +36,23 @@ def checkpoint_declarations(document):
 def snapshot_checkpoints(case, asset_root, verify_hashes=True):
     """Freeze standards before playback, including checkpoints never reached."""
     rows = checkpoint_declarations(case['document'])
+    selected = {baseline['entryIndex']: baseline for baseline in case.get('selectedBaselines', [])}
     for row in rows:
         payload = case['document']['entries'][row['index'] - 1]['payload']
         if row['kind'] != 'verify.screenshot' and not payload.get('baseline'):
             continue
         try:
             baseline = (case['journal'].parent / payload['baseline']).resolve()
-            relative = baseline.relative_to(asset_root).as_posix()
+            physical = baseline.relative_to(asset_root).as_posix()
+            chosen = selected.get(row['index'])
+            relative = chosen['path'] if chosen else physical
             frozen = baseline.read_bytes()
             digest = hashlib.sha256(frozen).hexdigest()
             if verify_hashes and case['hashes']['baselines'].get(relative) != digest:
                 raise ValueError('Screenshot standard changed after preflight')
             row.update(baselineBytes=frozen, baselineSha256=digest)
+            if chosen:
+                row['baselinePath'] = relative
         except Exception as exc:
             row['baselineError'] = str(exc)
     return rows

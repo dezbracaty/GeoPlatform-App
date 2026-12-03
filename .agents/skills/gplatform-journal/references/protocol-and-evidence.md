@@ -30,7 +30,9 @@
 └── <必要输入资源>
 ```
 
-Journal 顶层仅 `formatVersion: 2` 与 `entries`；每条仅 `atMs/kind/payload`，时间非负且递增或相同，相同时按数组顺序。不要写 `sequence` 或把元数据重复进 Journal。
+运行时 Journal 顶层仅 `formatVersion` 和 `entries`，操作结构为 `atMs/kind/payload`。`atMs` 非负且不递减，同一时刻按数组顺序执行。`formatVersion: 3` 支持 `#signal` 等待条目，现有无等待信号的 v2 文件仍可回放。不要写 `sequence` 或把元数据重复进 Journal。
+共用源 Journal 正在迁移。正式验收入口将源检查点的基准标识按 [基准解析规则](../../../../docs/verification-methods.md#共用-journal-的基准解析)
+物化为可直接回放的运行时 Journal。原生 `.gpjournal` 打开使用现有运行时格式。
 当前 kind 包括 `input.mouse/key/pointer/wheel/dragDrop/close`、`action`、`capture.db`、`verify.db`、`verify.screenshot`；添加内容前以 `ENTRY_KINDS` 和实际 payload 校验为准。
 `metadata.json` 保存名称/描述，必要时含 `applicationEnvironment`；它是独立进程的设置，不是 Journal entry。
 
@@ -38,7 +40,7 @@ Journal 顶层仅 `formatVersion: 2` 与 `entries`；每条仅 `atMs/kind/payloa
 
 先查真实 QML `objectName` 与窗口，如 `window.objectName="gplatform.main"`。目标定位下 `position` 是控件局部逻辑坐标；固定窗口场景的绝对逻辑坐标按其布局前提使用，不拿高 DPI 截图的物理像素直接点击。
 鼠标 press/release 与 keys/buttons 状态配对，确认滚动、焦点和弹层。当前执行器按声明调度标准 Qt 输入，不负责替你调整窗口或另找点击点。
-不能创造 `wait`、`assert` 或 execute-QML 等未知 kind；先查现有工具如何处理固定时间与异步完成。业务仍 pending 时不提前读取终态。
+使用现有的固定时间、`#signal` 和检查点就绪条件处理异步完成。`wait`、`assert` 或 execute-QML 等 kind 不属于现有协议，业务仍 pending 时不提前读取终态。
 `file.import` 的相对输入路径由 runner 以 Journal 所在目录解析，截图 action 的相对路径有结果输出语义；依当前实现确认，不从调用 shell 的 cwd 猜路径。
 
 ## 执行会话
@@ -50,7 +52,7 @@ Journal 顶层仅 `formatVersion: 2` 与 `entries`；每条仅 `atMs/kind/payloa
 
 ## 断言与结果
 
-`verify.db` 比较声明格式的独立 expectedSerialized，当前格式为 `transdb.cereal-portable-binary.v1`；`capture.db` 只收集数据。所有截图步骤都需要有效的独立 payload.baseline；verify.screenshot 与 screenshot.capture 统一在后台进行原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域及其中明确批准的3张原生导入询问动画例外；历史容差和区域不能放宽正式验收。
+运行时 `verify.db` 比较声明格式的独立 `expectedSerialized`，格式为 `transdb.cereal-portable-binary.v1`。`capture.db` 只收集数据。正式截图步骤在运行时通过 `payload.baseline` 绑定有效的独立标准。`verify.screenshot` 与 `screenshot.capture` 统一在后台进行原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域和其中明确批准的3张原生导入询问动画例外。历史容差和区域不能放宽正式验收。
 `finish_result()` 在非空执行、无执行/清理错误且没有 failed/not_run 的基础上计算 success；全部正式比较通过才给 acceptance=passed；后台比较未完成为 pending，缺截图标准或图片不同为 failed，仅采集 DB 为 not_verified。
 正式 CLI 返回码：passed 为 0，执行失败为 1，执行成功但未验证为 2。保留 acceptance 与 success 的区别。
 用户要求几何/文件/业务状态验收时，结果需要相应证据。独立检查可以与 Journal 配合，但应单独说明结论范围，不能修改正式报告伪装已有内置断言。

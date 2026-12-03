@@ -17,8 +17,8 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 ## 先查已有场景和工具
 
-新增跨平台 Journal 场景遵循 [跨平台场景迁移](../../../docs/acceptance.md#跨平台场景迁移)。
-Mac mini 先验收，Windows 用相同场景 ID 迁入并独立验证平台适配。
+新增或迁移跨平台 Journal 场景遵循 [跨平台场景迁移](../../../docs/acceptance.md#跨平台场景迁移)。
+共用源 Journal 与基准目录正在迁移。完成迁移的场景统一通过正式验收入口解析基准，平台差异须经对应平台真实回放验证。
 
 查最接近场景的 Journal、metadata、输入资产、预期来源和当前页面/Action；不能只复制旧坐标、DB ID、延迟或截图路径。确定本次需要触发什么、观察什么，以及哪些现有断言已能覆盖。
 优先使用可复用的受控模型、独立参考和现有 JSON/runner/session/repository。增加普通场景只写声明式场景与必要资产，不为每个用例创建专属 Python 执行器、私有 RPC 或另一套报告。
@@ -47,13 +47,14 @@ Mac mini 先验收，Windows 用相同场景 ID 迁入并独立验证平台适�
 在 App 根目录，先将占位路径换成核实后的实际绝对或相对路径：
 
 ```sh
-python3 tools/journal/journal_runner.py \
-  --run <scenario>/events/Journal.json \
-  --app <executable> \
+python3 tools/run_acceptance.py \
+  --cases <scenario-id> \
+  --application <executable> \
   --output <new-result-directory>
 ```
 
-`--app` 接受可执行文件，不接受 `.app` 目录。已有应用可使用 `--host/--port`；包含 `applicationEnvironment` 的场景要求由 session 启动应用。
+`--application` 接受可执行文件路径。需要导出产物的场景还须提供 `--exports`。诊断录制文件或运行时
+Journal 可直接使用 `journal_runner.py`，连接已有应用时用 `--host/--port`。包含 `applicationEnvironment` 的场景要求由 Session 启动应用。
 
 ## 解释结果
 

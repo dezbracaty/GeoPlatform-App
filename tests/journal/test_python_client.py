@@ -885,7 +885,9 @@ class JournalPythonClientCheck(unittest.TestCase):
         scenarios = sorted((ASSETS / 'scenarios').glob('*/events/Journal.json'))
         self.assertTrue(scenarios)
         for scenario in scenarios:
-            for entry in load_journal(scenario)["entries"]:
+            for entry in json.loads(scenario.read_bytes())["entries"]:
+                if isinstance(entry, str):
+                    continue
                 payload = entry["payload"]
                 if entry["kind"] != "action" or payload.get("code") != "file.import":
                     continue

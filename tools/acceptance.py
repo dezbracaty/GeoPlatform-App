@@ -6,12 +6,14 @@ import base64
 import hashlib
 import html
 import inspect
+import io
 import json
 import os
 import re
 import shutil
 import struct
 import subprocess
+import sys
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -19,7 +21,8 @@ from urllib.parse import quote
 from acceptance_checks import validate_expectations, verify_job, validate_project_gcode_expectations, verify_project_gcode
 import acceptance_calibration
 from verification_methods import SUPPLEMENTAL_VALIDATORS, journal_checks, method_results, verification_plan
-from screenshot_review import attempt_stage_label, snapshot_checkpoints, collect_screenshots, write_batch_report
+from screenshot_review import (attempt_stage_label, checkpoint_declarations, snapshot_checkpoints,
+                               collect_screenshots, write_batch_report)
 
 
 class ContractError(ValueError):
@@ -76,6 +79,96 @@ def load_catalog(root):
     return models
 
 
+def baseline_candidate(root, relative):
+    """Distinguish a missing component from an invalid existing path."""
+    candidate = root
+    for part in relative.parts:
+        candidate /= part
+        try:
+            candidate.lstat()
+        except FileNotFoundError:
+            return None
+        candidate = candidate.resolve(strict=True)
+        require(candidate.is_relative_to(root), 'Baseline path escapes its repository')
+    require(candidate.is_file(), 'Baseline is not a regular file')
+    return root / relative
+
+
+def validate_baseline_bytes(raw, kind):
+    require(not raw.startswith(b'version https://git-lfs.github.com/spec/'),
+            'Unmaterialized Git LFS baseline; run git lfs pull')
+    if kind == 'screenshots':
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
+            image.verify()
+        with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
+            image.load()
+    else:
+        # Validate the portable archive envelope. Values remain opaque to Python.
+        require(len(raw) >= 17 and raw[0] in (0, 1), 'Invalid TransDB archive header')
+        magic, version, properties = struct.unpack_from('<IIQ' if raw[0] else '>IIQ', raw, 1)
+        require(magic == 0x54444253 and version == 1 and properties <= min(1_000_000, (len(raw) - 17) // 16)
+                and bool(properties) == (len(raw) > 17), 'Invalid TransDB archive header or property count')
+
+
+def resolve_shared_baselines(root, name, document):
+    platform = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}.get(sys.platform)
+    require(platform is not None, f'Unsupported baseline platform: {sys.platform}')
+    manifest = read_json(root / 'baselines/manifest.json')
+    require(manifest.get('schemaVersion') == 1, 'Unsupported baseline manifest version')
+    standards = {}
+    for scenario in manifest['cases']:
+        if scenario['case'] == name:
+            for standard in scenario['files']:
+                path = standard['path']
+                require(path not in standards, f'Duplicate baseline declaration: {path}')
+                standards[path] = standard
+
+    selected = []
+    operations = (entry for entry in document['entries'] if not isinstance(entry, str))
+    for index, entry in enumerate(operations, 1):
+        payload = entry['payload']
+        if entry['kind'] == 'verify.db':
+            kind, extension, runtime_field = 'db', '.bin', 'expectedSerialized'
+        elif entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
+                payload.get('code') == 'screenshot.capture'):
+            kind, extension, runtime_field = 'screenshots', '.png', 'baseline'
+        else:
+            require('baselineId' not in payload, f'{name} checkpoint {index}: Unexpected baselineId')
+            continue
+        identifier = payload.pop('baselineId', None)
+        label = f'{name} checkpoint {index} ({identifier!r})'
+        require(isinstance(identifier, str) and identifier.endswith(extension) and
+                re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*', identifier),
+                f'{label}: Expected a portable {extension} baselineId')
+        require(runtime_field not in payload, f'{label}: Shared checkpoint includes {runtime_field}')
+        directory = Path('baselines') / kind / name
+        candidates = [directory / scope / identifier for scope in (platform, 'common')]
+        for relative in candidates:
+            key = relative.as_posix()
+            try:
+                candidate = baseline_candidate(root, relative)
+                if candidate is None:
+                    continue
+                raw = candidate.read_bytes()
+                validate_baseline_bytes(raw, kind)
+                sha = hashlib.sha256(raw).hexdigest()
+                standard = standards.get(key)
+                require(standard is not None, 'Missing baseline manifest declaration')
+                require(standard.get('sha256') == sha and standard.get('byteCount') == len(raw),
+                        f'Baseline SHA-256 or byte count differs from manifest (actual SHA-256: {sha})')
+            except (ValueError, OSError, RuntimeError, SyntaxError) as exc:
+                raise ContractError(f'{label}: {key}: {exc}') from exc
+            payload[runtime_field] = (base64.b64encode(raw).decode('ascii') if kind == 'db' else str(candidate))
+            selected.append(dict(entryIndex=index, baselineId=identifier, path=key, sha256=sha))
+            break
+        else:
+            searched = ', '.join(path.as_posix() for path in candidates)
+            raise ContractError(f'{label}: Missing baseline; searched {searched}')
+    return selected
+
+
 def load_case(root, name, journal_loader):
     root = Path(root).resolve()
     require(re.fullmatch('[a-z0-9][a-z0-9_-]*', name) is not None, f'Invalid scenario ID: {name}')
@@ -89,7 +182,16 @@ def load_case(root, name, journal_loader):
     require(isinstance(metadata.get('unverifiedScopes'), list) and all(isinstance(s, str) for s in metadata['unverifiedScopes']),
             'unverifiedScopes must be a string array')
     journal = directory / 'events/Journal.json'
-    document = journal_loader(journal)
+    source = journal.read_bytes()
+    authored = json.loads(source)
+    runtime_source, selected_baselines = None, []
+    if isinstance(authored, dict) and isinstance(authored.get('entries'), list) and any(
+            isinstance(entry, dict) and isinstance(entry.get('payload'), dict) and 'baselineId' in entry['payload']
+            for entry in authored['entries']):
+        require('dbBaselines' not in metadata, f'{name}: Shared Journal cannot have legacy dbBaselines')
+        selected_baselines = resolve_shared_baselines(root, name, authored)
+        runtime_source = json.dumps(authored, ensure_ascii=False).encode('utf-8')
+    document = journal_loader(journal, source=runtime_source) if runtime_source is not None else journal_loader(journal)
     models = load_catalog(root)
     inputs, declared_paths, input_hashes = metadata.get('inputs', []), set(), {}
     for item in inputs:
@@ -150,7 +252,7 @@ def load_case(root, name, journal_loader):
         require(type(check.get('required')) is bool, 'Check required must be boolean')
         validate_check(check, artifacts, metadata.get('expected'))
     plan = verification_plan(metadata, document)
-    baselines = {}
+    baselines = {baseline['path']: baseline['sha256'] for baseline in selected_baselines}
     for reference in metadata.get('dbBaselines', []):
         require(set(reference) == {'entryIndex', 'file'}, 'Invalid DB baseline reference')
         index = reference['entryIndex']
@@ -162,7 +264,8 @@ def load_case(root, name, journal_loader):
         require(base64.b64decode(checkpoint['payload']['expectedSerialized'], validate=True) == baseline.read_bytes(),
                 'Standard DB file differs from the Journal expected state')
         baselines[reference['file']] = digest(baseline)
-    for entry in document['entries']:
+    legacy_entries = document['entries'] if runtime_source is None else []
+    for entry in legacy_entries:
         if entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
                 entry['payload'].get('code') == 'screenshot.capture' and entry['payload'].get('baseline')):
             relative = entry['payload']['baseline']
@@ -175,8 +278,9 @@ def load_case(root, name, journal_loader):
                         'Standard screenshot is an unmaterialized LFS pointer; run git lfs pull')
             baselines[baseline.relative_to(root).as_posix()] = digest(baseline)
     return dict(id=name, metadata=metadata, journal=journal, document=document, verificationPlan=plan, modelPaths=model_paths,
+                runtimeSource=runtime_source, selectedBaselines=selected_baselines,
                 hashes=dict(catalog=digest(root / 'catalog.json'), metadata=digest(metadata_path),
-                            journal=digest(journal), models=input_hashes, baselines=baselines,
+                            journal=hashlib.sha256(source).hexdigest(), models=input_hashes, baselines=baselines,
                             modelCatalogs={item['path']: digest(inside(root, item['path']))
                                            for item in read_json(root / 'catalog.json')['modelCatalogs']}))
 
@@ -383,10 +487,11 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
     Preserve the authored document and separately hash the exact runtime JSON.
     Resolve declared input/output bindings through the shared Journal entries.
     """
-    # The formal loader decorates in-memory entries with wire sequence and source
-    # identity. Those fields must never be written back into a v2 Journal file.
-    document = read_json(case['journal'])
-    changed = bind_deployment_resources(document, case['metadata'], application)
+    # Use the replay document before the loader adds wire sequence and flattens signals.
+    runtime_source = case.get('runtimeSource')
+    document = json.loads(runtime_source) if runtime_source is not None else read_json(case['journal'])
+    resources_bound = bind_deployment_resources(document, case['metadata'], application)
+    changed = runtime_source is not None or resources_bound
     declared = {a['fileName'] for a in case['metadata'].get('artifacts', {}).values()}
     operations = [entry for entry in document['entries'] if not isinstance(entry, str)]
     for index, entry in enumerate(operations, 1):
@@ -465,6 +570,10 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
     try:
         case = load_case(root, name, journal_loader)
         metadata = case['metadata']
+        result['provenance']['sourceJournal'] = dict(path=str(case['journal']), sha256=case['hashes']['journal'])
+        if case['selectedBaselines']:
+            result['provenance']['assetsRoot'] = str(root)
+            result['provenance']['selectedBaselines'] = case['selectedBaselines']
         if review_screenshots:
             checkpoints = snapshot_checkpoints(case, root)
             require(not any(row.get('baselineError') for row in checkpoints), 'Screenshot standards changed after preflight')
@@ -511,8 +620,14 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             if not checkpoints:
                 try:
                     journal = inside(root, f'scenarios/{name}/events/Journal.json')
-                    checkpoints = snapshot_checkpoints(dict(journal=journal, document=journal_loader(journal)),
-                                                       root, verify_hashes=False)
+                    # A rejected shared baseline has no accepted bytes to review.
+                    authored = read_json(journal)
+                    if any(isinstance(entry, dict) and 'baselineId' in entry.get('payload', {})
+                           for entry in authored['entries']):
+                        checkpoints = checkpoint_declarations(authored)
+                    else:
+                        checkpoints = snapshot_checkpoints(dict(journal=journal, document=journal_loader(journal)),
+                                                           root, verify_hashes=False)
                 except Exception:
                     pass  # Invalid/unreadable declarations remain explicit preflight failures.
             try:
@@ -536,6 +651,12 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         result['completedEntries'] = execution.get('completedEntries', 0)
         checks.extend(journal_checks(case['verificationPlan'], execution))
         require(execution.get('outputPath') and Path(execution['outputPath']).resolve() == output, 'Journal output directory differs from requested run')
+        for baseline in case['selectedBaselines']:
+            if baseline['path'].startswith('baselines/screenshots/'):
+                expected = output / 'screenshots' / f"screenshot_{baseline['entryIndex']:03d}_expected.png"
+                if expected.is_file():
+                    require(digest(expected) == baseline['sha256'],
+                            f"Frozen screenshot standard changed after preflight: {baseline['path']}")
         failed_step = next((step for step in execution.get('results', []) if step.get('status') == 'failed'), None)
         reason = (execution.get('error') or (failed_step or {}).get('message') or
                   '; '.join(execution.get('cleanupErrors', [])) or 'Journal execution or cleanup failed')

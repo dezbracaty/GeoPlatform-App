@@ -33,8 +33,8 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 异步动作被接收不代表业务完成；结果通过已有 DB 或截图比较检查，缺少标准时保持未验证。
 `file.import` 的分派成功不代表具体 `project.import` 任务已完成；终态断言也不能替代 DB 门禁。
 
-标准 DB 保存在资产仓库 `baselines/db/<case>/`；`dbBaselines` 将文件绑定到 Journal 内的 expectedSerialized。
-入口校验两者相同，并记录文件哈希。对象 ID、初始化配置及关联对象必须随场景说明，禁止把未识别对象当目标。
+对象 ID、初始化配置及关联对象必须随场景说明，禁止把未识别对象当目标。迁移前的场景由 `dbBaselines`
+绑定标准文件，预检核对文件字节与 Journal 的 `expectedSerialized` 一致。共用场景的 DB 预期按下节从选中的 `.bin` 装载。
 
 核对实际序列化内容：`SlicingConfigDB` 不包含校准的全部活动参数和观察记录，
 不能以其 `ActiveRevision` 变化证明流量、PA、温度或回抽值正确。
@@ -42,11 +42,30 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 一个对象的标准无法证明文档对象数量、对象不存在或整个归属图；这些目标复用对应原生检查，Journal则明确其可比较目标。
 现选方法无法观测主要目标时，先重写验收定义，不能通过录入当前状态制造覆盖。
 
-截图检查点沿用 `verify.screenshot`，引用资产仓库 `baselines/screenshots/<case>/` 中的标准图片。
+## 共用 Journal 的基准解析
+
+共用 Journal 与基准目录迁移正在实施。下列规则适用于完成迁移的场景。现有资产与执行器配对使用原有引用。
+
+- `scenarios/<case>/events/Journal.json` 是该场景唯一的共用源 Journal。它保存操作、等待信号和检查点，
+  截图及 DB 检查点在 `payload.baselineId` 中保存带扩展名的稳定标识。截图基准位于 `baselines/screenshots/<case>/<platform-or-common>/`，
+  DB 基准位于 `baselines/db/<case>/<platform-or-common>/`。已有且适用的 Mac 基准初始放入 `common/`。
+  `macos/`、`windows/`、`linux/` 仅保存各自经核实有差异的覆盖文件。
+  `baselines/manifest.json` 按场景登记候选文件的资产相对路径、字节数与 SHA-256。
+- 按检查点先查当前执行平台的候选，只有该文件确实不存在时才查 `common/`。平台文件已存在但不可读、
+  格式无效、仍是 Git LFS 指针或 SHA-256 与声明不符，预检就报错。选中标准后，正式比较不符即失败，
+  不再尝试其他标准。两处均缺时，预检报出场景、检查点及尝试过的两个路径。`common/` 中被选中的文件也须通过同样的校验。
+- 回放前生成正式运行时 Journal。将选中的 `.bin` 字节填入 `verify.db` 的 `expectedSerialized`，
+  沿用 `transdb.cereal-portable-binary.v1`、现有部署资源绑定和完整字节比较。
+  `verify.screenshot` 及正式回放的 `screenshot.capture` 在运行时继续通过 `payload.baseline` 使用选中的图片。
+  报告记录源 Journal 的路径与 SHA-256，以及各检查点实际选中的基准路径与 SHA-256。
+
+## 标准截图比较
+
+截图检查点沿用 `verify.screenshot`，正式回放中的 `screenshot.capture` 同样需要独立认可的标准图。
 录制与回放固定 1382×954 逻辑窗口，保留系统原生 DPR；主题、语言和适用平台仍由场景约定。
 基线的 DPR/imageSize 记录其来源；宽高必须与实际截图一致，不做缩放补偿。
-`verify.screenshot` 和 `screenshot.capture` 都使用 `payload.baseline` 绑定独立认可的标准图，
-路径相对源 Journal。Action 的 baseline 仅由 Python 执行器消费，不发给 App。
+尚未迁移的场景以相对源 Journal 的 `payload.baseline` 直接引用标准图。正式场景通过 Python 回放时，
+Action 的 baseline 由执行器消费。
 未绑定标准的截图不能通过，也不会自动把本次图片变成标准。
 
 正式回放统一比较原尺寸整图的 RGBA 像素，默认仅排除右上角收起状态的 FPS 按钮区域；下述明确批准的导入询问动画图另有局部例外，参与比较的任一像素不同即失败。
@@ -57,11 +76,12 @@ Windows 为 `[1260, 78, 110, 36]`：Windows 标题和命令区域高 6 个逻辑
 原始标准图与实际图不修改；结果记录排除框和参与比较的像素数，diff 只标记参与校验的差异。
 
 用户批准的原生导入询问动画例外，仅用于本机 macOS 回放、1382×954、DPR=1 的以下标准图：
-`three_mf_filepicker_geometry/import-mode.png`、`three_mf_native_decision_cancel/native-question.png`、
-`three_mf_target2_geometry/native-options.png`（均位于 `baselines/screenshots/`）。
+`three_mf_filepicker_geometry` 的 `import-mode.png`、`three_mf_native_decision_cancel` 的 `native-question.png`、
+`three_mf_target2_geometry` 的 `native-options.png`（均在各自的 `baselines/screenshots/<case>/` 树下）。
 除 FPS 外，仅排除底部旋转图标 `[736,894,24,24]` 和不定进度内容 `[766,913,300,5]`。
 范围依据 `GlobalPrintCommandBar.qml` 的16px旋转图标完整包络和300×5进度内容；不包含状态文字和进度背景上下缘。
-Windows omits these animated import-question screenshots; native choice inputs and final-state checks remain.
+现有 Windows 场景省略这三张动画截图，保留原生选择输入和终态检查。动作统一与目标平台复跑要求见
+[跨平台场景迁移](acceptance.md#跨平台场景迁移)。
 共享比较器按上述平台和资产路径固定识别，不接受任意屏蔽框；其他阶段、其他尺寸/DPR不采用此例外。
 弹窗文案、按钮、焦点、警告、模型及其余画面继续精确比较，不增加等待、不改变动画或产品行为。
 
@@ -73,12 +93,8 @@ Windows omits these animated import-question screenshots; native choice inputs a
 比较结果直接写回对应步骤的 comparison 字段；未完成为 pending，完成为 passed/failed。
 整批回放结束后收齐比较结果，再确定最终状态及退出码。缺标准、尺寸不一致和比较异常均失败。
 
-Windows/macOS 的字体、原生 DPR 和 Qt 版本不同，自动验收标准不能直接混用。本轮主 `Journal.json`
-使用 metadata 声明的 macOS 环境；原有 Windows 标准按原字节保存在对应 `windows/`
-目录，操作文件为 `windows/events/Journal.json`，原环境声明保存在 `windows/metadata.json`。
-这些历史平台文件不会加入当前 macOS 批次，也不因 macOS 通过而获得 Windows 通过结论。
-需要复跑时直接使用已有 `journal_runner.py --run <windows/events/Journal.json>`，
-正式 session 会读取同目录上层的原始环境声明，不增加平台专用执行器。
+Windows/macOS 的字体、原生 DPR 和 Qt 版本可能不同。归入 `common/` 的现有 Mac 标准须随目标平台的
+真实回放验证适用性。平台覆盖由独立预期核实，Mac 的通过结果仅对应其实际运行的候选和环境。
 
 数值输入结束后应通过正常输入移走焦点，避免闪烁光标进入标准。
 除上述明确批准的局部动画例外外，不能通过新增排除区域、涂改标准或放宽阈值消除差异。

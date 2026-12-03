@@ -22,8 +22,8 @@
 | windows | windows | AMD64/Release | windows |
 | macos | macos | arm64/Release、x86_64/Release | macmini |
 
-新增 Journal 场景按 [跨平台场景迁移](acceptance.md#跨平台场景迁移) 执行，先在 `macmini` 新增和验收，
-再按场景迁入 `windows`。回归分别以两平台实际冻结的资产 SHA 和场景清单核对覆盖。
+新增 Journal 场景按 [跨平台场景迁移](acceptance.md#跨平台场景迁移) 执行。共用源 Journal 及基准规则正在迁移，
+workflow 继续走 App 的正式验收入口。回归分别以两平台实际冻结的资产 SHA 和场景清单核对覆盖。
 
 Build Installer 和 Run Regression 只解析所选平台。显式 SDK ref 优先，接受分支或完整 SHA。未填写时查找与 App 同名的 SDK 分支。仅在确认该分支不存在或 App 只有 SHA 且无分支名时，使用表中的平台默认分支。显式 ref 不存在、选中 SDK 缺槽或不兼容均直接报错。各仓库 ref 在 prepare 冻结为完整 SHA，构建和报告使用实际检出的 SHA。`platform=all` 两平台独立并行，fail-fast=false；Mac 自身两个薄架构遵循现有标准构建顺序。
 

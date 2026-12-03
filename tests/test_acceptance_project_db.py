@@ -9,8 +9,10 @@ import unittest
 from jsonschema import Draft202012Validator, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from acceptance import final_status
+from acceptance import final_status, load_case
 from verification_methods import verification_plan, method_results
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/journal'))
+from journal_runner import load_journal
 
 ASSETS = Path(__file__).resolve().parent / 'TestAssets'
 CORE_SCENARIOS = {
@@ -81,12 +83,10 @@ class ProjectDbAssetsTests(unittest.TestCase):
         self.assertEqual(actual, CORE_SCENARIOS)
         for name in sorted(CORE_SCENARIOS):
             with self.subTest(case=name):
-                case = scenarios / name
-                metadata = json.loads((case / 'metadata.json').read_text(encoding="utf-8"))
-                document = json.loads((case / 'events/Journal.json').read_text(encoding="utf-8"))
-                self.assertEqual(metadata['id'], name)
-                self.assertTrue(document['entries'])
-                plan = verification_plan(metadata, document)
+                case = load_case(ASSETS, name, load_journal)
+                self.assertEqual(case['metadata']['id'], name)
+                self.assertTrue(case['document']['entries'])
+                plan = case['verificationPlan']
                 self.assertEqual(plan['missingMethods'], [],
                                  'Retained 3MF scenarios must have formal assertions')
                 self.assertEqual(plan['readiness'], 'ready')
@@ -99,28 +99,32 @@ class ProjectDbAssetsTests(unittest.TestCase):
         for name, row in registered.items():
             with self.subTest(case=name):
                 metadata_path = ASSETS / 'scenarios' / name / 'metadata.json'
-                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                journal = metadata_path.parent / 'events/Journal.json'
-                entries = json.loads(journal.read_text(encoding="utf-8"))['entries']
+                case = load_case(ASSETS, name, load_journal)
+                metadata, journal = case['metadata'], case['journal']
+                entries = case['document']['entries']
                 method, = metadata['verification']['requiredMethods']
-                plan = verification_plan(metadata, {'entries': entries})
+                plan = case['verificationPlan']
                 indices = {i for check in plan['checks'] if check['required']
                            for i in check.get('entryIndices', [])}
                 self.assertEqual(row['metadata'], metadata_path.relative_to(ASSETS).as_posix())
                 self.assertEqual(row['type'], method)
                 self.assertEqual(row['checkpoints'], len(indices))
-                db_baselines = metadata.get('dbBaselines', [])
-                self.assertEqual({item['entryIndex'] for item in db_baselines},
-                                 {i for i in indices if entries[i - 1]['kind'] == 'verify.db'})
-                used = {(ASSETS / item['file']).resolve() for item in db_baselines}
-                for item in db_baselines:
-                    payload = entries[item['entryIndex'] - 1]['payload']
-                    self.assertEqual(base64.b64decode(payload['expectedSerialized'], validate=True),
-                                     (ASSETS / item['file']).read_bytes())
-                used.update((journal.parent / entries[i - 1]['payload']['baseline']).resolve()
-                            for i in indices if entries[i - 1]['kind'] != 'verify.db')
-                self.assertEqual(used, {(ASSETS / item['path']).resolve()
-                                        for item in row['files']})
+                registered_paths = {item['path'] for item in row['files']}
+                if case['selectedBaselines']:
+                    self.assertEqual({item['entryIndex'] for item in case['selectedBaselines']}, indices)
+                    self.assertLessEqual({item['path'] for item in case['selectedBaselines']}, registered_paths)
+                else:
+                    db_baselines = metadata.get('dbBaselines', [])
+                    self.assertEqual({item['entryIndex'] for item in db_baselines},
+                                     {i for i in indices if entries[i - 1]['kind'] == 'verify.db'})
+                    used = {(ASSETS / item['file']).resolve() for item in db_baselines}
+                    for item in db_baselines:
+                        payload = entries[item['entryIndex'] - 1]['payload']
+                        self.assertEqual(base64.b64decode(payload['expectedSerialized'], validate=True),
+                                         (ASSETS / item['file']).read_bytes())
+                    used.update((journal.parent / entries[i - 1]['payload']['baseline']).resolve()
+                                for i in indices if entries[i - 1]['kind'] != 'verify.db')
+                    self.assertEqual(used, {(ASSETS / path).resolve() for path in registered_paths})
                 for item in row['files']:
                     data = (ASSETS / item['path']).read_bytes()
                     self.assertEqual(len(data), item['byteCount'])

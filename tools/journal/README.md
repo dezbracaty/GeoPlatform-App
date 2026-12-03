@@ -40,16 +40,32 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-CLI 使用同一个中间层，例如从仓库根目录：
+正式场景由 `tools/run_acceptance.py`、工作台的场景回放和 workflow 使用同一验收入口。
+共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
+生成现有格式的运行时 Journal，并记录源 Journal 与实际选中基准的路径和 SHA-256。
+参见 [场景与基准契约](../../docs/acceptance.md#输入与场景契约)。
+
+用正式 CLI 按场景 ID 定点回放。
+
+```bash
+python3 tools/run_acceptance.py \
+  --application /path/to/GPlatform.app/Contents/MacOS/GPlatform \
+  --cases gcode_layer_slider \
+  --output /tmp/gcode-acceptance-result
+```
+
+诊断录制文件或已有的运行时 Journal 时，可直接调用同一回放 Session。
 
 ```bash
 python3 tools/journal/journal_runner.py \
   --app /path/to/GPlatform.app/Contents/MacOS/GPlatform \
-  --run tests/TestAssets/scenarios/gcode_layer_slider/events/Journal.json \
+  --run /path/to/recording/events/Journal.json \
   --output /tmp/gcode-journal-result
 ```
 
 输出目录必须不存在；省略 --app 则仅连接已有实例，默认端口 9999，不负责其退出。
+录制导出的 `.gpjournal` 是应用原生打开的回放文件，使用现有运行时格式。场景资产的共用源 Journal
+须经正式验收入口物化，平台基准解析属于该入口的资产加载过程。
 macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServices 注册，核对本会话
 子 PID、bundle 和可执行路径，从同 bundle 的注册实例中精确识别本会话 PID；仅核对身份，不调用 `setfront` 改变前台。它不会用 `open -a` 启动替代实例；身份不符、子进程退出或注册超时按普通启动失败保存诊断。
 实例仍须通过应用原有 Ready 和 replayId 握手；连接已有应用及 Windows/Linux 启动流程保持不变。
@@ -61,9 +77,9 @@ macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServ
 显式 `--output` 可覆盖本次结果目录；默认目录不可写时明确失败，不静默切换到系统数据目录。
 `application.log`、`execution_result.json`、
 `verification_report.html`、`reports/` 和 `screenshots/` 均位于同一个会话目录。
-回放目录保存执行结果和本次证据，不复制输入 `Journal.json`。
-`execution_result.json` 中的 `journalPath`、`journalSha256` 标识源脚本；截图验证从源脚本引用的位置
-读取基线并冻结为本次 expected 副本，与该副本比较，原始证据随结果保留。
+回放目录保存执行结果和本次证据。`execution_result.json` 中的 `journalPath`、`journalSha256` 标识
+实际传给 Session 的回放文件，直接诊断回放时即为输入脚本。共用场景的正式验收报告另记录源声明与选中的标准。
+截图验证按运行时文件的引用读取基准并冻结为本次 expected 副本，与该副本比较，原始证据随结果保留。
 结果 JSON 的内部路径（reportPath、applicationLogPath、results[].evidence 等）相对该 JSON 所在目录，
 outputPath/sessionPath 写为 `.`；读取时用结果文件所在目录解析，不依赖当前工作目录。
 HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个会话重命名、移动或复制时无需修改文件内容。

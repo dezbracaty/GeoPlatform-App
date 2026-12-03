@@ -38,22 +38,23 @@ class ScreenshotRegionTest(unittest.TestCase):
                     ('three_mf_target2_geometry', 'native-options.png')]
         # One-level changes in text/buttons/model and immediately outside each
         # animation must still fail, as must animation changes in other stages.
-        variants = [(case, name, 'darwin', (1382, 954), None, True)
-                    for case, name in approved]
-        variants += [(approved[0][0], approved[0][1], 'darwin', (1382, 954), point, False)
+        variants = [(case, name, scope, 'darwin', (1382, 954), None, True)
+                    for case, name in approved for scope in ('', 'common', 'macos')]
+        variants += [(approved[0][0], approved[0][1], 'common', 'darwin', (1382, 954), point, False)
                      for point in [(760, 906), (748, 893), (766, 912), (1066, 915),
                                    (790, 900), (620, 540), (450, 455), (600, 650)]]
-        variants += [(case, name, platform, size, None, False) for case, name, platform, size in [
-            (approved[0][0], 'ui-imported.png', 'darwin', (1382, 954)),
-            ('other_case', approved[0][1], 'darwin', (1382, 954)),
-            (approved[0][0], approved[0][1], 'win32', (1382, 954)),
-            (approved[0][0], approved[0][1], 'darwin', (2764, 1908)),
+        variants += [(case, name, scope, platform, size, None, False) for case, name, scope, platform, size in [
+            (approved[0][0], 'ui-imported.png', 'common', 'darwin', (1382, 954)),
+            ('other_case', approved[0][1], 'common', 'darwin', (1382, 954)),
+            (approved[0][0], approved[0][1], 'common', 'win32', (1382, 954)),
+            (approved[0][0], approved[0][1], 'windows', 'darwin', (1382, 954)),
+            (approved[0][0], approved[0][1], 'macos', 'darwin', (2764, 1908)),
         ]]
-        for case, name, platform, size, outside, passes in variants:
-            with self.subTest(case=case, image=name, platform=platform, size=size, outside=outside), \
+        for case, name, scope, platform, size, outside, passes in variants:
+            with self.subTest(case=case, image=name, scope=scope, platform=platform, size=size, outside=outside), \
                     tempfile.TemporaryDirectory() as directory, patch('journal_runner.sys.platform', platform):
                 root = Path(directory)
-                baseline = root / 'baselines/screenshots' / case / name
+                baseline = root / 'baselines/screenshots' / case / scope / name
                 baseline.parent.mkdir(parents=True)
                 expected = Image.new('RGBA', size, 'white'); expected.save(baseline)
                 original = baseline.read_bytes()
@@ -83,7 +84,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                 self.assertEqual(result['acceptance'], 'passed' if passes else 'failed')
                 for step in result['results']:
                     comparison = step['comparison']
-                    enabled = (case, name) in approved \
+                    enabled = (case, name) in approved and scope in ('', 'common', 'macos') \
                         and platform == 'darwin' and size == (1382, 954)
                     self.assertEqual(len(comparison['excludedRegions']), 3 if enabled else 1)
                     self.assertEqual(comparison['differentPixels'], (int(outside is not None) if enabled else 2))

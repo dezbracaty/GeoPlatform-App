@@ -31,8 +31,12 @@ CTest、Python、Journal 是执行入口；资产预检与操作回放成功不�
 
 `catalog.json` 引用模型清单；模型清单记录稳定 ID、来源、单位、字节数、SHA-256 和独立预期。
 迁移保留原始模型字节；大型导入 STL 使用 LFS，检查时必须是真实文件。
-每个场景固定为 `scenarios/<id>/events/Journal.json` 和同级 `metadata.json`。
-Journal 仍使用现有 v2 协议，不引入新 RPC、输入调度或业务查询 kind。
+每个场景固定为 `scenarios/<id>/events/Journal.json` 及 `scenarios/<id>/metadata.json`。
+共用源 Journal 保留平台无关的操作、等待信号和检查点，以基准标识引用截图和 DB 标准。
+正式验收入口在运行前解析这些引用并生成现有格式的运行时 Journal，保留等待信号所需的 `formatVersion: 3`，
+沿用现有 RPC、输入调度和业务检查。共用源 Journal 属于场景资产声明。应用原生打开的 `.gpjournal` 属于可直接
+回放的运行时格式，继续由原生入口处理。
+共用源 Journal 和基准目录正在迁移，现有候选仍按其固定的 App 和资产版本使用对应格式。
 
 metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verification.requiredMethods/acceptanceTarget`；
 有自动产物检查的场景还声明 `artifacts/checks/expected`，格式见资产仓库 `schemas/scenario.schema.json`。
@@ -50,23 +54,22 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
 
 ## 跨平台场景迁移
 
-1. **Mac mini 新增并验收。** 在 TestAssets 的 `macmini` 维护新场景。固定本轮 App 和资产，
-   通过 Mac mini 的 Journal 工作台执行新场景，核对声明的 DB、截图及导出检查后提交。交接时记录 Mac
-   来源提交、场景 ID、依赖的模型和验收结果，供 Windows 迁入时核对。
-2. **Windows 按场景迁入。** 从 TestAssets 的 `windows` 基线开始，按 Mac 来源提交选择这批
-   场景及其实际依赖。保持相同的场景 ID、业务目的及断言，复用共用步骤、模型和独立预期。
-   依赖新增模型时同步相关清单条目及 LFS 实体。合并清单时以 Windows 分支为底稿，按需补条目。
-   整条 `macmini` 分支继续独立维护。
-3. **验证 Windows 差异后纳入回归。** 在 Windows Journal 工作台逐项回放。确有平台差异时，
-   调整对应的真实输入或界面观察点，用独立预期审核本平台的截图、DB 和声明产物。
-   需要采集新基线时按 [Windows 基准采集](#windows-基准采集) 执行，通过正式回放后纳入
-   `windows`，并记录 Mac 来源 SHA、Windows 资产 SHA、改动理由和报告。
+1. **先在 Mac mini 验收。** 新增场景先在 Mac mini 建立。迁移既有场景时保留场景 ID、业务目标、操作、等待信号和检查点。
+   将经核对仍适用的原 Mac 基准按 [共用 Journal 的基准解析](verification-methods.md#共用-journal-的基准解析)
+   放到 `common/`，保留原字节、来源和哈希。固定 App 与资产，通过 Mac mini 的工作台核对 DB、截图和声明产物。
+2. **在对应真实平台验证动作和信号。** 在一份源 Journal 中统一可复用的真实输入、等待信号和观察点，
+   保持原业务断言。已有平台动作或信号不同的场景，需在对应平台工作台实际回放并验证统一后的动作与终态，
+   才能标记为共用。仅调整基准目录不能证明该平台回放通过。
+3. **按检查点维护基准。** 使用独立预期核实截图或 DB 的平台差异，仅把确需覆盖的文件放入该平台目录。
+   如需采集，按 [Windows 基准采集](#windows-基准采集) 核对原始文件，再以正式比较复跑。
+   同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
+   按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
 无显式 SHA 的原生测试 configure 在 macOS 使用 `macmini`，在 Windows 使用 `windows`。已有检出只在 HEAD 与本地记录的平台分支提交匹配时复用。传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。已有工作台可继续使用默认目录或通过 `--assets` 指向已经准备好的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
-Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖；
-新增场景的通过记录来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。
+迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录
+来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。Windows 分支迁移及复跑待相应阶段执行。
 
 ## 统一入口与处理顺序
 
@@ -87,11 +90,13 @@ Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不�
 
 `tools/run_acceptance.py` 同时支持完整宿主和独立 App，默认加载本 App 的 `tools/journal/`，
 不依赖完整宿主或另外配置工具目录。`--journal-tools` 仅用于显式选择开发中的另一份工具，
-实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；CLI、工作台和候选采集共用实现。
+实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；正式 CLI、Web 和 workflow 走同一验收入口。
+共用 Journal 迁移在该入口统一加载源声明、预检基准并生成运行时 Journal，沿用现有 Session 与比较器。
 宿主旧 `ThirdParty/JournalSystem/tools` 仅保留命令行转发，不再维护一套模块。
 
 1. 校验场景格式、模型实体/哈希、输入对应关系、检查器和输出声明。
-2. 记录资产、App、Journal、metadata、模型、执行/验证代码与程序/已部署库的来源。
+2. 解析每个检查点的标准，记录资产、App、源 Journal、metadata、模型、执行/验证代码与程序/已部署库的来源。
+   共用场景的报告还记录源 Journal、实际选中的每项基准及生成的运行时 Journal 的路径与 SHA-256。
 3. 调用正式 `JournalExecutionSession` 启动独立实例并完成回放与清理。
 4. 核对全部步骤和输入哈希；检查声明产物是本次运行生成，归档并核对复制前后哈希。
 5. 按固定注册表调用公共检查器，并汇总每类必需方法的结果；metadata 不能提供任意脚本或 shell 命令。
@@ -108,8 +113,8 @@ DB 与截图验收分别复用正式 `verify.db` 与 `verify.screenshot`，入�
 
 所有活动场景统一放在 `scenarios/<id>/events/Journal.json`，旁边必须有正式 metadata。
 CLI、工作台和 CI 共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
-Journal 的顶层 metadata 时直接报错，不能静默漏项。已登记场景的 `windows/events/Journal.json`
-仅保留为历史平台版本，不作为 Mac mini 的另一个入口。输入文件放入模型目录并登记目录清单。
+Journal 的顶层 metadata 时直接报错，不能静默漏项。迁移期间现有 `windows/events/Journal.json` 保留为历史平台版本。
+共用场景只登记一份源 Journal。输入文件放入模型目录并登记目录清单。
 
 ```text
 <run>/summary.json
@@ -160,8 +165,9 @@ python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatfo
 
 工作台默认将结果保存在所选可执行文件旁的 `Journal/playbacks/session_…/`；macOS 即
 `GPlatform.app/Contents/MacOS/Journal/playbacks/`。CLI 的 `--output` 覆盖本次保存位置。
-批量结果在批次目录下按场景 ID 分目录。标准图片不从历史回放目录选择，而由每个检查点的
-`payload.baseline` 相对源 Journal 解析；正式场景通常引用 `baselines/screenshots/<case>/`。
+批量结果在批次目录下按场景 ID 分目录。迁移后的标准图片按检查点的基准标识从资产仓库解析，
+路径规则见 [共用 Journal 的基准解析](verification-methods.md#共用-journal-的基准解析)。
+未迁移的场景仍按 `payload.baseline` 相对源 Journal 读取。历史回放目录用于查看已冻结的证据。
 比较器先冻结为本次 `screenshots/screenshot_<序号>_expected.png`，再与同目录
 `screenshot_<序号>_actual.png` 比较并生成 `screenshot_<序号>_diff.png`。
 
@@ -190,7 +196,7 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 不同状态或重复观察同一区域的时序检查保持独立。
 正式截图报告直接复用执行器的标准图、实际图、差异图及结果，不再重复执行感知比较或 OCR。
 批量回归在后台串行生成截图辅助报告，前台继续下一场景；退出批次前收齐后台任务并更新最终报告。截图像素比较在独立后台线程池执行，前台截图落盘后继续回放和启动下一场景；只有整批结束才等待剩余比较。结果直接回填原步骤，pending 不能算通过。
-调整时序或移除重复采集后，保持原标准图与 DB 预期，核对 `dbBaselines.entryIndex`，并实际回放验证。
+调整时序或移除重复采集后，保持原标准图与 DB 预期，核对各检查点的基准标识（旧场景核对 `dbBaselines.entryIndex`），并实际回放验证。
 
 ## 3MF 的业务验收与样本回归
 
@@ -251,7 +257,7 @@ App `tools/run_acceptance.py` 拥有 Windows 场景测试的启动环境策略�
 测试均通过此入口，对新测试实例显式传入 `QT_ENABLE_HIGHDPI_SCALING=0`、
 `QT_SCALE_FACTOR=1`、`QT_FONT_DPI=96`，用于建立 DPR 1 的 Windows 标准。
 候选采集也走同一入口。桌面缩放、注册表和用户环境变量不变。
-macOS/Linux 保持原来的原生 DPR 行为；macmini 资产和基准不变。
+macOS/Linux 保持原生 DPR 行为。
 
 JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不包含 Windows
 或 DPR 专属策略。优先级为：继承环境、既有场景环境、默认缩放清理、显式覆盖；
@@ -282,12 +288,12 @@ P/K/R、其他平面、绝对圆心和非平面沉积明确拒绝。均匀层的
 DB 使用已有 capture.db，截图使用已有 screenshot.capture，并进入同一截图复核报告。
 执行失败仍报 failed，候选完成报 not_verified，不会自动更新标准。
 
-逐检查点核对业务目标后，将审核通过的原始文件写入对应平台资产分支的 `baselines/db/<case>/`
-或 `baselines/screenshots/<case>/`，同步 `scenarios/<case>/` 的标准引用、来源、哈希和审核依据，
-再用原有 verify.db/verify.screenshot 完整回放。不另建顶层 `TestAssets/windows` 验收入口；
-macmini 分支各场景中的 `windows/` 是保留原字节的历史资产。候选目录不能作为通过结果，CI 拒绝 candidateCollection。
+逐检查点核对业务目标。对于迁移后的场景，确需 Windows 覆盖的经审核原始文件放入
+`baselines/db/<case>/windows/` 或 `baselines/screenshots/<case>/windows/`，记录基准标识、来源、哈希及审核依据，
+再用原有 `verify.db`、`verify.screenshot` 完整回放。既有 `windows/` 场景子目录是保留原字节的历史资产。
+候选目录不能作为通过结果，CI 拒绝 `candidateCollection`。
 
-包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA256 的映射），
-并在 `preconditions.applicationDirectory` 保留采集目录。物化时先验证当前应用资源哈希，再绑定标准中
-唯一对应的 `string.utf8` 路径及长度；其他字节保持原样，实际 DB 始终完整比较。原始标准及运行 JSON
-分别保留哈希。资源缺失、内容变化、未引用或重复路径都报错；未声明此字段的场景行为不变。
+包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA-256 的映射），
+并在 `preconditions.applicationDirectory` 保留采集目录。共用场景从选中的 `.bin` 装载预期字节。物化时先验证
+当前应用资源哈希，再绑定标准中唯一对应的 `string.utf8` 路径及长度。实际 DB 与绑定后的完整预期逐字节比较，
+除绑定部分外的字节保持原样。原始标准及运行 JSON 分别保留哈希。资源缺失、内容变化、未引用或重复路径都报错。

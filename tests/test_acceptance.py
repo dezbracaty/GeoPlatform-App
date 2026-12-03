@@ -1,6 +1,7 @@
 """Failure-oriented tests of asset contracts, collected artifacts and final gates."""
 import hashlib
 import base64
+from io import BytesIO
 import json
 import math
 import os
@@ -9,12 +10,15 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from acceptance import digest, final_status, read_json, run_case, write_json, materialize_journal, bind_deployment_resources
+from acceptance import digest, final_status, load_case, read_json, run_case, write_json, materialize_journal, bind_deployment_resources
 from acceptance_configuration import INITIALIZATION_JOURNAL, INITIAL_MACHINE, INITIAL_PROCESS, read_ini
 from acceptance_checks import verify_project_gcode, project_arc_points
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/journal'))
+from journal_runner import ScreenshotComparisons, load_journal as load_replay_journal
 
 
 def load_journal(path):
@@ -57,7 +61,7 @@ class SessionFixture:
 
     @staticmethod
     def execution(journal, output_dir):
-        entries = read_json(journal)['entries']
+        entries = [entry for entry in read_json(journal)['entries'] if not isinstance(entry, str)]
         return dict(success=True, acceptance='passed' if any(e['kind'].startswith('verify.') for e in entries) else 'not_verified',
                     results=[dict(index=i, kind=e['kind'], status='passed') for i, e in enumerate(entries, 1)],
                     outputPath=str(output_dir), completedEntries=len(entries), journalSha256=digest(journal),
@@ -1418,6 +1422,138 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(resolved.read_bytes(), b'independently-reviewed-reference')
         self.assertEqual(read_json(runtime.parent.parent / 'metadata.json'), metadata)
         self.assertEqual(journal.read_bytes(), original)
+
+    def shared_baseline_case(self):
+        from PIL import Image
+
+        self.state_case()
+        journal = self.scenario / 'events/Journal.json'
+        write_json(journal, dict(formatVersion=3, entries=[
+            '#ready',
+            dict(atMs=0, kind='verify.db', payload=dict(dbInstanceId='42',
+                 serializationFormat='transdb.cereal-portable-binary.v1', baselineId='state.bin')),
+            dict(atMs=1, kind='verify.screenshot', payload=dict(baselineId='reference.png'))]))
+        files = []
+        for scope, color in [('common', 'white'), ('windows', 'black')]:
+            raw = BytesIO()
+            Image.new('RGBA', (2, 2), color).save(raw, 'PNG')
+            db = (b'\x01' + struct.pack('<IIQ', 0x54444253, 1, 0) if scope == 'common'
+                  else b'\x00' + struct.pack('>IIQ', 0x54444253, 1, 0))
+            for kind, filename, data in [('screenshots', 'reference.png', raw.getvalue()), ('db', 'state.bin', db)]:
+                relative = f'baselines/{kind}/job/{scope}/{filename}'
+                baseline = self.assets / relative
+                baseline.parent.mkdir(parents=True)
+                baseline.write_bytes(data)
+                files.append(dict(path=relative, sha256=digest(baseline), byteCount=len(data)))
+        write_json(self.assets / 'baselines/manifest.json', dict(schemaVersion=1, cases=[dict(case='job', files=files)]))
+        return journal
+
+    def test_shared_source_selects_per_platform_and_preserves_signals_and_provenance(self):
+        journal = self.shared_baseline_case()
+        source_sha = digest(journal)
+        results = {}
+        for platform, scope in [('darwin', 'common'), ('linux', 'common'), ('win32', 'windows')]:
+            with self.subTest(platform=platform), patch('acceptance.sys.platform', platform):
+                case = load_case(self.assets, 'job', load_replay_journal)
+                runtime, runtime_sha = materialize_journal(case, self.root / platform, None)
+                resolved = read_json(runtime)
+                self.assertEqual(resolved['entries'][0], '#ready')
+                db = self.assets / f'baselines/db/job/{scope}/state.bin'
+                expected = self.assets / f'baselines/screenshots/job/{scope}/reference.png'
+                self.assertEqual(base64.b64decode(resolved['entries'][1]['payload']['expectedSerialized']), db.read_bytes())
+                self.assertEqual(resolved['entries'][2]['payload']['baseline'], str(expected.resolve()))
+                self.assertEqual(case['hashes']['journal'], source_sha)
+                self.assertEqual(case['selectedBaselines'][1], dict(
+                    entryIndex=2, baselineId='reference.png', path=expected.relative_to(self.assets).as_posix(),
+                    sha256=digest(expected)))
+                self.assertEqual(runtime_sha, digest(runtime))
+                results[platform] = runtime_sha
+        self.assertEqual(results['darwin'], results['linux'])
+        self.assertNotEqual(results['darwin'], results['win32'])
+        with patch('acceptance.sys.platform', 'darwin'):
+            result = run_case(self.assets, 'job', self.application, self.root / 'result', None,
+                              SessionFixture(), load_replay_journal)
+        provenance = result['provenance']
+        self.assertEqual(provenance['sourceJournal']['sha256'], source_sha)
+        self.assertEqual(provenance['runtimeJournal']['sha256'], results['darwin'])
+        self.assertEqual(len(provenance['selectedBaselines']), 2)
+        self.assertEqual(digest(journal), source_sha)
+
+    def test_existing_invalid_platform_baseline_cannot_fall_back(self):
+        self.shared_baseline_case()
+        baseline = self.assets / 'baselines/screenshots/job/windows/reference.png'
+        common = self.assets / 'baselines/screenshots/job/common/reference.png'
+        outside = self.root / 'outside.png'
+        outside.write_bytes(common.read_bytes())
+        for problem, expected in [('directory', 'regular file'), ('dangling', 'No such file'),
+                                  ('escape', 'escapes its repository'), ('invalid', 'cannot identify image'),
+                                  ('lfs', 'Unmaterialized Git LFS'), ('hash', 'SHA-256 or byte count')]:
+            with self.subTest(problem=problem), patch('acceptance.sys.platform', 'win32'):
+                baseline.unlink(missing_ok=True)
+                if problem == 'directory':
+                    baseline.mkdir()
+                elif problem in ['dangling', 'escape']:
+                    try:
+                        baseline.symlink_to(outside if problem == 'escape' else self.assets / 'absent.png')
+                    except OSError as exc:
+                        if getattr(exc, 'winerror', None) == 1314:
+                            self.skipTest('This Windows account cannot create symbolic links')
+                        raise
+                else:
+                    errors = {'invalid': b'not a PNG', 'lfs': b'version https://git-lfs.github.com/spec/v1',
+                              'hash': common.read_bytes()}
+                    baseline.write_bytes(errors[problem])
+                with self.assertRaisesRegex(ValueError, f'job checkpoint 2 .*windows/reference.png: .*{expected}'):
+                    load_case(self.assets, 'job', load_replay_journal)
+                if problem == 'directory':
+                    baseline.rmdir()
+        original_read = Path.read_bytes
+
+        def unreadable(path):
+            if path == baseline.resolve():
+                raise PermissionError('denied')
+            return original_read(path)
+
+        with patch('acceptance.sys.platform', 'win32'), patch.object(Path, 'read_bytes', unreadable):
+            with self.assertRaisesRegex(ValueError, 'windows/reference.png: denied'):
+                load_case(self.assets, 'job', load_replay_journal)
+        baseline.unlink()
+        with patch('acceptance.sys.platform', 'win32'):
+            self.assertIn('/common/', load_case(self.assets, 'job', load_replay_journal)['selectedBaselines'][1]['path'])
+            common.unlink()
+            with self.assertRaisesRegex(ValueError, 'job checkpoint 2 .*windows/reference.png, .*common/reference.png'):
+                load_case(self.assets, 'job', load_replay_journal)
+
+    def test_formal_screenshot_mismatch_does_not_use_matching_common_image(self):
+        self.shared_baseline_case()
+        with patch('acceptance.sys.platform', 'win32'):
+            case = load_case(self.assets, 'job', load_replay_journal)
+        runtime, _ = materialize_journal(case, self.root / 'runtime', None)
+        output = self.root / 'comparison'
+        (output / 'screenshots').mkdir(parents=True)
+        actual = output / 'screenshots/screenshot_002_actual.png'
+        actual.write_bytes((self.assets / 'baselines/screenshots/job/common/reference.png').read_bytes())
+        comparisons = ScreenshotComparisons()
+        self.addCleanup(comparisons.close)
+        payload = read_json(runtime)['entries'][2]['payload']
+        prepared = comparisons.prepare(runtime, output, payload, 2, actual)
+        result = comparisons.compare_checkpoint(prepared, actual)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['comparison']['differentPixels'], 4)
+
+    def test_shared_db_rejects_invalid_archive_even_with_matching_hash(self):
+        self.shared_baseline_case()
+        manifest = self.assets / 'baselines/manifest.json'
+        index = read_json(manifest)
+        for item in index['cases'][0]['files']:
+            if item['path'] == 'baselines/db/job/windows/state.bin':
+                baseline = self.assets / item['path']
+                baseline.write_bytes(b'\x01' + struct.pack('<IIQ', 0x54444253, 1, 1))
+                item.update(sha256=digest(baseline), byteCount=baseline.stat().st_size)
+        write_json(manifest, index)
+        with patch('acceptance.sys.platform', 'win32'):
+            with self.assertRaisesRegex(ValueError, 'job checkpoint 1 .*windows/state.bin: Invalid TransDB'):
+                load_case(self.assets, 'job', load_replay_journal)
 
     def test_project_gcode_checks_model_bounds_and_packaged_bytes(self):
         self.writer()

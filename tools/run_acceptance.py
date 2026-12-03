@@ -152,7 +152,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     summary['screenshotCheckpoints'] = {}
     for name in selected:
         try:
-            document = load_journal(args.assets / 'scenarios' / name / 'events/Journal.json')
+            document = read_json(args.assets / 'scenarios' / name / 'events/Journal.json')
             summary['screenshotCheckpoints'][name] = checkpoint_declarations(document)
         except Exception:
             pass  # run_case records the declaration/preflight failure.

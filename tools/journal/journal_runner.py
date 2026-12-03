@@ -33,8 +33,11 @@ NATIVE_IMPORT_PROGRESS_BASELINES = {
 
 def _native_import_progress_baseline(path):
     parts = Path(path).parts
-    return (sys.platform == "darwin" and len(parts) >= 4
-            and parts[-4:-2] == ("baselines", "screenshots")
+    if sys.platform != "darwin":
+        return False
+    if len(parts) >= 5 and parts[-2] in ("common", "macos"):
+        parts = parts[:-2] + parts[-1:]
+    return (parts[-4:-2] == ("baselines", "screenshots")
             and parts[-2:] in NATIVE_IMPORT_PROGRESS_BASELINES)
 
 
@@ -94,9 +97,10 @@ def _blur_radius(value):
     return value
 
 
-def load_journal(path):
+def load_journal(path, *, source=None):
     path = Path(path)
-    source = path.read_bytes()
+    if source is None:
+        source = path.read_bytes()
     document = json.loads(source)
     if not isinstance(document, dict):
         raise JournalFormatError("Journal root must be an object")
@@ -403,8 +407,10 @@ class ScreenshotComparisons:
                 raise ValueError("Screenshot has no approved baseline")
             # Freeze the standard before the next scene starts. Image decoding
             # and all pixel work happen exclusively in the worker.
-            baseline_path = (journal_path.parent / baseline).resolve()
-            exclude_import_progress = _native_import_progress_baseline(baseline_path)
+            baseline_reference = Path(baseline)
+            baseline_path = (journal_path.parent / baseline_reference).resolve()
+            exclude_import_progress = _native_import_progress_baseline(
+                baseline_reference if baseline_reference.is_absolute() else baseline_path)
             expected.write_bytes(baseline_path.read_bytes())
         except Exception as exc:
             error = str(exc)
