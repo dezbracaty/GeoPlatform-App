@@ -3,7 +3,9 @@
 #include "ModelInstanceDB.hpp"
 #include "PrintBedDB.hpp"
 #include <DocumentManager.hpp>
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 // Model instances retain scene-world transforms. A bed's fixed display
@@ -27,6 +29,43 @@ inline Vector3 plateToScene(const PrintBedDB& bed, const Vector3& point) {
 }
 inline Vector3 sceneToPlate(const PrintBedDB& bed, const Vector3& point) {
     return point - sceneOffset(bed);
+}
+inline double leftEdge(const PrintBedDB& bed) {
+    return double(sceneOffset(bed).x) + bed.getOrigin().x;
+}
+
+// Both the GUI document and the renderer's read view supply registered actors.
+template<class Bed, class Entries>
+std::vector<std::shared_ptr<Bed>> physicalOrder(const Entries& entries) {
+    struct Row {
+        std::shared_ptr<Bed> bed;
+        double left;
+    };
+    std::vector<Row> rows;
+    for (const auto& entry : entries) {
+        auto bed = std::dynamic_pointer_cast<Bed>(entry);
+        if (!bed || !bed->getTemplateDB()) continue;
+        double left = std::numeric_limits<double>::infinity();
+        try {
+            const auto value = leftEdge(*bed);
+            if (std::isfinite(value)) left = value;
+        } catch (const std::invalid_argument&) {
+            // Keep malformed beds discoverable so layout edits can reject them.
+        }
+        rows.push_back({std::move(bed), left});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        if (a.left != b.left) return a.left < b.left;
+        return a.bed->getDBInstanceID() < b.bed->getDBInstanceID();
+    });
+    std::vector<std::shared_ptr<Bed>> result;
+    result.reserve(rows.size());
+    for (auto& row : rows) result.push_back(std::move(row.bed));
+    return result;
+}
+
+inline auto physicalOrder(const DocumentManager& document) {
+    return physicalOrder<PrintBedDB>(document.getDBInstancesByType(TypeID::PRINT_BED_DB));
 }
 inline Transform::Matrix4 instancePlateMatrix(const ModelInstanceDB& instance) {
     auto matrix = instance.getTransformMatrix();

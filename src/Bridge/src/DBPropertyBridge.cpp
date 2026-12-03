@@ -8,6 +8,7 @@
 #include <QPropertyBindingSourceLocation>
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedPlacementUtil.hpp>
 #include <SlicingConfigDB.hpp>
 #include <algorithm>
 
@@ -39,17 +40,10 @@ QVariantList DBPropertyBridge::models() const {
 }
 
 QVariantList DBPropertyBridge::printBeds() const {
-    auto beds = DocumentManager::instance()->getDBInstancesByType(TypeID::PRINT_BED_DB);
-    std::sort(beds.begin(), beds.end(), [](const auto& a, const auto& b) {
-        return a->getDBInstanceID() < b->getDBInstanceID();
-    });
     QVariantList result;
-    for (const auto& entry : beds) {
-        const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
-        if (!bed || !bed->getTemplateDBId().isValid()) continue;
+    for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*DocumentManager::instance())) {
         const auto id = QString::number(bed->getDBInstanceID().getValue());
-        auto name = QString::fromStdString(bed->getDisplayName());
-        if (name == QStringLiteral("Object_") + id) name.clear();
+        const auto name = QString::fromStdString(bed->getPlateName());
         result.append(QVariantMap{{"id", id}, {"name", name}, {"number", result.size() + 1}});
     }
     return result;
@@ -118,7 +112,13 @@ void DBPropertyBridge::handleDatabaseChange(const DocumentManager::ChangeNotific
     const bool lifecycleChange = notification.changeType == ChangeType::OBJECT_CREATED ||
         notification.changeType == ChangeType::OBJECT_DELETED;
     if (notification.dbType == TypeID::PRINT_BED_DB &&
-        (lifecycleChange || notification.propertyName == "TemplateDBId" || notification.propertyName == "displayName")) {
+        (notification.propertyName == "Transform" || notification.propertyName == "Origin")) {
+        emit printBedsChanged();
+        return;
+    }
+    if (notification.dbType == TypeID::PRINT_BED_DB &&
+        (lifecycleChange || notification.propertyName == "TemplateDBId" ||
+         notification.propertyName == PrintBedDB::PROP_PlateName().nameView())) {
         emit printBedsChanged();
         emit activePrintBedChanged();
         emit activePlatePrintableCountChanged();

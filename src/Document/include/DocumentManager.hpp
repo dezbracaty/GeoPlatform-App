@@ -49,6 +49,9 @@ public:
      */
     void notifyChange(void* object, ChangeType changeType, const std::string& fieldName = "");
 
+    // Opt in when an observer failure should not prevent delivery to other observers.
+    void notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object, const std::string& fieldName);
+
     /**
      * @brief 在事务中标记变化
      * @param dbObject AutoRegisterDB对象
@@ -373,10 +376,21 @@ private:
 
     static DocumentManager* s_instance;
 
+    enum class ListenerErrors { Propagate, Isolate };
+    struct PendingChange {
+        ChangeRecord record;
+        ListenerErrors listenerErrors;
+    };
+    void notifyChange(void* object, ChangeType changeType, const std::string& fieldName,
+                      ListenerErrors listenerErrors);
+    void processChange(void* object, ChangeType changeType, const std::string& fieldName,
+                       ListenerErrors listenerErrors);
+    void notifyListeners(const ChangeNotification& notification, ListenerErrors listenerErrors);
+
     /**
      * @brief 待处理的变化记录
      */
-    std::vector<ChangeRecord> m_pendingChanges;
+    std::vector<PendingChange> m_pendingChanges;
 
     /**
      * @brief 事务管理器引用

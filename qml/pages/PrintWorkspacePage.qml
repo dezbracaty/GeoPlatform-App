@@ -22,6 +22,7 @@ Item {
     readonly property var workspaceContent: centralFragmentLoader.item
     required property QtObject workspaceContext
     signal workspaceRequested(string workspaceName)
+    signal plateRenameRequested(string printBedId, var viewId)
 
 
 
@@ -153,7 +154,11 @@ Item {
                                 || PrintBedToolbarInput.exceedsDragThreshold(pressPosition, position))
                             return
                         const hit = PrintBedToolbarInput.buttonAt(view, position)
-                        if (hit.actionCode === action && hit.printBedId === bedId)
+                        if (hit.actionCode !== action || hit.printBedId !== bedId)
+                            return
+                        if (action === "plate.rename")
+                            root.plateRenameRequested(bedId, view)
+                        else
                             ActionManager.triggerAction(action, {printBedId: bedId})
                     }
                     onExited: clearButtonPress()

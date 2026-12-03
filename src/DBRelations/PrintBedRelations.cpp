@@ -6,6 +6,7 @@
 #include <ModelInstanceDB.hpp>
 #include <PrintBedCollisionDetector.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedPlacementUtil.hpp>
 #include <SlicingConfigDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include "DBRelationMacros.hpp"
@@ -53,17 +54,10 @@ void observeOwnedModelPlacement(DocumentManager* document) {
                     const auto config = configs.empty() ? nullptr :
                         std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
                     if (!config || config->getActivePrintBedDBId().isValid()) return;
-                    DBInstanceID replacement;
-                    for (const auto& entry : current->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
-                        const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
-                        if (bed && bed->getTemplateDBId().isValid() &&
-                            (!replacement.isValid() || bed->getDBInstanceID() < replacement)) {
-                            replacement = bed->getDBInstanceID();
-                        }
-                    }
-                    if (replacement.isValid()) {
+                    const auto beds = PrintBedPlacementUtil::physicalOrder(*current);
+                    if (!beds.empty()) {
                         DerivedUpdateGuard guard;
-                        config->setActivePrintBedDBId(replacement);
+                        config->setActivePrintBedDBId(beds.front()->getDBInstanceID());
                     }
                     return;
                 }

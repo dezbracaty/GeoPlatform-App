@@ -1,4 +1,5 @@
 #include "PrintBedDBSync.hpp"
+#include <PrintBedPlacementUtil.hpp>
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include <PrintBedTemplateDB.hpp>
@@ -49,6 +50,9 @@ constexpr double kOrcaBedGroundZ = -0.04;
 constexpr double kOrcaBedModelZOffset = -0.41 + kOrcaBedGroundZ;
 constexpr double kBedTextureZ = 0.080;
 constexpr double kGridZ = kBedTextureZ + 0.120;
+constexpr auto kLockSlot = static_cast<std::size_t>(PrintBedToolbar::Button::Lock);
+
+void syncLockButton(vtkRenderer& renderer, vtkActor* actor, const PrintBedDB& bed, bool hasGeometry);
 
 std::string resolveBedModelResource(const PrintBedDB& printBedDB) {
     return printBedDB.getBedModelPath();
@@ -516,7 +520,17 @@ void PrintBedDBSync::cleanup(const DBInstanceID& id) {
 }
 
 void PrintBedDBSync::updateGeometry( const std::string& prop) {
-    if (prop == PrintBedDB::kActivePlateAppearance || prop == "displayName") {
+    if (prop == PrintBedDB::PROP_Locked().nameView()) {
+        auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
+        dispatchRenderCommand([self](auto*, auto*) {
+            if (!self->m_toolbarRenderer || self->m_toolbarButtons.size() <= kLockSlot) return;
+            if (const auto bed = self->documentDB<PrintBedDB>(self->m_id))
+                syncLockButton(*self->m_toolbarRenderer, self->m_toolbarButtons[kLockSlot].actor,
+                               *bed, PrintBedToolbar::geometry(*bed).has_value());
+        });
+        return;
+    }
+    if (prop == PrintBedDB::kActivePlateAppearance || prop == PrintBedDB::PROP_PlateName().nameView()) {
         auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
         dispatchRenderCommand([self](auto*, auto*) { self->synchronizeView(); });
         return;
@@ -576,7 +590,8 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
 
 bool PrintBedDBSync::isGeometryProperty(std::string_view prop) const {
     return prop == PrintBedDB::kActivePlateAppearance ||
-        prop == "displayName" ||
+        prop == PrintBedDB::PROP_Locked().nameView() ||
+        prop == PrintBedDB::PROP_PlateName().nameView() ||
         prop == "Length" || prop == "Width" || prop == "Thickness" ||
         prop == "Origin" || prop == "Center" || prop == "Selected" ||
         prop == "TemplateDBId" || prop == "PrintHeight" ||
@@ -734,23 +749,24 @@ public:
         return nullptr;
     }
 
-    void add(PrintBedToolbar::Target target, vtkActor* actor, vtkPlaneSource* plane,
-             const QImage& pixels) {
-        auto& texture = m_icons[static_cast<std::size_t>(target.button)];
-        if (!texture) texture = plateTexture(pixels);
-        actor->SetTexture(texture);
-        if (m_hoverTarget == target) m_hoverTarget.reset();
-        m_buttons.push_back({target, actor, plane});
+    void add(PrintBedToolbar::Target target, vtkActor* actor, vtkPlaneSource* plane, bool locked) {
+        m_buttons.push_back({target, actor, plane, locked});
+        applyTexture(m_buttons.back());
         AddPart(actor);
     }
 
     void remove(vtkActor* actor) {
-        if (actor == m_hoveredActor) {
-            m_hoveredActor = nullptr;
-            m_hoverTarget.reset();
-        }
         std::erase_if(m_buttons, [actor](const auto& entry) { return entry.actor == actor; });
         RemovePart(actor);
+    }
+
+    void updateLock(vtkActor* actor, bool locked, bool visible) {
+        const auto entry = std::find_if(m_buttons.begin(), m_buttons.end(),
+            [actor](const auto& button) { return button.actor == actor; });
+        if (entry == m_buttons.end()) return;
+        entry->locked = locked;
+        applyTexture(*entry);
+        actor->SetVisibility(visible && actor->GetTexture() != nullptr);
     }
 
     bool empty() const { return m_buttons.empty(); }
@@ -780,52 +796,58 @@ public:
     }
 
 private:
-    void syncHover() {
-        const auto target = PrintBedToolbar::hoverForView(m_viewId);
-        if (target == m_hoverTarget) return;
-        if (m_hoveredActor && m_hoverTarget) {
-            const auto index = static_cast<std::size_t>(m_hoverTarget->button);
-            m_hoveredActor->SetTexture(m_icons[index]);
-            m_hoveredActor = nullptr;
-        }
-        m_hoverTarget = target;
-        if (!target) return;
-
-        const auto entry = std::find_if(m_buttons.begin(), m_buttons.end(),
-            [&](const auto& button) { return button.target == *target; });
-        if (entry == m_buttons.end()) return;
-        auto& texture = m_hoverIcons[static_cast<std::size_t>(target->button)];
-        if (!texture) texture = plateTexture(PrintBedToolbar::icon(target->button, true));
-        m_hoveredActor = entry->actor;
-        m_hoveredActor->SetTexture(texture);
-    }
-
     struct Entry {
         PrintBedToolbar::Target target;
         vtkActor* actor;
         vtkPlaneSource* plane;
+        bool locked;
     };
+
+    void applyTexture(const Entry& entry) {
+        const bool hovered = m_hoverTarget == entry.target;
+        const auto index = entry.locked ? PrintBedToolbar::buttonSlots.size()
+                                        : static_cast<std::size_t>(entry.target.button);
+        auto& texture = m_icons[index][hovered];
+        if (!texture) {
+            const auto& pixels = PrintBedToolbar::icon(entry.target.button, hovered, entry.locked);
+            if (!pixels.isNull()) texture = plateTexture(pixels);
+        }
+        entry.actor->SetTexture(texture);
+    }
+
+    void syncHover() {
+        const auto target = PrintBedToolbar::hoverForView(m_viewId);
+        if (target == m_hoverTarget) return;
+        const auto previous = m_hoverTarget;
+        m_hoverTarget = target;
+        for (const auto& entry : m_buttons)
+            if (previous == entry.target || target == entry.target) applyTexture(entry);
+    }
+
     DBInstanceID m_viewId;
     std::vector<Entry> m_buttons;
-    std::array<vtkSmartPointer<vtkTexture>, PrintBedToolbar::buttonSlots.size()> m_icons;
-    std::array<vtkSmartPointer<vtkTexture>, PrintBedToolbar::buttonSlots.size()> m_hoverIcons;
+    std::array<std::array<vtkSmartPointer<vtkTexture>, 2>, PrintBedToolbar::buttonSlots.size() + 1> m_icons;
     std::optional<PrintBedToolbar::Target> m_hoverTarget;
-    vtkActor* m_hoveredActor{nullptr};
 };
 vtkStandardNewMacro(PlateToolbarAssembly);
 
+void syncLockButton(vtkRenderer& renderer, vtkActor* actor, const PrintBedDB& bed, bool hasGeometry) {
+    if (actor)
+        if (auto* toolbar = PlateToolbarAssembly::find(renderer))
+            toolbar->updateLock(actor, bed.lockedForRendering(), hasGeometry && bed.getVisible());
+}
+
 QString plateName(const PrintBedDB& bed, const IDocumentReadView& document) {
     const auto id = bed.getDBInstanceID();
-    const auto name = bed.getDisplayName();
-    if (!name.empty() && name != "Object_" + id.toString())
-        return QString::fromStdString(name);
+    const auto name = bed.plateNameForRendering();
+    if (name && !name->empty()) return QString::fromStdString(*name);
 
-    // Match the sidebar: real print beds are numbered in instance ID order.
+    // Match the sidebar's physical plate order.
     int number = 1;
-    for (const auto& entry : document.getDBs(TypeID::PRINT_BED_DB)) {
-        const auto other = std::dynamic_pointer_cast<const PrintBedDB>(entry);
-        if (other && other->getDBInstanceID() < id && other->getTemplateDBId().isValid())
-            ++number;
+    for (const auto& other : PrintBedPlacementUtil::physicalOrder<const PrintBedDB>(
+             document.getDBs(TypeID::PRINT_BED_DB))) {
+        if (other->getDBInstanceID() == id) break;
+        ++number;
     }
     return QCoreApplication::translate("centralPart", "Plate %1").arg(number);
 }
@@ -868,8 +890,9 @@ void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
         auto* toolbar = PlateToolbarAssembly::find(*m_toolbarRenderer);
         for (std::size_t i = 0; i < m_toolbarButtons.size(); ++i) {
             const auto slot = PrintBedToolbar::buttonSlots[i].button;
-            const auto& pixels = PrintBedToolbar::icon(slot);
-            if (pixels.isNull()) continue;
+            const bool lock = slot == PrintBedToolbar::Button::Lock;
+            if (PrintBedToolbar::icon(slot).isNull() &&
+                (!lock || PrintBedToolbar::icon(slot, false, true).isNull())) continue;
             if (!toolbar) {
                 auto assembly = vtkSmartPointer<PlateToolbarAssembly>::New();
                 assembly->setViewId(windowId());
@@ -880,7 +903,7 @@ void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
             }
             auto plane = vtkSmartPointer<vtkPlaneSource>::New();
             auto actor = plateQuad(plane);
-            toolbar->add({m_id, slot}, actor, plane, pixels);
+            toolbar->add({m_id, slot}, actor, plane, lock && bed.lockedForRendering());
             m_toolbarButtons[i] = {actor, plane};
         }
     }
@@ -891,7 +914,8 @@ void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
         button.plane->SetOrigin(corners[0].x, corners[0].y, corners[0].z);
         button.plane->SetPoint1(corners[1].x, corners[1].y, corners[1].z);
         button.plane->SetPoint2(corners[3].x, corners[3].y, corners[3].z);
-        button.actor->SetVisibility(bed.getVisible());
+        if (i == kLockSlot) syncLockButton(*m_toolbarRenderer, button.actor, bed, true);
+        else button.actor->SetVisibility(bed.getVisible());
     }
 }
 

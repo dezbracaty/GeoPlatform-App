@@ -15,6 +15,7 @@ GPLATFORM_ADD_MODULE_REGISTRATION(
 #include <TransactionManager.hpp>
 #include <SkyboxDB.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedPlacementUtil.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
 #include <CameraDB.hpp>
@@ -452,10 +453,8 @@ bool SceneHandler::createSkybox(const QVariantMap& params) {
 bool SceneHandler::createPrintBed(const QVariantMap& params) {
     const auto establishActiveBed = [] {
         auto* document = DocumentManager::instance();
-        const auto beds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
-        DBInstanceID first;
-        for (const auto& bed : beds)
-            if (!first.isValid() || bed->getDBInstanceID().getValue()<first.getValue()) first = bed->getDBInstanceID();
+        const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+        const auto first = beds.empty() ? DBInstanceID{} : beds.front()->getDBInstanceID();
         for (const auto& value : document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
             const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(value);
             if (config && !document->getDB<PrintBedDB>(config->getActivePrintBedDBId()))

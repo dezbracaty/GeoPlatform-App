@@ -214,6 +214,7 @@ set(RESOURCES_FILES
     res/images/print-bed-delete.svg
     res/images/print-bed-orient.svg
     res/images/print-bed-lock.svg
+    res/images/print-bed-locked.svg
     res/images/print-bed-edit-name.svg
     res/images/print-bed-move-front.svg
     res/icons/favicon/favicon.ico
