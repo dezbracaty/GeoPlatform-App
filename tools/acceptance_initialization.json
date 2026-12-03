@@ -1,0 +1,385 @@
+{
+  "formatVersion": 2,
+  "entries": [
+    {
+      "atMs": 5,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 8,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 375,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777237,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 466,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777237,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 636,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777220,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 639,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777220,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 810,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 825,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1191,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777235,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1278,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777235,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1450,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777220,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1456,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777220,
+        "modifiers": 0,
+        "target": "print.configuration.process",
+        "text": "",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1629,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 63,
+          "y": 35
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 63,
+          "y": 35
+        },
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 1630,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 63,
+          "y": 35
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 63,
+          "y": 35
+        },
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2116,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 52,
+          "y": 934
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 52,
+          "y": 934
+        },
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2116,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 52,
+          "y": 934
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 52,
+          "y": 934
+        },
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2532,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "settings.vtkAntialiasing",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2535,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "settings.vtkAntialiasing",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2898,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "settings.vtkAntialiasing",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 2910,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "settings.vtkAntialiasing",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 3278,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "settings.desktopNotifications",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 3282,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "settings.desktopNotifications",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 3640,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "target": "settings.desktopNotifications",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    },
+    {
+      "atMs": 3645,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "target": "settings.desktopNotifications",
+        "window": {
+          "objectName": "gplatform.main"
+        }
+      }
+    }
+  ]
+}

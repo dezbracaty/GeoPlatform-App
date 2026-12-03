@@ -711,14 +711,17 @@ class JournalRunner:
             parameters["captureSignals"] = True
         self.client.request("journal.script.start", parameters, timeout=10)
 
-    def _await_script(self, state, progress=None, cancel_event=None):
+    def _await_script(self, state, progress=None, cancel_event=None, deadline=None):
         entries = state["document"]["entries"]
         summary = state["summary"]
         results = summary["results"]
         while True:
             cancelled = cancel_event is not None and cancel_event.is_set()
+            remaining = deadline - time.monotonic() if not cancelled and deadline is not None else 10
+            if remaining <= 0:
+                raise TimeoutError("Journal replay timed out")
             method = "journal.script.cancel" if cancelled else "journal.script.status"
-            status = self.client.request(method, {"after": len(results)}, timeout=10)
+            status = self.client.request(method, {"after": len(results)}, timeout=min(10, remaining))
             for native in status["results"]:
                 index = native["index"]
                 if index != len(results) + 1 or index > len(entries):
@@ -752,7 +755,7 @@ class JournalRunner:
                 cancel_event.wait(0.05)
 
     def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
-            *, capture_signals=False):
+            *, capture_signals=False, timeout=None):
         """Submit one Journal document; the application owns its dispatch."""
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
@@ -762,9 +765,10 @@ class JournalRunner:
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
+            deadline = time.monotonic() + timeout if timeout is not None else None
             self._submit_script(state, validate, capture_signals=capture_signals)
             submitted = True
-            self._await_script(state, progress, cancel_event)
+            self._await_script(state, progress, cancel_event, deadline)
             submitted = False
         except Exception as exc:
             state["summary"]["error"] = str(exc)

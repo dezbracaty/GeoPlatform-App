@@ -17,8 +17,8 @@
 `journal_runner.py` 已有 `load_journal()`、比较器、`finish_result()`；`JournalExecutionSession` 负责进程/握手/清理，`session_repository.py` 负责会话目录和文件管理。只增加场景时直接使用这些能力，不再实现手工发送/调度、截图比较或报告汇总。
 测试资产需要来源、单位和独立预期即可，不添加与现有协议平行的业务查询/断言系统。扩展正式观测能力前先判断现有原生检查或断言是否足够；缺少能力时明确缺口，不能用注入状态或绕过生产入口补出“通过”。
 
-正式新进程回放已有 `GPLATFORM_JOURNAL_SESSION=1` 启动保护：不沿用用户机型／预设记忆，
-以AD5X／0.4默认配置启动，再由场景执行其切机或导入步骤。不要给所有脚本重复插入统一切机。
+正式场景批次先从空配置根回放初始化 Journal，确认 AD5X／0.4 和预定工艺实际落盘。
+每个场景从同一封存状态复制独立配置，随后执行自身的切机或导入步骤。
 已有普通进程／手动回放不自动获得该保护，须先建立并核对场景的起始状态；见 `docs/acceptance.md`。
 
 ## 文件结构
@@ -46,7 +46,7 @@ Journal 顶层仅 `formatVersion: 2` 与 `entries`；每条仅 `atMs/kind/payloa
 `journal_runner.py --run ... --app ... --output ...` 使用共享 JournalExecutionSession。指定 `--app` 时启动独立实例、选择本地端口，以 replay ID 验证身份和 ready；不要向碰巧监听的另一个程序发送命令。
 `--output` 必须是新目录。保留输入哈希、entry 结果、startup log、`execution_result.json` 与 `verification_report.html`。结果路径通过正式服务与 session 获取，不硬编码开发者日志目录。
 包含 `applicationEnvironment` 的场景需要由 session 启动程序；测试 fixture 环境需与实际设备任务区分。关闭/清理失败也纳入执行结果，不能丢弃诊断后重写为成功。
-`APP_ROOT/tools/run_acceptance.py` 在正式 session 之后执行 metadata 声明的业务检查，保存 `case_result.json`；宿主 `scripts/run_journals.py` 只转发。Windows 自动恢复原有 App INI；其他平台用 `--settings-file` 显式提供待恢复的设置文件。GUI 直接回放仍只报告 Journal 原始 acceptance。
+`APP_ROOT/tools/run_acceptance.py` 在正式 session 之后执行 metadata 声明的业务检查，保存 `case_result.json`；宿主 `scripts/run_journals.py` 只转发。批次主题写入每次尝试的 App INI。应用退出并收集证据后清理临时目录。GUI 直接回放仍只报告 Journal 原始 acceptance。
 
 ## 断言与结果
 

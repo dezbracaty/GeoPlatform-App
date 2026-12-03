@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Run versioned App acceptance assets through JournalSystem and business checks."""
 import argparse
-import configparser
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import sys
+import tempfile
+import threading
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 
-from acceptance import application_dependencies, digest, load_case, run_case, refresh_case_comparisons, write_case_result, write_summary
+from acceptance import (application_dependencies, digest, load_case, read_json, run_case,
+                        refresh_case_comparisons, write_case_result, write_json, write_summary)
+from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configuration,
+                                      configuration_environment, configuration_files,
+                                      owned_application_exited, prepare_theme, seal_configuration)
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
 from screenshot_review import checkpoint_declarations, collect_screenshots
 
@@ -57,30 +64,8 @@ def update_run_summary(summary):
                          'not_verified' if not summary['runComplete'] or 'not_verified' in statuses else 'passed')
 
 
-def prepare_theme(settings, theme):
-    """Use the same persisted preference as SettingsHelper before launching the App."""
-    if theme is None:
-        return
-    if theme not in ('light', 'dark'):
-        raise ValueError('Scenario theme must be light or dark')
-    if settings is None:
-        raise ValueError('Scenario theme requires --settings-file on this platform')
-    config = configparser.ConfigParser(interpolation=None)
-    config.optionxform = str
-    config.read(settings, encoding='utf-8')
-    value = '0' if theme == 'light' else '1'
-    if config.get('General', 'darkMode', fallback=None) == value:
-        return
-    if not config.has_section('General'):
-        config.add_section('General')
-    config.set('General', 'darkMode', value)
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    with settings.open('w', encoding='utf-8') as stream:
-        config.write(stream)
-
-
-
-def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None, pause_requested=None):
+def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None,
+         pause_requested=None, cancel_event=None):
     app_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, help='Complete host source (compatibility entry)')
@@ -100,7 +85,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                         help='Capture DB/screenshots at existing checkpoints for review; never adopts standards or passes formal acceptance')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--exports', type=Path, help='Actual App export directory; files must be generated in this run')
-    parser.add_argument('--settings-file', type=Path, help='Actual App INI for declared theme preparation (Windows/macOS default is detected)')
     args = parser.parse_args(argv)
     try:
         validate_parallelism(args.jobs)
@@ -172,15 +156,12 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             summary['screenshotCheckpoints'][name] = checkpoint_declarations(document)
         except Exception:
             pass  # run_case records the declaration/preflight failure.
-    settings = args.settings_file
-    if settings is None and os.environ.get('GPLATFORM_CONFIG_ROOT'):
-        settings = Path(os.environ['GPLATFORM_CONFIG_ROOT']) / 'GPlatform.ini'
-    if settings is None and os.name == 'nt':
-        settings = Path(os.environ['LOCALAPPDATA']) / 'GPlatform' / 'GPlatform.ini'
-    elif settings is None and sys.platform == 'darwin':
-        settings = Path.home() / 'Library/Application Support/GPlatform' / 'GPlatform.ini'
-    elif settings is None and sys.platform.startswith('linux'):
-        settings = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'GPlatform' / 'GPlatform.ini'
+    if cancel_event is None:
+        cancel_event = getattr(session, 'cancel_event', None)
+    initialization = summary['initialization'] = dict(status='not_started')
+    workspace = None
+    seed_workspace = None
+    seed_safe_to_remove = True
     reviews = ThreadPoolExecutor(max_workers=1, thread_name_prefix='journal-review')
     comparisons = ScreenshotComparisons()
     pending_reviews = []
@@ -205,7 +186,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         changed = False
         for request in waiting_reviews[:]:
             checkpoints, execution, case_output = request
-            if any(step.get('status') == 'pending' for step in execution.get('results', [])):
+            if (str(case_output) not in finished_outputs or
+                    any(step.get('status') == 'pending' for step in execution.get('results', []))):
                 continue
             pending_reviews.append((case_output, reviews.submit(
                 collect_screenshots, checkpoints, execution, case_output)))
@@ -232,9 +214,61 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         if changed or reviews_changed:
             write_summary(output, summary)
 
-    def execute_case(case_index, name, stage, jobs):
-        if session is not None and getattr(session, 'cancel_event', None) is not None and session.cancel_event.is_set():
+    def cancelled():
+        return cancel_event is not None and cancel_event.is_set()
+
+    def check_cancelled():
+        if cancelled():
             raise InterruptedError('Replay cancelled by caller')
+
+    def initialize():
+        nonlocal seed_safe_to_remove
+        document = load_journal(INITIALIZATION_JOURNAL)
+        seed = seed_workspace / 'config'
+        seed.mkdir(parents=True)
+        dependencies = sorted(application_dependencies(args.application), key=lambda row: row['path'])
+        initialization.update(journal=str(INITIALIZATION_JOURNAL), journalSha256=document['journalSha256'],
+                              applicationSha256=summary['applicationSha256'], deployedDependencies=dependencies,
+                              configurationRoot=str(seed), totalEntries=len(document['entries']))
+        write_summary(output, summary)
+        instance = session
+        if instance is None:
+            instance = session_factory(None) if session_factory else JournalExecutionSession(cancel_event=cancel_event)
+        overrides = configuration_environment(seed, regression_environment())
+        check_cancelled()
+        seed_safe_to_remove = False
+        result_dir = output / '.initialization'
+        execution = instance.run(INITIALIZATION_JOURNAL, application=args.application, output_dir=result_dir,
+                                 startup_timeout=120, replay_timeout=30, environment_overrides=overrides)
+        exited = owned_application_exited(execution)
+        seed_safe_to_remove = exited or ('applicationPid' not in execution and
+                                         not execution.get('applicationKeptOpen') and not execution.get('success'))
+        actual_output = Path(execution['outputPath']) if execution.get('outputPath') else None
+        if actual_output == result_dir and (result_dir / 'execution_result.json').is_file():
+            initialization['result'] = '.initialization/execution_result.json'
+        elif actual_output is not None:
+            initialization['diagnosticOutput'] = str(actual_output)
+        initialization.update(completedEntries=execution.get('completedEntries', 0),
+                              journalAcceptance=execution.get('acceptance'), applicationExitConfirmed=exited)
+        if execution.get('cleanupErrors'):
+            summary['cleanupError'] = '; '.join(execution['cleanupErrors'])
+        check_cancelled()
+        if not execution.get('success') or summary.get('cleanupError'):
+            raise RuntimeError(execution.get('error') or summary.get('cleanupError') or
+                               'Initialization Journal execution failed')
+        if not exited:
+            raise RuntimeError('Initialization App exit could not be confirmed')
+        if ('result' not in initialization or execution.get('completedEntries') != len(document['entries']) or
+                execution.get('journalSha256') != document['journalSha256'] or
+                digest(INITIALIZATION_JOURNAL) != document['journalSha256']):
+            raise RuntimeError('Initialization Journal did not complete with the frozen input')
+        if (digest(args.application) != summary['applicationSha256'] or
+                sorted(application_dependencies(args.application), key=lambda row: row['path']) != dependencies):
+            raise RuntimeError('Application or deployed dependencies changed during initialization')
+        initialization.update(seal_configuration(seed), status='ready')
+
+    def execute_case(case_index, name, stage, jobs):
+        check_cancelled()
         if progress:
             progress(dict(case=name, index=case_index, total=len(selected), phase='begin', stage=stage))
         print('BEGIN ' + name, flush=True)
@@ -243,31 +277,78 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
             case_exports = case_directory(args.exports / output.name, name, stage)
             case_exports.mkdir(parents=True, exist_ok=False)
-        instance = session_factory(name) if session_factory else session if session is not None else JournalExecutionSession()
-        return run_case(args.assets, name, args.application, case_output, case_exports,
-                          instance, load_journal,
-                          review_screenshots=True, environment_overrides=regression_environment(background=jobs > 1),
-                          review_submit=submit_review, comparisons=comparisons, batch_report=output / 'report.html',
-                          **(dict(capture_candidates=True) if args.capture_candidates else {}))
-
-    def check_cancelled():
-        if session is not None and getattr(session, 'cancel_event', None) is not None and session.cancel_event.is_set():
-            summary['cancelled'] = True
-            raise InterruptedError('Replay cancelled by caller')
+        attempt = None
+        safe_to_remove = True
+        config = dict(stage=stage, seedSha256=initialization['seedSha256'])
+        try:
+            try:
+                attempt = Path(tempfile.mkdtemp(dir=workspace, prefix='attempt-'))
+                root = attempt / 'config'
+                config['configurationRoot'] = str(root)
+                seed = seed_workspace / 'config'
+                if configuration_files(seed) != initialization['files']:
+                    raise RuntimeError('Sealed configuration changed before copying')
+                shutil.copytree(seed, root)
+                if configuration_files(root) != initialization['files']:
+                    raise RuntimeError('Attempt configuration differs from the sealed state')
+                prepare_theme(root / 'GPlatform.ini', case_theme(name))
+                config['initialFiles'] = configuration_files(root)
+                overrides = configuration_environment(root, regression_environment(background=jobs > 1))
+            except Exception as exc:
+                case_output.mkdir(parents=True)
+                result = dict(schemaVersion=3, id=name, status='blocked', executionStatus='not_started',
+                              executionResultPath=None, error=f'Configuration preparation failed: {exc}',
+                              methodResults=[], batchReportPath=Path(os.path.relpath(output / 'report.html', case_output)).as_posix())
+                write_case_result(case_output, result, [])
+            else:
+                check_cancelled()
+                instance = session_factory(name) if session_factory else session
+                if instance is None:
+                    instance = JournalExecutionSession(cancel_event=cancel_event)
+                safe_to_remove = False
+                result = run_case(args.assets, name, args.application, case_output, case_exports,
+                                  instance, load_journal, review_screenshots=True, environment_overrides=overrides,
+                                  review_submit=submit_review, comparisons=comparisons, batch_report=output / 'report.html',
+                                  capture_candidates=args.capture_candidates)
+                if result['executionStatus'] == 'not_started':
+                    safe_to_remove = True
+                elif (case_output / 'execution_result.json').is_file():
+                    execution = read_json(case_output / 'execution_result.json')
+                    config['applicationExitConfirmed'] = owned_application_exited(execution)
+                    safe_to_remove = config['applicationExitConfirmed'] or ('applicationPid' not in execution and
+                                        not execution.get('applicationKeptOpen') and not execution.get('success'))
+                if config.get('applicationExitConfirmed'):
+                    try:
+                        config['finalFiles'] = configuration_files(root)
+                    except (OSError, ValueError) as exc:
+                        config['fileEvidenceError'] = str(exc)
+        finally:
+            if attempt is not None:
+                cleanup_configuration(attempt, config, safe=safe_to_remove)
+            if config.get('cleanupError') and not (case_output / 'case_result.json').is_file():
+                raise RuntimeError(config['cleanupError'])
+        result['configuration'] = config
+        write_json(case_output / 'case_result.json', result)
+        return result
 
     def case_theme(name):
         try:
             metadata = json.loads((args.assets / 'scenarios' / name / 'metadata.json').read_text(encoding='utf-8'))
             return metadata.get('preconditions', {}).get('theme')
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, AttributeError):
             return None  # run_case records preparation blockers.
 
     def check_cleanup():
         for case in summary['cases']:
-            path = (output / case['result']).parent / 'execution_result.json'
-            execution = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
-            if execution.get('cleanupErrors'):
-                summary['cleanupError'] = '; '.join(execution['cleanupErrors'])
+            case_path = output / case['result']
+            path = case_path.parent / 'execution_result.json'
+            execution = read_json(path) if path.is_file() else {}
+            errors = list(execution.get('cleanupErrors', []))
+            config_error = read_json(case_path).get('configuration', {}).get('cleanupError')
+            if config_error:
+                errors.append(config_error)
+            if errors:
+                summary['cleanupError'] = '; '.join(errors)
                 raise RuntimeError(summary['cleanupError'])
 
     def run_stage(names, jobs, stage):
@@ -277,10 +358,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         index = 0
         futures = {}
         errors = []
-        theme = None
-
-        def cancelled():
-            return session is not None and getattr(session, 'cancel_event', None) is not None and session.cancel_event.is_set()
 
         with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='journal-replay') as replays:
             while index < len(names) or futures:
@@ -294,14 +371,11 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     if index and between_cases is not None:
                         between_cases(refresh_pending)
                         check_cancelled()
-                    theme = case_theme(names[index])
-                    prepare_theme(settings, theme)
-                # Refill immediately within the same shared theme. A pause
-                # request stops refilling, then waits for active peers to drain.
+                # A pause request stops refilling, then waits for active peers to drain.
                 pause_pending = (not drained and between_cases is not None and
                                  (pause_requested is None or pause_requested()))
                 while (not errors and not cancelled() and not pause_pending and
-                       len(futures) < jobs and index < len(names) and case_theme(names[index]) == theme):
+                       len(futures) < jobs and index < len(names)):
                     name = names[index]
                     if stage in SERIAL_RECHECK_STAGES:
                         first = next(c for c in summary['cases'] if c['id'] == name)['attempts'][0]
@@ -362,10 +436,16 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         check_cancelled()
 
     try:
-        try:
-            summary['applicationSha256'] = digest(args.application)
-        except OSError:
-            pass  # run_case records missing/unreadable programs as preparation blockers.
+        summary['stage'] = 'initialization'
+        write_summary(output, summary)
+        check_cancelled()
+        initialization['status'] = 'running'
+        summary['applicationSha256'] = digest(args.application)
+        workspace = Path(tempfile.mkdtemp(prefix='gplatform-regression-')).resolve()
+        seed_workspace = workspace / 'seed'
+        print('BEGIN initialization', flush=True)
+        initialize()
+        print('END initialization: ready', flush=True)
         run_stage(selected, args.jobs, 'initial')
         failed = [c['id'] for c in summary['cases'] if c['status'] == 'failed']
         summary['initialFailedCases'] = failed
@@ -383,9 +463,10 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         summary['stage'] = 'finished'
     except Exception as exc:
         summary.update(status='failed', error=str(exc))
-        if isinstance(exc, InterruptedError) or (session is not None and
-                getattr(session, 'cancel_event', None) is not None and session.cancel_event.is_set()):
+        if isinstance(exc, InterruptedError) or cancelled():
             summary['cancelled'] = True
+        if summary['stage'] == 'initialization':
+            initialization.update(status='cancelled' if summary.get('cancelled') else 'failed', error=str(exc))
     finally:
         try:
             finish_comparisons(comparisons.close())
@@ -396,6 +477,15 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             summary.update(status='failed', screenshotReviewError=str(exc))
         finally:
             reviews.shutdown(wait=True)
+        if seed_workspace is not None and seed_workspace.exists():
+            cleanup_configuration(seed_workspace, initialization, safe=seed_safe_to_remove)
+            if initialization.get('cleanupError'):
+                summary.setdefault('cleanupError', initialization['cleanupError'])
+        if workspace is not None:
+            try:
+                workspace.rmdir()
+            except OSError as exc:
+                summary.setdefault('cleanupError', str(exc))
         if summary.get('error') or summary.get('cleanupError'):
             summary['status'] = 'failed'
         summary['recheckPassedCount'] = sum(c.get('outcome') == 'passed_after_recheck' for c in summary['cases'])
@@ -408,4 +498,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    sys.exit(main(cancel_event=stop))

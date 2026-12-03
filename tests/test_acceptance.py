@@ -13,6 +13,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from acceptance import digest, final_status, read_json, run_case, write_json, materialize_journal, bind_deployment_resources
+from acceptance_configuration import INITIALIZATION_JOURNAL, INITIAL_MACHINE, INITIAL_PROCESS, read_ini
 from acceptance_checks import verify_project_gcode, project_arc_points
 
 
@@ -40,18 +41,38 @@ class SessionFixture:
     def __init__(self, writer=None, overrides=None):
         self.writer, self.overrides, self.calls = writer, overrides or {}, 0
         self.environments = []
+        self.initializations = 0
+
+    def initialize(self, journal, output, root):
+        self.initializations += 1
+        (root / 'GPlatform.ini').write_text('[General]\ndarkMode=0\n\n[notifications]\ndesktopEnabled=false\n', encoding='utf-8')
+        (root / 'render.ini').write_text('[Quality]\nAntialiasing=true\nAntialiasingType=FXAA\n', encoding='utf-8')
+        (root / 'slicing').mkdir()
+        model, variant, machine = INITIAL_MACHINE
+        write_json(root / 'slicing/selection.conf', dict(active=dict(model=model, variant=variant, machine=machine),
+                   printers={model: {variant: {machine: {'process': INITIAL_PROCESS}}}}))
+        result = self.execution(journal, output)
+        write_json(output / 'execution_result.json', result)
+        return result
+
+    @staticmethod
+    def execution(journal, output_dir):
+        entries = read_json(journal)['entries']
+        return dict(success=True, acceptance='passed' if any(e['kind'].startswith('verify.') for e in entries) else 'not_verified',
+                    results=[dict(index=i, kind=e['kind'], status='passed') for i, e in enumerate(entries, 1)],
+                    outputPath=str(output_dir), completedEntries=len(entries), journalSha256=digest(journal),
+                    applicationPid=123, applicationExitCode=-15, applicationKeptOpen=False)
 
     def run(self, journal, *, application, output_dir, startup_timeout, environment_overrides=None,
-            comparisons=None, validate=True):
+            comparisons=None, validate=True, replay_timeout=None):
+        output_dir.mkdir(parents=True)
+        if journal == INITIALIZATION_JOURNAL:
+            return self.initialize(journal, output_dir, Path(environment_overrides['GPLATFORM_CONFIG_ROOT']))
         self.calls += 1
         self.environments.append(environment_overrides)
-        output_dir.mkdir(parents=True)
         if self.writer:
             self.writer()
-        entries = read_json(journal)['entries']
-        result = dict(success=True, acceptance='passed' if any(e['kind'].startswith('verify.') for e in entries) else 'not_verified',
-                      results=[dict(index=i, kind=e['kind'], status='passed') for i,e in enumerate(entries,1)], outputPath=str(output_dir),
-                      completedEntries=len(read_json(journal)['entries']), journalSha256=digest(journal))
+        result = self.execution(journal, output_dir)
         result.update(self.overrides)
         write_json(output_dir / 'execution_result.json', result)
         return result
@@ -121,29 +142,32 @@ class AcceptanceCheck(unittest.TestCase):
     def writer(self):
         print_files(self.exports)
 
-    def test_cli_keeps_business_checks_and_does_not_revert_application_settings(self):
+    def test_cli_keeps_business_checks_and_ignores_inherited_configuration(self):
         import run_acceptance
         from unittest.mock import patch
         settings = self.root / 'GPlatform.ini'
         settings.write_bytes(b'original settings')
         def writer():
             self.writer()
-            settings.write_bytes(b'changed by application')
+            path = Path(session.environments[-1]['GPLATFORM_CONFIG_ROOT']) / 'GPlatform.ini'
+            path.write_bytes(b'[General]\ndarkMode=1\n')
         session = SessionFixture(writer)
         # The same bundled tools must work in a standalone App checkout.
         tools = Path(__file__).resolve().parents[1] / 'tools/journal'
         self.assertTrue((tools / 'journal_execution_session.py').is_file())
         output = self.root / 'cli-result'
-        with patch('builtins.print'):
+        with patch('builtins.print'), patch.dict(os.environ, {'GPLATFORM_CONFIG_ROOT': str(settings.parent)}):
             code = run_acceptance.main([
                 '--assets', str(self.assets), '--journal-tools', str(tools),
                 '--application', str(self.application), '--cases', 'job',
-                '--exports', str(self.exports), '--output', str(output),
-                '--settings-file', str(settings)], session=session)
+                '--exports', str(self.exports), '--output', str(output)], session=session)
         self.assertEqual(code, 0)
         self.assertEqual(session.calls, 1)
-        self.assertEqual(session.environments, [run_acceptance.regression_environment()])
-        self.assertEqual(settings.read_bytes(), b'changed by application')
+        self.assertEqual(session.initializations, 1)
+        self.assertEqual(settings.read_bytes(), b'original settings')
+        configuration = read_json(output / 'job/case_result.json')['configuration']
+        self.assertTrue(configuration['configurationRemoved'])
+        self.assertNotEqual(configuration['initialFiles']['GPlatform.ini'], configuration['finalFiles']['GPlatform.ini'])
         self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'passed')
         self.assertNotIn('settingsRestored', read_json(output / 'summary.json'))
 
@@ -283,12 +307,13 @@ class AcceptanceCheck(unittest.TestCase):
                 client.capture_screenshot.return_value = dict(png=png.getvalue())
                 execution = JournalRunner(client, comparisons=comparisons).run(formal_loader(journal), output_dir)
                 self.assertEqual(client.execute_entry.call_count, 1)
-                return finish_result(execution)
+                return finish_result(dict(execution, applicationPid=123, applicationExitCode=-15,
+                                          applicationKeptOpen=False))
 
         with patch.object(ScreenshotComparisons, '_compare', side_effect=compare), \
                 patch('run_acceptance.collect_screenshots', return_value=dict(pendingCount=0)), patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--journal-tools', str(tools),
-                '--application', str(self.application), '--cases', 'all', '--output', str(output)], session=ReplaySession())
+                '--application', str(self.application), '--cases', 'all', '--output', str(output)], session=SessionFixture(), session_factory=lambda _: ReplaySession())
         self.assertEqual(observations, [(True, 'pending')])
         self.assertEqual(code, 1)
         summary = read_json(output / 'summary.json')
@@ -372,87 +397,106 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(session.calls, 2)
         self.assertTrue(read_json(output / 'summary.json')['runComplete'])
 
-    def test_batch_prepares_themes_without_discarding_application_changes(self):
-        import configparser
+    def test_parallel_themes_and_serial_retry_start_from_the_same_sealed_configuration(self):
         import run_acceptance
         import shutil
+        import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
         shutil.copytree(self.scenario, clone)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', preconditions={'theme': 'dark'}))
-        settings = self.root / 'GPlatform.ini'
-        original = b'; preserve exact original bytes\r\n[General]\r\ndarkMode=2\r\nlocale=zh_CN\r\n[importFile]\r\nsortKey=name\r\n'
-        settings.write_bytes(original)
-        observed = []
-        def writer():
-            config = configparser.ConfigParser()
-            config.optionxform = str
-            config.read(settings)
-            observed.append(config['General']['darkMode'])
-            self.assertEqual(config['General']['locale'], 'zh_CN')
-            self.assertEqual(config['importFile']['sortKey'], 'name')
-            config['General']['applicationChanged'] = '1'
-            with settings.open('w') as stream:
-                config.write(stream)
-        tools = Path(__file__).resolve().parents[1] / 'tools/journal'
+        ready = threading.Barrier(2, timeout=5)
+        output = self.root / 'themed-batch'
+        control = SessionFixture()
+
+        def factory(name):
+            retry = (output / name / 'case_result.json').exists()
+            def writer():
+                environment = instance.environments[-1]
+                root = Path(environment['GPLATFORM_CONFIG_ROOT'])
+                scratch = Path(environment['TMPDIR'])
+                self.assertEqual(scratch.parent, root.parent)
+                self.assertFalse((scratch / 'libslicer-work').exists())
+                (scratch / 'libslicer-work').touch()
+                config = read_ini(root / 'GPlatform.ini')
+                self.assertEqual(config['General']['darkMode'], '0' if name == 'job' else '1')
+                self.assertNotIn('GeneralMutation', config)
+                with (root / 'GPlatform.ini').open('a', encoding='utf-8') as stream:
+                    stream.write('\n[GeneralMutation]\napplicationChanged=1\n')
+                if not retry:
+                    ready.wait()
+            failure = dict(success=False, acceptance='failed', error='controlled retry trigger')
+            instance = SessionFixture(writer, overrides=failure if not retry and name == 'job' else {})
+            return instance
+
         with patch('builtins.print'):
-            code = run_acceptance.main(['--assets', str(self.assets), '--journal-tools', str(tools),
-                '--application', str(self.application), '--cases', 'all',
-                '--settings-file', str(settings), '--output', str(self.root / 'themed-batch')],
-                session=SessionFixture(writer))
-        self.assertEqual(code, 0)
-        self.assertEqual(observed, ['0', '1'])
-        config = configparser.ConfigParser()
-        config.read(settings)
-        self.assertEqual(config['General']['darkMode'], '1')
-        self.assertEqual(config['General']['applicationChanged'], '1')
-        self.assertEqual(config['General']['locale'], 'zh_CN')
+            code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
+                '--cases', 'all', '--jobs', '2', '--recheck-failed-serial', '--output', str(output)],
+                session=control, session_factory=factory)
+        summary = read_json(output / 'summary.json')
+        self.assertEqual(code, 0, summary)
+        self.assertEqual(control.initializations, 1)
+        self.assertEqual(summary['recheckPassedCount'], 1)
+        seed = summary['initialization']
+        self.assertTrue(seed['configurationRemoved'])
+        configs = [read_json(output / name / 'case_result.json')['configuration']
+                   for name in ('job', 'job2', 'serial-recheck/job')]
+        roots = [Path(config['configurationRoot']) for config in configs]
+        self.assertEqual(len(set(roots + [Path(seed['configurationRoot'])])), 4)
+        self.assertEqual({config['seedSha256'] for config in configs}, {seed['seedSha256']})
+        self.assertTrue(all(config['configurationRemoved'] for config in configs))
+        self.assertTrue(all(not root.parent.exists() for root in roots))
+        self.assertTrue(all(config['initialFiles'] != config['finalFiles'] for config in configs))
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows default INI path')
-    def test_default_windows_theme_starts_at_the_current_preferences_path(self):
+    def test_initialization_failure_and_cancellation_start_no_cases(self):
         import run_acceptance
+        import shutil
+        import threading
         from unittest.mock import patch
-        self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
-        self.save_metadata()
-        local = self.root / 'Local'
-        settings = local / 'GPlatform' / (self.application.stem + '.ini')
-        legacy = settings.parent / 'GPlatform' / settings.name
-        legacy.parent.mkdir(parents=True)
-        original = b'[General]\ndarkMode=1\nlocale=zh_CN\n'
-        legacy.write_bytes(original)
-        tools = Path(__file__).resolve().parents[1] / 'tools/journal'
-        def writer():
-            self.assertIn('darkMode = 0', settings.read_text())
-            self.assertNotIn('locale = zh_CN', settings.read_text())
-        with patch.dict(os.environ, {'LOCALAPPDATA': str(local)}), patch('builtins.print'):
-            code = run_acceptance.main(['--assets', str(self.assets), '--journal-tools', str(tools),
-                '--application', str(self.application), '--cases', 'job',
-                '--output', str(self.root / 'default-theme')], session=SessionFixture(writer))
-        self.assertEqual(code, 0)
-        self.assertEqual(legacy.read_bytes(), original)
 
-    def test_failed_replay_does_not_delete_app_settings(self):
-        import run_acceptance
-        from unittest.mock import patch
-        self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
-        self.save_metadata()
-        settings = self.root / 'new-profile/GPlatform.ini'
-        def writer():
-            self.assertIn('darkMode = 0', settings.read_text())
-            raise RuntimeError('application startup failed')
-        tools = Path(__file__).resolve().parents[1] / 'tools/journal'
-        with patch('builtins.print'):
-            code = run_acceptance.main(['--assets', str(self.assets), '--journal-tools', str(tools),
-                '--application', str(self.application), '--cases', 'job',
-                '--settings-file', str(settings), '--output', str(self.root / 'failed-theme')],
-                session=SessionFixture(writer))
-        self.assertEqual(code, 1)
-        self.assertTrue(settings.exists())
-        self.assertIn('darkMode = 0', settings.read_text())
+        for mode in ('execution', 'incomplete', 'cancelled', 'unconfirmed_exit'):
+            with self.subTest(mode=mode):
+                cancel = threading.Event()
+                class InitializationSession(SessionFixture):
+                    cancel_event = cancel
+                    def initialize(inner, journal, output, root):
+                        result = super().initialize(journal, output, root)
+                        if mode == 'execution':
+                            result.update(success=False, error='Journal replay timed out')
+                        elif mode == 'incomplete':
+                            (root / 'render.ini').unlink()
+                        elif mode == 'cancelled':
+                            cancel.set()
+                        else:
+                            result.update(applicationExitCode=None, applicationKeptOpen=True)
+                        write_json(output / 'execution_result.json', result)
+                        return result
 
-    def test_matching_theme_does_not_rewrite_shared_settings(self):
+                control = InitializationSession()
+                output = self.root / ('init-' + mode)
+                with patch('builtins.print'):
+                    code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
+                        '--cases', 'job', '--output', str(output)], session=control)
+                summary = read_json(output / 'summary.json')
+                self.assertEqual(code, 1, summary)
+                self.assertEqual(control.initializations, 1)
+                self.assertEqual(control.calls, 0)
+                self.assertEqual(summary['notRunCases'], ['job'])
+                self.assertFalse(summary['runComplete'])
+                initialization = summary['initialization']
+                self.assertEqual(initialization['status'], 'cancelled' if mode == 'cancelled' else 'failed')
+                self.assertTrue((output / initialization['result']).is_file())
+                root = Path(initialization['configurationRoot'])
+                if mode == 'unconfirmed_exit':
+                    self.addCleanup(shutil.rmtree, root.parent.parent)
+                    self.assertTrue(root.exists())
+                    self.assertTrue(summary['cleanupError'])
+                else:
+                    self.assertFalse(root.parent.parent.exists())
+
+    def test_matching_theme_does_not_rewrite_clone_settings(self):
         import run_acceptance
         settings = self.root / 'GPlatform.ini'
         original = b'; retain application-owned bytes\r\n[General]\r\ndarkMode=0\r\nlocale=zh_CN\r\n'
@@ -460,7 +504,7 @@ class AcceptanceCheck(unittest.TestCase):
         run_acceptance.prepare_theme(settings, 'light')
         self.assertEqual(settings.read_bytes(), original)
 
-    def test_missing_program_is_reported_as_preparation_blocker(self):
+    def test_missing_program_is_reported_as_initialization_failure(self):
         import run_acceptance
         from unittest.mock import patch
         self.application.unlink()
@@ -468,12 +512,13 @@ class AcceptanceCheck(unittest.TestCase):
         instance = SessionFixture()
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
-                '--cases', 'job', '--output', str(output), '--settings-file', str(self.root / 'settings.ini')],
+                '--cases', 'job', '--output', str(output)],
                 session=instance)
         self.assertEqual(code, 1)
         self.assertEqual(instance.calls, 0)
-        self.assertEqual(read_json(output / 'summary.json')['status'], 'blocked')
-        self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'blocked')
+        summary = read_json(output / 'summary.json')
+        self.assertEqual(summary['initialization']['status'], 'failed')
+        self.assertEqual(summary['notRunCases'], ['job'])
 
     def test_serial_case_reports_link_to_actual_batch_directory(self):
         import run_acceptance
@@ -489,7 +534,7 @@ class AcceptanceCheck(unittest.TestCase):
         output = self.root / 'return-links'
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
-                '--cases', 'job', '--recheck-failed-serial', '--output', str(output)], session_factory=factory)
+                '--cases', 'job', '--recheck-failed-serial', '--output', str(output)], session=SessionFixture(), session_factory=factory)
         self.assertEqual(code, 0)
         for directory in (output / 'job', output / 'serial-recheck/job'):
             html = (directory / 'case_report.html').read_text()
@@ -534,7 +579,7 @@ class AcceptanceCheck(unittest.TestCase):
         output = self.root / 'refill'
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
-                '--cases', 'all', '--jobs', '3', '--output', str(output)], session_factory=factory)
+                '--cases', 'all', '--jobs', '3', '--output', str(output)], session=SessionFixture(), session_factory=factory)
         self.assertEqual(code, 0, read_json(output / 'summary.json'))
         self.assertEqual(max(peak), 3)
         self.assertEqual(observations, [True])
@@ -652,7 +697,7 @@ class AcceptanceCheck(unittest.TestCase):
         output = self.root / 'parallel'
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
-                '--cases', 'all', '--jobs', '3', '--output', str(output)], session_factory=factory)
+                '--cases', 'all', '--jobs', '3', '--output', str(output)], session=SessionFixture(), session_factory=factory)
         self.assertEqual(code, 0, read_json(output / 'summary.json'))
         self.assertEqual(len(sessions), 3)
         self.assertIsNot(sessions[0], sessions[1])
@@ -692,7 +737,7 @@ class AcceptanceCheck(unittest.TestCase):
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
                 '--cases', 'all', '--jobs', '2', '--output', str(output)],
-                session_factory=lambda name: SessionFixture(writer))
+                session=SessionFixture(), session_factory=lambda name: SessionFixture(writer))
         self.assertEqual(code, 0, read_json(output / 'summary.json'))
         self.assertEqual(peak[0], 2)
         self.assertEqual(read_json(output / 'summary.json')['completedCaseCount'], 2)
@@ -726,10 +771,10 @@ class AcceptanceCheck(unittest.TestCase):
         with patch('builtins.print'), patch('run_acceptance.sys.platform', 'darwin'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
                 '--cases', 'all', '--jobs', '3', '--recheck-failed-serial', '--output', str(output),
-                '--exports', str(exports)], session_factory=factory, progress=events.append)
+                '--exports', str(exports)], session=SessionFixture(), session_factory=factory, progress=events.append)
         for attempt, instance in instances:
-            self.assertEqual(instance.environments, [dict(
-                QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1' if attempt == 1 else '0')])
+            self.assertEqual(instance.environments[0]['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'],
+                             '1' if attempt == 1 else '0')
         self.assertEqual(len({id(instance.environments[0]) for _, instance in instances}), 9)
         summary = read_json(output / 'summary.json')
         self.assertEqual(code, 1, summary)
@@ -797,7 +842,9 @@ class AcceptanceCheck(unittest.TestCase):
                 image.save(png, format='PNG')
                 client = Mock()
                 client.capture_screenshot.return_value = dict(png=png.getvalue())
-                return finish_result(JournalRunner(client, comparisons=comparisons).run(formal_loader(journal), output_dir))
+                execution = JournalRunner(client, comparisons=comparisons).run(formal_loader(journal), output_dir)
+                return finish_result(dict(execution, applicationPid=123, applicationExitCode=-15,
+                                          applicationKeptOpen=False))
         def progress(event):
             if event['phase'] == 'end':
                 relative = attempts[-1]
@@ -808,7 +855,7 @@ class AcceptanceCheck(unittest.TestCase):
         with patch.object(ScreenshotComparisons, '_compare', side_effect=compare), patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
                 '--cases', 'job', '--jobs', '3', '--recheck-failed-serial', '--output', str(output)],
-                session_factory=lambda _: ReplaySession(), progress=progress)
+                session=SessionFixture(), session_factory=lambda _: ReplaySession(), progress=progress)
         self.assertEqual(code, 0, read_json(output / 'summary.json'))
         self.assertEqual(attempts, [Path('job'), Path('serial-recheck/job'), Path('serial-recheck-2/job')])
         summary = read_json(output / 'summary.json')
@@ -996,6 +1043,8 @@ class AcceptanceCheck(unittest.TestCase):
 
         class ExportSession(SessionFixture):
             def run(inner, journal, **kwargs):
+                if journal == INITIALIZATION_JOURNAL:
+                    return super().run(journal, **kwargs)
                 destination = Path(read_json(journal)['entries'][0]['payload']['text'])
                 destinations.append(destination)
                 inner.writer = lambda: print_files(destination)

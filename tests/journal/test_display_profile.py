@@ -40,6 +40,13 @@ class DisplayProfileCheck(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires launching"):
                 JournalExecutionSession().run(journal, port=9999, environment_overrides={"EXAMPLE": "1"})
 
+    def test_owned_config_root_overrides_both_sources_and_windows_casing(self):
+        with patch("journal_display_profile.sys.platform", "win32"):
+            result = process_environment({"GPlatform_Config_Root": "inherited"},
+                {"gplatform_config_root": "scenario", "OTHER": "kept"},
+                environment_overrides={"GPLATFORM_CONFIG_ROOT": "attempt"})
+        self.assertEqual(result, {"GPLATFORM_CONFIG_ROOT": "attempt", "OTHER": "kept"})
+
     def test_native_environment_preserves_business_setup_and_accepts_legacy_baselines(self):
         inherited = {"QT_SCALE_FACTOR": "4", "QT_SCREEN_SCALE_FACTORS": "display=3",
                      "QT_DEVICE_PIXEL_RATIO": "2", "PATH": "/usr/bin"}

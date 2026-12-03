@@ -175,7 +175,7 @@ class JournalExecutionSession:
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False):
+            capture_signals=False, replay_timeout=None):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
         progress = progress if progress is not None else self.progress
@@ -287,7 +287,8 @@ class JournalExecutionSession:
             result = JournalRunner(client, comparisons=comparisons).run(
                 document, output_dir=output, progress=progress, validate=validate,
                 cancel_event=self.cancel_event,
-                **({"capture_signals": True} if capture_signals else {}))
+                **({"capture_signals": True} if capture_signals else {}),
+                **({"timeout": replay_timeout} if replay_timeout is not None else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
             if not native_window:

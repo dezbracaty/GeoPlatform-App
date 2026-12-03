@@ -229,7 +229,7 @@ Python 验收合同测试的依赖用 `python -m pip install -r App/tests/requir
 # 查看场景 ID 和标准准备状态
 python App/tools/run_acceptance.py --list
 # 按明确的 ID 列表执行，使用新结果目录和实际程序
-python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <actual-executable> --output <new-run-directory> --exports <new-export-directory> --settings-file <actual-App-INI>
+python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <actual-executable> --output <new-run-directory> --exports <new-export-directory>
 ```
 
 文件选择和拖放通过正式 Qt 输入回放。`${inputDirectory:MODEL_ID}` 和 `${inputUri:MODEL_ID}`
@@ -237,10 +237,13 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 Journal 默认录制和回放使用 1382×954 逻辑窗口，保留系统原生 DPR；DPR 2 的整窗截图为
 2764×1908 像素。会话结束恢复原窗口大小、限制及显示状态；窗口放不下时明确失败。
 默认不强制 DPR=1，也不通过缩放补偿重启程序。既有基线的 DPR 不作为启动时强制设置。
-批次入口在每个场景启动前按 `preconditions.theme`（`light`／`dark`）准备现有 App INI 的
-`darkMode` 配置；已有相同值时不重写。执行器不备份、恢复或删除 INI，应用保存的配置继续保留。
-Windows/macOS 自动定位该 INI，其他平台使用 `--settings-file`。这是 App 验收侧的环境准备，
-不增加 Journal 主题协议，也不修改系统主题。
+每次批次使用候选 App 在全新的临时配置根回放一次 `tools/acceptance_initialization.json`。
+应用退出后，执行器检查实际保存的 App INI、渲染设置和 Flashforge AD5X／0.4 mm
+的 `0.16mm Standard @FF AD5X` 工艺，再封存该起始状态。初始化失败或取消时没有场景启动，
+诊断与未运行清单保留在批次报告中。
+每个场景及每次串行复测从该状态创建独立副本，只在副本的 App INI 中应用
+`preconditions.theme`（`light`／`dark`）。场景保存的设置和切片临时文件使用本次工作目录。
+确认应用退出并收集证据后清理该目录；无法确认退出时保留该目录并报告清理错误。
 正式截图验收仍比较原始图像，尺寸不同会失败；对照窗口的派生图可跨已知 DPR 展示，
 但不会代替自动验证。更新标准仍需核对独立预期、保留原始证据，并在目标环境的新进程中复跑。
 
@@ -248,7 +251,7 @@ App `tools/run_acceptance.py` 拥有 Windows 场景测试的启动环境策略�
 测试均通过此入口，对新测试实例显式传入 `QT_ENABLE_HIGHDPI_SCALING=0`、
 `QT_SCALE_FACTOR=1`、`QT_FONT_DPI=96`，用于建立 DPR 1 的 Windows 标准。
 候选采集也走同一入口。桌面缩放、注册表和用户环境变量不变。
-macOS/Linux 不传覆盖参数，保持原来的原生 DPR 行为；macmini 资产和基准不变。
+macOS/Linux 保持原来的原生 DPR 行为；macmini 资产和基准不变。
 
 JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不包含 Windows
 或 DPR 专属策略。优先级为：继承环境、既有场景环境、默认缩放清理、显式覆盖；

@@ -1,6 +1,7 @@
 """The shared GPlatform recording/playback display contract."""
 
 import math
+import sys
 import time
 
 
@@ -42,6 +43,10 @@ def process_environment(inherited, scenario, *, environment_overrides=None):
             if (not isinstance(key, str) or not key or "=" in key or "\0" in key or
                     not isinstance(value, str) or "\0" in value):
                 raise ValueError("environment_overrides requires valid string keys and values")
+        if sys.platform == "win32" and "GPLATFORM_CONFIG_ROOT" in environment_overrides:
+            # Windows environment variable names are case-insensitive.
+            environment = {key: value for key, value in environment.items()
+                           if key.upper() not in environment_overrides}
         environment.update(environment_overrides)
     return environment
 
