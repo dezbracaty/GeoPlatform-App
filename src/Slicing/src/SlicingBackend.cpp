@@ -223,28 +223,24 @@ SlicingBackend::SlicingBackend()
 {
     std::vector<libslicer::ConfigDiagnostic> diagnostics;
     libslicer::LibraryOptions options;
-    const auto overrideDirectory = qEnvironmentVariable("GPLATFORM_SLICER_CONFIG_DIR");
+    const auto directory = SlicingSettingsDirectory().configPath();
+    const bool configuredRoot = !qEnvironmentVariableIsEmpty("GPLATFORM_CONFIG_ROOT");
     const bool journalSession = qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") != 0;
     const bool gplatform = QCoreApplication::applicationName() == QStringLiteral("GPlatform");
     const bool desktopReplay = gplatform && journalSession &&
         qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG") == 1;
     if (desktopReplay) {
-        const auto userDirectory = GPlatform::userConfigDirectory();
-        const auto sourceDirectory = !overrideDirectory.isEmpty() ? overrideDirectory
-            : userDirectory.isEmpty() ? QString() : QDir(userDirectory).filePath(QStringLiteral("slicing"));
-        m_impl->temporaryConfiguration = makeReplayConfiguration(sourceDirectory);
+        m_impl->temporaryConfiguration = makeReplayConfiguration(directory);
         options.config_directory = m_impl->temporaryConfiguration->path().toStdString();
         LOG_INFO("SlicingBackend: using session slicing configuration {}", options.config_directory);
-    } else if (!overrideDirectory.isEmpty()) {
-        options.config_directory = overrideDirectory.toStdString();
-    } else if (journalSession || !gplatform) {
+    } else if (!configuredRoot && (journalSession || !gplatform)) {
         m_impl->temporaryConfiguration = std::make_unique<QTemporaryDir>();
         if (m_impl->temporaryConfiguration->isValid())
             options.user_preset_directory = m_impl->temporaryConfiguration->path().toStdString();
         else
             LOG_WARN("SlicingBackend: could not create an isolated user preset directory");
-    } else if (const auto directory = GPlatform::userConfigDirectory(); !directory.isEmpty()) {
-        options.config_directory = QDir(directory).filePath(QStringLiteral("slicing")).toStdString();
+    } else {
+        options.config_directory = directory.toStdString();
     }
 #ifdef _WIN32
     options.resource_directory =

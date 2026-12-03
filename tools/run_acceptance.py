@@ -174,13 +174,13 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             pass  # run_case records the declaration/preflight failure.
     settings = args.settings_file
     if settings is None and os.environ.get('GPLATFORM_CONFIG_ROOT'):
-        settings = Path(os.environ['GPLATFORM_CONFIG_ROOT']) / (args.application.stem + '.ini')
+        settings = Path(os.environ['GPLATFORM_CONFIG_ROOT']) / 'GPlatform.ini'
     if settings is None and os.name == 'nt':
-        settings = Path(os.environ['LOCALAPPDATA']) / 'GPlatform' / (args.application.stem + '.ini')
+        settings = Path(os.environ['LOCALAPPDATA']) / 'GPlatform' / 'GPlatform.ini'
     elif settings is None and sys.platform == 'darwin':
-        settings = Path.home() / 'Library/Application Support/GPlatform' / (args.application.stem + '.ini')
+        settings = Path.home() / 'Library/Application Support/GPlatform' / 'GPlatform.ini'
     elif settings is None and sys.platform.startswith('linux'):
-        settings = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'GPlatform' / (args.application.stem + '.ini')
+        settings = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'GPlatform' / 'GPlatform.ini'
     reviews = ThreadPoolExecutor(max_workers=1, thread_name_prefix='journal-review')
     comparisons = ScreenshotComparisons()
     pending_reviews = []

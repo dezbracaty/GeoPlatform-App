@@ -1,21 +1,22 @@
 #pragma once
 
-#include <QDir>
-#include <QStandardPaths>
+#include <Foundation/SettingsBase.hpp>
 
 namespace GPlatform {
 
-inline QString userConfigDirectory()
-{
-    const auto configured = qEnvironmentVariable("GPLATFORM_CONFIG_ROOT");
-    if (!configured.isEmpty())
-        return QDir(configured).absolutePath();
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-#else
-    const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-#endif
-    return root.isEmpty() ? QString{} : QDir(root).filePath(QStringLiteral("GPlatform"));
-}
+class ApplicationSettingsFile final : public SettingsBase {
+public:
+    ApplicationSettingsFile() : SettingsBase(QStringLiteral("GPlatform.ini")) {}
+};
+
+class KeyboardShortcutSettingsFile final : public SettingsBase {
+public:
+    KeyboardShortcutSettingsFile() : SettingsBase(QStringLiteral("keyboard_shortcuts.json")) {}
+};
+
+class SlicingSettingsDirectory final : public SettingsBase {
+public:
+    SlicingSettingsDirectory() : SettingsBase(QStringLiteral("slicing")) {}
+};
 
 } // namespace GPlatform

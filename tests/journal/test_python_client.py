@@ -1208,7 +1208,7 @@ class JournalPythonClientCheck(unittest.TestCase):
     def test_test_launcher_ignores_desktop_slicer_marker(self):
         from journal_execution_session import JournalExecutionSession
         marker = "GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG"
-        override = "GPLATFORM_SLICER_CONFIG_DIR"
+        override = "GPLATFORM_CONFIG_ROOT"
         for suffix in (".gpjournal", ".json"):
             with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()

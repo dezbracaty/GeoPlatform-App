@@ -849,7 +849,7 @@ void checkProjectPresetSaveAndReselect(SliceSettingsBridge& bridge) {
     auto& backend = GPlatform::SlicingBackend::instance();
     const auto path = QStringLiteral(PRINTER_SWITCH_PROJECT);
     const auto originalFile = bytes(path);
-    const auto collisionPath = projectCollisionFile(qEnvironmentVariable("GPLATFORM_SLICER_CONFIG_DIR"));
+    const auto collisionPath = projectCollisionFile(GPlatform::SlicingSettingsDirectory().configPath());
     const auto originalUserPreset = bytes(collisionPath);
     importAndWait(path, "project");
     const auto source = backend.activeConfigView();
@@ -1685,8 +1685,8 @@ int main(int argc,char** argv) {
     int status=0;
     try {
         require(settings.isValid(),"Cannot create isolated 3MF integration settings");
-        qputenv("GPLATFORM_SLICER_CONFIG_DIR", settings.path().toUtf8());
-        writeUserPresetFixtures(settings.path());
+        qputenv("GPLATFORM_CONFIG_ROOT", settings.path().toUtf8());
+        writeUserPresetFixtures(GPlatform::SlicingSettingsDirectory().configPath());
         SettingsHelper::getInstance()->init(argv);
         registerApplicationModules();
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(THREE_MF_MENUS));

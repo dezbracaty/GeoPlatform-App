@@ -1,6 +1,7 @@
 #include "SettingsHelper.h"
 #include "../AppConfigPaths.hpp"
 #include "CoreRegistration.hpp"
+#include "SettingsMigration.hpp"
 #include <QQmlEngine>
 #include <QJSEngine>
 
@@ -36,13 +37,15 @@ QVariant SettingsHelper::get(const QString& key, QVariant def) {
 }
 
 void SettingsHelper::init(char* argv[]) {
-    QString applicationPath = QString::fromStdString(argv[0]);
-    const QFileInfo fileInfo(applicationPath);
-    const QString iniFileName = fileInfo.completeBaseName() + ".ini";
-    const auto configDirectory = GPlatform::userConfigDirectory();
-    const QString iniFilePath = QDir(configDirectory.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-        : configDirectory).filePath(iniFileName);
+    const auto iniFilePath = GPlatform::ApplicationSettingsFile().configPath();
+    if (GPlatform::canMigrateDesktopSettings()) {
+        const auto previousName = QFileInfo(QString::fromLocal8Bit(argv[0])).completeBaseName() + ".ini";
+        GPlatform::copyLegacySettingsFile(QDir(GPlatform::SettingsBase::configRoot()).filePath(previousName),
+                                          iniFilePath);
+        const auto previousRoot = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if (!previousRoot.isEmpty())
+            GPlatform::copyLegacySettingsFile(QDir(previousRoot).filePath(previousName), iniFilePath);
+    }
     m_settings.reset(new QSettings(iniFilePath, QSettings::IniFormat));
 }
 

@@ -146,7 +146,9 @@ CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 ## 系统文件关联与网页打开
 
 应用支持从系统打开 STL、3MF、G-code 和 `.gpjournal`。STL 沿现有单位确认导入，3MF 保留项目/模型选择及替换确认，G-code 打开预览。冷启动以 `.gpjournal` 为首个打开请求时，应用就绪后在同一窗口回放。已有实例接收文件时沿用独立回放窗口。回放完成后保留结果窗口，报告保存在当前用户的 GPlatform 应用数据目录下的 `Journal/playbacks/`。
-桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放使用普通用户的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发和 CI 的 Journal 工具仍由 Python 启动，测试实例默认使用隔离预设。显式设置 `GPLATFORM_SLICER_CONFIG_DIR` 时优先从该目录取配置。
+桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发和 CI 的 Journal 工具仍由 Python 启动，测试实例在未指定配置根时使用隔离预设。
+
+`GPLATFORM_CONFIG_ROOT` 指定应用的配置根，其中包含 `GPlatform.ini`、`render.ini`、`keyboard_shortcuts.json` 和 `slicing/`。macOS 默认使用 `~/Library/Application Support/GPlatform/`，Windows 默认使用 `%LOCALAPPDATA%\GPlatform\`，Linux 默认使用 `$XDG_CONFIG_HOME/GPlatform/`（或 `~/.config/GPlatform/`）。设定独立配置根时应用从该根读取和保存设置。
 Windows 安装器、macOS App 的文档声明及 Linux 包的 desktop/MIME 配置提供打开方式；不覆盖用户已有的文件默认应用。
 需要默认双击打开时，在系统的“打开方式/默认应用”中选择 GPlatform。macOS 使用完整部署的 App，先正常打开一次使系统识别其处理能力。
 

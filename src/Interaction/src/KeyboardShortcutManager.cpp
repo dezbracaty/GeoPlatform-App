@@ -1,5 +1,7 @@
 #include "KeyboardShortcutManager.hpp"
 #include "InteractionRegistration.hpp"
+#include "../../AppConfigPaths.hpp"
+#include "../../core/SettingsMigration.hpp"
 
 REGISTER_INTERACTION_QML_SINGLETON(KeyboardShortcutManager, "KeyboardShortcutManager")
 #include "ActionHandlerRegistry.hpp"
@@ -9,6 +11,7 @@ REGISTER_INTERACTION_QML_SINGLETON(KeyboardShortcutManager, "KeyboardShortcutMan
 #include <QStandardPaths>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <algorithm>
 
 KeyboardShortcutManager::KeyboardShortcutManager(QObject* parent)
@@ -90,8 +93,8 @@ void KeyboardShortcutManager::saveUserConfiguration() {
 void KeyboardShortcutManager::resetToDefaults() {
     LOG_INFO("Resetting keyboard shortcuts to defaults");
 
-    // 清空用户配置文件
-    QFile::remove(getUserConfigPath());
+    // Keep an empty override so an older configuration is not migrated again.
+    saveConfigToFile(QJsonObject{{"shortcuts", QJsonObject{}}}, getUserConfigPath());
 
     // 重新加载配置
     loadConfiguration();
@@ -237,9 +240,7 @@ QPair<int, int> KeyboardShortcutManager::stringToKeyEvent(const QString& keySequ
 }
 
 QString KeyboardShortcutManager::getUserConfigPath() {
-    QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    QDir().mkpath(dataDir);
-    return dataDir + "/keyboard_shortcuts.json";
+    return GPlatform::KeyboardShortcutSettingsFile().configPath();
 }
 
 QString KeyboardShortcutManager::getAppConfigPath() {
@@ -255,7 +256,13 @@ void KeyboardShortcutManager::loadApplicationConfig() {
 }
 
 void KeyboardShortcutManager::loadUserConfig() {
-    QJsonObject shortcuts = loadConfigFromFile(getUserConfigPath(), "user");
+    const auto path = getUserConfigPath();
+    if (GPlatform::canMigrateDesktopSettings()) {
+        const auto previousRoot = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (!previousRoot.isEmpty())
+            GPlatform::copyLegacySettingsFile(QDir(previousRoot).filePath(QFileInfo(path).fileName()), path);
+    }
+    QJsonObject shortcuts = loadConfigFromFile(path, "user");
     loadShortcutConfig(shortcuts, QStringLiteral("user"), true);
 
     LOG_DEBUG("Loaded {} user config shortcuts", shortcuts.size());
@@ -358,13 +365,11 @@ QJsonObject KeyboardShortcutManager::loadConfigFromFile(const QString& filePath,
 }
 
 void KeyboardShortcutManager::saveConfigToFile(const QJsonObject& config, const QString& filePath) {
-    QFile configFile(filePath);
-    if (!configFile.open(QIODevice::WriteOnly)) {
-        LOG_ERROR("Cannot open config file for writing: {}", filePath.toStdString());
-        return;
+    QSaveFile configFile(filePath);
+    const auto data = QJsonDocument(config).toJson();
+    if (filePath.isEmpty() || !QDir().mkpath(QFileInfo(filePath).absolutePath()) ||
+        !configFile.open(QIODevice::WriteOnly) || configFile.write(data) != data.size() ||
+        !configFile.commit()) {
+        LOG_ERROR("Cannot save shortcut configuration: {}", filePath.toStdString());
     }
-
-    QJsonDocument doc(config);
-    configFile.write(doc.toJson());
-    configFile.close();
 }

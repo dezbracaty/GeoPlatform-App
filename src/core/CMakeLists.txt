@@ -11,6 +11,7 @@ add_library(GPlatformCore STATIC
     GettextBridge.cpp
     SettingsHelper.h
     SettingsHelper.cpp
+    SettingsMigration.hpp
     WorkspaceLoadingFrame.hpp
     WorkspaceLoadingFrame.cpp
 )
