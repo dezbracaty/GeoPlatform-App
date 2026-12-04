@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
@@ -439,6 +440,57 @@ Item {
         fpsMonitor: threadRenderer ? threadRenderer.fpsMonitor : null
     }
 
+    component PlatePickerRow: RowLayout {
+        id: row
+
+        property var plate
+        property int thumbnailWidth: 48
+        property int thumbnailHeight: 36
+        property string thumbnailObjectName: ""
+        property bool loadThumbnail: false
+        readonly property string result: plate ? centralFragment.plateResults[plate.id] || "" : ""
+        readonly property int layers: result === "sliced" ? SlicingPreviewBridge.plateLayerCount(plate.id) : 0
+        readonly property string statusText: layers > 0
+            ? qsTr("%1 · %2 layers").arg(centralFragment.plateStatus(result)).arg(layers)
+            : centralFragment.plateStatus(result)
+
+        spacing: 7
+
+        Rectangle {
+            Layout.preferredWidth: row.thumbnailWidth
+            Layout.preferredHeight: row.thumbnailHeight
+            radius: 5
+            color: Theme.res.controlAltFillColorSecondary
+            Image {
+                objectName: row.thumbnailObjectName
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectFit
+                source: row.loadThumbnail && row.plate && SlicingPreviewBridge.plateThumbnailRevision >= 0
+                    ? SlicingPreviewBridge.plateThumbnail(row.plate.id) : ""
+                Accessible.ignored: true
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Label {
+                Layout.fillWidth: true
+                text: row.plate ? row.plate.label : ""
+                textFormat: Text.PlainText
+                font: Typography.bodyStrong
+                elide: Text.ElideRight
+            }
+            Label {
+                Layout.fillWidth: true
+                text: row.statusText
+                font: Typography.caption
+                color: row.result === "sliced" || row.result === "file" ? Theme.res.systemFillColorSuccess
+                    : row.result === "failed" ? Theme.res.systemFillColorCritical : Theme.res.textFillColorSecondary
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     PanelSurface {
         id: plateScope
         objectName: "slicing.preview.plateScope"
@@ -454,8 +506,8 @@ Item {
             id: scopeContent
             anchors.fill: parent
             anchors.margins: 10
-            spacing: 4
-            Label { text: qsTr("Display scope"); font: Typography.caption }
+            spacing: 6
+            Label { text: qsTr("Display scope"); font: Typography.bodyStrong }
             SegmentedControl {
                 id: displayScope
                 Layout.fillWidth: true
@@ -468,7 +520,7 @@ Item {
                     height: 32
                     padding: 0
                     text: qsTr("Single plate")
-                    font: Typography.caption
+                    font: Typography.bodyStrong
                 }
                 SegmentedButton {
                     objectName: "slicing.preview.allPlates"
@@ -476,83 +528,125 @@ Item {
                     height: 32
                     padding: 0
                     text: qsTr("All plates")
-                    font: Typography.caption
+                    font: Typography.bodyStrong
                 }
             }
-            RowLayout {
+            ComboBox {
+                id: platePicker
+                objectName: "slicing.preview.platePicker"
+                readonly property color selectionColor: accentColor.defaultBrushFor(SmoothUI.dark)
                 Layout.fillWidth: true
-                spacing: 6
-                Label {
-                    Layout.maximumWidth: plateScope.width * 0.32
-                    text: qsTr("Current print plate")
-                    font: Typography.caption
-                    elide: Text.ElideRight
+                Layout.preferredHeight: 58
+                padding: 5
+                spacing: 5
+                focusPolicy: Qt.StrongFocus
+                Accessible.name: qsTr("Current print plate")
+                Accessible.description: currentPlateRow.statusText
+                enabled: !TaskStateNotifier.isBusy && !SlicingPreviewBridge.isLoading
+                model: plateDocument.printBeds.map(plate => ({
+                    id: plate.id, label: plate.name || qsTr("Plate %1").arg(plate.number)
+                }))
+                textRole: "label"
+                currentIndex: model.findIndex(plate => plate.id === centralFragment.currentPlateId)
+                onEnabledChanged: if (!enabled) popup.close()
+                onVisibleChanged: if (!visible) popup.close()
+                onActivated: function(index) {
+                    if (enabled && model[index] && model[index].id !== centralFragment.currentPlateId)
+                        ActionManager.triggerAction("plate.activate", {printBedId: model[index].id})
                 }
-                ComboBox {
-                    id: platePicker
-                    objectName: "slicing.preview.platePicker"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 65
-                    Layout.preferredHeight: 30
-                    font: Typography.caption
-                    Accessible.name: qsTr("Current print plate")
-                    enabled: !TaskStateNotifier.isBusy && !SlicingPreviewBridge.isLoading
-                    model: plateDocument.printBeds.map(plate => ({
-                        id: plate.id, label: qsTr("Plate %1").arg(plate.number)
-                    }))
-                    textRole: "label"
-                    currentIndex: model.findIndex(plate => plate.id === centralFragment.currentPlateId)
-                    onActivated: function(index) {
-                        if (model[index] && model[index].id !== centralFragment.currentPlateId)
-                            ActionManager.triggerAction("plate.activate", {printBedId: model[index].id})
+
+                background: Item {
+                    ControlBackground {
+                        anchors.fill: parent
+                        target: platePicker
+                        radius: 7
                     }
-                    popup.width: plateScope.width - 20
-                    popup.x: -platePicker.x
-                    popup.y: plateScope.height - platePicker.mapToItem(plateScope, 0, 0).y
-                    delegate: ListTile {
-                        required property var modelData
-                        required property int index
-                        objectName: "slicing.preview.plateOption." + (index + 1)
-                        width: ListView.view.width
-                        implicitHeight: 28
-                        highlighted: platePicker.highlightedIndex === index || platePicker.currentIndex === index
-                        onClicked: {
-                            platePicker.popup.close()
-                            platePicker.activated(index)
-                        }
-                        contentItem: RowLayout {
-                            Label { text: modelData.label; font: Typography.caption; Layout.fillWidth: true }
-                            Label {
-                                text: centralFragment.plateStatus(centralFragment.plateResults[modelData.id])
-                                font: Typography.caption
-                                color: Theme.res.textFillColorSecondary
-                            }
-                        }
-                    }
-                }
-                Image {
-                    objectName: "slicing.preview.currentPlateThumbnail"
-                    Layout.preferredWidth: 44
-                    Layout.preferredHeight: 34
-                    source: plateScope.visible ? SlicingPreviewBridge.plateThumbnail : ""
-                    fillMode: Image.PreserveAspectFit
-                    Accessible.name: qsTr("Current plate thumbnail")
                     Rectangle {
                         anchors.fill: parent
-                        visible: parent.status !== Image.Ready
-                        radius: 4
-                        color: Theme.res.controlAltFillColorSecondary
+                        visible: platePicker.popup.visible || platePicker.visualFocus
+                        radius: 7
+                        color: platePicker.popup.visible ? Qt.alpha(platePicker.selectionColor, 0.05) : "transparent"
+                        border.color: Qt.alpha(platePicker.selectionColor, 0.55)
                     }
                 }
-            }
-            Label {
-                readonly property string resultState: centralFragment.plateResults[centralFragment.currentPlateId] || ""
-                text: resultState === "sliced" && SlicingPreviewBridge.totalLayers > 0
-                    ? qsTr("%1 · %2 layers").arg(centralFragment.plateStatus(resultState)).arg(SlicingPreviewBridge.totalLayers)
-                    : centralFragment.plateStatus(resultState)
-                font: Typography.caption
-                color: resultState === "sliced" || resultState === "file" ? Theme.res.systemFillColorSuccess
-                    : resultState === "failed" ? Theme.res.systemFillColorCritical : Theme.res.textFillColorSecondary
+                indicator: Icon {
+                    width: 14
+                    height: 14
+                    x: platePicker.mirrored ? 9 : platePicker.width - width - 9
+                    y: (platePicker.height - height) / 2
+                    color: platePicker.SmoothUI.textColor
+                    source: platePicker.popup.visible ? FluentIcons.graph_ChevronUp : FluentIcons.graph_ChevronDown
+                }
+                contentItem: PlatePickerRow {
+                    id: currentPlateRow
+                    plate: platePicker.model[platePicker.currentIndex]
+                    thumbnailWidth: 64
+                    thumbnailHeight: 48
+                    thumbnailObjectName: "slicing.preview.currentPlateThumbnail"
+                    loadThumbnail: plateScope.visible
+                }
+
+                popup.width: plateScope.width - 12
+                popup.x: (width - popup.width) / 2
+                popup.y: height + 12
+                popup.padding: 4
+                popup.onOpened: if (highlightedIndex >= 0)
+                    plateRows.positionViewAtIndex(highlightedIndex, ListView.Contain)
+                popup.contentItem: ListView {
+                    id: plateRows
+                    implicitHeight: Math.min(contentHeight, 145)
+                    model: platePicker.model
+                    delegate: platePicker.delegate
+                    currentIndex: platePicker.highlightedIndex
+                    clip: true
+                    cacheBuffer: 0
+                    spacing: 1
+                    highlightMoveDuration: 0
+                    boundsBehavior: ListView.StopAtBounds
+                    Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                }
+
+                delegate: ListTile {
+                    id: option
+                    required property var modelData
+                    required property int index
+                    readonly property bool selected: platePicker.currentIndex === index
+                    objectName: "slicing.preview.plateOption." + (index + 1)
+                    text: modelData.label
+                    Accessible.description: optionRow.statusText
+                    width: ListView.view.width
+                    height: 44
+                    leftPadding: 6
+                    rightPadding: 11
+                    highlighted: platePicker.highlightedIndex === index
+                    onClicked: {
+                        platePicker.popup.close()
+                        platePicker.activated(index)
+                    }
+                    background: Rectangle {
+                        radius: 6
+                        border.color: option.selected ? Qt.alpha(platePicker.selectionColor, 0.25) : "transparent"
+                        color: option.selected ? Qt.alpha(platePicker.selectionColor, 0.11)
+                            : option.highlighted ? Theme.res.subtleFillColorSecondary : "transparent"
+                    }
+                    contentItem: RowLayout {
+                        spacing: 4
+                        PlatePickerRow {
+                            id: optionRow
+                            Layout.fillWidth: true
+                            plate: option.modelData
+                            loadThumbnail: platePicker.popup.visible && option.y + option.height > plateRows.contentY
+                                && option.y < plateRows.contentY + plateRows.height
+                        }
+                        Icon {
+                            Layout.preferredWidth: 12
+                            Layout.preferredHeight: 12
+                            opacity: option.selected ? 1 : 0
+                            color: platePicker.selectionColor
+                            source: FluentIcons.graph_CheckMark
+                        }
+                    }
+                }
             }
         }
     }

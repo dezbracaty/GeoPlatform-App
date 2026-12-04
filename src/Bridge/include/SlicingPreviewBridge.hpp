@@ -54,7 +54,7 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
     Q_PROPERTY(bool geometryAvailable READ geometryAvailable NOTIFY currentToolpathPreviewChanged)
     Q_PROPERTY(QString currentPrintBedId READ currentPrintBedId NOTIFY plateResultsChanged)
     Q_PROPERTY(QVariantMap plateResults READ plateResults NOTIFY plateResultsChanged)
-    Q_PROPERTY(QString plateThumbnail READ plateThumbnail NOTIFY plateThumbnailChanged)
+    Q_PROPERTY(quint64 plateThumbnailRevision READ plateThumbnailRevision NOTIFY plateThumbnailChanged)
     Q_PROPERTY(QString previewStatusMessage READ previewStatusMessage NOTIFY currentToolpathPreviewChanged)
     Q_PROPERTY(bool printPackageExportAvailable READ printPackageExportAvailable NOTIFY printOutputPathChanged)
     Q_PROPERTY(bool resliceAvailable READ resliceAvailable NOTIFY currentToolpathPreviewChanged)
@@ -101,7 +101,9 @@ public:
     bool geometryAvailable() const { return bool(getCurrentPreview()); }
     QString currentPrintBedId() const;
     QVariantMap plateResults() const;
-    QString plateThumbnail() const;
+    quint64 plateThumbnailRevision() const { return m_plateThumbnailRevision; }
+    Q_INVOKABLE QString plateThumbnail(const QString& plateId);
+    Q_INVOKABLE int plateLayerCount(const QString& plateId) const;
     Q_INVOKABLE void updatePlateView(qulonglong viewId, bool allPlates, bool calibration);
     Q_INVOKABLE void fitPlateView(qulonglong viewId, double availableWidth);
     void selectPrintBed(DBInstanceID id);
@@ -282,6 +284,15 @@ private:
     void retirePlateOutput(DBInstanceID id);
     void activateOutput(PreparedOutputPublication prepared, bool publication);
     void refreshOutputWatches();
+    void notifyPlateThumbnails();
+    std::shared_ptr<const GPlatform::SliceOutputRecord> displayedOrCachedPlateOutput(DBInstanceID id) const;
+    QString makePlateSceneThumbnail(DBInstanceID id) const;
+    struct PlateThumbnail {
+        std::optional<QString> scene;
+        QString package;
+        std::weak_ptr<const GPlatform::SliceOutputRecord> output;
+        quint64 request = 0;
+    };
     DBInstanceID selectedPlateId() const;
     void queueRetiredPreview(RetiredPreview retired);
     bool cleanRetiredPreview(RetiredPreview& retired);
@@ -308,6 +319,9 @@ private:
     std::set<DBInstanceID> m_changedBedSettings;
     std::set<QString> m_changedOutputFiles;
     QFileSystemWatcher* m_outputWatcher = nullptr;
+    std::map<DBInstanceID, PlateThumbnail> m_plateThumbnails;
+    quint64 m_plateThumbnailRevision = 0;
+    quint64 m_nextThumbnailRequest = 0;
     bool m_thumbnailDirty = false;
     bool m_documentCheckQueued = false;
     bool m_clearingPreview = false;
