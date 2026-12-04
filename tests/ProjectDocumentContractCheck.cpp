@@ -103,25 +103,34 @@ void checkPublication() {
         if (checkingCommit) coherent = coherent && publishedStateCoherent();
     });
     {
-        auto retainedObjects = doc->getDBInstancesByType(TypeID::UNKNOWN);
-        const auto retention = doc->addChangeListener([&](const auto& change) {
-            if (change.changeType == ChangeType::OBJECT_CREATED)
-                retainedObjects.push_back(doc->getDBInstance(change.id));
-        });
-        const auto stopRetention = qScopeGuard([&] { doc->removeChangeListener(retention); });
         TransactionGuard transaction("rejected project");
         original.object->setDefaultFilamentSlot(3);
         require(ModelGraphUtil::removeObject(originalId), "cannot stage old project deletion");
         auto added = createTestBoxModel();
         require(bool(added), "cannot stage project graph");
         require(events > 0 && callbacks == 0, "normal lifecycle notifications were suppressed");
-        const std::weak_ptr<ModelObjectDB> removedBeforeRollback = added.object;
-        require(ModelGraphUtil::removeObject(added.object->getDBInstanceID()), "cannot clean up the rejected graph");
+        const auto rejectedId = added.object->getDBInstanceID();
+        const std::weak_ptr<ModelObjectDB> rejectedObject = added.object;
+        const std::weak_ptr<ModelInstanceDB> rejectedInstance = added.instance;
+        const std::weak_ptr<ModelPartDB> rejectedPart = added.parts.front();
+        bool deletionNotified = false, obsoletePropertyNotified = false;
+        const auto rejectedListener = doc->addChangeListener([&](const auto& change) {
+            if (change.id != rejectedId) return;
+            deletionNotified |= change.changeType == ChangeType::OBJECT_DELETED;
+            obsoletePropertyNotified |= change.changeType == ChangeType::PROPERTY_CHANGED &&
+                !doc->getDBInstance(rejectedId);
+        });
+        const auto stopListening = qScopeGuard([&] { doc->removeChangeListener(rejectedListener); });
+        added.object->setDefaultFilamentSlot(4);
+        require(ModelGraphUtil::removeObject(rejectedId), "cannot clean up the rejected graph");
         added = {};
         transaction.rollback();
-        require(!removedBeforeRollback.expired(), "factory cleanup destroyed an object with pending raw notifications");
+        require(rejectedObject.expired() && rejectedInstance.expired() && rejectedPart.expired(),
+                "rollback retained an unregistered graph before the notification queue was drained");
         doc->rebuildRelationsFromReferenceFields();
         doc->flushPendingChanges();
+        require(!doc->getDBInstance(rejectedId) && deletionNotified && !obsoletePropertyNotified,
+                "rejected graph lost its deletion notice or emitted an obsolete property notice");
     }
     require(callbacks == 0, "rollback emitted a committed transaction");
     require(doc->getDBInstance(originalId) == original.object && original.parts.front()->object() == original.object,

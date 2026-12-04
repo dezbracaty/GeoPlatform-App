@@ -359,12 +359,7 @@ protected:
     /**
      * @brief 处理批量变化
      */
-    void processBatchChanges();
-
-    /**
-     * @brief 根据变化类型确定渲染目标
-     */
-    RenderTargets determineRenderTargets(ChangeType changeType) const;
+    bool processBatchChanges();
 
     /**
      * @brief 获取对象ID
@@ -378,7 +373,9 @@ private:
 
     enum class ListenerErrors { Propagate, Isolate };
     struct PendingChange {
-        ChangeRecord record;
+        std::shared_ptr<AutoRegisterDB> object;
+        ChangeType changeType;
+        std::string fieldName;
         ListenerErrors listenerErrors;
     };
     void notifyChange(void* object, ChangeType changeType, const std::string& fieldName,
