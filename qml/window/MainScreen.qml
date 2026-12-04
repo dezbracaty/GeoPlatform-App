@@ -448,7 +448,7 @@ Item {
         function onAccountCenterRequested(section) {
             accountCenterLoader.active = true
             if (accountCenterLoader.item)
-                accountCenterLoader.item.openSection(section)
+                accountCenterLoader.item.openSection(section, root.Window.window.activeFocusItem)
         }
     }
 

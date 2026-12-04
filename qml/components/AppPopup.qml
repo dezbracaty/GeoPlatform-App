@@ -25,6 +25,9 @@ Popup {
     property bool expandable: false
     property bool expanded: false
     property bool showBack: false
+    property string backText: ""
+    property Component headerAction: null
+    readonly property Item headerActionItem: popupHeader.actionItem
     property bool showHeader: true
     property int surfaceElevation: 4
     property real surfaceShadowOpacity: 0.22
@@ -139,12 +142,16 @@ Popup {
         }
 
         PrintPopoverHeader {
+            id: popupHeader
             visible: control.showHeader
             Layout.fillWidth: true
             Layout.preferredHeight: control.showHeader
                                     ? PrintWorkspaceStyle.titleBarHeight : 0
             title: control.title
             showBack: control.showBack
+            backText: control.backText
+            action: control.headerAction
+            objectName: control.objectName ? control.objectName + ".header" : ""
             showExpand: control.expandable
             expanded: control.expanded
             onExpandRequested: { control.expanded = !control.expanded; Qt.callLater(control.reposition) }

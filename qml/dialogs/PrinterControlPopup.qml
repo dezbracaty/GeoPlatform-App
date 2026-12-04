@@ -1,5 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
@@ -7,42 +9,102 @@ import GPlatform
 
 AppPopup {
     id: control
-    windowEscapeEnabled: !diagnostics.opened && !moonrakerConnection.opened && !detailPane.dialogOpen
+    objectName: "printerDevicePopup"
+    closePolicy: QQC.Popup.NoAutoClose
+    closeOnEscape: !showBack
     expandable: true
     SmoothUI.theme: Theme.of(control)
 
     property Item popupHost: null
-    property bool selectionEnabled: false
-    signal flashforgeAccountRequested()
-
-    readonly property bool scanning:
-        PrinterService.discoveryState === PrinterService.DiscoveryScanning
-    readonly property bool hasSelection: PrinterService.selectedDeviceId.length > 0
-    readonly property bool preparing:
-        PrinterService.connectionState === PrinterService.Connecting
-    readonly property bool activeJob:
-        PrinterService.jobState === PrinterService.Printing
-        || PrinterService.jobState === PrinterService.Pausing
-        || PrinterService.jobState === PrinterService.Paused
-        || PrinterService.jobState === PrinterService.Resuming
-        || PrinterService.jobState === PrinterService.Stopping
-
-    readonly property bool hasSendFormat: {
-        const ready = SlicingPreviewBridge.printOutputReady
-        const packageReady = SlicingPreviewBridge.printPackageExportAvailable
-        const formats = PrinterService.supportedPrintFormats
-        for (let i = 0; i < formats.length; ++i) {
-            if (ready && (formats[i] === "gcode" || formats[i] === "gcode-3mf")
-                    && SlicingPreviewBridge.canExportPrintOutput(formats[i]))
-                return true
-        }
-        return false
+    property string browsedDeviceId: ""
+    property var knownDevice: ({})
+    readonly property bool scanning: PrinterService.discoveryState === PrinterService.DiscoveryScanning
+    readonly property var device: {
+        const discovery = PrinterService.discoveryState
+        const accounts = PrinterService.printingAccounts
+        const current = PrinterService.selectedDeviceId
+        const info = PrinterService.deviceInfo(browsedDeviceId)
+        if (info.name)
+            return info
+        const owner = accounts.find(account => account.source === knownDevice.sourceKey)
+        return Object.assign({}, knownDevice, {
+            online: false,
+            authorizationRequired: knownDevice.route === PrinterService.Cloud
+                                   && owner && owner.state !== PrinterService.SignedIn,
+        })
     }
+    readonly property color secondaryText: control.SmoothUI.theme.res.textFillColorSecondary
+
+    showBack: browsedDeviceId.length > 0
+    backText: qsTr("Return to device list")
+    onBackRequested: showDeviceList()
+    onEscapeRequested: showDeviceList()
 
     parent: popupHost
-    preferredWidth: expanded ? 860 : PrintWorkspaceStyle.printerDevicePopoverWidth
-    preferredHeight: expanded ? 620 : PrintWorkspaceStyle.printerDevicePopoverHeight
+    preferredWidth: expanded ? 920 : 760
+    preferredHeight: expanded ? 660 : 535
     title: qsTr("Printing Devices")
+    headerAction: !showBack ? refreshAction : null
+
+    Component {
+        id: refreshAction
+        Button {
+            objectName: "printerRefreshButton"
+            text: control.scanning ? qsTr("Scanning") : qsTr("Refresh")
+            icon.name: FluentIcons.graph_Refresh
+            font: Typography.caption
+            implicitHeight: PrintWorkspaceStyle.controlHeight
+            enabled: !control.scanning
+            onClicked: PrinterService.refreshDevices()
+        }
+    }
+
+    function focusListStart() {
+        if (headerActionItem && headerActionItem.enabled)
+            headerActionItem.forceActiveFocus(Qt.PopupFocusReason)
+        else
+            deviceList.forceActiveFocus(Qt.PopupFocusReason)
+    }
+
+    function browse(id) {
+        knownDevice = PrinterService.deviceInfo(id)
+        browsedDeviceId = id
+        detailPane.currentTab = 0
+        detailPane.resetScroll()
+        detailPane.focusOverview()
+    }
+
+    function showDeviceList() {
+        const previous = browsedDeviceId
+        if (PrinterService.connectionTargetId === previous && PrinterService.deviceAccessRequired)
+            PrinterService.cancelConnection()
+        PrinterService.stopCameraStream()
+        browsedDeviceId = ""
+        knownDevice = ({})
+        Qt.callLater(function() {
+            if (!control.opened || control.showBack)
+                return
+            const index = PrinterService.devices.indexOf(previous)
+            if (index >= 0) {
+                deviceList.positionViewAtIndex(index, ListView.Contain)
+                deviceList.currentIndex = index
+                if (deviceList.currentItem) {
+                    deviceList.currentItem.forceActiveFocus(Qt.PopupFocusReason)
+                    return
+                }
+            }
+            control.focusListStart()
+        })
+    }
+
+    function openAccounts(origin) {
+        origin.forceActiveFocus(Qt.PopupFocusReason)
+        AIAccountBridge.openAccountCenter("overview")
+    }
+
+    function routeName(route) {
+        return route === PrinterService.Cloud ? qsTr("Cloud") : qsTr("Local network")
+    }
 
     // This popup is parented to the workspace, so clamp in workspace coordinates.
     // Ancestor layout changes are not dependencies of mapToItem(). Refresh after resize.
@@ -91,16 +153,20 @@ AppPopup {
         function onHeightChanged() { Qt.callLater(control.reposition) }
     }
 
+
     onOpened: {
-        selectionEnabled = false
-        selectionGuard.restart()
-        if (PrinterService.discoveryState === PrinterService.DiscoveryIdle)
-            PrinterService.startDiscovery()
+        browsedDeviceId = ""
+        knownDevice = ({})
+        PrinterService.startDiscovery(true)
+        focusListStart()
         Qt.callLater(control.reposition)
     }
     onClosed: {
-        selectionEnabled = false
+        if (PrinterService.deviceAccessRequired)
+            PrinterService.cancelConnection()
         PrinterService.stopCameraStream()
+        if (popupAnchor)
+            popupAnchor.forceActiveFocus(Qt.PopupFocusReason)
     }
 
     ContentDialog {
@@ -176,323 +242,222 @@ AppPopup {
         }
     }
 
-    Timer {
-        id: selectionGuard
-        interval: 180
-        onTriggered: control.selectionEnabled = true
-    }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
-        spacing: 0
+        anchors.margins: 16
+        visible: !control.showBack
+        spacing: 10
 
-        Rectangle {
-            Layout.preferredWidth: 252
-            Layout.fillHeight: true
-            color: PrintWorkspaceStyle.secondarySurface(control.SmoothUI.dark)
-            bottomLeftRadius: control.SmoothUI.radius
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-
-                Item {
-                    Layout.fillWidth: true
-                    implicitHeight: 37
-
-                    ColumnLayout {
-                        anchors.left: parent.left
-                        anchors.right: refreshButton.left
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 1
-                        Label {
-                            text: qsTr("Devices")
-                            font: Typography.bodyStrong
-                            color: control.SmoothUI.theme.res.textFillColorPrimary
-                        }
-                        Label {
-                            text: qsTr("Online and offline")
-                            font: Typography.caption
-                            color: control.SmoothUI.theme.res.textFillColorSecondary
-                        }
-                    }
-
-                    Button {
-                        id: refreshButton
-                        objectName: "printerRefreshButton"
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: control.scanning ? qsTr("Scanning") : qsTr("Refresh")
-                        implicitHeight: PrintWorkspaceStyle.controlHeight
-                        font: Typography.caption
-                        icon.name: FluentIcons.graph_Refresh
-                        icon.width: 16
-                        icon.height: 16
-                        enabled: PrinterService.agentAvailable && !control.scanning
-                                 && !control.preparing
-                        onClicked: PrinterService.refreshDevices()
-                    }
-                }
-
-                ConstrainedInfoBar {
-                    Layout.fillWidth: true
-                    visible: !PrinterService.agentAvailable
-                             || PrinterService.discoveryState === PrinterService.DiscoveryError
-                             || PrinterService.discoveryState === PrinterService.DiscoveryWarning
-                    severity: InfoBarType.Warning
-                    title: !PrinterService.agentAvailable
-                           ? qsTr("Flashforge connection unavailable")
-                           : PrinterService.discoveryState === PrinterService.DiscoveryWarning
-                             ? qsTr("Refresh incomplete") : qsTr("Scan failed")
-                    message: !PrinterService.agentAvailable
-                             ? qsTr("Install the connection component, or choose another connection type.") : qsTr("Refresh could not retrieve all devices. Check connection diagnostics.")
-                    closable: false
-                }
-
-                Button {
-                    objectName: "printerServiceDiagnosticsButton"
-                    text: qsTr("Connection diagnostics")
-                    flat: true
-                    visible: !PrinterService.agentAvailable || PrinterService.discoveryError.length > 0
-                    onClicked: diagnostics.open()
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ListView {
-                        id: deviceList
-                        anchors.fill: parent
-                        clip: true
-                        spacing: 4
-                        cacheBuffer: 2048
-                        model: PrinterService.devices
-                        visible: count > 0
-                        section.property: "availabilitySection"
-                        section.criteria: ViewSection.FullString
-                        section.delegate: Item {
-                            required property string section
-                            width: deviceList.width
-                            height: 30
-
-                            Label {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: parent.section === "online"
-                                      ? qsTr("Online") : qsTr("Offline")
-                                font: Typography.bodyStrong
-                                color: control.SmoothUI.theme.res.textFillColorSecondary
-                            }
-                        }
-
-                        delegate: ItemDelegate {
-                            id: deviceDelegate
-                            objectName: "printerDevice." + deviceId
-                            required property string deviceId
-                            required property string name
-                            required property string model
-                            required property string ip
-                            required property bool online
-                            required property string state
-                            required property int route
-
-                            width: ListView.view ? ListView.view.width : 0
-                            height: 58
-                            highlighted: PrinterService.selectedDeviceId === deviceId
-                            enabled: control.selectionEnabled && !control.preparing
-                                     && (!PrinterService.transferBusy || (!PrinterService.connected && PrinterService.canConfigureBackend))
-                                && !PrinterService.printing
-                            onClicked: {
-                                PrinterService.selectDevice(deviceId)
-                            }
-
-                            contentItem: RowLayout {
-                                spacing: 9
-
-                                Rectangle {
-                                    Layout.preferredWidth: 34
-                                    Layout.preferredHeight: 34
-                                    radius: PrintWorkspaceStyle.controlRadius
-                                    color: deviceDelegate.highlighted
-                                           ? Colors.withOpacity(control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark), 0.14)
-                                           : control.SmoothUI.theme.res.cardBackgroundFillColorDefault
-
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        width: 18
-                                        height: 18
-                                        source: FluentIcons.graph_Print
-                                        color: deviceDelegate.online
-                                               ? control.SmoothUI.theme.res.textFillColorPrimary
-                                               : control.SmoothUI.theme.res.textFillColorDisabled
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: deviceDelegate.name.length > 0
-                                              ? deviceDelegate.name : deviceDelegate.deviceId
-                                        elide: Text.ElideRight
-                                        font: Typography.bodyStrong
-                                        color: deviceDelegate.online
-                                               ? control.SmoothUI.theme.res.textFillColorPrimary
-                                               : control.SmoothUI.theme.res.textFillColorDisabled
-                                    }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: [deviceDelegate.model,
-                                               control.routeText(deviceDelegate.route)]
-                                              .filter(function(value) {
-                                                  return value.length > 0
-                                              }).join(" · ")
-                                        elide: Text.ElideRight
-                                        font: Typography.caption
-                                        color: control.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 8
-                                    Layout.preferredHeight: 8
-                                    radius: 4
-                                    color: deviceDelegate.online
-                                           ? control.SmoothUI.theme.res.systemFillColorSuccess
-                                           : control.SmoothUI.theme.res.textFillColorDisabled
-                                }
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        width: Math.min(parent.width, 210)
-                        spacing: 8
-                        visible: deviceList.count === 0
-
-                        ProgressRing {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            strokeWidth: 3
-                            indeterminate: true
-                            visible: control.scanning
-                        }
-                        Icon {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            visible: !control.scanning
-                            source: FluentIcons.graph_Print
-                            color: control.SmoothUI.theme.res.textFillColorSecondary
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: control.scanning
-                                  ? qsTr("Searching for devices") : qsTr("No devices found")
-                            font: Typography.bodyStrong
-                            color: control.SmoothUI.theme.res.textFillColorPrimary
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: qsTr("Make sure the printer is powered on and on the same network")
-                            font: Typography.caption
-                            color: control.SmoothUI.theme.res.textFillColorSecondary
-                        }
-                    }
-                }
-
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: control.SmoothUI.theme.res.dividerStrokeColorDefault }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Icon {
-                        Layout.preferredWidth: 16
-                        Layout.preferredHeight: 16
-                        source: FluentIcons.graph_Devices3
-                        color: control.SmoothUI.theme.res.textFillColorSecondary
-                    }
-                    Label {
-                        objectName: "printerConnectionAvailability"
-                        Layout.fillWidth: true
-                        text: qsTr("%1 · %2").arg(PrinterService.backendName).arg(PrinterService.agentAvailable ? qsTr("Available") : qsTr("Unavailable"))
-                        font.pixelSize: 11
-                        color: control.SmoothUI.theme.res.textFillColorSecondary
-                    }
-                }
-                Button {
-                    objectName: "printerConfigureMoonrakerButton"
-                    Layout.fillWidth: true
-                    implicitHeight: PrintWorkspaceStyle.controlHeight
-                    font: Typography.caption
-                    text: qsTr("Connect to Moonraker")
-                    enabled: PrinterService.canConfigureBackend
-                    onClicked: {
-                        moonrakerConfigError.text = ""
-                        moonrakerConnection.open()
-                    }
-                }
-                Button {
-                    objectName: "printerUseFlashforgeButton"
-                    Layout.fillWidth: true
-                    implicitHeight: PrintWorkspaceStyle.controlHeight
-                    font: Typography.caption
-                    text: qsTr("Use Flashforge")
-                    visible: PrinterService.backendName !== "Flashforge"
-                    enabled: PrinterService.canConfigureBackend
-                    onClicked: PrinterService.useFlashforge()
-                }
-                Button {
-                    objectName: "printerControlFlashforgeAccountButton"
-                    Layout.fillWidth: true
-                    implicitHeight: PrintWorkspaceStyle.controlHeight
-                    font: Typography.caption
-                    visible: PrinterService.supportsAccount
-                    text: PrinterService.signedIn
-                          ? qsTr("Flashforge account") : qsTr("Sign in to Flashforge")
-                    onClicked: control.flashforgeAccountRequested()
-                }
-            }
-        }
-
-        Rectangle {
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            color: control.SmoothUI.theme.res.dividerStrokeColorDefault
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            spacing: 6
+            ListHeading { text: qsTr("Device"); Layout.preferredWidth: 4 }
+            ListHeading { text: qsTr("Connection"); Layout.preferredWidth: 3 }
+            ListHeading { text: qsTr("Status"); Layout.preferredWidth: 3 }
+            Item { Layout.preferredWidth: 12 }
         }
 
         Item {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
             Layout.fillHeight: true
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: Math.min(parent.width - 48, 320)
-                visible: !control.hasSelection
-                spacing: 10
-                Label { Layout.fillWidth: true; text: qsTr("Select a printer"); font: Typography.subtitle; horizontalAlignment: Text.AlignHCenter }
-                Label { Layout.fillWidth: true; text: qsTr("Select an online printer to connect, or an offline printer to view its information."); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter }
-            }
-            PrinterDeviceDetails {
-                id: detailPane
-                expanded: control.expanded
+            ListView {
+                id: deviceList
+                objectName: "printerDeviceList"
                 anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                anchors.topMargin: 14
-                anchors.bottomMargin: 12
-                visible: control.hasSelection
-                onDiagnosticsRequested: diagnostics.open()
+                model: PrinterService.devices
+                section.property: "availabilitySection"
+                section.delegate: Label {
+                    required property string section
+                    height: 22
+                    leftPadding: 12
+                    text: section === "online" ? qsTr("Online") : qsTr("Offline")
+                    font: Typography.caption
+                    color: control.secondaryText
+                    verticalAlignment: Text.AlignVCenter
+                }
+                spacing: 6
+                clip: true
+                keyNavigationEnabled: true
+                boundsBehavior: Flickable.StopAtBounds
+                QQC.ScrollBar.vertical: QQC.ScrollBar { }
+                delegate: Button {
+                    id: row
+                    required property string deviceId
+                    required property string name
+                    required property string model
+                    required property string source
+                    required property int route
+                    required property bool online
+                    readonly property var details: {
+                        const accounts = PrinterService.printingAccounts
+                        return PrinterService.deviceInfo(deviceId)
+                    }
+                    readonly property bool current: PrinterService.selectedDeviceId === deviceId
+                    readonly property bool attempt: PrinterService.connectionTargetId === deviceId
+                    readonly property bool connecting: attempt && PrinterService.connectionPending
+                    readonly property bool job: current && PrinterService.jobStatusFresh && PrinterService.printing
+                    objectName: "printerDevice." + deviceId
+                    width: deviceList.width
+                    implicitHeight: job ? 69 : 49
+                    horizontalPadding: 12
+                    Accessible.name: name
+                    onClicked: control.browse(deviceId)
+                    contentItem: RowLayout {
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 4
+                            Layout.minimumWidth: 0
+                            spacing: 8
+                            Icon {
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                source: FluentIcons.graph_Printer3D
+                                color: control.secondaryText
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 3
+                                Label { Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; font: Typography.bodyStrong }
+                                Label { Layout.fillWidth: true; text: row.model; elide: Text.ElideRight; font: Typography.caption; color: control.secondaryText }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            Layout.minimumWidth: 0
+                            spacing: 3
+                            Label { Layout.fillWidth: true; text: control.routeName(row.route); elide: Text.ElideRight }
+                            Label {
+                                Layout.fillWidth: true
+                                text: [row.details.source, row.details.account].filter(v => v).join(" · ")
+                                elide: Text.ElideRight
+                                font: Typography.caption
+                                color: control.secondaryText
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            Layout.minimumWidth: 0
+                            spacing: 3
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: row.connecting ? qsTr("Connecting")
+                                      : row.attempt && PrinterService.deviceAccessRequired ? qsTr("Access required")
+                                      : row.attempt && PrinterService.connectionError ? qsTr("Connection interrupted")
+                                      : row.job ? (PrinterService.paused ? qsTr("Paused") : qsTr("Printing"))
+                                      : row.current && PrinterService.connected
+                                        ? (PrinterService.statusFresh ? qsTr("Current device") : qsTr("Updating status"))
+                                        : row.online ? qsTr("Online · Not connected") : qsTr("Offline")
+                                color: row.job ? control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
+                                       : row.online ? control.SmoothUI.theme.res.systemFillColorSuccess : control.secondaryText
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: row.job
+                                elide: Text.ElideRight
+                                font: Typography.caption
+                                text: qsTr("%1% · %2").arg(Math.round(PrinterService.printProgress)).arg(PrinterService.jobFileName)
+                            }
+                            ProgressBar {
+                                Layout.fillWidth: true
+                                visible: row.job
+                                value: PrinterService.printProgress / 100
+                            }
+                        }
+                        Icon {
+                            source: FluentIcons.graph_ChevronRight
+                            Layout.preferredWidth: 12
+                            Layout.preferredHeight: 12
+                            color: control.secondaryText
+                        }
+                    }
+                }
+            }
+            Label {
+                anchors.centerIn: parent
+                visible: deviceList.count === 0
+                text: control.scanning ? qsTr("Searching for devices") : qsTr("No devices found")
+                font: Typography.subtitle
             }
         }
+
+        Label {
+            objectName: "printerMoonrakerConnectionError"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: (PrinterService.connectionTargetId.indexOf("moonraker-") === 0
+                      || PrinterService.connectionTargetId.length === 0)
+                     && PrinterService.connectionError.length > 0
+            text: PrinterService.connectionError
+            color: control.SmoothUI.theme.res.systemFillColorCaution
+        }
+        Repeater {
+            model: PrinterService.printingAccounts
+            delegate: Label {
+                required property var modelData
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font: Typography.caption
+                color: control.secondaryText
+                visible: message.length > 0
+                text: visible ? qsTr("%1 · %2").arg(modelData.label).arg(message) : ""
+                readonly property string message: {
+                    if (modelData.state === PrinterService.AuthExpired)
+                        return qsTr("Session expired")
+                    if (modelData.state !== PrinterService.SignedIn)
+                        return ""
+                    switch (modelData.cloudState) {
+                    case PrinterService.DiscoveryScanning: return qsTr("Refreshing cloud devices…")
+                    case PrinterService.DiscoveryEmpty: return qsTr("No cloud devices")
+                    case PrinterService.DiscoveryError: return qsTr("Could not read cloud devices")
+                    default: return ""
+                    }
+                }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: control.SmoothUI.theme.res.dividerStrokeColorDefault
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Button {
+                objectName: "printerConfigureMoonrakerButton"
+                text: qsTr("Connect to Moonraker")
+                enabled: PrinterService.canConfigureBackend
+                onClicked: {
+                    moonrakerConfigError.text = ""
+                    moonrakerConnection.open()
+                }
+            }
+            Button {
+                id: accountButton
+                objectName: "printerManageAccountsButton"
+                text: qsTr("Manage printing accounts")
+                onClicked: control.openAccounts(accountButton)
+            }
+            Item { Layout.fillWidth: true }
+        }
+    }
+
+    PrinterDeviceDetails {
+        id: detailPane
+        visible: control.showBack
+        anchors.fill: parent
+        anchors.margins: 16
+        deviceId: control.browsedDeviceId
+        device: control.device
+        expanded: control.expanded
+        onDiagnosticsRequested: diagnostics.open()
+        onAccountRequested: origin => control.openAccounts(origin)
     }
 
     ContentDialog {
@@ -510,34 +475,11 @@ AppPopup {
         footer: DialogButtonBox { Button { objectName: "printerDiagnosticsCloseButton"; text: qsTr("Close"); onClicked: diagnostics.close() } }
     }
 
-    function routeText(route) {
-        if (route === PrinterService.LocalNetwork)
-            return qsTr("LAN")
-        if (route === PrinterService.Cloud)
-            return qsTr("Cloud")
-        return ""
-    }
 
-    component ConstrainedInfoBar: Rectangle {
-        id: banner
-        property string title: ""
-        property string message: ""
-        property int severity: InfoBarType.Warning
-        property bool closable: false
+    component ListHeading: Label {
+        Layout.fillWidth: true
         Layout.minimumWidth: 0
-        implicitWidth: 0
-        implicitHeight: notice.implicitHeight + 20
-        radius: PrintWorkspaceStyle.controlRadius
-        color: control.SmoothUI.theme.res.systemFillColorCautionBackground
-        border.color: Colors.withOpacity(control.SmoothUI.theme.res.systemFillColorCaution, 0.25)
-        ColumnLayout {
-            id: notice
-            x: 10
-            y: 10
-            width: Math.max(0, banner.width - 20)
-            spacing: 5
-            Label { Layout.fillWidth: true; text: banner.title; font: Typography.caption; wrapMode: Text.Wrap }
-            Label { Layout.fillWidth: true; text: banner.message; font: Typography.caption; wrapMode: Text.Wrap; color: control.SmoothUI.theme.res.textFillColorSecondary }
-        }
+        font: Typography.caption
+        color: control.secondaryText
     }
 }

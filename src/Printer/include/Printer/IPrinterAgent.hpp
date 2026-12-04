@@ -26,6 +26,10 @@ public:
     // Refresh known devices; address-based backends may probe without discovery.
     virtual void refreshDevices() { scan(); }
     virtual void login(const std::string& username, const std::string& password) = 0;
+    virtual void login(const std::string& username, const std::string& password, uint64_t requestId) {
+        login(username, password);
+    }
+    virtual void cancelLogin() {}
     virtual void logout() = 0;
     virtual void selectDevice(const Device& device) = 0;
     virtual void provideDeviceAccess(const std::string& credential) = 0;

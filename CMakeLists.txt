@@ -99,6 +99,7 @@ set(QML_FILES
     qml/dialogs/ModelDetailPopup.qml
     qml/dialogs/PrinterControlPopup.qml
     qml/dialogs/PrinterDeviceDetails.qml
+    qml/dialogs/PrinterStopConfirmation.qml
     qml/dialogs/PrinterDeviceControls.qml
     qml/dialogs/AccountCenterPopup.qml
     qml/components/DraggablePanel.qml

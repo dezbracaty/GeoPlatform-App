@@ -14,13 +14,11 @@ Button {
     SmoothUI.theme: Theme.of(root)
 
     property bool connected: false
-    property bool agentAvailable: true
+    property bool statusFresh: false
     property bool hasSelectedDevice: false
     property bool selectedDeviceOnline: false
     property bool loading: false
-    property bool serviceError: false
     property bool accessRequired: false
-    property string errorText: ""
     property string printerName: ""
     property string printerIP: ""
     property bool controlPanelOpen: false
@@ -35,13 +33,10 @@ Button {
     property real printProgress: 0
 
     readonly property bool deviceReady:
-        connected && hasSelectedDevice && selectedDeviceOnline && !loading
-        && !serviceError && !accessRequired
+        connected && statusFresh && hasSelectedDevice && selectedDeviceOnline && !loading && !accessRequired
     readonly property string displayName:
         printerName.length > 0 ? printerName : qsTr("Printing device")
     readonly property string statusText: {
-        if (!agentAvailable || (serviceError && !accessRequired))
-            return qsTr("Connection unavailable")
         if (!hasSelectedDevice)
             return qsTr("Select a printer")
         if (!selectedDeviceOnline)
@@ -56,8 +51,6 @@ Button {
     }
 
     readonly property string conciseStatusText: {
-        if (!agentAvailable || (serviceError && !accessRequired))
-            return qsTr("Select printer")
         if (!hasSelectedDevice)
             return qsTr("Select printer")
         if (!selectedDeviceOnline)
@@ -65,7 +58,7 @@ Button {
         if (accessRequired)
             return qsTr("Access required")
         if (loading)
-            return qsTr("Loading")
+            return qsTr("Loading %1").arg(displayName)
         return displayName
     }
 
@@ -120,13 +113,10 @@ Button {
             Layout.preferredWidth: 8
             Layout.preferredHeight: 8
             radius: 4
-            color: (!root.agentAvailable || root.serviceError)
-                   ? root.SmoothUI.theme.res.textFillColorTertiary
-                   : (root.accessRequired || root.loading
-                      ? root.SmoothUI.theme.res.systemFillColorCaution
-                      : (root.deviceReady
-                         ? root.SmoothUI.theme.res.systemFillColorSuccess
-                         : root.SmoothUI.theme.res.textFillColorTertiary))
+            color: root.accessRequired || root.loading
+                   ? root.SmoothUI.theme.res.systemFillColorCaution
+                   : root.deviceReady ? root.SmoothUI.theme.res.systemFillColorSuccess
+                                      : root.SmoothUI.theme.res.textFillColorTertiary
 
             SequentialAnimation on opacity {
                 running: root.loading && root.visible
@@ -151,9 +141,7 @@ Button {
             elide: Text.ElideRight
             text: root.compact && root.embedded ? root.conciseStatusText : root.statusText
             font: Typography.body
-            color: (!root.agentAvailable || root.serviceError)
-                   ? root.SmoothUI.theme.res.textFillColorSecondary
-                   : root.SmoothUI.theme.res.textFillColorPrimary
+            color: root.SmoothUI.theme.res.textFillColorPrimary
         }
 
         Rectangle {
@@ -194,8 +182,6 @@ Button {
         visible: root.hovered
         delay: Theme.tooltipDelay
         text: {
-            if (!root.agentAvailable || root.serviceError)
-                return qsTr("Open printing devices to configure a connection")
             if (!root.hasSelectedDevice)
                 return qsTr("Choose an online or offline printer")
             if (!root.selectedDeviceOnline)

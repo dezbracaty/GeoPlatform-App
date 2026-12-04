@@ -172,7 +172,7 @@ void MoonrakerPrinterAgentImpl::watch(QNetworkReply* reply, bool mutating, Compl
         Response response;
         response.code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QJsonParseError parse;
-        const auto document = QJsonDocument::fromJson(reply->readAll(), &parse);
+        const auto document = QJsonDocument::fromJson(reply->isOpen() ? reply->readAll() : QByteArray{}, &parse);
         const auto envelope = document.object();
         // FileUploadHandler is a real exception to Moonraker's usual HTTP
         // envelope: application.py returns the upload result directly with 201.
@@ -483,14 +483,19 @@ void MoonrakerPrinterAgentImpl::upload(PrintJob job, std::shared_ptr<QTemporaryF
     m_busy = true;
     m_activeRequestId = job.requestId;
     auto* reply = m_network.post(request("/server/files/upload"), multipart);
-    multipart->setParent(reply); // Snapshot stays alive through completion, including aborts.
+    multipart->setParent(reply);
+    // The network reply can still own multipart upload data after an abort emits finished.
+    // Keep its body device alive until the multipart object is destroyed.
+    connect(multipart, &QObject::destroyed, [snapshot = std::move(snapshot)]() mutable {
+        snapshot.reset();
+    });
     const auto generation = m_generation;
     connect(reply, &QNetworkReply::uploadProgress, this, [this, generation, id = job.requestId](qint64 sent, qint64 total) {
         if (generation != m_generation || id != m_activeRequestId || total <= 0) return;
         Event event; event.type = EventType::TransferProgress; event.requestId = id;
         event.progress = double(sent) / double(total); publish(event);
     });
-    watch(reply, true, [this, job, name, snapshot](Response response) {
+    watch(reply, true, [this, job, name](Response response) {
         const auto result = response.result.toObject();
         const auto item = result.value("item").toObject();
         if (response.ok && (item.value("root").toString() != "gcodes" || item.value("path").toString() != name

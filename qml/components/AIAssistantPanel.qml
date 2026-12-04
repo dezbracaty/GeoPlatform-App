@@ -507,7 +507,10 @@ AppPopup {
                                 font.pixelSize: 13
                                 horizontalPadding: 10
                                 SmoothUI.textColor: control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
-                                onClicked: AIAccountBridge.openAccountCenter("ai")
+                                onClicked: {
+                                    forceActiveFocus(Qt.PopupFocusReason)
+                                    AIAccountBridge.openAccountCenter("ai")
+                                }
                             }
                         }
                     }

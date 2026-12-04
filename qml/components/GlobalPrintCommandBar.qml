@@ -190,13 +190,13 @@ PanelSurface {
             compact: true
             embedded: true
             connected: PrinterService.connected
-            agentAvailable: PrinterService.agentAvailable
+            statusFresh: PrinterService.statusFresh
             hasSelectedDevice: PrinterService.selectedDeviceId.length > 0
             selectedDeviceOnline: PrinterService.selectedDeviceOnline
             loading: root.connectionState === PrinterService.Connecting
-            serviceError: root.connectionState === PrinterService.ConnectionError
+                     && PrinterService.selectedDeviceId === PrinterService.connectionTargetId
             accessRequired: PrinterService.deviceAccessRequired
-            errorText: PrinterService.connectionError || PrinterService.agentError
+                            && PrinterService.selectedDeviceId === PrinterService.connectionTargetId
             printerName: PrinterService.selectedDeviceName
             printerIP: PrinterService.selectedDeviceIp
             nozzleTemp: PrinterService.nozzleTemperature

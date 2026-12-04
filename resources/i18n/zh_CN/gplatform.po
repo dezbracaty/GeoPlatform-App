@@ -4952,3 +4952,111 @@ msgstr "已跳过 %1 个空盘或无可打印模型的盘。"
 
 msgid "Slicing plate %1 (%2/%3)"
 msgstr "正在切片第 %1 盘（%2/%3）"
+
+msgid "Back to printing services"
+msgstr "返回打印服务"
+
+msgid "Signing in…"
+msgstr "正在登录…"
+
+msgid "Session expired"
+msgstr "会话已过期"
+
+msgid "Sign-in cancelled"
+msgstr "已取消登录"
+
+msgid "The connection component is unavailable. Install the matching component and restart GPlatform."
+msgstr "连接组件不可用。请安装与应用匹配的组件后重新启动 GPlatform。"
+
+msgid "Retry sign-in"
+msgstr "重试登录"
+
+msgid "Refreshing cloud devices…"
+msgstr "正在刷新云端设备…"
+
+msgid "No cloud devices"
+msgstr "没有云端设备"
+
+msgid "Could not read cloud devices"
+msgstr "无法读取云端设备"
+
+msgid "Cloud devices"
+msgstr "云端设备"
+
+msgid "Return to device list"
+msgstr "返回设备列表"
+
+msgid "Local network"
+msgstr "局域网"
+
+msgid "Available devices"
+msgstr "可用设备"
+
+msgid "Current device"
+msgstr "当前设备"
+
+msgid "Updating status"
+msgstr "正在更新状态"
+
+msgid "Manage printing accounts"
+msgstr "管理打印账户"
+
+msgid "Connect and set as current device"
+msgstr "连接并设为当前设备"
+
+msgid "Sign in again to access this cloud device."
+msgstr "请重新登录以访问此云端设备。"
+
+msgid "Waiting for the device to respond…"
+msgstr "正在等待设备响应…"
+
+msgid "The device is offline. Known details are available under Device information."
+msgstr "设备已离线，可在「设备信息」查看已知信息。"
+
+msgid "The current device is printing. Wait for its job to finish before switching."
+msgstr "当前设备正在打印，请等待任务结束后切换。"
+
+msgid "Connect to read the current device status."
+msgstr "连接后可读取设备的当前状态。"
+
+msgid "Live status unavailable"
+msgstr "实时状态不可用"
+
+msgid "Stop the active job on %1? The job cannot be resumed after stopping."
+msgstr "确认停止 %1 上正在执行的任务？停止后无法继续此任务。"
+
+msgid "Connection timed out. Try again."
+msgstr "连接超时，请重试。"
+
+msgid "Sign-in timed out. Try again."
+msgstr "登录超时，请重试。"
+
+msgid "Sign-in failed. Check your credentials and try again."
+msgstr "登录失败，请检查登录信息后重试。"
+
+msgid "Signed out locally. The service could not confirm sign-out."
+msgstr "已从本机退出，服务端未确认退出。"
+
+msgid "Unable to read the configured Moonraker device."
+msgstr "无法读取所配置的 Moonraker 设备。"
+
+msgid "Unable to connect to Moonraker. Check the address and API key."
+msgstr "无法连接 Moonraker，请检查地址和 API 密钥。"
+
+msgid "Unable to connect to this device. Try again."
+msgstr "无法连接此设备，请重试。"
+
+msgid "The current device is busy."
+msgstr "当前设备正忙。"
+
+msgid "The account session ended."
+msgstr "账户会话已结束。"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Online · Not connected"
+msgstr "在线 · 未连接"
+
+msgid "Sign in to access cloud devices"
+msgstr "登录后可访问云端设备"

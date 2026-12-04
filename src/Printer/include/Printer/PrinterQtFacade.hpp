@@ -10,6 +10,9 @@
 #include <QStringList>
 #include <cstdint>
 #include <memory>
+#include <map>
+#include <QVariantList>
+#include <QHash>
 #include <qqmlregistration.h>
 
 namespace GPlatform::PrinterCore {
@@ -22,7 +25,14 @@ namespace GPlatform::Printer {
 class PrinterQtFacade final : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantList printingAccounts READ printingAccounts NOTIFY authChanged)
+    Q_PROPERTY(QString currentCloudAccountSource READ currentCloudAccountSource NOTIFY selectedDeviceChanged)
+    Q_PROPERTY(QString connectionTargetId READ connectionTargetId NOTIFY connectionChanged)
+    Q_PROPERTY(bool connectionPending READ connectionPending NOTIFY connectionChanged)
+    Q_PROPERTY(bool canSwitchDevice READ canConfigureBackend NOTIFY connectionChanged)
+    Q_PROPERTY(QString jobControlTarget READ jobControlTarget NOTIFY jobChanged)
     Q_PROPERTY(bool statusFresh READ statusFresh NOTIFY statusChanged)
+    Q_PROPERTY(bool jobStatusFresh READ jobStatusFresh NOTIFY statusChanged)
     Q_PROPERTY(bool canDisconnect READ canDisconnect NOTIFY connectionChanged)
     Q_PROPERTY(bool canReconnect READ canReconnect NOTIFY connectionChanged)
     Q_PROPERTY(QVariantMap deviceCapabilities READ deviceCapabilities NOTIFY statusChanged)
@@ -105,7 +115,7 @@ public:
         DiscoveryWarning,
     };
     Q_ENUM(DiscoveryState)
-    enum AuthState { SignedOut, SigningIn, SignedIn, AuthError };
+    enum AuthState { SignedOut, SigningIn, SignedIn, AuthError, AuthCancelled, AuthExpired };
     Q_ENUM(AuthState)
     enum ConnectionState { Disconnected, Connecting, Connected, ConnectionError };
     Q_ENUM(ConnectionState)
@@ -131,6 +141,7 @@ public:
     ~PrinterQtFacade() override;
 
     bool statusFresh() const { return connected() && m_hasStatus; }
+    bool jobStatusFresh() const { return statusFresh() && m_hasKnownJobStatus; }
     bool canDisconnect() const;
     bool canReconnect() const;
     QVariantMap deviceCapabilities() const;
@@ -145,7 +156,7 @@ public:
     QString backendName() const { return m_backendName; }
     bool canConfigureBackend() const;
     bool supportsDiscovery() const { return m_capabilities.discovery; }
-    bool supportsAccount() const { return m_capabilities.account; }
+    bool supportsAccount() const;
     bool supportsUpload() const { return m_capabilities.upload; }
     bool supportsStart() const { return m_capabilities.start; }
     bool supportsPauseResume() const { return m_capabilities.pauseResume; }
@@ -157,10 +168,16 @@ public:
     DiscoveryState discoveryState() const { return m_discoveryState; }
     QAbstractItemModel* devices() { return &m_devices; }
     QString discoveryError() const { return m_discoveryError; }
-    AuthState authState() const { return m_authState; }
-    bool signedIn() const { return m_authState == SignedIn; }
-    QString accountName() const { return m_accountName; }
-    QString authError() const { return m_authError; }
+    AuthState authState() const;
+    bool signedIn() const;
+    QString accountName() const;
+    QString authError() const;
+    QVariantList printingAccounts() const;
+    QString currentCloudAccountSource() const {
+        return m_selectedDevice.accountSession ? m_selectedDevice.source : QString();
+    }
+    QString connectionTargetId() const { return m_attempt.device.deviceId; }
+    bool connectionPending() const { return m_attempt.session != 0 && !m_deviceAccessRequired; }
     ConnectionState connectionState() const { return m_connectionState; }
     bool connected() const { return m_connectionState == Connected; }
     QString selectedDeviceId() const { return m_selectedDevice.deviceId; }
@@ -187,34 +204,37 @@ public:
     bool canCancelSubmission() const {
         return m_capabilities.cancelSubmission && m_transferState == TransferUploading && m_transferRequestId != 0;
     }
-    bool canRefreshStatus() const { return m_capabilities.automaticStatusRecovery && !m_selectedDevice.deviceId.isEmpty(); }
+    bool canRefreshStatus() const { return !m_attempt.session && m_capabilities.automaticStatusRecovery && !m_selectedDevice.deviceId.isEmpty(); }
     JobState jobState() const { return m_jobState; }
-    bool printing() const {
-        return connected()
-            && (m_jobState == Printing || m_jobState == Paused
-                || m_jobState == Stopping || m_jobState == Pausing
-                || m_jobState == Resuming);
+    bool activeJob() const {
+        return m_jobState == Printing || m_jobState == Paused || m_jobState == Stopping
+            || m_jobState == Pausing || m_jobState == Resuming;
     }
+    bool printing() const { return connected() && activeJob(); }
     bool paused() const { return m_jobState == Paused; }
     bool commandOutcomeUnknown() const { return m_controlOutcomeUnknown || m_deviceOutcomeUnknown; }
     bool jobControllable() const {
-        return statusFresh() && !commandOutcomeUnknown() && !deviceControlBusy() && m_controlRequestId == 0
+        return jobStatusFresh() && !m_attempt.session && !commandOutcomeUnknown() && !deviceControlBusy() && m_controlRequestId == 0
             && (!m_capabilities.requiresJobId || !m_status.jobId.isEmpty())
             && (m_capabilities.pauseResume || m_capabilities.cancel)
             && (m_jobState == Printing || m_jobState == Paused);
     }
     double transferProgress() const { return m_transferProgress; }
-    double printProgress() const { return statusFresh() ? m_status.progress : 0.0; }
+    double printProgress() const { return jobStatusFresh() ? m_status.progress : 0.0; }
     double nozzleTemperature() const { return m_status.nozzleTemperature; }
     double targetNozzleTemperature() const { return m_status.targetNozzleTemperature; }
     double bedTemperature() const { return m_status.bedTemperature; }
     double targetBedTemperature() const { return m_status.targetBedTemperature; }
     QString remainingTime() const;
     QString jobFileName() const;
+    QString jobControlTarget() const {
+        return QString::number(m_sessionId) + QLatin1Char('/') + m_status.jobId
+            + QLatin1Char('/') + m_status.fileName;
+    }
     QString submissionDisplayName() const { return m_submissionDisplayName; }
     QString printerStateText() const { return connected() ? m_status.state : QStringLiteral("unavailable"); }
-    bool cameraAvailable() const { return m_capabilities.camera && m_status.cameraAvailable; }
-    QString cameraStreamUrl() const { return m_status.cameraStreamUrl; }
+    bool cameraAvailable() const { return statusFresh() && m_capabilities.camera && m_status.cameraAvailable; }
+    QString cameraStreamUrl() const { return statusFresh() ? m_status.cameraStreamUrl : QString(); }
     CameraSessionState cameraSessionState() const { return m_cameraSessionState; }
     QString cameraSessionError() const { return m_cameraSessionError; }
     bool cameraSessionActive() const {
@@ -226,8 +246,14 @@ public:
     Q_INVOKABLE bool reconnectDevice();
     Q_INVOKABLE void controlDevice(const QString& action, double value = 0, const QString& axis = {});
     Q_INVOKABLE bool connectMoonraker(const QString& endpoint, const QString& apiKey);
-    Q_INVOKABLE bool useFlashforge();
-    Q_INVOKABLE void startDiscovery();
+    Q_INVOKABLE QVariantMap deviceInfo(const QString& deviceId) const;
+    Q_INVOKABLE bool connectDevice(const QString& deviceId);
+    Q_INVOKABLE void cancelConnection();
+    Q_INVOKABLE void loginAccount(const QString& source, const QString& username, const QString& password);
+    Q_INVOKABLE void cancelAccountLogin(const QString& source);
+    Q_INVOKABLE void logoutAccount(const QString& source);
+    Q_INVOKABLE void refreshAccountDevices(const QString& source);
+    Q_INVOKABLE void startDiscovery(bool initialOnly = false);
     Q_INVOKABLE void refreshDevices();
     Q_INVOKABLE void login(const QString& username, const QString& password);
     Q_INVOKABLE void logout();
@@ -270,8 +296,44 @@ signals:
 
 private:
     explicit PrinterQtFacade(QObject* parent = nullptr);
-    void initializeAgent();
-    void replaceAgent(std::unique_ptr<PrinterCore::IPrinterAgent> agent, const QString& backend);
+    struct Source {
+        std::unique_ptr<PrinterCore::IPrinterAgent> agent;
+        QString label;
+        uint64_t generation{0};
+        bool available{false};
+        bool initialized{false};
+        bool scanWhenReady{false};
+        QString version;
+        QString error;
+        DiscoveryState discovery{DiscoveryIdle};
+        QString discoveryError;
+        QList<PrinterDevice> localDevices;
+        QList<PrinterDevice> cloudDevices;
+        AuthState auth{SignedOut};
+        QString accountName;
+        uint64_t accountIdentity{0};
+        QString authError;
+        uint64_t authRequest{0};
+        uint64_t accountSession{0};
+        bool logoutPending{false};
+        DiscoveryState cloudState{DiscoveryIdle};
+        QTimer* authTimer{nullptr};
+    };
+
+    void initialize();
+    void installSource(const QString& key, const QString& label,
+                       std::unique_ptr<PrinterCore::IPrinterAgent> agent);
+    void removeSource(const QString& key);
+    void updateDevices();
+    void updateAgentProperties();
+    void clearAccountDevices(const QString& key, Source& source);
+    bool startConnection(const PrinterDevice& device);
+    void finishConnectionAttempt(const QString& error);
+    void resetCurrentJob();
+    void invalidateCurrentConnection();
+    void handleSourceEvent(const QString& key, const PrinterCore::Event& event);
+    QList<PrinterDevice> sourceDevices(const QString& key, const Source& source,
+                                      const std::vector<PrinterCore::Device>& devices) const;
     void refreshCapabilities();
     void failTransfer(const QString& error);
     void markTransferUnknown(const QString& error);
@@ -284,6 +346,7 @@ private:
     void resetCameraSession(bool requestClose);
 
     bool m_hasStatus{false};
+    bool m_hasKnownJobStatus{false};
     uint64_t m_deviceRequestId{0};
     QString m_deviceAction;
     QString m_deviceControlError;
@@ -296,10 +359,22 @@ private:
     bool m_controlOutcomeUnknown{false};
     bool m_jobNoticeDismissed{false};
     bool m_submissionNotice{false};
-    bool m_selectConfiguredMoonraker{false};
+    bool m_simulated{false};
+    bool m_qualifiedDeviceIds{true};
+    QString m_currentSource{QStringLiteral("flashforge")};
+    QString m_configuringMoonraker;
+    std::map<QString, Source> m_sources;
+    struct {
+        PrinterDevice device;
+        uint64_t session{0};
+    } m_attempt;
+    QTimer m_connectionTimer;
+    QTimer m_statusFreshnessTimer;
+    QHash<QString, uint64_t> m_accountIdentities;
+    uint64_t m_nextSessionId{0};
     std::shared_ptr<QObject> m_eventContext;
     PrinterDeviceModel m_devices;
-    std::unique_ptr<PrinterCore::IPrinterAgent> m_agent;
+    PrinterCore::IPrinterAgent* m_agent{nullptr};
     PrinterDevice m_selectedDevice;
     PrinterStatus m_status;
     bool m_agentAvailable{false};
@@ -307,9 +382,6 @@ private:
     QString m_agentError;
     DiscoveryState m_discoveryState{DiscoveryIdle};
     QString m_discoveryError;
-    AuthState m_authState{SignedOut};
-    QString m_accountName;
-    QString m_authError;
     ConnectionState m_connectionState{Disconnected};
     QString m_connectionError;
     bool m_deviceAccessRequired{false};

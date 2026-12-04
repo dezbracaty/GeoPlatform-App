@@ -73,7 +73,15 @@ struct FlashforgeResult {
     bool outcomeUnknown{false};
     QString error;
     T value{};
+    bool accountExpired{false};
 };
+
+struct FlashforgeAccount {
+    QString id;
+    QString maskedName;
+    int expiresIn{0};
+};
+using FlashforgeLoginResult = FlashforgeResult<FlashforgeAccount>;
 
 using FlashforgeVoidResult = FlashforgeResult<std::monostate>;
 using FlashforgeDeviceListResult = FlashforgeResult<std::vector<FlashforgeDevice>>;
@@ -133,6 +141,9 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
         statusTimer->setInterval(3000);
         QObject::connect(statusTimer.get(), &QTimer::timeout,
                          ownerContext.get(), [this] { requestStatus(); });
+        accountTimer->setSingleShot(true);
+        QObject::connect(accountTimer.get(), &QTimer::timeout, ownerContext.get(),
+                         [this] { expireAccount(); });
         sdkCreateState();
         workerContext = new QObject();
         workerContext->moveToThread(workerThread);
@@ -226,6 +237,7 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
         sdkRequestStop();
         sink = {};
         statusTimer.reset();
+        accountTimer.reset();
         {
             std::lock_guard<std::mutex> lock(ownerMutex);
             ownerContext.reset();
@@ -249,38 +261,45 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
         jobId.clear();
     }
 
-    void publishMergedDevices(bool success = true, const QString& error = {}) {
-        QMap<QString, FlashforgeDevice> merged;
-        for (const FlashforgeDevice& wan : wanDevices) {
-            merged.insert(QString::fromStdString(wan.deviceId), wan);
-        }
-        for (const FlashforgeDevice& lan : lanDevices) {
-            const QString key = QString::fromStdString(lan.deviceId);
-            FlashforgeDevice value = lan;
-            const auto wan = merged.constFind(key);
-            if (wan != merged.cend()) {
-                value.wanDeviceId = wan->wanDeviceId;
-                value.wanTopic = wan->wanTopic;
-                value.state = wan->state;
-                if (value.name.empty()) value.name = wan->name;
-                if (value.model.empty()) value.model = wan->model;
-                value.bindStatus = 1;
-                value.online = wan->online;
-            }
-            merged.insert(key, std::move(value));
-        }
+    void publishDevices(EventType type, const std::vector<FlashforgeDevice>& devices,
+                        bool success, const QString& error = {}) {
         Event event;
-        event.type = EventType::ScanFinished;
+        event.type = type;
+        if (type == EventType::CloudDevicesChanged) event.requestId = accountRequestId;
         event.success = success;
         event.error = error.toStdString();
-        event.devices.reserve(static_cast<std::size_t>(merged.size()));
-        for (auto it = merged.cbegin(); it != merged.cend(); ++it) {
-            event.devices.push_back(publicDevice(it.value()));
+        for (const auto& value : devices) {
+            if (type == EventType::ScanFinished && value.connectMode != 0) continue;
+            event.devices.push_back(publicDevice(value));
         }
         publish(event);
     }
 
+    void publishCloudRefreshing() {
+        Event event;
+        event.type = EventType::CloudDevicesChanged;
+        event.requestId = accountRequestId;
+        event.refreshing = true;
+        publish(event);
+    }
+
+    void expireAccount() {
+        if (!authenticated) return;
+        authenticated = false;
+        ++accountGeneration;
+        accountTimer->stop();
+        wanDevices.clear();
+        if (device.connectMode == 1) resetConnectionSession();
+        enqueue([this] { sdkLogout(); });
+        Event event;
+        event.type = EventType::AccountExpired;
+        event.requestId = accountRequestId;
+        accountRequestId = 0;
+        publish(event);
+    }
+
     void updateSelectedWanDevice() {
+        if (device.connectMode != 1) return;
         for (const FlashforgeDevice& wan : wanDevices) {
             if (wan.deviceId != device.deviceId) {
                 continue;
@@ -300,55 +319,42 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
     void runDeviceRefresh(bool announce) {
         scanPending = true;
         const bool includeWan = authenticated;
+        const auto generation = accountGeneration.load();
         if (announce) {
             Event started;
             started.type = EventType::ScanStarted;
             publish(started);
         }
-        enqueue([this, includeWan] {
+        if (includeWan) publishCloudRefreshing();
+        enqueue([this, includeWan, generation] {
             auto lanResult = sdkScanLan();
             std::optional<FlashforgeDeviceListResult> wanResult;
-            if (includeWan) {
-                wanResult = sdkWanDevices();
-            }
-            post([this, includeWan, lanResult = std::move(lanResult),
+            if (includeWan && generation == accountGeneration.load()) wanResult = sdkWanDevices();
+            post([this, generation, lanResult = std::move(lanResult),
                   wanResult = std::move(wanResult)]() mutable {
-                if (lanResult.success) {
-                    lanDevices = std::move(lanResult.value);
-                }
-                if (wanResult && wanResult->success) {
-                    wanDevices = std::move(wanResult->value);
-                    updateSelectedWanDevice();
-                }
-
-                // A login can complete while a LAN-only refresh is already in
-                // flight, or the user can click Refresh again. Apply useful
-                // cache updates, then run the newest transaction without
-                // exposing an intermediate device list to QML.
+                if (lanResult.success) lanDevices = std::move(lanResult.value);
+                if (wanResult && generation == accountGeneration.load()) applyCloudDevices(*wanResult);
                 if (refreshRequested) {
                     refreshRequested = false;
                     runDeviceRefresh(false);
                     return;
                 }
-
                 scanPending = false;
-                QStringList errors;
-                if (!lanResult.success) {
-                    errors.push_back(QStringLiteral("LAN: %1").arg(lanResult.error));
-                }
-                if (includeWan && wanResult && !wanResult->success) {
-                    errors.push_back(QStringLiteral("Cloud: %1").arg(wanResult->error));
-                }
-                const bool anySuccess = lanResult.success
-                    || (wanResult && wanResult->success);
-                const QString error = errors.join(QStringLiteral("; "));
-                if (anySuccess && !error.isEmpty()) {
-                    LOG_WARN("Flashforge device refresh partially failed: {}",
-                             error.toStdString());
-                }
-                publishMergedDevices(anySuccess, error);
+                publishDevices(EventType::ScanFinished, lanDevices, lanResult.success, lanResult.error);
             });
         });
+    }
+
+    void applyCloudDevices(FlashforgeDeviceListResult& result) {
+        if (result.accountExpired) {
+            expireAccount();
+            return;
+        }
+        if (result.success) {
+            wanDevices = std::move(result.value);
+            updateSelectedWanDevice();
+        }
+        publishDevices(EventType::CloudDevicesChanged, wanDevices, result.success, result.error);
     }
 
     void scan() {
@@ -357,92 +363,79 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
             return;
         }
         if (!available) {
-            publishError(EventType::ScanFinished,
-                         QStringLiteral("FlashNetwork is not available"));
+            publishError(EventType::ScanFinished, QStringLiteral("FlashNetwork is not available"));
             return;
         }
         runDeviceRefresh(true);
     }
 
     void refreshWanDevices(std::function<void(bool)> completion = {}) {
-        enqueue([this, completion = std::move(completion)]() mutable {
+        const auto generation = accountGeneration.load();
+        publishCloudRefreshing();
+        enqueue([this, generation, completion = std::move(completion)]() mutable {
+            if (generation != accountGeneration.load()) return;
             auto result = sdkWanDevices();
-            post([this, result = std::move(result),
+            post([this, generation, result = std::move(result),
                   completion = std::move(completion)]() mutable {
-                if (result.success) {
-                    wanDevices = std::move(result.value);
-                    updateSelectedWanDevice();
-                }
-                publishMergedDevices(result.success, result.error);
-                if (completion) {
-                    completion(result.success);
-                }
+                if (generation != accountGeneration.load()) return;
+                applyCloudDevices(result);
+                if (completion) completion(result.success);
             });
         });
     }
 
-    void login(const QString& username, const QString& password) {
-        if (!available) {
-            publishError(EventType::LoginFinished,
-                         QStringLiteral("FlashNetwork is not available"));
-            return;
-        }
-        enqueue([this, username, password] {
+    void login(const QString& username, const QString& password, uint64_t requestId) {
+        const auto generation = ++accountGeneration;
+        enqueue([this, username, password, requestId, generation] {
+            if (generation != accountGeneration.load()) return;
             const auto result = sdkLogin(username, password);
-            post([this, result] {
+            post([this, result, requestId, generation] {
+                if (generation != accountGeneration.load()) return;
                 authenticated = result.success;
+                accountRequestId = authenticated ? requestId : 0;
                 Event event;
                 event.type = EventType::LoginFinished;
+                event.requestId = requestId;
                 event.success = result.success;
-                event.accountName = result.value.toStdString();
-                event.error = result.error.toStdString();
+                event.accountName = result.value.maskedName.toStdString();
+                event.accountId = result.value.id.toStdString();
+                // FlashNetwork has one configured service endpoint in this application.
+                event.accountRegion = "configured";
+                if (authenticated && result.value.expiresIn > 0)
+                    accountTimer->start(std::min(result.value.expiresIn, 2147483) * 1000);
                 publish(event);
-                if (result.success) {
-                    scan();
-                }
+                if (authenticated) refreshWanDevices();
             });
         });
+    }
+
+    void cancelLogin() {
+        ++accountGeneration;
+        enqueue([this] { sdkLogout(); });
     }
 
     void logout() {
-        resetConnectionSession();
+        ++accountGeneration;
+        if (device.connectMode == 1) resetConnectionSession();
         authenticated = false;
+        accountRequestId = 0;
+        wanDevices.clear();
+        accountTimer->stop();
         enqueue([this] {
             const auto result = sdkLogout();
             post([this, result] {
-                wanDevices.clear();
                 Event event;
                 event.type = EventType::LogoutFinished;
                 event.success = result.success;
-                event.error = result.error.toStdString();
                 publish(event);
-                publishMergedDevices(true);
             });
         });
     }
 
-    std::optional<FlashforgeDevice> nativeDevice(const std::string& deviceId) const {
-        for (const FlashforgeDevice& lan : lanDevices) {
-            if (lan.deviceId != deviceId) {
-                continue;
-            }
-            FlashforgeDevice result = lan;
-            for (const FlashforgeDevice& wan : wanDevices) {
-                if (wan.deviceId == deviceId) {
-                    result.wanDeviceId = wan.wanDeviceId;
-                    result.wanTopic = wan.wanTopic;
-                    result.bindStatus = 1;
-                    if (result.name.empty()) result.name = wan.name;
-                    if (result.model.empty()) result.model = wan.model;
-                    break;
-                }
-            }
-            return result;
-        }
-        for (const FlashforgeDevice& wan : wanDevices) {
-            if (wan.deviceId == deviceId) {
-                return wan;
-            }
+    std::optional<FlashforgeDevice> nativeDevice(const Device& requested) const {
+        const auto& devices = requested.route == PrinterCore::DeviceRoute::Cloud ? wanDevices : lanDevices;
+        for (const FlashforgeDevice& candidate : devices) {
+            if (candidate.deviceId == requested.deviceId) return candidate;
         }
         return std::nullopt;
     }
@@ -499,6 +492,7 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
                 FlashforgeStatusResult status;
                 status.success = result.success;
                 status.error = result.error;
+                status.accountExpired = result.accountExpired;
                 status.value = std::move(result.value.status);
                 handleStatusResult(std::move(status), true, generation, selected);
             });
@@ -537,6 +531,10 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
             return;
         }
         statusPending = false;
+        if (result.accountExpired) {
+            expireAccount();
+            return;
+        }
         if (!result.success) {
             if (connectionAttempt || connected) {
                 resetConnectionSession();
@@ -582,6 +580,7 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
                 auto wan = sdkWanStatus(selected);
                 result.success = wan.success;
                 result.error = wan.error;
+                result.accountExpired = wan.accountExpired;
                 result.value = std::move(wan.value.status);
             }
             post([this, generation, selected, result = std::move(result)]() mutable {
@@ -752,7 +751,7 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
     void sdkRequestStop();
     void sdkShutdown();
     FlashforgeDeviceListResult sdkScanLan(int timeoutMs = 500);
-    FlashforgeStringResult sdkLogin(const QString& username,
+    FlashforgeLoginResult sdkLogin(const QString& username,
                                     const QString& password,
                                     const QString& language = QStringLiteral("zh"));
     FlashforgeVoidResult sdkLogout();
@@ -783,6 +782,8 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
     // The vendor MQTT implementation may invoke callbacks after
     // fnet_freeConnection(). Keep this process-lifetime callback state alive.
     SdkState* sdkState{nullptr};
+    std::unique_ptr<QTimer> accountTimer{std::make_unique<QTimer>()};
+    std::atomic<quint64> accountGeneration{0};
     std::unique_ptr<QTimer> statusTimer{std::make_unique<QTimer>()};
     EventSink sink;
     FlashforgeDevice device;
@@ -795,6 +796,7 @@ struct FlashforgePrinterAgent::Impl : std::enable_shared_from_this<Impl> {
     bool initializeRequested{false};
     bool available{false};
     bool authenticated{false};
+    uint64_t accountRequestId{0};
     bool connected{false};
     bool scanPending{false};
     bool refreshRequested{false};
@@ -853,6 +855,7 @@ FlashforgeDevice wanDevice(const fnet_wan_dev_info_t& info) {
     device.name = stringValue(info.name).toStdString();
     device.model = stringValue(info.model).toStdString();
     device.wanDeviceId = stringValue(info.devId).toStdString();
+    if (!device.wanDeviceId.empty()) device.deviceId = device.wanDeviceId;
     device.wanTopic = stringValue(info.devTopic).toStdString();
     const QString state = stringValue(info.status).trimmed().toLower();
     device.state = state.toStdString();
@@ -1445,11 +1448,11 @@ FlashforgeDeviceListResult FlashforgePrinterAgent::Impl::sdkScanLan(int timeoutM
     return result;
 }
 
-FlashforgeStringResult FlashforgePrinterAgent::Impl::sdkLogin(
+FlashforgeLoginResult FlashforgePrinterAgent::Impl::sdkLogin(
     const QString& username,
     const QString& password,
     const QString& language) {
-    FlashforgeStringResult output;
+    FlashforgeLoginResult output;
     if (!sdkState->ready(output.error)) {
         return output;
     }
@@ -1462,7 +1465,6 @@ FlashforgeStringResult FlashforgePrinterAgent::Impl::sdkLogin(
     char* message = nullptr;
     const int code = sdkState->api.getTokenByPassword(
         user.constData(), secret.constData(), locale.constData(), &token, &message, 10000);
-    const QString serverMessage = stringValue(message);
     if (message) {
         sdkState->api.freeString(message);
     }
@@ -1470,30 +1472,30 @@ FlashforgeStringResult FlashforgePrinterAgent::Impl::sdkLogin(
         if (token) {
             sdkState->api.freeToken(token);
         }
-        output.error = resultError(code, serverMessage);
+        output.error = resultError(code);
         return output;
     }
     sdkState->accessToken = QByteArray(token->accessToken);
+    const int expiresIn = token->expiresIn;
     sdkState->api.freeToken(token);
 
     fnet_user_profile_t* profile = nullptr;
     const int profileCode = sdkState->api.getUserProfile(
         sdkState->accessToken.constData(), &profile, 10000);
-    QString accountName = username;
+    QString accountId;
     QByteArray accountEmail = user;
     if (profileCode == FNET_OK && profile) {
-        accountName = stringValue(profile->nickname);
-        if (accountName.isEmpty()) {
-            accountName = stringValue(profile->email);
-        }
-        if (profile->email) {
-            accountEmail = QByteArray(profile->email);
-        }
+        accountId = stringValue(profile->uid);
+        if (profile->email) accountEmail = QByteArray(profile->email);
     }
     if (profile) {
         sdkState->api.freeUserProfile(profile);
     }
 
+    if (accountId.isEmpty()) {
+        sdkLogout();
+        return output;
+    }
     fnet_bind_account_relp_result_t* bindResult = nullptr;
     const int bindCode = sdkState->api.bindAccountRelation(
         sdkState->clientId.constData(), sdkState->accessToken.constData(),
@@ -1513,7 +1515,7 @@ FlashforgeStringResult FlashforgePrinterAgent::Impl::sdkLogin(
         return output;
     }
     output.success = true;
-    output.value = accountName;
+    output.value = {accountId, username.left(1) + QStringLiteral("•••"), expiresIn};
     return output;
 }
 
@@ -1547,6 +1549,7 @@ FlashforgeDeviceListResult FlashforgePrinterAgent::Impl::sdkWanDevices() {
     const int code = sdkState->api.getWanDeviceList(
         sdkState->clientId.constData(), sdkState->accessToken.constData(),
         31, 15, &infos, &count, 15000);
+    output.accountExpired = code == FNET_UNAUTHORIZED;
     if (code == FNET_OK) {
         output.value.reserve(count);
         for (int i = 0; i < count; ++i) {
@@ -1669,6 +1672,7 @@ FlashforgeWanStatusResult FlashforgePrinterAgent::Impl::sdkWanStatus(const Flash
         const auto list = sdkWanDevices();
         if (!list.success) {
             output.error = list.error;
+            output.accountExpired = list.accountExpired;
             return output;
         }
         for (const auto& value : list.value) {
@@ -1687,14 +1691,16 @@ FlashforgeWanStatusResult FlashforgePrinterAgent::Impl::sdkWanStatus(const Flash
     const int code = sdkState->api.getWanDeviceProductDetail(
         sdkState->clientId.constData(), sdkState->accessToken.constData(), wanId.constData(),
         &product, &detail, 15000);
-    if (code == FNET_OK && detail) {
+    output.accountExpired = code == FNET_UNAUTHORIZED;
+    const bool matchesDevice = detail && (!detail->devId || !*detail->devId || wanId == detail->devId);
+    if (code == FNET_OK && matchesDevice) {
         output.value.status = statusFromDetail(*detail, device);
         sdkState->filterControls(output.value.status, true);
         output.value.wanDeviceId = QString::fromUtf8(wanId);
         output.success = true;
     } else {
         output.error = resultError(code, code == FNET_OK
-            ? QStringLiteral("The WAN printer detail response was empty") : QString());
+            ? QStringLiteral("The cloud service did not return the requested device") : QString());
     }
     if (product) {
         sdkState->api.freeDeviceProduct(product);
@@ -2052,7 +2058,9 @@ FlashforgeVoidResult FlashforgePrinterAgent::Impl::sdkControlDevice(
         if (product) sdkState->api.freeDeviceProduct(product);
         if (detail) sdkState->api.freeDeviceDetail(detail);
     };
-    if (result != FNET_OK || !detail) {
+    const bool wrongCloudDevice = selected.connectMode == 1 && detail && detail->devId
+        && *detail->devId && selected.wanDeviceId != detail->devId;
+    if (result != FNET_OK || !detail || wrongCloudDevice) {
         out.error = resultError(result, QStringLiteral("Unable to verify current printer status"));
         cleanup(); return out;
     }
@@ -2159,13 +2167,20 @@ void FlashforgePrinterAgent::scan() { m_impl->scan(); }
 
 void FlashforgePrinterAgent::login(const std::string& username,
                                      const std::string& password) {
-    m_impl->login(QString::fromStdString(username), QString::fromStdString(password));
+    login(username, password, 0);
 }
+
+void FlashforgePrinterAgent::login(const std::string& username, const std::string& password,
+                                    uint64_t requestId) {
+    m_impl->login(QString::fromStdString(username), QString::fromStdString(password), requestId);
+}
+
+void FlashforgePrinterAgent::cancelLogin() { m_impl->cancelLogin(); }
 
 void FlashforgePrinterAgent::logout() { m_impl->logout(); }
 
 void FlashforgePrinterAgent::selectDevice(const Device& device) {
-    const auto selected = m_impl->nativeDevice(device.deviceId);
+    const auto selected = m_impl->nativeDevice(device);
     m_impl->resetConnectionSession();
     m_impl->device = {};
     m_impl->device.deviceId = device.deviceId;

@@ -100,7 +100,9 @@ enum class EventType {
     Availability,
     ScanStarted,
     ScanFinished,
+    CloudDevicesChanged,
     LoginFinished,
+    AccountExpired,
     LogoutFinished,
     ConnectionChanged,
     StatusChanged,
@@ -119,7 +121,10 @@ struct Event {
     bool success{false};
     bool available{false};
     std::string version;
-    std::string accountName;
+    std::string accountName; // Masked display label.
+    std::string accountId; // Vendor-issued stable identity, kept in memory.
+    std::string accountRegion; // Region of the configured vendor service, when exposed.
+    bool refreshing{false};
     std::string error;
     std::string command;
     bool accessRequired{false};

@@ -1,5 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
@@ -9,291 +11,302 @@ import "../components"
 AppPopup {
     id: control
     objectName: "accountCenterPopup"
-
     SmoothUI.theme: Theme.of(control)
     SmoothUI.radius: PrintWorkspaceStyle.dialogRadius
+    preferredWidth: 640
+    preferredHeight: Math.min(560, Math.max(showingAi ? 320 : 220,
+                           cards.implicitHeight + PrintWorkspaceStyle.titleBarHeight + 32))
+    title: qsTr("Accounts and Services")
+    modal: true
+    dim: !returnFocus || returnFocus.objectName === "printerManageAccountsButton"
+         || returnFocus.objectName === "printerDetailManageAccountsButton"
+    closePolicy: QQC.Popup.NoAutoClose
+    showBack: provider.length > 0
+    backText: qsTr("Back to printing services")
+    closeOnEscape: !showBack
+    onBackRequested: leaveProvider()
+    onEscapeRequested: leaveProvider()
 
     property string selectedSection: "overview"
-    readonly property bool showingFlashforge: selectedSection === "flashforge"
+    property string provider: ""
+    property Item returnFocus: null
     readonly property bool showingAi: selectedSection === "ai"
+    readonly property var account: PrinterService.printingAccounts.find(value => value.source === provider) || ({})
+    readonly property bool signingIn: account.state === PrinterService.SigningIn
+    readonly property bool signedIn: account.state === PrinterService.SignedIn
 
-    function openSection(section) {
-        selectedSection = section === "flashforge" || section === "ai"
-                ? section : "overview"
+    function openSection(section, origin) {
+        leaveProvider()
+        returnFocus = origin
+        selectedSection = section === "ai" ? "ai" : "overview"
+        content.contentY = 0
         open()
     }
 
-    function submitFlashforgeLogin() {
-        if (!PrinterService.supportsAccount || flashforgeUserName.text.trim().length === 0
-                || flashforgePassword.text.length === 0
-                || PrinterService.authState === PrinterService.SigningIn) {
-            return
+    function leaveProvider() {
+        const previous = provider
+        if (previous)
+            PrinterService.cancelAccountLogin(previous)
+        provider = ""
+        userName.clear()
+        password.clear()
+        content.contentY = 0
+        if (previous && opened) {
+            const index = PrinterService.printingAccounts.findIndex(value => value.source === previous)
+            const row = providers.itemAt(index)
+            if (row)
+                row.forceActiveFocus(Qt.PopupFocusReason)
         }
-        PrinterService.login(flashforgeUserName.text, flashforgePassword.text)
     }
 
-    function scrollToSelectedSection() {
-        if (!showingFlashforge && !showingAi) {
-            content.contentY = 0
+    function submitLogin() {
+        if (!signInButton.enabled)
             return
-        }
-        var target = showingFlashforge ? flashforgeSectionTitle : aiSectionTitle
-        var maximumY = Math.max(0, content.contentHeight - content.height)
-        content.contentY = Math.max(
-                    0, Math.min(cards.y + target.y - 20, maximumY))
+        const secret = password.text
+        password.clear()
+        PrinterService.loginAccount(provider, userName.text, secret)
     }
 
-    preferredWidth: 640
-    preferredHeight: Math.max(450, cards.implicitHeight + 104)
-    title: qsTr("Accounts and Services")
-    windowEscapeEnabled: true
+    function statusText(account) {
+        switch (account.state) {
+        case PrinterService.SignedIn: return qsTr("Signed In")
+        case PrinterService.SigningIn: return qsTr("Signing in…")
+        case PrinterService.AuthExpired: return qsTr("Session expired")
+        case PrinterService.AuthCancelled: return qsTr("Sign-in cancelled")
+        case PrinterService.AuthError: return qsTr("Sign-in failed")
+        default: return qsTr("Not Signed In")
+        }
+    }
 
     onOpened: {
-        AIAccountBridge.refreshAccount()
-        Qt.callLater(function() {
-            if (!control.opened)
-                return
-            control.scrollToSelectedSection()
-            if (control.selectedSection === "flashforge" && !PrinterService.signedIn)
-                flashforgeUserName.forceActiveFocus(Qt.PopupFocusReason)
-            else
-                content.forceActiveFocus(Qt.PopupFocusReason)
-        })
+        if (showingAi)
+            AIAccountBridge.refreshAccount()
+        content.forceActiveFocus(Qt.PopupFocusReason)
     }
-    onClosed: flashforgePassword.clear()
-
-    Connections {
-        target: PrinterService
-        function onAuthChanged() {
-            if (PrinterService.authState !== PrinterService.SigningIn) {
-                flashforgePassword.clear()
-                if (PrinterService.signedIn)
-                    flashforgeUserName.clear()
-            }
-        }
+    onClosed: {
+        leaveProvider()
+        const origin = returnFocus
+        returnFocus = null
+        if (origin && origin.visible)
+            origin.forceActiveFocus(Qt.PopupFocusReason)
+    }
+    onSignedInChanged: {
+        if (signedIn)
+            userName.clear()
     }
 
     Flickable {
         id: content
         anchors.fill: parent
-        focus: true
         contentWidth: width
-        contentHeight: cards.implicitHeight + 40
+        contentHeight: cards.implicitHeight + 32
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
-            ColumnLayout {
-                id: cards
-                width: parent.width - 40
-                x: 20
-                y: 20
-                spacing: 20
+        ColumnLayout {
+            id: cards
+            x: 16
+            y: 16
+            width: Math.max(0, content.width - 32)
+            spacing: 16
 
-                Label {
-                    id: flashforgeSectionTitle
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
+            RowLayout {
+                Layout.fillWidth: true
+                visible: control.provider.length === 0
+                Button {
+                    objectName: "accountPrintingSection"
                     text: qsTr("Printing Service")
-                    font: Typography.bodyStrong
-                    color: control.showingFlashforge
-                           ? control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
-                           : control.SmoothUI.theme.res.textFillColorPrimary
+                    highlighted: !control.showingAi
+                    onClicked: control.selectedSection = "overview"
                 }
+                Button {
+                    objectName: "accountAiSection"
+                    text: qsTr("AI Service")
+                    highlighted: control.showingAi
+                    onClicked: {
+                        control.selectedSection = "ai"
+                        AIAccountBridge.refreshAccount()
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
 
-                Item {
-                    id: flashforgeCard
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: flashforgeCardContent.implicitHeight
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: !control.showingAi && control.provider.length === 0
+                spacing: 8
 
-                    ColumnLayout {
-                        id: flashforgeCardContent
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        spacing: 12
-
-                        RowLayout {
-                            Layout.fillWidth: true
+                Repeater {
+                    id: providers
+                    model: PrinterService.printingAccounts
+                    delegate: Button {
+                        id: providerRow
+                        required property var modelData
+                        objectName: "printingAccount." + modelData.source
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 58
+                        padding: 12
+                        Accessible.name: modelData.label + " · " + control.statusText(modelData)
+                        contentItem: RowLayout {
                             spacing: 12
-
                             FeatureHeaderLogo {
-                                Layout.preferredWidth: 44
-                                Layout.preferredHeight: 44
-                                markSize: 44
+                                Layout.preferredWidth: 36
+                                Layout.preferredHeight: 36
+                                markSize: 36
                                 mainIcon: FluentIcons.graph_Printer3D
                                 badgeIcon: FluentIcons.graph_Link
                             }
-
                             ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Label {
-                                    text: qsTr("Flashforge Printing Service")
-                                    font: Typography.bodyStrong
-                                    color: control.SmoothUI.theme.res.textFillColorPrimary
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: PrinterService.signedIn
-                                          ? (PrinterService.accountName.length > 0
-                                             ? PrinterService.accountName : qsTr("Connected to Flashforge service"))
-                                          : qsTr("Sign in to access cloud devices; LAN devices do not require sign-in")
-                                    elide: Text.ElideRight
-                                    font: Typography.caption
-                                    color: control.SmoothUI.theme.res.textFillColorSecondary
-                                }
-                            }
-
-                            PillButton {
-                                text: PrinterService.signedIn ? qsTr("Signed In") : qsTr("Not Signed In")
-                                enabled: false
-                                highlighted: PrinterService.signedIn
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            color: control.SmoothUI.theme.res.dividerStrokeColorDefault
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 10
-                            visible: !PrinterService.signedIn
-
-                            Rectangle {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                implicitWidth: 0
-                                implicitHeight: connectionNotice.implicitHeight + 20
-                                visible: !PrinterService.agentAvailable && PrinterService.agentError.length > 0
-                                radius: PrintWorkspaceStyle.controlRadius
-                                color: control.SmoothUI.theme.res.systemFillColorCautionBackground
-                                ColumnLayout {
-                                    id: connectionNotice
-                                    x: 10; y: 10
-                                    width: Math.max(0, parent.width - 20)
-                                    spacing: 5
-                                    Label { Layout.fillWidth: true; text: qsTr("Flashforge connection unavailable"); font: Typography.bodyStrong; wrapMode: Text.Wrap }
-                                    Label { Layout.fillWidth: true; text: qsTr("Install the connection component, or choose another connection type."); font: Typography.caption; wrapMode: Text.Wrap }
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
+                                spacing: 3
                                 Label {
-                                    text: qsTr("Phone number or email")
-                                    font: Typography.caption
-                                    color: control.SmoothUI.theme.res.textFillColorSecondary
-                                }
-                                TextField {
-                                    id: flashforgeUserName
                                     Layout.fillWidth: true
-                                    placeholderText: qsTr("Enter your phone number or email")
-                                    enabled: PrinterService.supportsAccount && PrinterService.agentAvailable
-                                             && PrinterService.authState !== PrinterService.SigningIn
-                                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                                    onAccepted: flashforgePassword.forceActiveFocus()
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Label {
-                                    text: qsTr("Password")
-                                    font: Typography.caption
-                                    color: control.SmoothUI.theme.res.textFillColorSecondary
-                                }
-                                PasswordBox {
-                                    id: flashforgePassword
-                                    Layout.fillWidth: true
-                                    placeholderText: qsTr("Enter your password")
-                                    enabled: PrinterService.agentAvailable
-                                             && PrinterService.authState !== PrinterService.SigningIn
-                                    onAccepted: control.submitFlashforgeLogin()
-                                }
-                            }
-
-                            InfoBar {
-                                Layout.fillWidth: true
-                                visible: PrinterService.authState === PrinterService.AuthError
-                                severity: InfoBarType.Error
-                                title: qsTr("Sign-in failed")
-                                message: PrinterService.authError
-                                closable: false
-                                messageMaximumWidth: Math.max(160, width - 150)
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                ProgressRing {
-                                    Layout.preferredWidth: 20
-                                    Layout.preferredHeight: 20
-                                    strokeWidth: 2
-                                    indeterminate: true
-                                    visible: PrinterService.authState === PrinterService.SigningIn
+                                    text: providerRow.modelData.label
+                                    font: Typography.bodyStrong
+                                    elide: Text.ElideRight
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    visible: PrinterService.authState === PrinterService.SigningIn
-                                    text: qsTr("Signing in to Flashforge")
+                                    text: providerRow.modelData.name || qsTr("Sign in to access cloud devices")
                                     font: Typography.caption
+                                    elide: Text.ElideRight
                                     color: control.SmoothUI.theme.res.textFillColorSecondary
                                 }
-                                Item {
-                                    Layout.fillWidth: true
-                                    visible: PrinterService.authState !== PrinterService.SigningIn
-                                }
-                                Button {
-                                    implicitWidth: 88
-                                    text: qsTr("Sign In")
-                                    highlighted: true
-                                    enabled: PrinterService.agentAvailable
-                                             && flashforgeUserName.text.trim().length > 0
-                                             && flashforgePassword.text.length > 0
-                                             && PrinterService.authState !== PrinterService.SigningIn
-                                    onClicked: control.submitFlashforgeLogin()
-                                }
                             }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: PrinterService.signedIn
                             Label {
-                                Layout.fillWidth: true
-                                text: qsTr("Flashforge account connected")
+                                text: control.statusText(providerRow.modelData)
                                 font: Typography.caption
+                                color: providerRow.modelData.state === PrinterService.SignedIn
+                                       ? control.SmoothUI.theme.res.systemFillColorSuccess
+                                       : control.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            Icon {
+                                source: FluentIcons.graph_ChevronRight
+                                Layout.preferredWidth: 12
+                                Layout.preferredHeight: 12
                                 color: control.SmoothUI.theme.res.textFillColorSecondary
                             }
-                            Button {
-                                text: qsTr("Sign Out")
-                                onClicked: PrinterService.logout()
-                            }
+                        }
+                        onClicked: {
+                            control.provider = modelData.source
+                            if (control.account.available && !control.signedIn)
+                                userName.forceActiveFocus(Qt.PopupFocusReason)
+                            else
+                                content.forceActiveFocus(Qt.PopupFocusReason)
                         }
                     }
                 }
+            }
 
-                MenuSeparator {
-                    Layout.fillWidth: true
-                }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: control.provider.length > 0
+                spacing: 12
 
+                Label { text: control.account.label || ""; font: Typography.subtitle }
                 Label {
-                    id: aiSectionTitle
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    text: qsTr("AI Service")
-                    font: Typography.bodyStrong
-                    color: control.showingAi
-                           ? control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
-                           : control.SmoothUI.theme.res.textFillColorPrimary
+                    visible: !control.account.available
+                    text: control.account.componentError
+                          || qsTr("The connection component is unavailable. Install the matching component and restart GPlatform.")
+                    wrapMode: Text.Wrap
+                    color: control.SmoothUI.theme.res.systemFillColorCaution
                 }
 
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: !!control.account.available && !control.signedIn
+                    spacing: 8
+                    Label { text: qsTr("Phone number or email"); font: Typography.caption }
+                    TextField {
+                        id: userName
+                        objectName: "printingAccountUsername"
+                        Layout.fillWidth: true
+                        enabled: !control.signingIn && !control.account.logoutPending
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        onAccepted: password.forceActiveFocus()
+                    }
+                    Label { text: qsTr("Password"); font: Typography.caption }
+                    PasswordBox {
+                        id: password
+                        objectName: "printingAccountPassword"
+                        Layout.fillWidth: true
+                        enabled: userName.enabled
+                        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        onAccepted: control.submitLogin()
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            objectName: "printingAccountAuthorizationStatus"
+                            Layout.fillWidth: true
+                            text: control.account.error || control.statusText(control.account)
+                            font: Typography.caption
+                            wrapMode: Text.Wrap
+                        }
+                        Button {
+                            objectName: "printingAccountCancelLogin"
+                            text: qsTr("Cancel")
+                            visible: control.signingIn
+                            onClicked: PrinterService.cancelAccountLogin(control.provider)
+                        }
+                        Button {
+                            id: signInButton
+                            objectName: "printingAccountSignIn"
+                            text: control.account.state === PrinterService.SignedOut ? qsTr("Sign In") : qsTr("Retry sign-in")
+                            visible: !control.signingIn
+                            highlighted: true
+                            enabled: !!control.account.available && userName.enabled
+                                     && userName.text.trim().length > 0 && password.text.length > 0
+                            onClicked: control.submitLogin()
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: control.signedIn
+                    Label {
+                        Layout.fillWidth: true
+                        text: control.account.name || qsTr("Signed In")
+                    }
+                    Button {
+                        objectName: "printingAccountSignOut"
+                        text: qsTr("Sign Out")
+                        enabled: !PrinterService.transferBusy
+                                 || PrinterService.currentCloudAccountSource !== control.provider
+                        onClicked: PrinterService.logoutAccount(control.provider)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: control.signedIn
+                    Label {
+                        objectName: "printingAccountCloudStatus"
+                        Layout.fillWidth: true
+                        text: {
+                            switch (control.account.cloudState) {
+                            case PrinterService.DiscoveryScanning: return qsTr("Refreshing cloud devices…")
+                            case PrinterService.DiscoveryEmpty: return qsTr("No cloud devices")
+                            case PrinterService.DiscoveryError: return qsTr("Could not read cloud devices")
+                            default: return qsTr("Cloud devices")
+                            }
+                        }
+                        font: Typography.caption
+                    }
+                    Button {
+                        objectName: "printingAccountRefresh"
+                        text: qsTr("Refresh")
+                        enabled: control.account.cloudState !== PrinterService.DiscoveryScanning
+                        onClicked: PrinterService.refreshAccountDevices(control.provider)
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: control.showingAi
+                spacing: 12
                 Item {
                     id: aiCard
                     Layout.fillWidth: true
@@ -533,5 +546,6 @@ AppPopup {
                     color: control.SmoothUI.theme.res.textFillColorTertiary
                 }
             }
+        }
     }
 }

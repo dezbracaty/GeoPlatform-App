@@ -10,6 +10,28 @@ ColumnLayout {
     id: root
     objectName: "printerDeviceDetails"
     SmoothUI.theme: Theme.of(root)
+    required property string deviceId
+    required property var device
+    readonly property bool current: deviceId.length > 0 && deviceId === PrinterService.selectedDeviceId
+    readonly property bool attempt: deviceId.length > 0 && deviceId === PrinterService.connectionTargetId
+    readonly property bool accessRequired: attempt && PrinterService.deviceAccessRequired
+    readonly property bool connecting: attempt && PrinterService.connectionPending
+    readonly property bool live: current && PrinterService.statusFresh
+    readonly property bool liveJob: current && PrinterService.jobStatusFresh
+    signal accountRequested(Item origin)
+
+    function resetScroll() {
+        if (scroll.contentItem)
+            scroll.contentItem.contentY = scroll.contentItem.originY
+    }
+    onCurrentTabChanged: Qt.callLater(root.resetScroll)
+    function focusOverview() {
+        Qt.callLater(function() {
+            if (root.visible && mainTabs.itemAt(0))
+                mainTabs.itemAt(0).forceActiveFocus(Qt.PopupFocusReason)
+        })
+    }
+
     readonly property string nozzleTitle: {
         const name = PrinterService.deviceCapabilities.nozzleName || "";
         if (name === "extruder")
@@ -22,7 +44,9 @@ ColumnLayout {
     readonly property bool dialogOpen: disconnectDialog.opened || stopDialog.opened || accessDialog.opened || verifyDialog.opened || videoDialog.opened
     property int currentTab: 0
     property bool expanded: false
-    property bool activeJob: PrinterService.jobState === PrinterService.Printing || PrinterService.jobState === PrinterService.Paused || PrinterService.jobState === PrinterService.Pausing || PrinterService.jobState === PrinterService.Resuming || PrinterService.jobState === PrinterService.Stopping
+    readonly property bool activeJob: current && (PrinterService.jobState === PrinterService.Printing
+        || PrinterService.jobState === PrinterService.Paused || PrinterService.jobState === PrinterService.Pausing
+        || PrinterService.jobState === PrinterService.Resuming || PrinterService.jobState === PrinterService.Stopping)
     readonly property bool submissionNameMode: {
         if (activeJob)
             return false;
@@ -33,9 +57,11 @@ ColumnLayout {
             && (state === PrinterService.TransferUploaded || state === PrinterService.TransferFailed
                 || state === PrinterService.TransferCancelled || state === PrinterService.TransferUnknown);
     }
-    readonly property string connectionDescription: [PrinterService.backendName, PrinterService.selectedDeviceRoute === PrinterService.Cloud ? qsTr("Cloud") : PrinterService.selectedDeviceRoute === PrinterService.LocalNetwork ? qsTr("LAN") : ""].filter(v => v.length > 0).join(" · ")
+    readonly property string connectionDescription:
+        [device.route === PrinterService.Cloud ? qsTr("Cloud") : qsTr("Local network"),
+         device.source, device.account].filter(v => v).join(" · ")
     readonly property string availableControls: {
-        if (!PrinterService.statusFresh)
+        if (!live)
             return "—";
         const caps = PrinterService.deviceCapabilities;
         const controls = [];
@@ -55,109 +81,93 @@ ColumnLayout {
     }
     signal diagnosticsRequested
     readonly property string stateLabel: {
-        if (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown)
-            return qsTr("Result unknown");
-        if (!PrinterService.selectedDeviceOnline)
-            return qsTr("Offline");
-        if (PrinterService.deviceAccessRequired)
-            return qsTr("Access required");
-        if (PrinterService.connectionState === PrinterService.Connecting)
-            return qsTr("Connecting");
-        if (PrinterService.connectionState === PrinterService.ConnectionError)
-            return qsTr("Connection interrupted");
-        if (!PrinterService.connected)
-            return qsTr("Disconnected");
-        if (PrinterService.jobState === PrinterService.Paused)
-            return qsTr("Paused");
-        if (PrinterService.jobState === PrinterService.Cancelled)
-            return qsTr("Cancelled");
-        if (activeJob)
-            return qsTr("Printing");
-        return qsTr("Idle");
+        if (connecting) return qsTr("Connecting")
+        if (accessRequired) return qsTr("Access required")
+        if (device.authorizationRequired) return qsTr("Session expired")
+        if (current && (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown))
+            return qsTr("Result unknown")
+        if (current && PrinterService.connected) {
+            if (!live) return qsTr("Updating status")
+            if (PrinterService.paused) return qsTr("Paused")
+            if (PrinterService.jobState === PrinterService.Cancelled) return qsTr("Cancelled")
+            return activeJob && liveJob ? qsTr("Printing") : qsTr("Current device")
+        }
+        return device.online ? qsTr("Online") : qsTr("Offline")
     }
 
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Layout.minimumHeight: 43
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: 2
+            spacing: 4
             Label {
                 Layout.fillWidth: true
-                text: PrinterService.selectedDeviceName
+                text: root.device.name || ""
                 elide: Text.ElideRight
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
+                font: Typography.subtitle
             }
             Label {
                 Layout.fillWidth: true
-                text: [PrinterService.selectedDeviceModel, PrinterService.selectedDeviceRoute === PrinterService.Cloud ? qsTr("Cloud") : qsTr("LAN"), PrinterService.selectedDeviceIp].filter(v => v.length > 0).join(" · ")
+                text: [root.device.model, root.connectionDescription].filter(v => v).join(" · ")
                 elide: Text.ElideRight
                 font: Typography.caption
                 color: root.SmoothUI.theme.res.textFillColorSecondary
             }
         }
-        Rectangle {
-            readonly property bool warning: PrinterService.commandOutcomeUnknown || PrinterService.connectionState === PrinterService.ConnectionError || PrinterService.deviceAccessRequired || PrinterService.jobState === PrinterService.Paused
-            readonly property color tone: warning ? root.SmoothUI.theme.res.systemFillColorCaution : PrinterService.connected ? (root.activeJob ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark) : root.SmoothUI.theme.res.systemFillColorSuccess) : root.SmoothUI.theme.res.textFillColorSecondary
-            implicitWidth: stateText.implicitWidth + 16
-            implicitHeight: stateText.implicitHeight + 8
-            radius: 14
-            color: Colors.withOpacity(tone, 0.08)
-            Label {
-                id: stateText
-                anchors.centerIn: parent
-                text: root.stateLabel
-                font.pixelSize: 11
-                color: parent.tone
-            }
+        Label {
+            objectName: "printerDetailState"
+            text: root.stateLabel
+            font: Typography.caption
+            color: root.device.online ? root.SmoothUI.theme.res.systemFillColorSuccess
+                                      : root.SmoothUI.theme.res.textFillColorSecondary
         }
     }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 8
         Button {
             objectName: "printerDisconnectButton"
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
             icon.name: FluentIcons.graph_DisconnectDisplay
-            icon.width: 14
-            icon.height: 14
-            text: PrinterService.connectionState === PrinterService.Connecting ? qsTr("Cancel") : qsTr("Disconnect device")
-            implicitHeight: PrintWorkspaceStyle.controlHeight
-            font: Typography.caption
-            visible: PrinterService.connected || PrinterService.connectionState === PrinterService.Connecting
+            text: qsTr("Disconnect device")
+            visible: root.current && PrinterService.connected
             enabled: PrinterService.canDisconnect
+            onClicked: disconnectDialog.open()
+        }
+        Button {
+            objectName: "printerCancelConnectionButton"
+            text: qsTr("Cancel")
+            visible: root.connecting || root.accessRequired
+            onClicked: PrinterService.cancelConnection()
+        }
+        Button {
+            objectName: "printerConnectDeviceButton"
+            text: root.accessRequired ? qsTr("Enter access code")
+                                      : qsTr("Connect and set as current device")
+            visible: !root.connecting && !!root.device.online
+                     && !(root.current && PrinterService.connected)
+            enabled: root.accessRequired || PrinterService.canSwitchDevice
+                     || (root.current && PrinterService.canReconnect)
+            highlighted: true
             onClicked: {
-                if (PrinterService.connectionState === PrinterService.Connecting)
-                    PrinterService.disconnectDevice();
+                if (root.accessRequired)
+                    accessDialog.open()
                 else
-                    disconnectDialog.open();
+                    PrinterService.connectDevice(root.deviceId)
             }
         }
         Button {
-            objectName: "printerReconnectButton"
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            icon.name: FluentIcons.graph_Refresh
-            icon.width: 14
-            icon.height: 14
-            text: PrinterService.deviceAccessRequired ? qsTr("Enter access code") : PrinterService.connected || PrinterService.connectionState === PrinterService.ConnectionError ? qsTr("Reconnect") : qsTr("Connect")
-            implicitHeight: PrintWorkspaceStyle.controlHeight
-            font: Typography.caption
-            visible: PrinterService.connectionState !== PrinterService.Connecting
-            enabled: PrinterService.canReconnect
-            onClicked: {
-                if (PrinterService.deviceAccessRequired)
-                    accessDialog.open();
-                else
-                    PrinterService.reconnectDevice();
-            }
+            id: accountButton
+            objectName: "printerDetailManageAccountsButton"
+            text: qsTr("Manage printing accounts")
+            visible: !!root.device.authorizationRequired
+            onClicked: root.accountRequested(accountButton)
         }
+        Item { Layout.fillWidth: true }
         IconButton {
             objectName: "printerConnectionDiagnosticsButton"
+            visible: root.current
             icon.name: FluentIcons.graph_Info
             flat: true
             implicitWidth: PrintWorkspaceStyle.controlHeight
@@ -165,6 +175,14 @@ ColumnLayout {
             Accessible.name: qsTr("Connection diagnostics")
             onClicked: root.diagnosticsRequested()
         }
+    }
+    Label {
+        objectName: "printerDetailConnectionError"
+        Layout.fillWidth: true
+        visible: root.attempt && !root.connecting && !root.accessRequired && text.length > 0
+        text: PrinterService.connectionError
+        wrapMode: Text.Wrap
+        color: root.SmoothUI.theme.res.systemFillColorCaution
     }
     Item {
         objectName: "printerDetailsTabs"
@@ -259,15 +277,20 @@ ColumnLayout {
             spacing: 8
             Label {
                 Layout.fillWidth: true
-                visible: !PrinterService.statusFresh && root.currentTab !== 2
-                text: !PrinterService.agentAvailable ? qsTr("This connection type is unavailable. See connection settings or choose another connection type.") : !PrinterService.selectedDeviceOnline ? qsTr("Check the printer power and network, then refresh the device list.") : PrinterService.deviceAccessRequired ? qsTr("Enter the access code shown on your printer.") : qsTr("Connect to read the current device status. Any print job on the printer continues while disconnected.")
+                visible: !root.live && root.currentTab !== 2
+                text: root.device.authorizationRequired ? qsTr("Sign in again to access this cloud device.")
+                      : root.connecting ? qsTr("Waiting for the device to respond…")
+                      : root.accessRequired ? qsTr("Enter the access code shown on your printer.")
+                      : !root.device.online ? qsTr("The device is offline. Known details are available under Device information.")
+                      : !root.current && PrinterService.printing ? qsTr("The current device is printing. Wait for its job to finish before switching.")
+                      : qsTr("Connect to read the current device status.")
                 wrapMode: Text.Wrap
                 font: Typography.caption
                 color: root.SmoothUI.theme.res.textFillColorSecondary
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: root.currentTab === 0
+                visible: root.current && root.currentTab === 0
                 spacing: 8
                 Rectangle {
                     Layout.fillWidth: true
@@ -279,7 +302,8 @@ ColumnLayout {
                     border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
                     Loader {
                         anchors.fill: parent
-                        active: PrinterService.cameraAvailable && !videoDialog.opened
+                        active: root.visible && root.live && root.currentTab === 0
+                                && PrinterService.cameraAvailable && !videoDialog.opened
                         sourceComponent: Component {
                             PrinterVideoPlayer {
                                 compact: true
@@ -379,19 +403,19 @@ ColumnLayout {
                         }
                         ProgressBar {
                             Layout.fillWidth: true
-                            visible: root.activeJob || PrinterService.transferBusy
+                            visible: (root.activeJob && root.liveJob) || PrinterService.transferBusy
                             value: PrinterService.transferState === PrinterService.TransferUploading ? PrinterService.transferProgress : PrinterService.printProgress / 100
                         }
                         RowLayout {
                             Layout.fillWidth: true
                             visible: root.activeJob
                             Label {
-                                text: PrinterService.statusFresh ? qsTr("%1% · %2").arg(Math.round(PrinterService.printProgress)).arg(root.stateLabel) : qsTr("Last known job · Status is stale")
+                                text: root.liveJob ? qsTr("%1% · %2").arg(Math.round(PrinterService.printProgress)).arg(root.stateLabel) : qsTr("Last known job · Status is stale")
                                 font: Typography.caption
                                 Layout.fillWidth: true
                             }
                             Label {
-                                text: PrinterService.statusFresh ? qsTr("Remaining %1").arg(PrinterService.remainingTime) : "—"
+                                text: root.liveJob ? qsTr("Remaining %1").arg(PrinterService.remainingTime) : "—"
                                 font: Typography.caption
                             }
                         }
@@ -405,7 +429,7 @@ ColumnLayout {
                                 font: Typography.caption
                                 visible: PrinterService.supportsCancel
                                 enabled: PrinterService.jobControllable
-                                onClicked: stopDialog.open()
+                                onClicked: stopDialog.ask(root.deviceId)
                             }
                             Button {
                                 objectName: "printerControlPauseResumeButton"
@@ -457,16 +481,18 @@ ColumnLayout {
                     }
                 }
             }
-            PrinterDeviceControls {
+            Loader {
                 Layout.fillWidth: true
-                visible: root.currentTab === 1
+                visible: active
+                active: root.visible && root.live && root.currentTab === 1
+                sourceComponent: Component { PrinterDeviceControls {} }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.currentTab === 2
                 spacing: 9
                 Repeater {
-                    model: [[qsTr("Device name"), PrinterService.selectedDeviceName], [qsTr("Model"), PrinterService.selectedDeviceModel], [qsTr("Connection"), root.connectionDescription], [qsTr("IP address"), PrinterService.selectedDeviceIp], [qsTr("Firmware"), PrinterService.deviceDetails.firmware || "—"], [qsTr("Available controls"), root.availableControls]]
+                    model: [[qsTr("Device name"), root.device.name || "—"], [qsTr("Model"), root.device.model || "—"], [qsTr("Connection"), root.connectionDescription], [qsTr("IP address"), root.device.ip || "—"], [qsTr("Firmware"), (root.live && PrinterService.deviceDetails.firmware) || "—"], [qsTr("Available controls"), root.availableControls]]
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true
@@ -499,6 +525,7 @@ ColumnLayout {
                 }
                 Button {
                     objectName: "printerInfoDiagnosticsButton"
+                    visible: root.current
                     Layout.fillWidth: true
                     implicitHeight: 27
                     font.pixelSize: 12
@@ -527,7 +554,7 @@ ColumnLayout {
         }
         Label {
             Layout.fillWidth: true
-            text: PrinterService.statusFresh ? qsTr("Live device status") : qsTr("Status is stale")
+            text: root.live ? qsTr("Live device status") : qsTr("Live status unavailable")
             font.pixelSize: 10
             color: root.SmoothUI.theme.res.textFillColorTertiary
         }
@@ -574,7 +601,7 @@ ColumnLayout {
                 objectName: "printerConfirmDisconnectButton"
                 text: qsTr("Disconnect")
                 highlighted: true
-                enabled: PrinterService.canDisconnect
+                enabled: root.current && PrinterService.canDisconnect
                 onClicked: {
                     PrinterService.disconnectDevice();
                     disconnectDialog.close();
@@ -582,32 +609,7 @@ ColumnLayout {
             }
         }
     }
-    ContentDialog {
-        id: stopDialog
-        objectName: "printerStopDialog"
-        title: qsTr("Stop this print job?")
-        Label {
-            width: stopDialog.availableWidth
-            text: qsTr("The current job will end and cannot be resumed after stopping.")
-            wrapMode: Text.Wrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: qsTr("Cancel")
-                onClicked: stopDialog.close()
-            }
-            Button {
-                objectName: "printerConfirmStopButton"
-                text: qsTr("Stop printing")
-                enabled: PrinterService.jobControllable
-                highlighted: true
-                onClicked: {
-                    PrinterService.cancelPrint();
-                    stopDialog.close();
-                }
-            }
-        }
-    }
+    PrinterStopConfirmation { id: stopDialog }
     ContentDialog {
         id: accessDialog
         title: qsTr("Device access code")
@@ -630,12 +632,15 @@ ColumnLayout {
         footer: DialogButtonBox {
             Button {
                 text: qsTr("Cancel")
-                onClicked: accessDialog.close()
+                onClicked: {
+                    accessDialog.close()
+                    PrinterService.cancelConnection()
+                }
             }
             Button {
                 objectName: "printerConfirmAccessButton"
                 text: qsTr("Connect")
-                enabled: accessCode.text.trim().length > 0
+                enabled: root.accessRequired && accessCode.text.trim().length > 0
                 onClicked: {
                     PrinterService.provideDeviceAccess(accessCode.text);
                     accessDialog.close();

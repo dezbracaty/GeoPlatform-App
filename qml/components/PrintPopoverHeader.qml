@@ -15,6 +15,9 @@ Rectangle {
     property bool expanded: false
     signal expandRequested
     property bool showBack: false
+    property string backText: ""
+    property Component action: null
+    readonly property Item actionItem: headerActionLoader.item
     property bool showIcon: false
     property var iconName: FluentIcons.graph_Info
     property real cornerRadius: PrintWorkspaceStyle.menuRadius
@@ -43,7 +46,12 @@ Rectangle {
 
         IconButton {
             visible: root.showBack
-            implicitWidth: PrintWorkspaceStyle.closeButtonSize
+            objectName: root.objectName ? root.objectName + ".back" : ""
+            Accessible.name: root.backText || qsTr("Back to Print Configuration")
+            text: root.backText
+            implicitWidth: text.length > 0
+                           ? implicitContentWidth + leftPadding + rightPadding
+                           : PrintWorkspaceStyle.closeButtonSize
             implicitHeight: PrintWorkspaceStyle.closeButtonSize
             radius: PrintWorkspaceStyle.controlRadius
             flat: true
@@ -54,7 +62,7 @@ Rectangle {
 
             ToolTip {
                 visible: parent.hovered
-                text: qsTr("Back to Print Configuration")
+                text: parent.Accessible.name
             }
         }
 
@@ -72,6 +80,12 @@ Rectangle {
             font: Typography.subtitle
             color: root.SmoothUI.theme.res.textFillColorPrimary
             elide: Text.ElideRight
+        }
+
+        Loader {
+            id: headerActionLoader
+            sourceComponent: root.action
+            visible: !!item
         }
 
         IconButton {
@@ -133,6 +147,8 @@ Rectangle {
             implicitHeight: PrintWorkspaceStyle.closeButtonSize
             radius: PrintWorkspaceStyle.controlRadius
             flat: true
+            objectName: root.objectName ? root.objectName + ".close" : ""
+            Accessible.name: qsTr("Close")
             icon.name: FluentIcons.graph_ChromeClose
             icon.width: 14
             icon.height: 14

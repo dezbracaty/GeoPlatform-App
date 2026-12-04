@@ -130,6 +130,7 @@ ContentPage {
         pendingPrintAfterConnect = false
         const format = availablePrintFormat()
         if (!PrinterService.connected || PrinterService.printing
+                || PrinterService.connectionPending || PrinterService.deviceAccessRequired
                 || PrinterService.transferBusy || TaskStateNotifier.isBusy
                 || SlicingPreviewBridge.isLoading
                 || (!SlicingPreviewBridge.nativePlateOutput && SliceSettingsBridge.hasPendingReslice)
@@ -1183,7 +1184,10 @@ ContentPage {
         spacing: 8
         visible: root.dockReady
         z: 1000
-        onClicked: AIAccountBridge.openAccountCenter("overview")
+        onClicked: {
+            forceActiveFocus(Qt.PopupFocusReason)
+            AIAccountBridge.openAccountCenter("overview")
+        }
 
         contentItem: RowLayout {
             id: accountIdentityContent
@@ -1211,8 +1215,7 @@ ContentPage {
             }
 
             Label {
-                text: accountWorkspaceButton.signedIn
-                      ? qsTr("Account") : qsTr("Sign In")
+                text: qsTr("Account")
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
                 color: accountWorkspaceButton.SmoothUI.textColor
@@ -1333,8 +1336,13 @@ ContentPage {
         onResumePrintRequested: PrinterService.resumePrint()
         onCancelSubmissionRequested: PrinterService.cancelSubmission()
         onCheckStatusRequested: PrinterService.refreshPrinterStatus()
-        onStopPrintRequested: PrinterService.cancelPrint()
+        onStopPrintRequested: workAreaStopConfirmation.ask(PrinterService.selectedDeviceId)
         onDismissJobStatusRequested: PrinterService.dismissJobStatus()
+    }
+
+    PrinterStopConfirmation {
+        id: workAreaStopConfirmation
+        namePrefix: "workspacePrinter"
     }
 
     Loader {
@@ -1349,10 +1357,6 @@ ContentPage {
 
                 onClosed: root.pendingPrintAfterConnect = false
 
-                onFlashforgeAccountRequested: {
-                    close()
-                    AIAccountBridge.openAccountCenter("flashforge")
-                }
             }
         }
     }

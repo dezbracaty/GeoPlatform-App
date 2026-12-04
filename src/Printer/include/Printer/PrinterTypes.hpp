@@ -16,6 +16,9 @@ struct PrinterDevice {
     QString ip;
     bool online{true};
     int route{0};
+    QString source;
+    QString nativeId;
+    uint64_t accountSession{0};
 };
 
 struct PrinterStatus {

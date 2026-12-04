@@ -19,6 +19,7 @@ public:
         StateRole,
         AvailabilitySectionRole,
         RouteRole,
+        SourceRole,
     };
 
     explicit PrinterDeviceModel(QObject* parent = nullptr);
@@ -28,6 +29,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     void replaceDevices(const QList<PrinterDevice>& devices);
+    Q_INVOKABLE int indexOf(const QString& deviceId) const;
     const PrinterDevice* findById(const QString& deviceId) const;
 
 private:

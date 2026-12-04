@@ -40,7 +40,7 @@ PrinterDevice fromCore(const PrinterCore::Device& value) {
 
 PrinterCore::Device toCore(const PrinterDevice& value) {
     PrinterCore::Device device;
-    device.deviceId = value.deviceId.toStdString();
+    device.deviceId = value.nativeId.toStdString();
     device.name = value.name.toStdString();
     device.model = value.model.toStdString();
     device.state = value.state.toStdString();
@@ -80,17 +80,6 @@ PrinterStatus fromCore(const PrinterCore::Status& value) {
     return status;
 }
 
-std::unique_ptr<PrinterCore::IPrinterAgent> createPrinterAgent() {
-    const bool journalSession =
-        qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") == 1;
-    const QString fixture =
-        qEnvironmentVariable("GPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed();
-    if (journalSession && !fixture.isEmpty()) {
-        return std::make_unique<FixturePrinterAgent>(fixture.toStdString());
-    }
-    return std::make_unique<FlashforgePrinterAgent>();
-}
-
 } // namespace
 
 PrinterQtFacade* PrinterQtFacade::instance() {
@@ -107,41 +96,45 @@ PrinterQtFacade* PrinterQtFacade::create(QQmlEngine* qmlEngine, QJSEngine* jsEng
 }
 
 PrinterQtFacade::PrinterQtFacade(QObject* parent)
-    : QObject(parent),
-      m_devices(this),
-      m_agent(createPrinterAgent()) {
-    initializeCameraSession();
-    connect(this, &PrinterQtFacade::jobChanged, this, &PrinterQtFacade::connectionChanged);
-    initializeAgent();
+    : QObject(parent), m_devices(this) {
+    const auto fixtureProfile = qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") == 1
+        ? qEnvironmentVariable("GPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed() : QString();
+    m_simulated = !fixtureProfile.isEmpty();
+    m_qualifiedDeviceIds = !m_simulated;
+    initialize();
+    std::unique_ptr<PrinterCore::IPrinterAgent> primary;
+    if (m_simulated)
+        primary = std::make_unique<FixturePrinterAgent>(fixtureProfile.toStdString());
+    else
+        primary = std::make_unique<FlashforgePrinterAgent>();
+    installSource(m_currentSource, QStringLiteral("Flashforge"), std::move(primary));
 }
 
-PrinterQtFacade::PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent,
-                                 QObject* parent)
-    : QObject(parent),
-      m_devices(this),
-      m_agent(std::move(agent)) {
-    if (!m_agent) {
-        throw std::invalid_argument("PrinterQtFacade requires one printer agent");
-    }
-    initializeCameraSession();
-    connect(this, &PrinterQtFacade::jobChanged, this, &PrinterQtFacade::connectionChanged);
-    initializeAgent();
+PrinterQtFacade::PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent, QObject* parent)
+    : QObject(parent), m_qualifiedDeviceIds(false), m_devices(this) {
+    if (!agent) throw std::invalid_argument("PrinterQtFacade requires one printer agent");
+    initialize();
+    installSource(m_currentSource, QStringLiteral("Flashforge"), std::move(agent));
 }
 
-void PrinterQtFacade::initializeAgent() {
-    // A retained relay outlives callbacks already copied by an agent. QPointer is
-    // inspected only on the GUI thread, never dereferenced on a network thread.
+void PrinterQtFacade::initialize() {
+    initializeCameraSession();
+    connect(this, &PrinterQtFacade::jobChanged, this, &PrinterQtFacade::connectionChanged);
     m_eventContext = std::shared_ptr<QObject>(new QObject(), [](QObject* object) {
         object->deleteLater();
     });
-    const auto generation = ++m_adapterGeneration;
-    const QPointer<PrinterQtFacade> receiver(this);
-    m_agent->setEventSink([receiver, generation, relay = m_eventContext](const PrinterCore::Event& event) {
-        auto deliver = [receiver, generation, event] {
-            if (receiver && receiver->m_adapterGeneration == generation) receiver->handleAgentEvent(event);
-        };
-        if (QThread::currentThread() == relay->thread()) deliver();
-        else QMetaObject::invokeMethod(relay.get(), std::move(deliver), Qt::QueuedConnection);
+    m_statusFreshnessTimer.setSingleShot(true);
+    connect(&m_statusFreshnessTimer, &QTimer::timeout, this, [this] {
+        if (!m_hasStatus) return;
+        m_hasStatus = false;
+        emit statusChanged();
+        emit jobChanged();
+    });
+    m_connectionTimer.setParent(this);
+    m_connectionTimer.setSingleShot(true);
+    m_connectionTimer.setObjectName(QStringLiteral("printerConnectionDeadline"));
+    connect(&m_connectionTimer, &QTimer::timeout, this, [this] {
+        finishConnectionAttempt(tr("Connection timed out. Try again."));
     });
     m_startConfirmationTimer.setParent(this);
     m_startConfirmationTimer.setObjectName(QStringLiteral("printStartConfirmationTimer"));
@@ -168,95 +161,94 @@ void PrinterQtFacade::initializeAgent() {
     connect(this, &PrinterQtFacade::connectionChanged, this, &PrinterQtFacade::deviceControlChanged, Qt::UniqueConnection);
     connect(this, &PrinterQtFacade::statusChanged, this, &PrinterQtFacade::deviceControlChanged, Qt::UniqueConnection);
     connect(this, &PrinterQtFacade::jobChanged, this, &PrinterQtFacade::deviceControlChanged, Qt::UniqueConnection);
-    refreshCapabilities();
-    m_agent->initialize();
+}
+
+void PrinterQtFacade::installSource(const QString& key, const QString& label,
+                                    std::unique_ptr<PrinterCore::IPrinterAgent> agent) {
+    auto& source = m_sources[key];
+    source.agent = std::move(agent);
+    source.label = label;
+    const uint64_t generation = source.generation = ++m_adapterGeneration;
+    source.authTimer = new QTimer(this);
+    source.authTimer->setSingleShot(true);
+    connect(source.authTimer, &QTimer::timeout, this, [this, key] {
+        auto& source = m_sources.at(key);
+        if (source.auth != SigningIn) return;
+        source.authRequest = 0;
+        source.auth = AuthError;
+        source.authError = tr("Sign-in timed out. Try again.");
+        source.agent->cancelLogin();
+        emit authChanged();
+    });
+
+    // The relay retains queued callbacks. Resolve source and adapter identity on the GUI thread.
+    const QPointer<PrinterQtFacade> receiver(this);
+    source.agent->setEventSink([receiver, key, generation, relay = m_eventContext](const PrinterCore::Event& event) {
+        auto deliver = [receiver, key, generation, event] {
+            if (!receiver) return;
+            const auto it = receiver->m_sources.find(key);
+            if (it != receiver->m_sources.end() && it->second.generation == generation)
+                receiver->handleSourceEvent(key, event);
+        };
+        if (QThread::currentThread() == relay->thread()) deliver();
+        else QMetaObject::invokeMethod(relay.get(), std::move(deliver), Qt::QueuedConnection);
+    });
+    if (key == m_currentSource) updateAgentProperties();
+    source.agent->initialize();
+    emit authChanged();
+}
+
+void PrinterQtFacade::removeSource(const QString& key) {
+    auto node = m_sources.extract(key);
+    if (node.empty()) return;
+    auto& source = node.mapped();
+    delete source.authTimer;
+    source.agent->setEventSink({});
+    source.agent->releaseDevice();
+    source.agent->shutdown();
+    updateDevices();
 }
 
 bool PrinterQtFacade::canConfigureBackend() const {
-    return !deviceControlBusy() && !m_deviceOutcomeUnknown && (!transferBusy() || (!connected() && (m_transferState == TransferUnknown || m_controlOutcomeUnknown)))
-        && !printing() && m_controlRequestId == 0
-        && !(qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") == 1
-             && !qEnvironmentVariable("GPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed().isEmpty());
+    return !m_attempt.session && m_configuringMoonraker.isEmpty() && !transferBusy()
+        && !activeJob() && (!connected() || jobStatusFresh());
 }
 
 void PrinterQtFacade::refreshCapabilities() {
     m_capabilities = m_agent->capabilities();
     emit capabilitiesChanged();
+    emit authChanged();
     emit jobChanged();
 }
 
-void PrinterQtFacade::replaceAgent(std::unique_ptr<PrinterCore::IPrinterAgent> agent, const QString& backend) {
-    ++m_adapterGeneration; // Retire even copied non-device callbacks before shutting down.
-    ++m_sessionId;
-    m_agent->setEventSink({});
-    resetCameraSession(true);
-    m_agent->releaseDevice();
-    m_agent->shutdown();
-    m_agent = std::move(agent);
-    m_backendName = backend;
-    m_selectConfiguredMoonraker = false;
-    m_devices.replaceDevices({});
-    m_selectedDevice = {};
-    m_status = {};
-    m_hasStatus = false;
-    m_deviceRequestId = 0;
-    m_deviceOutcomeUnknown = false;
-    m_deviceControlError.clear();
-    m_deviceControlMessage.clear();
-    m_agentAvailable = false;
-    m_agentVersion.clear();
-    m_agentError.clear();
-    m_discoveryState = DiscoveryIdle;
-    m_discoveryError.clear();
-    m_authState = SignedOut;
-    m_accountName.clear();
-    m_authError.clear();
-    m_connectionState = Disconnected;
-    m_connectionError.clear();
-    m_deviceAccessRequired = false;
-    m_jobState = JobIdle;
-    m_transferState = TransferIdle;
-    m_transferProgress = 0.0;
-    m_transferRequestId = m_controlRequestId = 0;
-    m_controlOutcomeUnknown = false;
-    m_submittedFileName.clear();
-    m_submissionDisplayName.clear();
-    m_requestedDisplayName.clear();
-    m_displayRemotePath.clear();
-    m_displayDeviceId.clear();
-    m_displaySessionId = 0;
-    m_jobError.clear();
-    m_startConfirmationTimer.stop();
-    initializeAgent();
+void PrinterQtFacade::updateAgentProperties() {
+    auto& source = m_sources.at(m_currentSource);
+    m_agent = source.agent.get();
+    m_backendName = source.label;
+    m_agentAvailable = source.available;
+    m_agentVersion = source.version;
+    m_agentError = source.error;
+    refreshCapabilities();
     emit agentChanged();
-    emit discoveryChanged();
-    emit authChanged();
-    emit selectedDeviceChanged();
-    emit connectionChanged();
-    emit statusChanged();
-    emit jobChanged();
 }
 
 bool PrinterQtFacade::connectMoonraker(const QString& endpoint, const QString& apiKey) {
-    if (!canConfigureBackend()) return false;
-    MoonrakerConfig config{normalizeMoonrakerEndpointInput(endpoint).toStdString(),
-                          apiKey.toStdString()};
+    if (m_simulated || !canConfigureBackend()) return false;
+    const MoonrakerConfig config{normalizeMoonrakerEndpointInput(endpoint).toStdString(), apiKey.toStdString()};
     if (!MoonrakerPrinterAgent::validConfig(config)) {
         m_connectionError = tr("Enter an HTTP(S) Moonraker URL without credentials, query, or fragment, and a valid API key.");
         emit connectionChanged();
         return false;
     }
-    replaceAgent(std::make_unique<MoonrakerPrinterAgent>(config), QStringLiteral("Moonraker"));
-    m_selectConfiguredMoonraker = true;
-    m_agent->scan(); // Enumerates only the explicitly supplied endpoint. No network scan.
-    return true;
-}
-
-bool PrinterQtFacade::useFlashforge() {
-    if (!canConfigureBackend()) return false;
-    if (m_backendName == QStringLiteral("Flashforge")) return true;
-    replaceAgent(std::make_unique<FlashforgePrinterAgent>(), QStringLiteral("Flashforge"));
-    startDiscovery();
+    // The endpoint is session-local. A newly configured route is staged alongside the active route.
+    const QString key = QStringLiteral("moonraker-%1").arg(++m_adapterGeneration);
+    m_configuringMoonraker = key;
+    m_connectionError.clear();
+    emit connectionChanged();
+    installSource(key, QStringLiteral("Moonraker"), std::make_unique<MoonrakerPrinterAgent>(config));
+    QMetaObject::invokeMethod(this, [this, key] {
+        m_sources.at(key).agent->refreshDevices();
+    }, Qt::QueuedConnection);
     return true;
 }
 
@@ -289,24 +281,206 @@ PrinterQtFacade::~PrinterQtFacade() {
     m_startConfirmationTimer.stop();
     m_cameraRetryTimer.stop();
     m_cameraOpenTimeout.stop();
-    if (cameraSessionActive() || m_cameraSessionState == CameraError) {
+    if (cameraSessionActive() || m_cameraSessionState == CameraError)
         m_agent->setCameraStreamEnabled(false);
+    while (!m_sources.empty()) removeSource(m_sources.begin()->first);
+}
+
+QList<PrinterDevice> PrinterQtFacade::sourceDevices(const QString& key, const Source& source,
+                                                    const std::vector<PrinterCore::Device>& devices) const {
+    QList<PrinterDevice> result;
+    for (const auto& value : devices) {
+        if (value.deviceId.empty()) continue;
+        auto device = fromCore(value);
+        device.nativeId = device.deviceId;
+        device.source = key;
+        device.accountSession = device.route == Cloud ? source.accountSession : 0;
+        if (m_qualifiedDeviceIds) {
+            device.deviceId = key + (device.route == Cloud
+                ? QStringLiteral("/cloud/%1/").arg(source.accountIdentity) : QStringLiteral("/lan/"))
+                + device.nativeId;
+        }
+        result.push_back(std::move(device));
     }
-    m_agent->setEventSink({});
-    m_agent->releaseDevice();
-    m_agent->shutdown();
+    return result;
+}
+
+void PrinterQtFacade::updateDevices() {
+    QList<PrinterDevice> devices;
+    bool scanning = false;
+    bool failed = false;
+    QStringList errors;
+    for (const auto& [key, source] : m_sources) {
+        devices.append(source.localDevices);
+        devices.append(source.cloudDevices);
+        scanning |= source.discovery == DiscoveryScanning;
+        failed |= source.discovery == DiscoveryError || source.discovery == DiscoveryWarning;
+        if (!source.discoveryError.isEmpty()) errors.append(source.discoveryError);
+    }
+    m_devices.replaceDevices(devices);
+    if (const auto* current = m_devices.findById(m_selectedDevice.deviceId);
+        current && current->online != m_selectedDevice.online) {
+        m_selectedDevice.online = current->online;
+        emit selectedDeviceChanged();
+        emit connectionChanged();
+    }
+    m_discoveryError = errors.join(QLatin1Char('\n'));
+    m_discoveryState = scanning ? DiscoveryScanning : failed
+        ? (devices.isEmpty() ? DiscoveryError : DiscoveryWarning)
+        : (devices.isEmpty() ? DiscoveryEmpty : DiscoveryReady);
+    emit discoveryChanged();
+}
+
+void PrinterQtFacade::handleSourceEvent(const QString& key, const PrinterCore::Event& event) {
+    using PrinterCore::EventType;
+    auto& source = m_sources.at(key);
+    switch (event.type) {
+    case EventType::Availability:
+        source.initialized = true;
+        source.available = event.available;
+        source.version = fromStd(event.version);
+        source.error = fromStd(event.error);
+        if (key == m_currentSource) {
+            m_agentAvailable = source.available;
+            m_agentVersion = source.version;
+            m_agentError = source.error;
+            emit agentChanged();
+        }
+        if (source.scanWhenReady) {
+            source.scanWhenReady = false;
+            if (source.available) source.agent->scan();
+            else {
+                source.discovery = DiscoveryEmpty;
+                updateDevices();
+            }
+        }
+        emit authChanged();
+        return;
+    case EventType::ScanStarted:
+        source.discovery = DiscoveryScanning;
+        m_discoveryState = DiscoveryScanning;
+        emit discoveryChanged();
+        emit authChanged();
+        return;
+    case EventType::ScanFinished: {
+        auto devices = sourceDevices(key, source, event.devices);
+        // Legacy fixtures and injected agents may report devices together.
+        if (event.success || !devices.isEmpty()) source.localDevices = devices;
+        source.discoveryError = source.available ? fromStd(event.error) : QString();
+        source.discovery = !source.discoveryError.isEmpty()
+            ? (event.success ? DiscoveryWarning : DiscoveryError)
+            : (devices.isEmpty() ? DiscoveryEmpty : DiscoveryReady);
+        updateDevices();
+        if (key == m_configuringMoonraker) {
+            m_configuringMoonraker.clear();
+            if (!devices.isEmpty() && devices.first().online)
+                startConnection(devices.first());
+            else {
+                m_connectionError = tr("Unable to read the configured Moonraker device.");
+                emit connectionChanged();
+            }
+        }
+        return;
+    }
+    case EventType::CloudDevicesChanged:
+        if (source.auth != SignedIn || event.requestId != source.authRequest) return;
+        if (event.refreshing) {
+            source.cloudState = DiscoveryScanning;
+        } else if (event.success) {
+            source.cloudDevices = sourceDevices(key, source, event.devices);
+            source.cloudState = source.cloudDevices.isEmpty() ? DiscoveryEmpty : DiscoveryReady;
+            updateDevices();
+        } else {
+            source.cloudState = DiscoveryError;
+            for (auto& device : source.cloudDevices) device.online = false;
+            updateDevices();
+        }
+        emit authChanged();
+        return;
+    case EventType::LoginFinished:
+        if (source.auth != SigningIn || event.requestId != source.authRequest) return;
+        source.authTimer->stop();
+        source.auth = event.success && !event.accountId.empty() ? SignedIn : AuthError;
+        source.authError = source.auth == SignedIn ? QString() : tr("Sign-in failed. Check your credentials and try again.");
+        if (source.auth == SignedIn) {
+            const auto accountKey = key + QChar(0) + fromStd(event.accountRegion)
+                + QChar(0) + fromStd(event.accountId);
+            auto& identity = m_accountIdentities[accountKey];
+            if (!identity) identity = ++m_nextSessionId;
+            source.accountIdentity = identity;
+            source.accountName = fromStd(event.accountName);
+            source.accountSession = ++m_nextSessionId;
+            source.cloudState = DiscoveryScanning;
+        } else {
+            source.authRequest = 0;
+        }
+        emit authChanged();
+        return;
+    case EventType::AccountExpired:
+        if (source.auth != SignedIn || event.requestId != source.authRequest) return;
+        source.auth = AuthExpired;
+        clearAccountDevices(key, source);
+        return;
+    case EventType::LogoutFinished:
+        if (!source.logoutPending) return;
+        source.logoutPending = false;
+        if (!event.success) source.authError = tr("Signed out locally. The service could not confirm sign-out.");
+        emit authChanged();
+        return;
+    default:
+        break;
+    }
+    const QString nativeId = fromStd(event.deviceId);
+    if (key == m_attempt.device.source && m_attempt.session && event.sessionId == m_attempt.session
+        && nativeId == m_attempt.device.nativeId) {
+        if (event.type != EventType::ConnectionChanged) return;
+        if (!event.success) {
+            if (event.accessRequired) {
+                m_connectionTimer.stop();
+                m_deviceAccessRequired = true;
+                m_connectionError = tr("Enter the access code shown on your printer.");
+                emit connectionChanged();
+            } else {
+                finishConnectionAttempt(key.startsWith(QStringLiteral("moonraker-"))
+                    ? tr("Unable to connect to Moonraker. Check the address and API key.")
+                    : tr("Unable to connect to this device. Try again."));
+            }
+            return;
+        }
+        const auto device = m_attempt.device;
+        if (device.accountSession && device.accountSession != source.accountSession) return;
+        // Another source can start printing while its connection is still live.
+        if (connected() && (!jobStatusFresh() || printing() || transferBusy())) {
+            finishConnectionAttempt(tr("The current device is busy."));
+            return;
+        }
+        const bool sameDevice = device.deviceId == m_selectedDevice.deviceId;
+        if (m_sessionId) invalidateCurrentConnection();
+        if (!sameDevice) resetCurrentJob();
+        m_sessionId = m_attempt.session;
+        if (sameDevice && m_displayDeviceId == device.deviceId) m_displaySessionId = m_sessionId;
+        m_selectedDevice = device;
+        m_currentSource = key;
+        m_attempt = {};
+        m_connectionTimer.stop();
+        m_connectionState = Connected;
+        m_connectionError.clear();
+        m_deviceAccessRequired = false;
+        updateAgentProperties();
+        emit selectedDeviceChanged();
+        emit connectionChanged();
+        emit statusChanged();
+        return;
+    }
+    if (key != m_currentSource || !m_sessionId || event.sessionId != m_sessionId
+        || nativeId != m_selectedDevice.nativeId
+        || (m_selectedDevice.accountSession && m_selectedDevice.accountSession != source.accountSession)) return;
+    handleAgentEvent(event);
 }
 
 void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
     using PrinterCore::EventType;
     Q_ASSERT(QThread::currentThread() == thread());
-    const bool deviceEvent = event.type == EventType::CapabilitiesChanged
-        || event.type == EventType::ConnectionChanged
-        || event.type == EventType::StatusChanged || event.type == EventType::TransferProgress
-        || event.type == EventType::JobCommandFinished || event.type == EventType::CameraStreamCommandFinished
-        || event.type == EventType::DeviceCommandFinished;
-    if (deviceEvent && (event.sessionId == 0 || event.sessionId != m_sessionId
-        || fromStd(event.deviceId) != m_selectedDevice.deviceId)) return;
     QString error = fromStd(event.error);
     if (m_backendName == QStringLiteral("Moonraker") && !error.isEmpty()) {
         if (event.error == "Invalid Moonraker endpoint or API key") error = tr("Invalid Moonraker endpoint or API key");
@@ -333,60 +507,6 @@ void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
     case EventType::CapabilitiesChanged:
         refreshCapabilities();
         break;
-    case EventType::Availability:
-        m_agentAvailable = event.available;
-        m_agentVersion = fromStd(event.version);
-        m_agentError = error;
-        LOG_INFO("Printer agent available={} version={} error={}",
-                 event.available, event.version, event.error);
-        emit agentChanged();
-        break;
-    case EventType::ScanStarted:
-        m_discoveryState = DiscoveryScanning;
-        m_discoveryError.clear();
-        emit discoveryChanged();
-        break;
-    case EventType::ScanFinished: {
-        QList<PrinterDevice> devices;
-        devices.reserve(static_cast<qsizetype>(event.devices.size()));
-        for (const auto& value : event.devices) {
-            devices.push_back(fromCore(value));
-        }
-        m_devices.replaceDevices(devices);
-        for (const auto& device : devices) {
-            if (device.deviceId == m_selectedDevice.deviceId && device.online != m_selectedDevice.online) {
-                m_selectedDevice.online = device.online;
-                emit selectedDeviceChanged();
-                emit connectionChanged(); // canReconnect depends on the refreshed online state.
-                break;
-            }
-        }
-        m_discoveryError = error;
-        m_discoveryState = !error.isEmpty()
-            ? (event.success ? DiscoveryWarning : DiscoveryError)
-            : (devices.isEmpty() ? DiscoveryEmpty : DiscoveryReady);
-        LOG_INFO("Printer discovery finished devices={} error={}",
-                 devices.size(), event.error);
-        emit discoveryChanged();
-        if (m_selectConfiguredMoonraker && !devices.isEmpty()) {
-            m_selectConfiguredMoonraker = false;
-            selectDevice(devices.first().deviceId);
-        }
-        break;
-    }
-    case EventType::LoginFinished:
-        m_accountName = event.success ? fromStd(event.accountName) : QString();
-        m_authError = error;
-        m_authState = event.success ? SignedIn : AuthError;
-        LOG_INFO("Flashforge account login success={}", event.success);
-        emit authChanged();
-        break;
-    case EventType::LogoutFinished:
-        m_authState = SignedOut;
-        m_accountName.clear();
-        m_authError = error;
-        emit authChanged();
-        break;
     case EventType::ConnectionChanged: {
         const bool wasConnected = connected();
         m_connectionError = error;
@@ -395,7 +515,7 @@ void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
             : (error.isEmpty() ? Disconnected : ConnectionError);
         if (!event.success) {
             resetCameraSession(false);
-            if (!m_capabilities.automaticStatusRecovery) { m_status = {}; m_jobState = JobIdle; }
+            m_statusFreshnessTimer.stop();
             m_hasStatus = false; // Keep the last job for context, but never treat it as live telemetry.
             if (m_controlRequestId) m_controlOutcomeUnknown = true;
             if (m_deviceRequestId) {
@@ -407,7 +527,7 @@ void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
             m_controlRequestId = 0;
             if (m_transferState == TransferUploading || m_transferState == TransferStarting)
                 markTransferUnknown(tr("The connection was lost. Reconnecting to read the current printer state."));
-            if (wasConnected && !m_capabilities.automaticStatusRecovery) ++m_sessionId; // Late events cannot revive a lost connection.
+            if (wasConnected && !m_capabilities.automaticStatusRecovery) m_sessionId = 0; // Late events cannot revive a lost connection.
             emit statusChanged();
             emit jobChanged();
         }
@@ -416,8 +536,12 @@ void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
         break;
     }
     case EventType::StatusChanged:
-        if (!connected()) break;
-        applyStatus(fromCore(event.status));
+        if (!connected() || event.status.deviceId != event.deviceId) break;
+        {
+            auto status = fromCore(event.status);
+            status.deviceId = m_selectedDevice.deviceId;
+            applyStatus(status);
+        }
         if (event.status.state == "error" && !event.error.empty()) {
             m_jobError = fromStd(event.error); emit jobChanged();
         }
@@ -508,6 +632,8 @@ void PrinterQtFacade::handleAgentEvent(const PrinterCore::Event& event) {
             emit cameraChanged();
         }
         break;
+    default:
+        break;
     }
 }
 
@@ -586,51 +712,189 @@ QString PrinterQtFacade::remainingTime() const {
 }
 
 void PrinterQtFacade::refreshDevices() {
-    if (!m_agentAvailable || m_discoveryState == DiscoveryScanning || m_connectionState == Connecting) return;
-    m_agent->refreshDevices();
+    for (auto& [key, source] : m_sources) {
+        if (source.available && source.discovery != DiscoveryScanning) {
+            source.agent->refreshDevices();
+        } else if (!source.initialized && source.agent->capabilities().discovery) {
+            source.scanWhenReady = true;
+        }
+    }
 }
 
-void PrinterQtFacade::startDiscovery() {
-    if (!m_capabilities.discovery) return;
-    if (m_connectionState == ConnectionError && !m_deviceAccessRequired) {
-        m_connectionState = Disconnected;
+void PrinterQtFacade::startDiscovery(bool initialOnly) {
+    for (auto& [key, source] : m_sources) {
+        if (!source.agent->capabilities().discovery || source.discovery == DiscoveryScanning
+            || (initialOnly && source.discovery != DiscoveryIdle)) continue;
+        if (source.initialized || !m_qualifiedDeviceIds)
+            source.agent->scan();
+        else
+            source.scanWhenReady = true;
     }
-    emit connectionChanged();
-    m_agent->scan();
+}
+
+bool PrinterQtFacade::supportsAccount() const {
+    return m_sources.at(QStringLiteral("flashforge")).agent->capabilities().account;
+}
+
+PrinterQtFacade::AuthState PrinterQtFacade::authState() const {
+    return m_sources.at(QStringLiteral("flashforge")).auth;
+}
+
+bool PrinterQtFacade::signedIn() const {
+    return std::any_of(m_sources.begin(), m_sources.end(), [](const auto& entry) {
+        return entry.second.auth == SignedIn;
+    });
+}
+
+QString PrinterQtFacade::accountName() const {
+    return m_sources.at(QStringLiteral("flashforge")).accountName;
+}
+
+QString PrinterQtFacade::authError() const {
+    return m_sources.at(QStringLiteral("flashforge")).authError;
+}
+
+QVariantList PrinterQtFacade::printingAccounts() const {
+    QVariantList accounts;
+    for (const auto& [key, source] : m_sources) {
+        if (!source.agent->capabilities().account) continue;
+        accounts.append(QVariantMap{
+            {"source", key}, {"label", source.label}, {"available", source.available},
+            {"componentError", source.error},
+            {"state", source.auth}, {"name", source.accountName}, {"error", source.authError},
+            {"cloudState", source.cloudState}, {"logoutPending", source.logoutPending},
+        });
+    }
+    return accounts;
 }
 
 void PrinterQtFacade::login(const QString& username, const QString& password) {
-    if (!m_capabilities.account || username.trimmed().isEmpty() || password.isEmpty() || m_authState == SigningIn) {
-        return;
-    }
-    m_authState = SigningIn;
-    m_authError.clear();
+    loginAccount(QStringLiteral("flashforge"), username, password);
+}
+
+void PrinterQtFacade::loginAccount(const QString& key, const QString& username, const QString& password) {
+    const auto it = m_sources.find(key);
+    if (it == m_sources.end() || username.trimmed().isEmpty() || password.isEmpty()) return;
+    auto& source = it->second;
+    if (!source.agent->capabilities().account || !source.available || source.logoutPending
+        || source.auth == SigningIn || source.auth == SignedIn) return;
+    source.auth = SigningIn;
+    source.authError.clear();
+    source.authRequest = ++m_nextRequestId;
+    source.authTimer->start(45000);
     emit authChanged();
-    m_agent->login(username.trimmed().toStdString(), password.toStdString());
+    source.agent->login(username.trimmed().toStdString(), password.toStdString(), source.authRequest);
+}
+
+void PrinterQtFacade::cancelAccountLogin(const QString& key) {
+    const auto it = m_sources.find(key);
+    if (it == m_sources.end() || it->second.auth != SigningIn) return;
+    auto& source = it->second;
+    source.authTimer->stop();
+    source.authRequest = 0;
+    source.auth = AuthCancelled;
+    source.authError.clear();
+    source.agent->cancelLogin();
+    emit authChanged();
+}
+
+void PrinterQtFacade::clearAccountDevices(const QString& key, Source& source) {
+    if (m_attempt.session && m_attempt.device.source == key && m_attempt.device.accountSession)
+        finishConnectionAttempt(tr("The account session ended."));
+    if (m_selectedDevice.source == key && m_selectedDevice.accountSession) {
+        invalidateCurrentConnection();
+        m_selectedDevice.online = false;
+        emit selectedDeviceChanged();
+    }
+    source.accountSession = 0;
+    source.authRequest = 0;
+    source.accountName.clear();
+    source.accountIdentity = 0;
+    source.cloudState = DiscoveryIdle;
+    source.cloudDevices.clear();
+    updateDevices();
+    emit authChanged();
 }
 
 void PrinterQtFacade::logout() {
-    if (transferBusy() || !m_capabilities.account) return;
+    logoutAccount(QStringLiteral("flashforge"));
+}
+
+void PrinterQtFacade::logoutAccount(const QString& key) {
+    const auto it = m_sources.find(key);
+    if (it == m_sources.end()) return;
+    auto& source = it->second;
+    if (source.auth != SignedIn || source.logoutPending) return;
+    if (m_selectedDevice.source == key && m_selectedDevice.accountSession
+        && transferBusy()) return;
+    source.auth = SignedOut;
+    source.authError.clear();
+    source.logoutPending = true;
+    clearAccountDevices(key, source);
+    source.agent->logout();
+}
+
+void PrinterQtFacade::refreshAccountDevices(const QString& key) {
+    const auto it = m_sources.find(key);
+    if (it == m_sources.end() || it->second.auth != SignedIn
+        || it->second.cloudState == DiscoveryScanning) return;
+    it->second.agent->refreshDevices();
+}
+
+QVariantMap PrinterQtFacade::deviceInfo(const QString& deviceId) const {
+    const auto* device = m_devices.findById(deviceId);
+    if (!device && m_selectedDevice.deviceId == deviceId) device = &m_selectedDevice;
+    if (!device || deviceId.isEmpty()) return {};
+    const auto& source = m_sources.at(device->source);
+    const bool cloud = device->route == Cloud;
+    const bool authorized = !device->accountSession
+        || (source.auth == SignedIn && device->accountSession == source.accountSession);
+    return {{"name", device->name}, {"model", device->model}, {"ip", device->ip},
+            {"source", source.label}, {"sourceKey", device->source},
+            {"account", cloud && authorized ? source.accountName : QString()},
+            {"route", device->route}, {"online", device->online && authorized},
+            {"authorizationRequired", !authorized}};
+}
+
+bool PrinterQtFacade::canDisconnect() const {
+    return !m_attempt.session && connected() && !transferBusy();
+}
+
+bool PrinterQtFacade::canReconnect() const {
+    return !m_attempt.session && !m_selectedDevice.deviceId.isEmpty() && m_selectedDevice.online
+        && m_agentAvailable && !printing() && !deviceControlBusy() && !m_deviceOutcomeUnknown
+        && (!transferBusy() || (!connected() && (m_transferState == TransferUnknown || m_controlOutcomeUnknown)));
+}
+
+void PrinterQtFacade::invalidateCurrentConnection() {
     resetCameraSession(true);
-    // Logout invalidates the selected connection immediately. The vendor may
-    // finish old requests before its queued logout runs, so retire their epoch
-    // before releasing the selection or accepting any more callbacks.
-    ++m_sessionId;
-    m_transferRequestId = 0;
-    m_controlRequestId = 0;
+    if (m_deviceRequestId) {
+        m_deviceRequestId = 0;
+        m_deviceCommandTimer.stop();
+        m_deviceOutcomeUnknown = true;
+        m_deviceControlError = tr("Connection lost. Check the printer before retrying the operation.");
+    }
+    if (m_controlRequestId) {
+        m_controlRequestId = 0;
+        m_controlOutcomeUnknown = true;
+    }
+    if (m_transferState == TransferUploading || m_transferState == TransferStarting)
+        markTransferUnknown(tr("The connection was lost. Reconnecting to read the current printer state."));
+    m_sessionId = 0;
+    m_agent->releaseDevice();
+    m_connectionState = Disconnected;
+    m_statusFreshnessTimer.stop();
+    m_hasStatus = false;
+    emit connectionChanged();
+    emit statusChanged();
+    emit jobChanged();
+}
+
+void PrinterQtFacade::resetCurrentJob() {
+    m_transferRequestId = m_controlRequestId = 0;
     m_controlOutcomeUnknown = false;
     m_startConfirmationTimer.stop();
-    m_connectionState = Disconnected;
-    m_connectionError.clear();
-    m_deviceAccessRequired = false;
-    m_selectedDevice = {};
-    m_status = {};
-    m_hasStatus = false;
-    m_deviceControlError.clear();
-    m_deviceControlMessage.clear();
-    m_jobState = JobIdle;
     m_transferState = TransferIdle;
-    m_transferProgress = 0.0;
     m_submittedFileName.clear();
     m_submissionDisplayName.clear();
     m_requestedDisplayName.clear();
@@ -638,61 +902,29 @@ void PrinterQtFacade::logout() {
     m_displayDeviceId.clear();
     m_displaySessionId = 0;
     m_jobError.clear();
-    m_authState = SignedOut;
-    m_accountName.clear();
-    m_authError.clear();
-    emit selectedDeviceChanged();
-    emit connectionChanged();
-    emit statusChanged();
-    emit jobChanged();
-    emit authChanged();
-    m_agent->releaseDevice();
-    m_agent->logout();
-}
-
-bool PrinterQtFacade::canDisconnect() const {
-    return !m_selectedDevice.deviceId.isEmpty() && (connected() || m_connectionState == Connecting)
-        && !transferBusy() && m_controlRequestId == 0;
-}
-
-bool PrinterQtFacade::canReconnect() const {
-    return !m_selectedDevice.deviceId.isEmpty() && m_selectedDevice.online && m_agentAvailable
-        && m_connectionState != Connecting && !transferBusy() && m_controlRequestId == 0;
+    m_status = {};
+    m_jobState = JobIdle;
+    m_transferProgress = 0.0;
+    m_deviceControlError.clear();
+    m_deviceControlMessage.clear();
+    m_hasStatus = false;
+    m_jobNoticeDismissed = false;
+    m_submissionNotice = false;
 }
 
 bool PrinterQtFacade::disconnectDevice() {
     if (!canDisconnect()) return false;
-    resetCameraSession(true);
-    ++m_sessionId; // Retire callbacks before release, including a late successful connection.
-    m_agent->releaseDevice();
-    m_connectionState = Disconnected;
+    invalidateCurrentConnection();
     m_connectionError.clear();
     m_deviceAccessRequired = false;
-    m_hasStatus = false;
     emit connectionChanged();
-    emit statusChanged();
-    emit jobChanged();
-    LOG_INFO("Printer session disconnected by user; physical job is unaffected");
     return true;
 }
 
 bool PrinterQtFacade::reconnectDevice() {
     if (!canReconnect()) return false;
-    resetCameraSession(true);
-    ++m_sessionId;
-    m_agent->releaseDevice();
-    m_hasStatus = false;
-    m_deviceControlError.clear();
-    m_deviceControlMessage.clear();
-    m_connectionError.clear();
-    m_deviceAccessRequired = false;
-    m_connectionState = Connecting;
-    emit connectionChanged();
-    emit statusChanged();
-    auto selected = toCore(m_selectedDevice);
-    selected.sessionId = m_sessionId;
-    m_agent->selectDevice(selected); // Query the current job. Never resubmit a file.
-    return true;
+    if (const auto* listed = m_devices.findById(m_selectedDevice.deviceId)) return startConnection(*listed);
+    return startConnection(m_selectedDevice);
 }
 
 QVariantMap PrinterQtFacade::deviceCapabilities() const {
@@ -710,7 +942,7 @@ QVariantMap PrinterQtFacade::deviceDetails() const {
 }
 
 bool PrinterQtFacade::deviceControlsReady() const {
-    return statusFresh() && !transferBusy() && m_controlRequestId == 0;
+    return statusFresh() && !m_attempt.session && !transferBusy() && m_controlRequestId == 0;
 }
 
 bool PrinterQtFacade::movementReady() const {
@@ -755,83 +987,66 @@ void PrinterQtFacade::controlDevice(const QString& action, double value, const Q
 }
 
 void PrinterQtFacade::selectDevice(const QString& deviceId) {
-    if (deviceControlBusy() || m_deviceOutcomeUnknown) return;
-    if (transferBusy() && !(!connected() && (m_transferState == TransferUnknown || m_controlOutcomeUnknown))) return;
-    const PrinterDevice* device = m_devices.findById(deviceId);
-    if (!device) {
-        return;
-    }
+    connectDevice(deviceId);
+}
 
-    const bool recoveringSameDevice = !connected() && m_selectedDevice.deviceId == deviceId
-        && (m_transferState == TransferUnknown || m_controlOutcomeUnknown);
-    const bool alreadyReady = connected() && m_selectedDevice.deviceId == deviceId;
-    if (!alreadyReady) {
-        resetCameraSession(true);
-    }
-    m_selectedDevice = *device;
-    emit selectedDeviceChanged();
-    if (alreadyReady) {
-        return;
-    }
+bool PrinterQtFacade::connectDevice(const QString& deviceId) {
+    const auto* device = m_devices.findById(deviceId);
+    if (!device) return false;
+    if (connected() && m_selectedDevice.deviceId == deviceId) return true;
+    if (!canConfigureBackend() && !(m_selectedDevice.deviceId == deviceId && canReconnect())) return false;
+    return startConnection(*device);
+}
 
-    ++m_sessionId;
-    if (recoveringSameDevice) {
-        // A connection retry selects the same device with a new event session;
-        // it never replays a job or discards its known remote/display identity.
-        m_controlRequestId = 0;
-        m_displaySessionId = m_sessionId;
-        m_startConfirmationTimer.stop();
-    } else {
-        m_transferRequestId = 0;
-        m_controlRequestId = 0;
-        m_controlOutcomeUnknown = false;
-        m_startConfirmationTimer.stop();
-        m_transferState = TransferIdle;
-        m_submittedFileName.clear();
-        m_submissionDisplayName.clear();
-        m_requestedDisplayName.clear();
-        m_displayRemotePath.clear();
-        m_displayDeviceId.clear();
-        m_displaySessionId = 0;
-        m_jobError.clear();
-        m_status = {};
-        m_jobState = JobIdle;
-        m_transferProgress = 0.0;
-    }
-    m_hasStatus = false;
-    m_deviceControlError.clear();
-    m_deviceControlMessage.clear();
+bool PrinterQtFacade::startConnection(const PrinterDevice& device) {
+    const auto& source = m_sources.at(device.source);
+    if (!source.available || !device.online || m_attempt.session
+        || (device.accountSession && device.accountSession != source.accountSession)) return false;
+    m_attempt = {device, ++m_nextSessionId};
+    // One SDK instance can control one route. Its previous telemetry becomes stale
+    // when beginning another connection, while the current target identity is retained.
+    if (device.source == m_currentSource && m_sessionId) invalidateCurrentConnection();
     m_connectionError.clear();
     m_deviceAccessRequired = false;
-    emit statusChanged();
-    emit jobChanged();
-    if (!device->online) {
-        m_agent->releaseDevice();
-        m_connectionState = Disconnected;
-        emit connectionChanged();
-        return;
-    }
-
-    m_connectionState = Connecting;
+    if (!connected()) m_connectionState = Connecting;
+    m_connectionTimer.start(35000);
     emit connectionChanged();
-    auto selected = toCore(*device);
-    selected.sessionId = m_sessionId;
-    m_agent->selectDevice(selected);
+    auto selected = toCore(m_attempt.device);
+    selected.sessionId = m_attempt.session;
+    source.agent->selectDevice(selected);
+    return true;
+}
+
+void PrinterQtFacade::finishConnectionAttempt(const QString& error) {
+    if (!m_attempt.session) return;
+    auto& source = m_sources.at(m_attempt.device.source);
+    m_attempt.session = 0;
+    m_connectionTimer.stop();
+    m_connectionError = error;
+    m_deviceAccessRequired = false;
+    if (!connected()) m_connectionState = error.isEmpty() ? Disconnected : ConnectionError;
+    source.agent->releaseDevice();
+    emit connectionChanged();
+}
+
+void PrinterQtFacade::cancelConnection() {
+    finishConnectionAttempt({});
 }
 
 void PrinterQtFacade::provideDeviceAccess(const QString& credential) {
-    if ((transferBusy() && !(!connected() && (m_transferState == TransferUnknown || m_controlOutcomeUnknown))) || m_selectedDevice.deviceId.isEmpty() || !m_selectedDevice.online
-        || credential.trimmed().isEmpty()) {
-        return;
+    if (credential.trimmed().isEmpty()) return;
+    if (!m_attempt.session && !connected() && !m_capabilities.automaticStatusRecovery
+        && (m_transferState == TransferUnknown || m_controlOutcomeUnknown)) {
+        reconnectDevice(); // Recover the retained target before passing its credentials.
     }
-    if (!connected() && !m_capabilities.automaticStatusRecovery
-        && (m_transferState == TransferUnknown || m_controlOutcomeUnknown))
-        selectDevice(m_selectedDevice.deviceId); // Refresh the vendor agent's session before credentials.
+    if (!m_attempt.session) return;
+    auto& source = m_sources.at(m_attempt.device.source);
+    if (m_attempt.device.accountSession && m_attempt.device.accountSession != source.accountSession) return;
     m_connectionError.clear();
     m_deviceAccessRequired = false;
-    m_connectionState = Connecting;
+    m_connectionTimer.start(35000);
     emit connectionChanged();
-    m_agent->provideDeviceAccess(credential.trimmed().toStdString());
+    source.agent->provideDeviceAccess(credential.trimmed().toStdString());
 }
 
 void PrinterQtFacade::submitJob(const QString& filePath,
@@ -851,7 +1066,7 @@ void PrinterQtFacade::submitJobWithSource(const QString& filePath, const QString
         const QString& formatId, bool printNow, bool levelingBeforePrint, bool flowCalibration,
         bool firstLayerInspection, bool timeLapseVideo, bool useMaterialStation,
         std::shared_ptr<const void> sourceLease) {
-    if (transferBusy()) return; // Never replace a pending or unresolved submission.
+    if (m_attempt.session || transferBusy()) return; // Never replace a pending or unresolved submission.
     m_jobNoticeDismissed = false;
     m_submissionNotice = true;
     m_submissionDisplayName = destinationName.trimmed();
@@ -1048,6 +1263,8 @@ void PrinterQtFacade::applyStatus(const PrinterStatus& status) {
     m_status = status;
     m_status.state = state;
     m_hasStatus = true;
+    m_hasKnownJobStatus = known;
+    m_statusFreshnessTimer.start(12000);
     if (!m_deviceControlMessage.isEmpty() && !deviceControlBusy()) m_deviceControlMessage.clear();
     if (m_cameraSessionState == CameraLoading
         && !status.cameraStreamUrl.isEmpty()) {

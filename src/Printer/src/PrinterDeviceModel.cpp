@@ -27,6 +27,7 @@ QVariant PrinterDeviceModel::data(const QModelIndex& index, int role) const {
     case AvailabilitySectionRole: return device.online ? QStringLiteral("online")
                                                        : QStringLiteral("offline");
     case RouteRole: return device.route;
+    case SourceRole: return device.source;
     default: return {};
     }
 }
@@ -41,6 +42,7 @@ QHash<int, QByteArray> PrinterDeviceModel::roleNames() const {
         {StateRole, "state"},
         {AvailabilitySectionRole, "availabilitySection"},
         {RouteRole, "route"},
+        {SourceRole, "source"},
     };
 }
 
@@ -57,13 +59,16 @@ void PrinterDeviceModel::replaceDevices(const QList<PrinterDevice>& devices) {
     endResetModel();
 }
 
-const PrinterDevice* PrinterDeviceModel::findById(const QString& deviceId) const {
-    for (const auto& device : m_devices) {
-        if (device.deviceId == deviceId) {
-            return &device;
-        }
+int PrinterDeviceModel::indexOf(const QString& deviceId) const {
+    for (int row = 0; row < m_devices.size(); ++row) {
+        if (m_devices.at(row).deviceId == deviceId) return row;
     }
-    return nullptr;
+    return -1;
+}
+
+const PrinterDevice* PrinterDeviceModel::findById(const QString& deviceId) const {
+    const int row = indexOf(deviceId);
+    return row < 0 ? nullptr : &m_devices.at(row);
 }
 
 } // namespace GPlatform::Printer

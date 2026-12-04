@@ -20,6 +20,8 @@ public:
     void shutdown() override;
     void scan() override;
     void login(const std::string& username, const std::string& password) override;
+    void login(const std::string& username, const std::string& password, uint64_t requestId) override;
+    void cancelLogin() override;
     void logout() override;
     void selectDevice(const PrinterCore::Device& device) override;
     void provideDeviceAccess(const std::string& credential) override;
