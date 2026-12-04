@@ -18,6 +18,11 @@ ColumnLayout {
     readonly property bool connecting: attempt && PrinterService.connectionPending
     readonly property bool live: current && PrinterService.statusFresh
     readonly property bool liveJob: current && PrinterService.jobStatusFresh
+    readonly property bool cameraUsable: visible && live && currentTab === 0 && PrinterService.cameraAvailable
+    onCameraUsableChanged: {
+        if (!cameraUsable && videoDialog.visible)
+            videoDialog.close()
+    }
     signal accountRequested(Item origin)
 
     function resetScroll() {
@@ -43,7 +48,6 @@ ColumnLayout {
     spacing: 8
     readonly property bool dialogOpen: disconnectDialog.opened || stopDialog.opened || accessDialog.opened || verifyDialog.opened || videoDialog.opened
     property int currentTab: 0
-    property bool expanded: false
     readonly property bool activeJob: current && (PrinterService.jobState === PrinterService.Printing
         || PrinterService.jobState === PrinterService.Paused || PrinterService.jobState === PrinterService.Pausing
         || PrinterService.jobState === PrinterService.Resuming || PrinterService.jobState === PrinterService.Stopping)
@@ -292,62 +296,186 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.current && root.currentTab === 0
                 spacing: 8
-                Rectangle {
+                GridLayout {
+                    id: overview
+                    readonly property bool sideBySide: width >= 584
                     Layout.fillWidth: true
-                    Layout.preferredHeight: PrinterService.cameraAvailable ? (root.expanded ? 170 : 96) : 78
-                    visible: PrinterService.statusFresh
-                    color: PrinterService.cameraAvailable ? "#22262b" : root.SmoothUI.theme.res.subtleFillColorSecondary
-                    radius: 6
-                    border.width: PrinterService.cameraAvailable ? 0 : 1
-                    border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
-                    Loader {
-                        anchors.fill: parent
-                        active: root.visible && root.live && root.currentTab === 0
-                                && PrinterService.cameraAvailable && !videoDialog.opened
-                        sourceComponent: Component {
-                            PrinterVideoPlayer {
-                                compact: true
-                            }
-                        }
-                    }
-                    IconButton {
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 4
-                        icon.name: FluentIcons.graph_FullScreen
-                        icon.width: 16
-                        icon.height: 16
-                        contentItem: Icon {
-                            source: FluentIcons.graph_FullScreen
-                            color: "#d7dce3"
-                            width: 16
-                            height: 16
-                        }
-                        flat: true
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        Accessible.name: qsTr("Expand")
-                        visible: PrinterService.cameraAvailable
-                        onClicked: videoDialog.open()
-                    }
+                    columnSpacing: PrintWorkspaceStyle.space12
+                    rowSpacing: PrintWorkspaceStyle.space12
+
                     ColumnLayout {
-                        anchors.centerIn: parent
-                        width: parent.width - 20
-                        spacing: 5
-                        visible: !PrinterService.cameraAvailable
-                        Icon {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 20
-                            Layout.preferredHeight: 20
-                            source: FluentIcons.graph_Camera
-                            color: root.SmoothUI.theme.res.textFillColorSecondary
+                        Layout.row: 0
+                        Layout.column: overview.sideBySide ? 1 : 0
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 224
+                        Layout.maximumWidth: overview.sideBySide ? 224 : Number.POSITIVE_INFINITY
+                        spacing: PrintWorkspaceStyle.space8
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: job.implicitHeight + PrintWorkspaceStyle.space24
+                            radius: 6
+                            color: root.SmoothUI.theme.res.subtleFillColorSecondary
+                            border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
+                            ColumnLayout {
+                                id: job
+                                anchors.fill: parent
+                                anchors.margins: PrintWorkspaceStyle.space12
+                                spacing: PrintWorkspaceStyle.space8
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Icon {
+                                        visible: !root.activeJob && PrinterService.transferState === PrinterService.TransferIdle
+                                        Layout.preferredWidth: 16
+                                        Layout.preferredHeight: 16
+                                        source: FluentIcons.graph_StatusCircleCheckmark
+                                        color: root.SmoothUI.theme.res.systemFillColorSuccess
+                                    }
+                                    Label {
+                                        objectName: "printerControlJobFileName"
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: {
+                                            if (root.submissionNameMode)
+                                                return PrinterService.submissionDisplayName || qsTr("Print Job");
+                                            if (root.activeJob || PrinterService.transferState !== PrinterService.TransferIdle)
+                                                return PrinterService.jobFileName || qsTr("Printing");
+                                            return qsTr("No active print job");
+                                        }
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                ProgressBar {
+                                    Layout.fillWidth: true
+                                    visible: (root.activeJob && root.liveJob) || PrinterService.transferBusy
+                                    value: PrinterService.transferState === PrinterService.TransferUploading ? PrinterService.transferProgress : PrinterService.printProgress / 100
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: root.activeJob
+                                    Label {
+                                        text: root.liveJob ? qsTr("%1% · %2").arg(Math.round(PrinterService.printProgress)).arg(root.stateLabel) : qsTr("Last known job · Status is stale")
+                                        font: Typography.caption
+                                        Layout.fillWidth: true
+                                    }
+                                    Label {
+                                        text: root.liveJob ? qsTr("Remaining %1").arg(PrinterService.remainingTime) : "—"
+                                        font: Typography.caption
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.alignment: Qt.AlignRight
+                                    visible: root.activeJob
+                                    Button {
+                                        objectName: "printerControlCancelButton"
+                                        text: qsTr("Stop")
+                                        implicitHeight: PrintWorkspaceStyle.controlHeight
+                                        font: Typography.caption
+                                        visible: PrinterService.supportsCancel
+                                        enabled: PrinterService.jobControllable
+                                        onClicked: stopDialog.ask(root.deviceId)
+                                    }
+                                    Button {
+                                        objectName: "printerControlPauseResumeButton"
+                                        text: PrinterService.jobState === PrinterService.Paused ? qsTr("Continue") : qsTr("Pause")
+                                        highlighted: true
+                                        implicitHeight: PrintWorkspaceStyle.controlHeight
+                                        font: Typography.caption
+                                        visible: PrinterService.supportsPauseResume
+                                        enabled: PrinterService.jobControllable
+                                        onClicked: PrinterService.paused ? PrinterService.resumePrint() : PrinterService.pausePrint()
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: !root.activeJob
+                                    text: qsTr("Send a sliced file from the bottom command bar.")
+                                    font.pixelSize: 11
+                                    color: root.SmoothUI.theme.res.textFillColorSecondary
+                                    wrapMode: Text.Wrap
+                                }
+                            }
                         }
                         Label {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            text: qsTr("Live video is unavailable with this connection.")
-                            font.pixelSize: 12
-                            color: root.SmoothUI.theme.res.textFillColorSecondary
+                            visible: !PrinterService.jobNoticeDismissed && PrinterService.jobError.length > 0
+                            text: PrinterService.jobError
+                            wrapMode: Text.Wrap
+                            font: Typography.caption
+                            color: root.SmoothUI.theme.res.systemFillColorCaution
+                        }
+                        Button {
+                            objectName: "printerDeviceCancelSubmissionButton"
+                            visible: PrinterService.canCancelSubmission
+                            text: qsTr("Cancel upload")
+                            onClicked: PrinterService.cancelSubmission()
+                        }
+                        Button {
+                            objectName: "printerTransferAcknowledgeButton"
+                            visible: PrinterService.deviceControlResultUnknown || (!PrinterService.jobNoticeDismissed && (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown || PrinterService.transferState === PrinterService.TransferUploaded || PrinterService.transferState === PrinterService.TransferFailed || PrinterService.transferState === PrinterService.TransferCancelled))
+                            text: PrinterService.deviceControlResultUnknown ? qsTr("Verify printer status") : PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown ? qsTr("Retry status") : qsTr("Dismiss")
+                            enabled: PrinterService.deviceControlResultUnknown || !(PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown) || PrinterService.canRefreshStatus
+                            onClicked: {
+                                if (PrinterService.deviceControlResultUnknown)
+                                    verifyDialog.open();
+                                else if (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown)
+                                    PrinterService.refreshPrinterStatus();
+                                else
+                                    PrinterService.dismissJobStatus();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: camera
+                        objectName: "printerOverviewCamera"
+                        Layout.row: overview.sideBySide ? 0 : 1
+                        Layout.column: 0
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: root.cameraUsable ? Math.round(width * 9 / 16) : 78
+                        visible: root.live
+                        color: root.cameraUsable ? "#22262b" : root.SmoothUI.theme.res.subtleFillColorSecondary
+                        radius: 6
+                        border.width: root.cameraUsable ? 0 : 1
+                        border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
+                        clip: true
+
+                        Loader {
+                            anchors.fill: parent
+                            active: root.cameraUsable && !videoDialog.visible
+                            sourceComponent: Component {
+                                PrinterVideoPlayer {
+                                    expandable: true
+                                    onExpandRequested: videoDialog.open()
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: parent.width - 20
+                            spacing: 5
+                            visible: !root.cameraUsable
+                            Icon {
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                source: FluentIcons.graph_Camera
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("Live video is unavailable with this connection.")
+                                font.pixelSize: 12
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
                         }
                     }
                 }
@@ -363,121 +491,6 @@ ColumnLayout {
                         bedIcon: true
                         title: qsTr("Bed")
                         value: PrinterService.statusFresh ? qsTr("%1°C / %2°C").arg(Math.round(PrinterService.bedTemperature)).arg(Math.round(PrinterService.targetBedTemperature)) : "— / —"
-                    }
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: job.implicitHeight + 16
-                    radius: 6
-                    color: root.SmoothUI.theme.res.subtleFillColorSecondary
-                    border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
-                    ColumnLayout {
-                        id: job
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 5
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            Icon {
-                                visible: !root.activeJob && PrinterService.transferState === PrinterService.TransferIdle
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
-                                source: FluentIcons.graph_StatusCircleCheckmark
-                                color: root.SmoothUI.theme.res.systemFillColorSuccess
-                            }
-                            Label {
-                                objectName: "printerControlJobFileName"
-                                Layout.fillWidth: true
-                                text: {
-                                    if (root.submissionNameMode)
-                                        return PrinterService.submissionDisplayName || qsTr("Print Job");
-                                    if (root.activeJob || PrinterService.transferState !== PrinterService.TransferIdle)
-                                        return PrinterService.jobFileName || qsTr("Printing");
-                                    return qsTr("No active print job");
-                                }
-                                elide: Text.ElideRight
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                        ProgressBar {
-                            Layout.fillWidth: true
-                            visible: (root.activeJob && root.liveJob) || PrinterService.transferBusy
-                            value: PrinterService.transferState === PrinterService.TransferUploading ? PrinterService.transferProgress : PrinterService.printProgress / 100
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: root.activeJob
-                            Label {
-                                text: root.liveJob ? qsTr("%1% · %2").arg(Math.round(PrinterService.printProgress)).arg(root.stateLabel) : qsTr("Last known job · Status is stale")
-                                font: Typography.caption
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: root.liveJob ? qsTr("Remaining %1").arg(PrinterService.remainingTime) : "—"
-                                font: Typography.caption
-                            }
-                        }
-                        RowLayout {
-                            Layout.alignment: Qt.AlignRight
-                            visible: root.activeJob
-                            Button {
-                                objectName: "printerControlCancelButton"
-                                text: qsTr("Stop")
-                                implicitHeight: 28
-                                font: Typography.caption
-                                visible: PrinterService.supportsCancel
-                                enabled: PrinterService.jobControllable
-                                onClicked: stopDialog.ask(root.deviceId)
-                            }
-                            Button {
-                                objectName: "printerControlPauseResumeButton"
-                                text: PrinterService.jobState === PrinterService.Paused ? qsTr("Continue") : qsTr("Pause")
-                                highlighted: true
-                                implicitHeight: 28
-                                font: Typography.caption
-                                visible: PrinterService.supportsPauseResume
-                                enabled: PrinterService.jobControllable
-                                onClicked: PrinterService.paused ? PrinterService.resumePrint() : PrinterService.pausePrint()
-                            }
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: !root.activeJob
-                            text: qsTr("Send a sliced file from the bottom command bar.")
-                            font.pixelSize: 11
-                            color: root.SmoothUI.theme.res.textFillColorSecondary
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    visible: !PrinterService.jobNoticeDismissed && PrinterService.jobError.length > 0
-                    text: PrinterService.jobError
-                    wrapMode: Text.Wrap
-                    font: Typography.caption
-                    color: root.SmoothUI.theme.res.systemFillColorCaution
-                }
-                Button {
-                    objectName: "printerDeviceCancelSubmissionButton"
-                    visible: PrinterService.canCancelSubmission
-                    text: qsTr("Cancel upload")
-                    onClicked: PrinterService.cancelSubmission()
-                }
-                Button {
-                    objectName: "printerTransferAcknowledgeButton"
-                    visible: PrinterService.deviceControlResultUnknown || (!PrinterService.jobNoticeDismissed && (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown || PrinterService.transferState === PrinterService.TransferUploaded || PrinterService.transferState === PrinterService.TransferFailed || PrinterService.transferState === PrinterService.TransferCancelled))
-                    text: PrinterService.deviceControlResultUnknown ? qsTr("Verify printer status") : PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown ? qsTr("Retry status") : qsTr("Dismiss")
-                    enabled: PrinterService.deviceControlResultUnknown || !(PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown) || PrinterService.canRefreshStatus
-                    onClicked: {
-                        if (PrinterService.deviceControlResultUnknown)
-                            verifyDialog.open();
-                        else if (PrinterService.commandOutcomeUnknown || PrinterService.transferState === PrinterService.TransferUnknown)
-                            PrinterService.refreshPrinterStatus();
-                        else
-                            PrinterService.dismissJobStatus();
                     }
                 }
             }
@@ -562,15 +575,23 @@ ColumnLayout {
 
     ContentDialog {
         id: videoDialog
+        objectName: "printerLiveVideoDialog"
         title: qsTr("Live video")
-        width: Math.min(840, parent ? parent.width - 32 : 840)
-        Rectangle {
-            width: videoDialog.availableWidth
-            height: Math.min(360, width * 9 / 16)
+        width: Math.min(840, parent ? Math.max(0, parent.width - PrintWorkspaceStyle.space16 * 2) : 840)
+        contentItem: Rectangle {
+            objectName: "printerExpandedCamera"
+            implicitHeight: {
+                const controls = videoDialog.implicitHeaderHeight + videoDialog.implicitFooterHeight
+                    + videoDialog.topPadding + videoDialog.bottomPadding + videoDialog.spacing * 2
+                const availableHeight = videoDialog.parent
+                    ? videoDialog.parent.height - controls - PrintWorkspaceStyle.space16 * 2 : 420
+                return Math.max(0, Math.min(videoDialog.availableWidth * 9 / 16, 420, availableHeight))
+            }
             color: "#22262b"
+            clip: true
             Loader {
                 anchors.fill: parent
-                active: videoDialog.opened
+                active: videoDialog.opened && root.cameraUsable
                 sourceComponent: Component {
                     PrinterVideoPlayer {}
                 }
@@ -578,6 +599,7 @@ ColumnLayout {
         }
         footer: DialogButtonBox {
             Button {
+                objectName: "printerLiveVideoCloseButton"
                 text: qsTr("Close")
                 onClicked: videoDialog.close()
             }

@@ -2370,6 +2370,21 @@ msgstr "扫描失败"
 msgid "Searching for devices"
 msgstr "正在搜索设备"
 
+msgid "Could not finish searching for devices"
+msgstr "设备搜索未完成"
+
+msgid "Checking your local network and signed-in printing accounts."
+msgstr "正在搜索局域网和已登录打印账户中的设备。"
+
+msgid "Check your connection and try refreshing."
+msgstr "请检查连接后再刷新。"
+
+msgid "Make sure the printer is on and connected to the same network."
+msgstr "请确认打印机已开机，并与本机连接到同一局域网。"
+
+msgid "Stop video"
+msgstr "停止视频"
+
 msgid "Select a printer"
 msgstr "选择一台打印机"
 

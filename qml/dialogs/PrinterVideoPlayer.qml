@@ -10,7 +10,8 @@ Item {
     id: root
     objectName: "printerVideoPlayer"
 
-    property bool compact: false
+    property bool expandable: false
+    signal expandRequested
     property url playbackSource: ""
     property int playbackRetryAttempt: 0
 
@@ -68,14 +69,14 @@ Item {
     ColumnLayout {
         anchors.centerIn: parent
         width: Math.min(parent.width - 32, 320)
-        spacing: root.compact ? 2 : 8
+        spacing: PrintWorkspaceStyle.space8
         visible: !root.showingVideo
 
         ProgressRing {
             id: loadingRing
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: root.compact ? 20 : 30
-            Layout.preferredHeight: root.compact ? 20 : 30
+            Layout.preferredWidth: 30
+            Layout.preferredHeight: 30
             indeterminate: true
             visible: PrinterService.connectionState === PrinterService.Connecting
                      || PrinterService.cameraSessionState === PrinterService.CameraOpening
@@ -84,8 +85,8 @@ Item {
         }
         Icon {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: root.compact ? 20 : 30
-            Layout.preferredHeight: root.compact ? 20 : 30
+            Layout.preferredWidth: 30
+            Layout.preferredHeight: 30
             visible: !loadingRing.visible
             source: FluentIcons.graph_Camera
             color: "#FFD7DCE3"
@@ -120,17 +121,16 @@ Item {
                     return qsTr("Closing camera stream")
                 return qsTr("Live video is stopped")
             }
-            font: root.compact ? Typography.caption : Typography.body
+            font: Typography.body
             color: "#FFD7DCE3"
         }
         Button {
+            objectName: "printerVideoPlayButton"
             Layout.alignment: Qt.AlignHCenter
             visible: PrinterService.connected && PrinterService.cameraAvailable
                      && (PrinterService.cameraSessionState === PrinterService.CameraIdle
                          || PrinterService.cameraSessionState === PrinterService.CameraError
                          || root.playerFailed)
-            implicitHeight: root.compact ? 26 : Theme.controlHeight
-            font: root.compact ? Typography.caption : Typography.body
             text: PrinterService.cameraSessionState === PrinterService.CameraIdle
                   ? qsTr("Play") : qsTr("Retry")
             icon.name: FluentIcons.graph_Play
@@ -145,14 +145,41 @@ Item {
         }
     }
 
-    Button {
+    RowLayout {
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: 8
-        visible: root.showingVideo
-        text: qsTr("Stop")
-        icon.name: FluentIcons.graph_Stop
-        onClicked: PrinterService.stopCameraStream()
+        anchors.margins: PrintWorkspaceStyle.space8
+        spacing: PrintWorkspaceStyle.space4
+        Button {
+            objectName: "printerVideoStopButton"
+            visible: PrinterService.cameraSessionState === PrinterService.CameraOpening
+                  || PrinterService.cameraSessionState === PrinterService.CameraLoading
+                  || root.sessionReady
+            text: qsTr("Stop video")
+            icon.name: FluentIcons.graph_Stop
+            onClicked: PrinterService.stopCameraStream()
+        }
+        IconButton {
+            objectName: "printerVideoExpandButton"
+            visible: root.expandable
+            icon.name: FluentIcons.graph_FullScreen
+            icon.width: 16
+            icon.height: 16
+            flat: true
+            implicitWidth: PrintWorkspaceStyle.controlHeight
+            implicitHeight: PrintWorkspaceStyle.controlHeight
+            Accessible.name: qsTr("Expand")
+            ToolTip.visible: hovered
+            ToolTip.text: Accessible.name
+            ToolTip.delay: Theme.tooltipDelay
+            contentItem: Icon {
+                source: FluentIcons.graph_FullScreen
+                color: "#d7dce3"
+                width: 16
+                height: 16
+            }
+            onClicked: root.expandRequested()
+        }
     }
 
     function syncPlaybackSource() {

@@ -18,7 +18,16 @@ AppPopup {
     property Item popupHost: null
     property string browsedDeviceId: ""
     property var knownDevice: ({})
+    readonly property bool hasDevices: deviceList.count > 0
     readonly property bool scanning: PrinterService.discoveryState === PrinterService.DiscoveryScanning
+        || PrinterService.printingAccounts.some(account => account.state === PrinterService.SignedIn
+            && account.cloudState === PrinterService.DiscoveryScanning)
+    readonly property bool searching: scanning
+        || (!hasDevices && PrinterService.discoveryState === PrinterService.DiscoveryIdle)
+    readonly property bool discoveryFailed: PrinterService.discoveryState === PrinterService.DiscoveryError
+        || PrinterService.printingAccounts.some(account => account.state === PrinterService.SignedIn
+            && account.cloudState === PrinterService.DiscoveryError)
+    onSearchingChanged: restoreRefreshFocus()
     readonly property var device: {
         const discovery = PrinterService.discoveryState
         const accounts = PrinterService.printingAccounts
@@ -42,9 +51,9 @@ AppPopup {
 
     parent: popupHost
     preferredWidth: expanded ? 920 : 760
-    preferredHeight: expanded ? 660 : 535
+    preferredHeight: expanded ? 660 : showBack ? 584 : 535
     title: qsTr("Printing Devices")
-    headerAction: !showBack ? refreshAction : null
+    headerAction: !showBack && hasDevices ? refreshAction : null
 
     Component {
         id: refreshAction
@@ -62,8 +71,17 @@ AppPopup {
     function focusListStart() {
         if (headerActionItem && headerActionItem.enabled)
             headerActionItem.forceActiveFocus(Qt.PopupFocusReason)
+        else if (emptyRefresh.visible && emptyRefresh.enabled)
+            emptyRefresh.forceActiveFocus(Qt.PopupFocusReason)
         else
-            deviceList.forceActiveFocus(Qt.PopupFocusReason)
+            (hasDevices ? deviceList : deviceResults).forceActiveFocus(Qt.PopupFocusReason)
+    }
+
+    function restoreRefreshFocus() {
+        Qt.callLater(function() {
+            if (control.opened && !control.showBack && !control.searching && deviceResults.activeFocus)
+                control.focusListStart()
+        })
     }
 
     function browse(id) {
@@ -253,6 +271,7 @@ AppPopup {
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
+            visible: control.hasDevices
             spacing: 6
             ListHeading { text: qsTr("Device"); Layout.preferredWidth: 4 }
             ListHeading { text: qsTr("Connection"); Layout.preferredWidth: 3 }
@@ -261,12 +280,14 @@ AppPopup {
         }
 
         Item {
+            id: deviceResults
             Layout.fillWidth: true
             Layout.fillHeight: true
             ListView {
                 id: deviceList
                 objectName: "printerDeviceList"
                 anchors.fill: parent
+                visible: control.hasDevices
                 model: PrinterService.devices
                 section.property: "availabilitySection"
                 section.delegate: Label {
@@ -380,14 +401,85 @@ AppPopup {
                     }
                 }
             }
-            Label {
+            ColumnLayout {
+                objectName: "printerDiscoveryPanel"
                 anchors.centerIn: parent
-                visible: deviceList.count === 0
-                text: control.scanning ? qsTr("Searching for devices") : qsTr("No devices found")
-                font: Typography.subtitle
+                width: Math.min(parent.width, 380)
+                spacing: PrintWorkspaceStyle.space12
+                visible: !control.hasDevices
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 64
+                    implicitHeight: 64
+                    radius: width / 2
+                    color: control.SmoothUI.theme.res.subtleFillColorSecondary
+                    Icon {
+                        anchors.centerIn: parent
+                        width: 32
+                        height: 32
+                        visible: !control.searching
+                        source: control.discoveryFailed ? FluentIcons.graph_Warning : FluentIcons.graph_Printer3D
+                        color: control.discoveryFailed
+                               ? control.SmoothUI.theme.res.systemFillColorCaution : control.secondaryText
+                    }
+                    ProgressRing {
+                        anchors.centerIn: parent
+                        width: 28
+                        height: 28
+                        strokeWidth: 3
+                        visible: control.opened && control.searching
+                        indeterminate: visible
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: control.searching ? qsTr("Searching for devices")
+                          : control.discoveryFailed ? qsTr("Could not finish searching for devices")
+                          : qsTr("No devices found")
+                    font: Typography.subtitle
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: control.searching ? qsTr("Checking your local network and signed-in printing accounts.")
+                          : control.discoveryFailed
+                            ? (PrinterService.discoveryError || qsTr("Check your connection and try refreshing."))
+                            : qsTr("Make sure the printer is on and connected to the same network.")
+                    color: control.secondaryText
+                }
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: PrintWorkspaceStyle.controlHeight
+                    Button {
+                        id: emptyRefresh
+                        objectName: "printerEmptyRefreshButton"
+                        anchors.centerIn: parent
+                        visible: !control.searching
+                        text: qsTr("Refresh")
+                        highlighted: true
+                        icon.name: FluentIcons.graph_Refresh
+                        onClicked: {
+                            deviceResults.forceActiveFocus(Qt.PopupFocusReason)
+                            PrinterService.refreshDevices()
+                            control.restoreRefreshFocus()
+                        }
+                    }
+                }
             }
         }
 
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: control.hasDevices && !control.scanning && text.length > 0
+            text: PrinterService.discoveryError
+            font: Typography.caption
+            color: control.SmoothUI.theme.res.systemFillColorCaution
+        }
         Label {
             objectName: "printerMoonrakerConnectionError"
             Layout.fillWidth: true
@@ -455,7 +547,6 @@ AppPopup {
         anchors.margins: 16
         deviceId: control.browsedDeviceId
         device: control.device
-        expanded: control.expanded
         onDiagnosticsRequested: diagnostics.open()
         onAccountRequested: origin => control.openAccounts(origin)
     }
