@@ -1248,7 +1248,9 @@ ContentPage {
         leftLimit: root.workspaceTabBounds.x + root.workspaceTabBounds.width + PrintWorkspaceStyle.space12
         rightLimit: root.contentItem.width - PrintWorkspaceStyle.space16
         bottomLimit: globalPrintBar.y - PrintWorkspaceStyle.space12
-        workspaceReady: root.dockReady && StartupState.ready && root.activePageName === "prepare"
+        workspaceReady: root.dockReady && root.activePageName === "prepare"
+                        && (StartupState.ready
+                            || (StartupState.precomposeMainWindow && StartupState.sceneReady))
                         && root.workspaceTabBounds.width > 0
         temporarilyCollapsed: workspaceSceneSettings.visible
                               || !!(preparePage.workspaceContent
