@@ -8,6 +8,7 @@ REGISTER_INTERACTION_ACTION(
     SlicingHandler,
     "model.slice",
     "model.sliceAll",
+    "model.sliceAllPlates",
     "slicing.reslice",
     "support.manual.slice",
     "model.importGCode",
@@ -33,6 +34,8 @@ REGISTER_INTERACTION_ACTION(
 #include "ManualSupportRelations.hpp"
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedPlacementUtil.hpp>
+#include <SlicingConfigDB.hpp>
 #include "Foundation/Log.h"
 #include "MenuData.hpp"
 #include "AIDescriptorHelper.hpp"
@@ -54,6 +57,35 @@ REGISTER_INTERACTION_ACTION(
 #include <vtkSmartPointer.h>
 
 namespace {
+
+bool sliceBatchInputChanged(const DocumentManager::ChangeNotification& change) {
+    const auto& property = change.propertyName;
+    switch (change.dbType) {
+    case TypeID::PRINT_BED_DB:
+        return change.changeType != ChangeType::PROPERTY_CHANGED ||
+            property == "Transform" || property == "TemplateDBId" || property == "ProjectSemantics";
+    case TypeID::SLICING_CONFIG_DB:
+        return property != "ActivePrintBedDBId";
+    case TypeID::MODEL_INSTANCE_DB:
+        return change.changeType != ChangeType::PROPERTY_CHANGED ||
+            property == "Transform" || property == "WorldBounds" ||
+            property == "ParentPrintBedDBId" || property == "Printable";
+    case TypeID::MODEL_OBJECT_DB:
+    case TypeID::MODEL_PART_DB:
+    case TypeID::MODEL_GEOMETRY_DB:
+    case TypeID::MODEL_SURFACE_COLOR_DB:
+    case TypeID::MANUAL_SUPPORT_DB:
+    case TypeID::PRINT_BED_TEMPLATE_DB:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::shared_ptr<GPlatform::SlicingConfigDB> batchSlicingConfig() {
+    const auto configs = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+}
 
 QString modelOutputTitle(QString name) {
     name = name.trimmed();
@@ -110,6 +142,7 @@ SlicingHandler::~SlicingHandler() {
         m_taskWatcher->cancel();
         try { m_taskWatcher->waitForFinished(); } catch (...) {}
     }
+    if (m_batch) DocumentManager::instance()->removeChangeListener(m_batch->listener);
     cleanupUnownedTemporaryPrintOutputs();
 }
 
@@ -123,7 +156,11 @@ const QHash<QString, QVariantMap>& SlicingHandler::aiDescriptorTable() const {
             makeInputSchema({{"modelId", "string", true}}),
             {"slice", "model", "gcode"});
         descriptor.insert("async", true);
-        return QHash<QString, QVariantMap>{{"model.slice", descriptor}};
+        auto allPlates = makeDescriptor("model.sliceAllPlates", "Slice All Plates",
+            "Slice every non-empty print plate in the project separately, using the current print configuration.",
+            "write", makeInputSchema({}), {"slice", "plate", "gcode"});
+        allPlates.insert("async", true);
+        return QHash<QString, QVariantMap>{{"model.slice", descriptor}, {"model.sliceAllPlates", allPlates}};
     }();
     return table;
 }
@@ -145,6 +182,15 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
 
     // The running slice keeps its ActionContext until the worker has finished.
     if (actionCode == "slicing.exit") {
+        if (m_batch) {
+            m_batch->control->cancelled.store(true);
+            if (m_slicePending) {
+                m_taskWatcher->cancel();
+                queueWaitingSliceCompletion();
+            }
+            TaskStateNotifier::instance()->updateDescription(m_taskId, tr("Cancelling plate slicing…"));
+            return;
+        }
         if (m_state == State::Cancelling) return;
         if (m_slicePending && m_taskWatcher->isRunning()) {
             m_state = State::Cancelling;
@@ -164,8 +210,10 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                              actionCode == "model.sliceAll" ||
                              actionCode == "slicing.reslice" ||
                              actionCode == "support.manual.slice";
-    if (m_state == State::Cancelling ||
-        (startsSlice && (m_slicePending || m_taskWatcher->isRunning()))) {
+    const bool startsBatch = actionCode == "model.sliceAllPlates";
+    if (m_state == State::Cancelling || (m_batch && actionCode != "slicing.clearAllSliceData") ||
+        ((startsSlice || startsBatch) && (m_slicePending || m_taskWatcher->isRunning())) ||
+        (startsBatch && TaskStateNotifier::instance()->isBusy())) {
         const QString message = QStringLiteral("A slicing task is already running");
         context->setError(ActionErrorCode::Internal, message);
         LOG_WARN("SlicingHandler: {}", message.toStdString());
@@ -173,7 +221,9 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
     }
 
     StandardActionHandler::onEnter(context);
-    if (startsSlice) {
+    if (startsBatch) {
+        startPlateBatch();
+    } else if (startsSlice) {
         // 切片模式
         m_mode = Mode::Slice;
         m_state = State::Preparing;
@@ -323,6 +373,161 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
     } else {
         LOG_WARN("SlicingHandler: Unknown actionCode: {}", actionCode.toStdString());
     }
+}
+
+void SlicingHandler::startPlateBatch() {
+    if (TransactionManager::instance().isInTransaction()) {
+        m_context->setError(ActionErrorCode::Internal, tr("Finish the current edit before slicing all plates."));
+        return;
+    }
+
+    auto* document = DocumentManager::instance();
+    document->flushPendingChanges();
+    PlateBatch batch;
+    batch.context = m_context;
+    batch.profileRevision = GPlatform::SlicingBackend::instance().configurationRevision();
+    if (const auto config = batchSlicingConfig()) batch.originalPlate = config->getActivePrintBedDBId();
+    int number = 0;
+    for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*document)) {
+        ++number;
+        const auto id = bed->getDBInstanceID();
+        auto models = collectPlateSliceTargets(id);
+        if (models.isEmpty()) ++batch.skipped;
+        else batch.targets.push_back({id, number, std::move(models)});
+    }
+    if (batch.targets.empty()) {
+        m_context->setError(ActionErrorCode::TargetRequired, tr("No printable models on any plate."));
+        return;
+    }
+
+    batch.listener = document->addChangeListener([control = batch.control](const auto& change) {
+        if (sliceBatchInputChanged(change)) control->inputsChanged.store(true);
+    });
+    m_batch.emplace(std::move(batch));
+    m_mode = Mode::Slice;
+    m_state = State::Preparing;
+    m_useManualSupportMeshForSlice = false;
+    m_taskId = QStringLiteral("slice_all_plates_%1").arg(QDateTime::currentMSecsSinceEpoch());
+    TaskStateNotifier::instance()->beginTask(m_taskId, tr("Preparing to slice all plates"));
+    LOG_INFO("SlicingHandler: plate batch started plates={} skipped={}",
+             m_batch->targets.size(), m_batch->skipped);
+    SlicingPreviewBridge::instance()->stop();
+    EnvironmentSwitchHandler::switchEnvironment("slicing");
+    startNextBatchPlate();
+}
+
+bool SlicingHandler::plateBatchInputsChanged() const {
+    return m_batch->control->inputsChanged.load() ||
+        m_batch->profileRevision != GPlatform::SlicingBackend::instance().configurationRevision();
+}
+
+void SlicingHandler::startNextBatchPlate() {
+    while (m_batch->next < m_batch->targets.size()) {
+        if (m_batch->control->cancelled.load()) { finishPlateBatch(BatchEnd::Cancelled); return; }
+        if (plateBatchInputsChanged()) { finishPlateBatch(BatchEnd::InputsChanged); return; }
+
+        const auto& target = m_batch->targets[m_batch->next];
+        m_slicePrintBedId = target.id;
+        m_layerCount = 0;
+        QString error;
+        // Keep the scope tied to the original bed and model identities even
+        // when preview publication selects a different bed.
+        if (collectPlateSliceTargets(target.id) != target.modelIds) {
+            finishPlateBatch(BatchEnd::InputsChanged);
+            return;
+        }
+        if (startSliceTaskForPlate(target.modelIds, &error)) return;
+        if (plateBatchInputsChanged()) { finishPlateBatch(BatchEnd::InputsChanged); return; }
+        recordBatchPlate(false, error.isEmpty() ? tr("Failed to start slicing.") : error);
+    }
+
+    if (m_batch->control->cancelled.load()) finishPlateBatch(BatchEnd::Cancelled);
+    else if (plateBatchInputsChanged()) finishPlateBatch(BatchEnd::InputsChanged);
+    else finishPlateBatch(BatchEnd::Finished);
+}
+
+void SlicingHandler::recordBatchPlate(bool success, const QString& error) {
+    auto& batch = *m_batch;
+    const auto& target = batch.targets[batch.next];
+    if (success) ++batch.ready;
+    else {
+        SlicingPreviewBridge::instance()->markPlateSliceFailed(target.id);
+        batch.failures << tr("Plate %1: %2").arg(target.number).arg(error);
+    }
+    batch.results.append(QVariantMap{{"printBedId", target.id.toQString()}, {"plateNumber", target.number},
+        {"success", success}, {"error", error}, {"layerCount", success ? m_layerCount : 0},
+        {"warnings", success ? m_sliceWarnings : QStringList{}}});
+    ++batch.next;
+    TaskStateNotifier::instance()->updateProgress(m_taskId, float(batch.next) / float(batch.targets.size()));
+    LOG_INFO("SlicingHandler: plate batch result bed={} success={} layers={} error={}",
+             target.id.getValue(), success, success ? m_layerCount : 0, error.toStdString());
+}
+
+void SlicingHandler::finishPlateBatch(BatchEnd end) {
+    const QScopedValueRollback<bool> clearing(m_clearingSlice, true);
+    auto batch = std::move(*m_batch);
+    m_batch.reset();
+    DocumentManager::instance()->removeChangeListener(batch.listener);
+    m_slicePending = false;
+    m_waitingForDocument = false;
+    m_sliceContext.reset();
+    m_preparedPreview = {};
+    m_sliceSessionCapture.reset();
+    m_sliceSession.reset();
+    m_plateInstances.clear();
+    m_currentModelInstance.reset();
+    cleanupUnownedTemporaryPrintOutputs();
+    m_state = State::Ready;
+
+    auto* preview = SlicingPreviewBridge::instance();
+    if (end != BatchEnd::Superseded) {
+        auto selected = batch.originalPlate;
+        const auto results = preview->plateResults();
+        const auto ready = [&results](DBInstanceID id) {
+            const auto value = results.value(id.toQString()).toString();
+            return value == "sliced" || value == "file";
+        };
+        if (!ready(selected)) {
+            const auto next = std::find_if(batch.targets.begin(), batch.targets.end(),
+                [&ready](const PlateTarget& target) { return ready(target.id); });
+            if (next != batch.targets.end()) selected = next->id;
+        }
+        if (DocumentManager::instance()->getDB<PrintBedDB>(selected) &&
+            !TransactionManager::instance().isInTransaction()) {
+            if (const auto config = batchSlicingConfig(); config && config->getActivePrintBedDBId() != selected) {
+                TransientUpdateGuard derived;
+                config->setActivePrintBedDBId(selected);
+            }
+            preview->selectPrintBed(selected);
+        }
+        EnvironmentSwitchHandler::switchEnvironment("preview");
+    }
+
+    const auto id = std::exchange(m_taskId, {});
+    TaskStateNotifier::instance()->endTask(id);
+
+    const auto total = batch.targets.size();
+    const bool finished = end == BatchEnd::Finished;
+    const bool success = finished && batch.failures.isEmpty();
+    QString summary = tr("%1 of %2 plates sliced.").arg(batch.ready).arg(total);
+    if (end == BatchEnd::Cancelled) summary += QStringLiteral(" ") + tr("Slicing cancelled.");
+    if (end == BatchEnd::InputsChanged) summary += QStringLiteral(" ") + tr("Project or slice settings changed. Slicing stopped.");
+    if (end == BatchEnd::Superseded) summary += QStringLiteral(" ") + tr("Slicing was superseded.");
+    if (batch.skipped) summary += QStringLiteral(" ") + tr("Skipped %1 empty or unprintable plates.").arg(batch.skipped);
+    if (!batch.failures.isEmpty()) summary += QLatin1Char('\n') + batch.failures.join(QLatin1Char('\n'));
+    QVariantMap result{{"plates", batch.results}, {"success", success}, {"cancelled", !finished},
+        {"skipped", batch.skipped}, {"unprocessed", int(total - batch.next)}};
+    batch.context->setResult(result);
+    if (!success) batch.context->setError(ActionErrorCode::Internal, summary);
+    if (!finished) batch.context->reportCompletion(false, true);
+    completeInvocation(batch.context, result);
+    if (end != BatchEnd::Superseded) {
+        auto* notifications = NotificationManager::instance();
+        if (success) notifications->showSuccess(tr("Slice All"), summary);
+        else notifications->showWarning(tr("Slice All"), summary);
+    }
+    LOG_INFO("SlicingHandler: plate batch ended ready={} failed={} skipped={} unprocessed={} termination={}",
+             batch.ready, batch.failures.size(), batch.skipped, total - batch.next, int(end));
 }
 
 QStringList SlicingHandler::collectSliceTargets(const QString& actionCode) const {
@@ -667,11 +872,16 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
 
     const QString taskDescription = QStringLiteral("正在整板切片 %1 个模型...")
         .arg(validModelIds.size());
-    m_taskId = TaskStateNotifier::instance()->beginTask(
-        QString("slice_plate_%1").arg(QDateTime::currentMSecsSinceEpoch()),
-        taskDescription);
-    TaskStateNotifier::instance()->updateProgress(m_taskId, 0.0f);
-    emit sliceProgress(0, taskDescription);
+    if (m_batch) {
+        TaskStateNotifier::instance()->updateDescription(m_taskId,
+            tr("Slicing plate %1 (%2/%3)").arg(m_batch->targets[m_batch->next].number)
+                .arg(m_batch->next + 1).arg(m_batch->targets.size()));
+    } else {
+        m_taskId = TaskStateNotifier::instance()->beginTask(
+            QString("slice_plate_%1").arg(QDateTime::currentMSecsSinceEpoch()), taskDescription);
+        TaskStateNotifier::instance()->updateProgress(m_taskId, 0.0f);
+        emit sliceProgress(0, taskDescription);
+    }
 
     m_state = State::Processing;
     startSliceWorker();
@@ -747,8 +957,14 @@ void SlicingHandler::performSlice() {
         if (!self || !bridge->acceptsPublication(epoch)) return;
         QMetaObject::invokeMethod(self, [self, taskId, epoch, bridge, progress, description] {
             if (!self || !bridge->acceptsPublication(epoch) || self->m_taskId != taskId || self->m_state != State::Processing) return;
-            TaskStateNotifier::instance()->updateProgress(taskId, progress);
-            if (!description.isEmpty()) TaskStateNotifier::instance()->updateDescription(taskId, description);
+            auto* notifier = TaskStateNotifier::instance();
+            if (self->m_batch) {
+                const auto& batch = *self->m_batch;
+                notifier->updateProgress(taskId, (float(batch.next) + progress) / float(batch.targets.size()));
+            } else {
+                notifier->updateProgress(taskId, progress);
+                if (!description.isEmpty()) notifier->updateDescription(taskId, description);
+            }
         }, Qt::QueuedConnection);
     };
 
@@ -762,10 +978,13 @@ void SlicingHandler::performSlice() {
         return;
     }
     const auto snapshotStart = std::chrono::steady_clock::now();
-    auto built = SliceSessionBuilder::build(*captured, [this]() {
-        return (m_taskWatcher && m_taskWatcher->isCanceled()) ||
+    const auto control = m_batch ? m_batch->control : nullptr;
+    const auto cancelled = [this, control] {
+        return (control && (control->cancelled.load() || control->inputsChanged.load())) ||
+            (m_taskWatcher && m_taskWatcher->isCanceled()) ||
             !SlicingPreviewBridge::instance()->acceptsPublication(m_publicationEpoch);
-    });
+    };
+    auto built = SliceSessionBuilder::build(*captured, cancelled);
     if (!built) {
         m_success = false;
         m_errorMessage = QString::fromStdString(built.error);
@@ -793,10 +1012,7 @@ void SlicingHandler::performSlice() {
         const float taskProgress = 0.3f + std::clamp(progress.progress, 0.0f, 1.0f) * 0.6f;
         updateProgress(taskProgress, GPlatform::describeSlicingProgress(progress));
     };
-    callbacks.is_cancelled = [this]() {
-        return (m_taskWatcher && m_taskWatcher->isCanceled()) ||
-            !SlicingPreviewBridge::instance()->acceptsPublication(m_publicationEpoch);
-    };
+    callbacks.is_cancelled = cancelled;
 
     updateProgress(0.3f, QString("执行 libslicer 切片..."));
     const auto result = GPlatform::SlicingBackend::instance().slice(*session, callbacks);
@@ -924,6 +1140,26 @@ void SlicingHandler::onTaskCompleted() {
     try { m_taskWatcher->future().waitForFinished(); }
     catch (const std::exception& error) { m_success = false; m_errorMessage = QString::fromUtf8(error.what()); }
     catch (...) { m_success = false; m_errorMessage = QStringLiteral("Unexpected slicing task failure"); }
+    if (m_batch) {
+        if (!SlicingPreviewBridge::instance()->acceptsPublication(m_publicationEpoch)) {
+            finishPlateBatch(BatchEnd::Superseded);
+            return;
+        }
+        if (m_batch->control->cancelled.load() || m_taskWatcher->isCanceled()) {
+            finishPlateBatch(BatchEnd::Cancelled);
+            return;
+        }
+        if (TransactionManager::instance().isInTransaction()) {
+            m_waitingForDocument = true;
+            return;
+        }
+        DocumentManager::instance()->flushPendingChanges();
+        if (plateBatchInputsChanged() ||
+            m_localProcessRevision != SliceSettingsBridge::instance()->localProcessRevision()) {
+            finishPlateBatch(BatchEnd::InputsChanged);
+            return;
+        }
+    }
     if (m_state == State::Cancelling) {
         finishSlicingExit();
         return;
@@ -943,6 +1179,7 @@ void SlicingHandler::onTaskCompleted() {
     }
 
     m_waitingForDocument = false;
+    const QScopedValueRollback<bool> completingBatch(m_clearingSlice, m_clearingSlice || bool(m_batch));
     const auto taskContext = std::exchange(m_sliceContext, {});
     const bool trackedInvocation = taskContext && !taskContext->getInvocationId().trimmed().isEmpty();
     const ScopedTransactionContextMetadata transactionScope(
@@ -965,6 +1202,32 @@ void SlicingHandler::onTaskCompleted() {
             try { createToolpathPreview(); }
             catch (const std::exception& error) { m_success = false; m_errorMessage = QString::fromUtf8(error.what()); }
             catch (...) { m_success = false; m_errorMessage = QStringLiteral("Unexpected toolpath publication failure"); }
+        }
+
+        if (m_batch) {
+            auto* bridge = SlicingPreviewBridge::instance();
+            // This publication advances the epoch once on acceptance. An
+            // unrelated publication or clear supersedes the remaining batch.
+            if (!bridge->acceptsPublication(completedTaskEpoch + (m_success ? 1 : 0))) {
+                finishPlateBatch(BatchEnd::Superseded);
+                return;
+            }
+            if (!m_success && plateBatchInputsChanged()) {
+                finishPlateBatch(BatchEnd::InputsChanged);
+                return;
+            }
+            if (m_success) {
+                const auto active = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+                SliceSettingsBridge::instance()->markAsSlicedForRevision(m_sliceSession->profileRevision,
+                    active ? std::optional<std::uint64_t>(active->revision) : std::nullopt);
+            } else {
+                m_preparedPreview = {};
+                cleanupUnownedTemporaryPrintOutputs();
+            }
+            recordBatchPlate(m_success, m_success ? QString{} : m_errorMessage);
+            m_slicePending = false;
+            startNextBatchPlate();
+            return;
         }
 
         // Snapshot the result now; publish only after this invocation's cleanup.
@@ -1068,6 +1331,14 @@ void SlicingHandler::cleanupUnownedTemporaryPrintOutputs() {
 }
 
 void SlicingHandler::cancelSliceTask() {
+    if (m_batch) {
+        if (m_taskWatcher->isRunning()) {
+            m_taskWatcher->cancel();
+            try { m_taskWatcher->waitForFinished(); } catch (...) {}
+        }
+        finishPlateBatch(BatchEnd::Superseded);
+        return;
+    }
     if (!m_slicePending || (m_state != State::Processing && m_state != State::Cancelling)) return;
     if (m_taskWatcher->isRunning()) {
         m_taskWatcher->cancel();

@@ -437,7 +437,7 @@ ToolbarSurface {
                 readonly property string sliceSelectedText: qsTr("Slice Selected")
                 readonly property string sliceSelectedTooltip: qsTr("Slice selected models")
                 readonly property string sliceAllText: qsTr("Slice All")
-                readonly property string sliceAllTooltip: qsTr("All models on the build plate")
+                readonly property string sliceAllTooltip: qsTr("All printable models on all plates")
 
                 icon.name: FluentIcons.graph_MapLayers
                 enabled: true  // 始终可用（包含切片所有按钮）
@@ -461,9 +461,10 @@ ToolbarSurface {
                         icon: FluentIcons.graph_MapLayers,
                         text: sliceGroupButton.sliceAllText,
                         tooltip: sliceGroupButton.sliceAllTooltip,
-                        enabled: true,  // 始终可用
+                        targetName: "print.toolbar.slice.all",
+                        enabled: !TaskStateNotifier.isBusy,
                         action: function() {
-                            ActionManager.triggerAction("model.sliceAll", {});
+                            ActionManager.triggerAction("model.sliceAllPlates", {});
                         }
                     },
                     {

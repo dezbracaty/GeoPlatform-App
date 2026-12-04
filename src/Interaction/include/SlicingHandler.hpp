@@ -4,12 +4,15 @@
 
 #include "StandardActionHandler.hpp"
 #include "ModelInstanceDB.hpp"
+#include <DocumentManager.hpp>
 #include "ToolpathPreviewDB.hpp"
 #include "SliceSession.hpp"
 #include "SliceSessionBuilder.hpp"
 #include <libslicer/Library.hpp>
 #include "TaskStateNotifier.hpp"
+#include <atomic>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <Eigen/Core>
 #include <Eigen/Geometry>
@@ -92,6 +95,37 @@ private:
     bool m_waitingForDocument{false};
     bool m_clearingSlice{false};
     QMetaObject::Connection m_sliceFinished;
+
+    struct PlateTarget {
+        DBInstanceID id;
+        int number;
+        QStringList modelIds;
+    };
+    struct PlateBatchControl {
+        std::atomic_bool inputsChanged{false};
+        std::atomic_bool cancelled{false};
+    };
+    struct PlateBatch {
+        std::vector<PlateTarget> targets;
+        DBInstanceID originalPlate;
+        ActionContext::SPtr context;
+        std::shared_ptr<PlateBatchControl> control = std::make_shared<PlateBatchControl>();
+        std::uint64_t profileRevision = 0;
+        DocumentManager::ListenerID listener = 0;
+        std::size_t next = 0;
+        int skipped = 0;
+        int ready = 0;
+        QStringList failures;
+        QVariantList results;
+    };
+    enum class BatchEnd { Finished, Cancelled, InputsChanged, Superseded };
+    std::optional<PlateBatch> m_batch;
+
+    void startPlateBatch();
+    void startNextBatchPlate();
+    bool plateBatchInputsChanged() const;
+    void recordBatchPlate(bool success, const QString& error = {});
+    void finishPlateBatch(BatchEnd end);
 
     // 参数
     QString m_modelId;
