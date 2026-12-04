@@ -6,6 +6,8 @@
 #include "MenuGroup.hpp"
 #include "MenuItem.hpp"
 #include "MaterialDB.hpp"
+#include "ManualSupportDB.hpp"
+#include "ManualSupportRelations.hpp"
 #include "ModelGeometryDB.hpp"
 #include "ModelGraphUtil.hpp"
 #include "ModelInstanceDB.hpp"
@@ -511,6 +513,139 @@ void checkPreviewPlacement() {
         }
     }
     std::cout << "preview placement: both imported plates/all source scopes; G-code bytes unchanged\n";
+}
+
+void checkPrinterPlateLayout() {
+    auto* document = DocumentManager::instance();
+    auto& settings = *SliceSettingsBridge::instance();
+    auto& backend = GPlatform::SlicingBackend::instance();
+    auto* actions = ActionManager::getInstance();
+    auto* preview = SlicingPreviewBridge::instance();
+    const QString large = "CFSYS Alpha500 Printer";
+    const QString small = "Flashforge AD5X";
+    importAndWait("complete-project.3mf", "project");
+    QString response = "discard";
+    const auto decision = QObject::connect(&settings, &SliceSettingsBridge::printerSwitchDecisionRequested, &settings,
+        [&](const QVariantMap&) { settings.resolvePrinterSwitch(response); });
+    const auto disconnect = qScopeGuard([&] { QObject::disconnect(decision); });
+    require(selectMachineAndWait(settings, large, "0.4"), "Select the large printer");
+    const auto source = PrintBedPlacementUtil::physicalOrder(*document).front();
+    require(actions->invokeActionWithReceipt("plate.add", {{"printBedId", source->getDBInstanceID().toQString()}})
+                .value("success").toBool(), "Add a third physical plate");
+    const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
+    require(beds.size() == 3 && beds.front()->getWidth() > 220, "Requires three large plates");
+    const auto anchor = PrintBedPlacementUtil::sceneOffset(*source);
+    const auto active = beds.back()->getDBInstanceID();
+    const auto cube = actions->invokeActionWithReceipt("geometry.create.cube",
+        {{"size", 20}, {"printBedId", active.toQString()},
+         {"position", QVariantMap{{"x", beds.back()->getPosition().x + 350}, {"y", 180}, {"z", 10}}}});
+    require(cube.value("success").toBool() && configurationActivePlate() == active,
+            "Create the out-of-bounds regression model on active plate 3");
+    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto modelOn = [&](DBInstanceID bed) {
+        const auto model = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
+            return entry->getParentPrintBedDBId() == bed;
+        });
+        require(model != models.end(), "Missing model for plate layout check");
+        return *model;
+    };
+    const auto supportOwner = modelOn(beds[1]->getDBInstanceID());
+    const auto support = trans::TransDB::create<ManualSupportDB>();
+    require(document->attachOwnedChild(supportOwner->getDBInstanceID(), support->getDBInstanceID(),
+        ManualSupportRelations::ManualSupportRelation), "Create an attached manual support");
+    support->setPosition(supportOwner->getPosition() + Vector3(3, 2, 1));
+    const auto relative = support->getPosition() - PrintBedPlacementUtil::sceneOffset(*beds[1]);
+    std::vector<Transform::Matrix4> locals;
+    std::vector<DBInstanceID> owners;
+    for (const auto& model : models) {
+        locals.push_back(PrintBedPlacementUtil::instancePlateMatrix(*model));
+        owners.push_back(model->getParentPrintBedDBId());
+    }
+    const std::vector<std::string> names{"First", "Middle", "Active"};
+    for (std::size_t i = 0; i < beds.size(); ++i) beds[i]->setPlateName(names[i]);
+
+    const auto sameLocal = [](const Vector3& a, const Vector3& b) {
+        const auto delta = a - b;
+        return std::abs(delta.x) < 0.002f && std::abs(delta.y) < 0.002f && std::abs(delta.z) < 0.002f;
+    };
+    const auto checkLayout = [&](float width) {
+        require(PrintBedPlacementUtil::physicalOrder(*document) == beds &&
+                PrintBedPlacementUtil::sceneOffset(*source) == anchor && configurationActivePlate() == active,
+                "Printer switch changed bed IDs, active selection, order or the first display offset");
+        for (std::size_t i = 0; i < beds.size(); ++i) {
+            const auto expectedX = anchor.x + i * (width + PrintBedPlacementUtil::defaultGap(width));
+            require(std::abs(beds[i]->getPosition().x - expectedX) < 0.002 &&
+                    beds[i]->getWidth() == width && beds[i]->getPlateName() == names[i],
+                    "Printer was published with the wrong plate width, offset or name");
+        }
+        for (std::size_t i = 0; i < models.size(); ++i) {
+            require(models[i]->getParentPrintBedDBId() == owners[i] &&
+                    (PrintBedPlacementUtil::instancePlateMatrix(*models[i]) - locals[i]).cwiseAbs().maxCoeff() < 0.002,
+                    "Switch changed a plate-local model matrix");
+        }
+        require(sameLocal(support->getPosition() - PrintBedPlacementUtil::sceneOffset(*beds[1]), relative),
+                "Switch did not preserve the manual support placement");
+    };
+
+    const float largeWidth = beds.front()->getWidth();
+    settings.setSetting("layer_height", 0.17);
+    const auto revisionBeforeCancel = backend.configurationRevision();
+    response = "cancel";
+    require(settings.selectMachine(small, "0.4") && waitForMachinePreparation(settings) &&
+            settings.selectedMachineModelId() == large && backend.configurationRevision() == revisionBeforeCancel,
+            "Cancelling modified the selected machine or configuration revision");
+    checkLayout(largeWidth);
+    response = "discard";
+
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create printer-switch G-code fixture directory");
+    const auto path = directory.filePath("old-printer.gcode");
+    const QByteArray gcode = "G90\nG1 X20 Y30 E1 F600\n";
+    { QFile file(path); require(file.open(QIODevice::WriteOnly) && file.write(gcode) == gcode.size(),
+                              "Write old printer G-code fixture"); }
+    const auto model = modelOn(active);
+    auto output = std::make_shared<GPlatform::SliceOutputRecord>();
+    output->setArtifacts(path, false, {}, false);
+    output->sourceScope = GPlatform::ToolpathPreviewSourceScope::Plate;
+    output->printBedId = active;
+    output->sourceModelIds = {model->getDBInstanceID()};
+    const auto configurations = objects<GPlatform::SlicingConfigDB>(TypeID::SLICING_CONFIG_DB);
+    require(configurations.size() == 1, "Requires the active printer projection");
+    output->profileRevision = configurations.front()->getActiveRevision();
+    const auto publication = publishToolpathResult(output, {}, preview->beginOutputTask());
+    if (!publication.accepted) throw std::runtime_error(publication.error.toStdString());
+    require(preview->canExportPrintOutput("gcode"), "Old printer output was not exportable before switch");
+
+    int publications = 0;
+    const auto observe = QObject::connect(&settings, &SliceSettingsBridge::machineSelectionChanged, &settings, [&] {
+        if (settings.selectedMachineModelId() != small) return;
+        checkLayout(220.0f);
+        ++publications;
+    });
+    require(selectMachineAndWait(settings, small, "0.4") && publications == 1, "Switch to smaller printer");
+    QObject::disconnect(observe);
+    require(beds.back()->getCollisionMask() & PrintBedDB::CollisionRight,
+            "Out-of-bounds model was not marked on the small plate");
+    require(!preview->canExportPrintOutput("gcode") &&
+            QTest::qWaitFor([&] { return preview->plateResults().value(active.toQString()) == "expired"; }),
+            "Old printer output remained exportable");
+
+    require(selectMachineAndWait(settings, large, "0.4"), "Switch back to the large printer");
+    checkLayout(largeWidth);
+    require(!(beds.back()->getCollisionMask() & PrintBedDB::CollisionRight),
+            "Restored width did not re-evaluate the collision warning");
+
+    const auto previousTemplate = beds[1]->getTemplateDBId();
+    beds[1]->setTemplateDBId(DBInstanceID{});
+    const auto revisionBeforeFailure = backend.configurationRevision();
+    QSignalSpy rejected(&settings, &SliceSettingsBridge::settingRejected);
+    require(settings.selectMachine(small, "0.4") && waitForMachinePreparation(settings) &&
+            !rejected.isEmpty() && backend.configurationRevision() == revisionBeforeFailure &&
+            settings.selectedMachineModelId() == large, "A rejected projection partially changed the printer");
+    require(!beds[1]->getTemplateDBId().isValid(), "A failed operation modified its own preexisting input");
+    beds[1]->setTemplateDBId(previousTemplate);
+    checkLayout(largeWidth);
+    std::cout << "Printer layout: large/small/large, atomic publication, cancel/rejection, manual support and stale export\n";
 }
 
 void checkPlateMaterialSynchronization() {
@@ -1770,6 +1905,10 @@ int main(int argc,char** argv) {
         }
         if (app.arguments().contains("--plate-delete-compact-only")) {
             checkCompactedPlateTowerSettings();
+            return 0;
+        }
+        if (app.arguments().contains("--printer-plate-layout")) {
+            checkPrinterPlateLayout();
             return 0;
         }
         if (app.arguments().contains("--alpha500-tool-area")) {

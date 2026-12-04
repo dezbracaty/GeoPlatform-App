@@ -482,41 +482,22 @@ void PrintBedDBSync::initialize(const DBInstanceID& id,
 }
 
 void PrintBedDBSync::cleanup(const DBInstanceID& id) {
-    clearPlateDecorations();
-    // 清理碰撞墙面
+    // A scope change can retire a sync before its queued initialize runs.
+    // Remove its decorations in the same queue, after any pending creation.
+    auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
+    dispatchRenderCommand([self](auto*, auto*) {
+        self->clearPlateDecorations();
+        self->clearBedDecorations();
+        if (self->m_vtkRenderer) {
+            for (const auto& axis : self->m_axisActors)
+                self->m_vtkRenderer->RemoveActor(axis);
+            if (self->m_printVolumeActor)
+                self->m_vtkRenderer->RemoveActor(self->m_printVolumeActor);
+        }
+        self->m_axisActors.clear();
+        self->m_printVolumeActor = nullptr;
+    });
     clearCollisionWalls();
-    clearBedDecorations();
-
-    // ========== 移除附属 Actor ==========
-    if (!m_axisActors.empty() && m_vtkRenderer && m_renderThread) {
-        auto self = shared_from_this();
-        auto axisActors = m_axisActors;
-        auto renderer = m_vtkRenderer;
-        dispatchRenderCommand([self, axisActors, renderer](auto*, auto*) {
-            for (const auto& axisActor : axisActors) {
-                if (axisActor && renderer) {
-                    renderer->RemoveActor(axisActor);
-                }
-            }
-        });
-        m_axisActors.clear();
-    }
-
-    // ========== 移除可打印区域 Actor ==========
-    if (m_printVolumeActor && m_vtkRenderer && m_renderThread) {
-        auto self = shared_from_this();
-        auto printVolumeActor = m_printVolumeActor;
-        auto renderer = m_vtkRenderer;
-        dispatchRenderCommand([self, printVolumeActor, renderer](auto*, auto*) {
-            if (printVolumeActor && renderer) {
-                renderer->RemoveActor(printVolumeActor);
-                LOG_DEBUG("PrintBedDBSync::cleanup - Print volume actor removed from renderer");
-            }
-        });
-        m_printVolumeActor = nullptr;
-    }
-
-    // 调用基类方法，清理平台 Actor (m_actor)
     ActorDBSync::cleanup(id);
 }
 
@@ -554,7 +535,9 @@ void PrintBedDBSync::updateGeometry( const std::string& prop) {
         if (!m_actor) return;
         auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
         dispatchRenderCommand([self](auto*, auto*) {
-            if (const auto bed = self->documentDB<PrintBedDB>(self->m_id)) {
+            if (self->m_actor) {
+                const auto bed = self->documentDB<PrintBedDB>(self->m_id);
+                if (!bed) return;
                 self->rebuildToolOnlyAreas(*bed);
                 self->syncAuxiliaryTransforms();
             }
@@ -621,7 +604,7 @@ void PrintBedDBSync::reloadBedVisualResources() {
     auto self = std::static_pointer_cast<PrintBedDBSync>(shared_from_this());
     dispatchRenderCommand([self](auto*, auto*) {
         auto printBedDB = self->documentDB<PrintBedDB>(self->m_id);
-        if (!printBedDB || !self->m_vtkRenderer) {
+        if (!printBedDB || !self->m_vtkRenderer || !self->m_actor) {
             return;
         }
 
@@ -1125,7 +1108,7 @@ void PrintBedDBSync::updatePrintBedGeometry() {
     auto self = shared_from_this();
     dispatchRenderCommand([self, printBedDB](auto*, auto*) {
         auto printBedSync = std::dynamic_pointer_cast<PrintBedDBSync>(self);
-        if (!printBedSync) return;
+        if (!printBedSync || !printBedSync->m_actor) return;
 
         // ========== 更新平台几何体 ==========
         Vector3 center = printBedDB->getCenter();
@@ -1398,7 +1381,7 @@ void PrintBedDBSync::updatePrintVolumeGeometry() {
     auto self = shared_from_this();
     dispatchRenderCommand([self, printBedDB](auto*, auto*) {
         auto printBedSync = std::dynamic_pointer_cast<PrintBedDBSync>(self);
-        if (!printBedSync || !printBedSync->m_vtkRenderer) {
+        if (!printBedSync || !printBedSync->m_vtkRenderer || !printBedSync->m_actor) {
             return;
         }
 
@@ -1787,7 +1770,7 @@ void PrintBedDBSync::updateCollisionWalls() {
     auto self = shared_from_this();
     dispatchRenderCommand([self, printBedDB](auto*, auto*) {
         auto printBedSync = std::dynamic_pointer_cast<PrintBedDBSync>(self);
-        if (!printBedSync) return;
+        if (!printBedSync || !printBedSync->m_actor) return;
 
         static const std::array<std::string, 6> wallNames = {
             "LEFT", "RIGHT", "FRONT", "BACK", "TOP", "BOTTOM"

@@ -64,9 +64,10 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME PrintPlateRename3MFCheck COMMAND Model3MFIntegrationCheck --plate-name-only)
     add_test(NAME PrintPlateMoveFront3MFCheck COMMAND Model3MFIntegrationCheck --plate-move-front-only)
     add_test(NAME PrintPlateDeleteCompact3MFCheck COMMAND Model3MFIntegrationCheck --plate-delete-compact-only)
+    add_test(NAME PrinterPlateLayoutCheck COMMAND Model3MFIntegrationCheck --printer-plate-layout)
     add_test(NAME Alpha500ToolAreaCheck COMMAND Model3MFIntegrationCheck --alpha500-tool-area)
     set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PrintPlateMoveFront3MFCheck
-        PrintPlateDeleteCompact3MFCheck Alpha500ToolAreaCheck PROPERTIES TIMEOUT 90)
+        PrintPlateDeleteCompact3MFCheck Alpha500ToolAreaCheck PrinterPlateLayoutCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(Model3MFIntegrationCheck PROPERTIES TIMEOUT 90)
 endif()
@@ -82,7 +83,7 @@ set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 if(WIN32)
     if(TARGET Model3MFIntegrationCheck)
         set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
-            PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck Alpha500ToolAreaCheck PROPERTIES
+            PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck Alpha500ToolAreaCheck PrinterPlateLayoutCheck PROPERTIES
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()

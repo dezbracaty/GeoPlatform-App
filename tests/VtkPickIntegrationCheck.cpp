@@ -1,6 +1,7 @@
 #include <AppRenderingRegistration.hpp>
 #include "renderThread.hpp"
 #include "VtkBackendRegistration.hpp"
+#include "VtkDBSyncFactory.hpp"
 #include "IDBSync.hpp"
 #include "../src/PrintWorkspace/PrintBedToolbar.hpp"
 
@@ -35,6 +36,7 @@
 #include <QTest>
 #include <QTimer>
 
+#include <atomic>
 #include <memory>
 #include <iostream>
 #include <cstring>
@@ -186,6 +188,39 @@ int checkPlateToolbarVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
         for (const auto& view : views)
             QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(false); }, Qt::BlockingQueuedConnection);
         if (!bothNames(unnamed) || isolatedNotifications != 7) return 32;
+        const auto preview = views[1];
+        const auto propCount = [&] {
+            int count = 0;
+            QMetaObject::invokeMethod(preview.get(), [&] {
+                count = preview->getRendererForLayer(RenderLayer::GEOMETRY)
+                            ->GetViewProps()->GetNumberOfItems();
+            }, Qt::BlockingQueuedConnection);
+            return count;
+        };
+        const auto before = propCount();
+        const auto drained = std::make_shared<std::atomic<int>>(0);
+        preview->dispatchCommand([preview, bed, readView, drained](auto*, auto*) {
+            // Scope reconciliation can retire one sync while its commands are
+            // queued. Neither initialization nor its nested update may leave props behind.
+            auto retired = VtkDBSyncFactory::getInstance().createDBSync(
+                trans::TypeID(static_cast<uint32_t>(TypeID::PRINT_BED_DB)), RendererRole::Preview, bed);
+            if (!retired) {
+                drained->store(-1);
+                return;
+            }
+            retired->setDocumentReadView(readView);
+            retired->initialize(bed->getDBInstanceID(),
+                                preview->getRendererForLayer(RenderLayer::GEOMETRY), preview);
+            retired->cleanup(bed->getDBInstanceID());
+            preview->dispatchCommand([preview, drained](auto*, auto*) {
+                preview->dispatchCommand([drained](auto*, auto*) { drained->store(1); });
+            });
+        });
+        if (!QTest::qWaitFor([&] { return drained->load() != 0; }, 3000) ||
+            drained->load() != 1 || propCount() != before) {
+            std::cerr << "Retired print plate left VTK decorations\n";
+            return 38;
+        }
         std::cout << "Prepare and Preview name textures matched through edits, replay, new mount, coalescing and refresh\n";
         return 0;
     }

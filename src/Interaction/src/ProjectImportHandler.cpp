@@ -23,6 +23,7 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
+#include <PrintBedAttachedActors.hpp>
 #include <ToolpathPreviewRelations.hpp>
 #include <MaterialDB.hpp>
 #include <SlicingConfigDB.hpp>
@@ -430,7 +431,7 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
         const float edge = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).x + bed->getWidth();
         right = std::max(right, edge);
     }
-    position.x = right + definition->getWidth() * 0.2f - source->getOrigin().x;
+    position.x = right + PrintBedPlacementUtil::defaultGap(definition->getWidth()) - source->getOrigin().x;
     const bool activate = !preview->currentOutput();
 
     auto* document = DocumentManager::instance();
@@ -491,7 +492,7 @@ bool usablePrintBed(const std::shared_ptr<PrintBedDB>& bed) {
         std::isfinite(bed->getHeight()) && bed->getHeight() > 0.0f;
 }
 
-constexpr double plateLayoutTolerance = 0.002; // mm at the supported scene scale
+constexpr double plateLayoutTolerance = PrintBedAttachedActors::layoutToleranceMm;
 
 struct PrintBedRow {
     std::vector<double> leftEdges;
@@ -536,39 +537,14 @@ void appendPrintBedXMove(const std::shared_ptr<PrintBedDB>& bed, const Transform
     const std::vector<std::shared_ptr<ModelInstanceDB>>& models, PrintBedMove& move,
     bool verifyFloatLocalX = false) {
     if (next == bed->getTransform()) return;
-    const auto oldOffsetX = PrintBedPlacementUtil::sceneOffset(*bed).x;
-    const auto offsetX = next.getMatrix()(0, 3);
+    const auto oldOffset = PrintBedPlacementUtil::sceneOffset(*bed);
     const auto bedId = bed->getDBInstanceID();
     move.changedBeds.push_back(bedId);
     move.writes.push_back({bed, next});
-
-    const auto translate = [&](const std::shared_ptr<ActorDB>& actor) {
-        const auto before = actor->getTransform();
-        auto after = before;
-        auto& matrix = after.getMatrix();
-        const auto beforeX = before.getMatrix()(0, 3);
-        const double localX = double(beforeX) - oldOffsetX;
-        matrix(0, 3) = float(localX + offsetX);
-        if (!matrix.allFinite() || std::abs(double(matrix(0, 3)) - offsetX - localX) > plateLayoutTolerance)
-            throw std::runtime_error("An actor cannot retain its plate-local transform");
-        const bool changed = after != before;
-        if (verifyFloatLocalX) {
-            // The setter skips equivalent matrices. Slicing reads float plate-local coordinates.
-            const float actualX = changed ? matrix(0, 3) : beforeX;
-            const float actualLocalX = actualX - offsetX;
-            const float beforeLocalX = beforeX - oldOffsetX;
-            if (!std::isfinite(actualLocalX) || !std::isfinite(beforeLocalX) ||
-                std::abs(double(actualLocalX) - beforeLocalX) > plateLayoutTolerance)
-                throw std::runtime_error("An actor cannot retain its plate-local transform");
-        }
-        if (changed) move.writes.push_back({actor, after});
-    };
-    for (const auto& model : models) {
-        if (model->getParentPrintBedDBId() != bedId) continue;
-        translate(model);
-        if (const auto support = ManualSupportRelations::findForModel(model->getDBInstanceID()))
-            translate(support);
-    }
+    PrintBedAttachedActors::stageMove(bedId, oldOffset, next.getPosition(), models,
+        [&](const auto& actor, const auto&, const auto& after) {
+            move.writes.push_back({actor, after});
+        }, verifyFloatLocalX);
 }
 
 QVariantMap movePrintBedToFront(const QVariant& requestedId) {
