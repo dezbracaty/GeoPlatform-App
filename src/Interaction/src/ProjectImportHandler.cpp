@@ -684,8 +684,8 @@ PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
         if (instance->getParentPrintBedDBId() == id)
             throw std::runtime_error("A print plate containing models cannot be deleted");
     }
-    const auto output = SlicingPreviewBridge::instance()->currentOutput();
-    if ((output && output->printBedId == id) ||
+    const auto output = SlicingPreviewBridge::instance()->outputOnPrintBed(id);
+    if (output ||
         !document->getOwnedChildren(id, ToolpathPreviewRelations::PrintBedPreviewsRelation).empty())
         throw std::runtime_error("A print plate containing toolpaths cannot be deleted");
 
@@ -1678,15 +1678,14 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 throw std::runtime_error("Wait for the current task before switching print plates");
             const auto config = documentConfig();
             if (config->getActivePrintBedDBId() != bedId) {
-                auto* preview = SlicingPreviewBridge::instance();
-                const auto output = preview->currentOutput();
-                if (output && output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
-                    output->printBedId != bedId) {
-                    preview->clearAllToolpathPreviews();
-                }
                 TransientUpdateGuard derived;
                 config->setActivePrintBedDBId(bedId);
             }
+            auto* preview = SlicingPreviewBridge::instance();
+            const auto output = preview->currentOutput();
+            if (!output || output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode ||
+                ActionManager::getInstance()->currentEnvironment() != "normal")
+                preview->selectPrintBed(bedId);
             SelectionBridge::instance()->clearSelection();
             context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
         }

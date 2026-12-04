@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PrintBedPlacementUtil.hpp>
+#include <RendererRole.hpp>
 #include <QFile>
 #include <QImage>
 #include <QPainter>
@@ -12,6 +13,11 @@
 #include <optional>
 
 namespace PrintBedToolbar {
+
+inline bool enabledForRole(GPlatform::Rendering::RendererRole role) {
+    using namespace GPlatform::Rendering;
+    return supportsRendererRole(RendererRoleSets::Prepare, role);
+}
 
 enum class Button { Add, Delete, Orient, Lock, EditName, MoveFront };
 struct Slot {

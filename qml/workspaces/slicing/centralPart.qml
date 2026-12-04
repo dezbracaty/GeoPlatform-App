@@ -13,6 +13,49 @@ Item {
     property int exportFileRequestId: 0
     property string exportFormatId: ""
     property string exportSourcePath: ""
+    property bool showAllPlates: false
+    readonly property bool ordinaryPreview: !CalibrationBridge.previewActive && !manualSupportActive
+    readonly property string currentPlateId: SlicingPreviewBridge.currentPrintBedId || plateDocument.activePrintBedId
+    readonly property var currentPlate: plateDocument.printBeds.find(plate => plate.id === currentPlateId)
+    readonly property var plateResults: SlicingPreviewBridge.plateResults
+
+    DBPropertyBridge { id: plateDocument }
+
+    function plateStatus(state) {
+        switch (state) {
+        case "sliced": return qsTr("Sliced")
+        case "file": return qsTr("G-code only")
+        case "failed": return qsTr("Slice failed")
+        case "expired": return qsTr("Out of date")
+        default: return qsTr("Pending slice")
+        }
+    }
+
+    function updatePlateView(fit) {
+        if (!threadRenderer || !threadRenderer.viewId)
+            return
+        const viewId = threadRenderer.viewId
+        SlicingPreviewBridge.updatePlateView(viewId, showAllPlates, !ordinaryPreview)
+        if (fit && ordinaryPreview && threadRenderer.renderActive)
+            Qt.callLater(fitVisiblePlates)
+    }
+
+    function fitVisiblePlates() {
+        if (ordinaryPreview && threadRenderer && threadRenderer.renderActive) {
+            const available = toolpathPreviewLegendPanel.visible ? toolpathPreviewLegendPanel.x - 16 : width
+            SlicingPreviewBridge.fitPlateView(threadRenderer.viewId, available)
+        }
+    }
+
+    onCurrentPlateIdChanged: updatePlateView(!showAllPlates)
+    onShowAllPlatesChanged: updatePlateView(true)
+    onOrdinaryPreviewChanged: updatePlateView(true)
+
+    Connections {
+        target: centralFragment.threadRenderer
+        function onViewIdChanged() { centralFragment.updatePlateView(true) }
+        function onRenderActiveChanged() { centralFragment.updatePlateView(true) }
+    }
 
     function toLocalFilePath(fileUrl) {
         var filePath = fileUrl.toString();
@@ -136,10 +179,10 @@ Item {
     }
 
     function triggerResliceCurrentPreview() {
-        if (!SlicingPreviewBridge.resliceAvailable) {
-            return;
-        }
-        ActionManager.triggerAction("slicing.reslice", {});
+        if (SlicingPreviewBridge.resliceAvailable)
+            ActionManager.triggerAction("slicing.reslice", {})
+        else if (ordinaryPreview && currentPlateId && plateDocument.activePlatePrintableCount > 0)
+            ActionManager.triggerAction("model.sliceAll", {printBedId: currentPlateId})
     }
 
     function setManualSupportEnabled(enabled) {
@@ -314,16 +357,21 @@ Item {
 
     Connections {
         target: SlicingPreviewBridge
-
         function onPrintOutputPathChanged() {
             if (centralFragment.exportFileRequestId !== 0)
                 centralFragment.exportSourcePath = ""
         }
     }
 
+    Connections {
+        target: SlicingPreviewBridge
+        function onPlateResultsChanged() { centralFragment.updatePlateView(false) }
+    }
+
     anchors.fill: parent
 
     Component.onCompleted: {
+        updatePlateView(true)
         SlicingHandlerBridge.showDebugData = manualDebugShowActor;
         if (manualSupportActive) {
             manualSupportPanelVisible = true;
@@ -391,6 +439,124 @@ Item {
         fpsMonitor: threadRenderer ? threadRenderer.fpsMonitor : null
     }
 
+    PanelSurface {
+        id: plateScope
+        objectName: "slicing.preview.plateScope"
+        visible: centralFragment.ordinaryPreview && plateDocument.printBeds.length > 0
+        x: Math.round(parent.width * 0.06)
+        y: toolpathPreviewLegendPanel.y
+        width: Math.max(212, Math.min(248, Math.round(parent.width * 0.1765)))
+        height: scopeContent.implicitHeight + 18
+        z: 100
+        surfaceRadius: PrintWorkspaceStyle.dialogRadius
+
+        ColumnLayout {
+            id: scopeContent
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 4
+            Label { text: qsTr("Display scope"); font: Typography.caption }
+            SegmentedControl {
+                id: displayScope
+                Layout.fillWidth: true
+                Layout.preferredHeight: 32
+                currentIndex: centralFragment.showAllPlates ? 1 : 0
+                onCurrentIndexChanged: centralFragment.showAllPlates = currentIndex === 1
+                SegmentedButton {
+                    objectName: "slicing.preview.singlePlate"
+                    width: displayScope.width / 2
+                    height: 32
+                    padding: 0
+                    text: qsTr("Single plate")
+                    font: Typography.caption
+                }
+                SegmentedButton {
+                    objectName: "slicing.preview.allPlates"
+                    width: displayScope.width / 2
+                    height: 32
+                    padding: 0
+                    text: qsTr("All plates")
+                    font: Typography.caption
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label {
+                    Layout.maximumWidth: plateScope.width * 0.32
+                    text: qsTr("Current print plate")
+                    font: Typography.caption
+                    elide: Text.ElideRight
+                }
+                ComboBox {
+                    id: platePicker
+                    objectName: "slicing.preview.platePicker"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 65
+                    Layout.preferredHeight: 30
+                    font: Typography.caption
+                    Accessible.name: qsTr("Current print plate")
+                    enabled: !TaskStateNotifier.isBusy && !SlicingPreviewBridge.isLoading
+                    model: plateDocument.printBeds.map(plate => ({
+                        id: plate.id, label: qsTr("Plate %1").arg(plate.number)
+                    }))
+                    textRole: "label"
+                    currentIndex: model.findIndex(plate => plate.id === centralFragment.currentPlateId)
+                    onActivated: function(index) {
+                        if (model[index] && model[index].id !== centralFragment.currentPlateId)
+                            ActionManager.triggerAction("plate.activate", {printBedId: model[index].id})
+                    }
+                    popup.width: plateScope.width - 20
+                    popup.x: -platePicker.x
+                    popup.y: plateScope.height - platePicker.mapToItem(plateScope, 0, 0).y
+                    delegate: ListTile {
+                        required property var modelData
+                        required property int index
+                        objectName: "slicing.preview.plateOption." + (index + 1)
+                        width: ListView.view.width
+                        implicitHeight: 28
+                        highlighted: platePicker.highlightedIndex === index || platePicker.currentIndex === index
+                        onClicked: {
+                            platePicker.popup.close()
+                            platePicker.activated(index)
+                        }
+                        contentItem: RowLayout {
+                            Label { text: modelData.label; font: Typography.caption; Layout.fillWidth: true }
+                            Label {
+                                text: centralFragment.plateStatus(centralFragment.plateResults[modelData.id])
+                                font: Typography.caption
+                                color: Theme.res.textFillColorSecondary
+                            }
+                        }
+                    }
+                }
+                Image {
+                    objectName: "slicing.preview.currentPlateThumbnail"
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 34
+                    source: plateScope.visible ? SlicingPreviewBridge.plateThumbnail : ""
+                    fillMode: Image.PreserveAspectFit
+                    Accessible.name: qsTr("Current plate thumbnail")
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: parent.status !== Image.Ready
+                        radius: 4
+                        color: Theme.res.controlAltFillColorSecondary
+                    }
+                }
+            }
+            Label {
+                readonly property string resultState: centralFragment.plateResults[centralFragment.currentPlateId] || ""
+                text: resultState === "sliced" && SlicingPreviewBridge.totalLayers > 0
+                    ? qsTr("%1 · %2 layers").arg(centralFragment.plateStatus(resultState)).arg(SlicingPreviewBridge.totalLayers)
+                    : centralFragment.plateStatus(resultState)
+                font: Typography.caption
+                color: resultState === "sliced" || resultState === "file" ? Theme.res.systemFillColorSuccess
+                    : resultState === "failed" ? Theme.res.systemFillColorCritical : Theme.res.textFillColorSecondary
+            }
+        }
+    }
+
     // Left Print Toolbar（简化版，移除打印床控制）
     DraggablePanel {
         id: leftPrintToolbar
@@ -448,7 +614,10 @@ Item {
                         radius: 6
 
                         onClicked: {
-                            ActionManager.triggerAction("camera.reset", {});
+                            if (centralFragment.ordinaryPreview)
+                                centralFragment.fitVisiblePlates()
+                            else
+                                ActionManager.triggerAction("camera.reset", {})
                         }
 
                         ToolTip {
@@ -1246,6 +1415,8 @@ Item {
         // the vertical layer scrubber. The Dock workspace tabs occupy the
         // upper-left corner of the viewport.
         id: toolpathPreviewLegendPanel
+        plateNumber: centralFragment.ordinaryPreview && centralFragment.currentPlate ? centralFragment.currentPlate.number : 0
+        onVisibleChanged: if (!centralFragment.showAllPlates) Qt.callLater(centralFragment.fitVisiblePlates)
         anchors.right: parent.right
         anchors.rightMargin: 108
         anchors.top: parent.top

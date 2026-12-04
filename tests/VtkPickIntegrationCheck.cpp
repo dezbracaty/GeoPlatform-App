@@ -231,15 +231,35 @@ int checkPlateToolbarVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
             if (views[i]) views[i]->markSceneChanged();
         }
     };
-    const auto both = [&](bool locked, bool hover) {
-        return textureIs(0, locked, hover) && textureIs(1, locked, hover);
+    const auto previewHasNoTools = [&] {
+        const auto view = views[1];
+        return QTest::qWaitFor([&] {
+            bool hasBedWithoutTools = false;
+            QMetaObject::invokeMethod(view.get(), [&] {
+                const auto geometry = view->getRendererForLayer(RenderLayer::GEOMETRY);
+                const auto overlay = view->getRendererForLayer(RenderLayer::OVERLAY);
+                if (!geometry || !overlay || geometry->GetViewProps()->GetNumberOfItems() == 0) return;
+                hasBedWithoutTools = true;
+                auto* props = overlay->GetViewProps();
+                vtkCollectionSimpleIterator it;
+                props->InitTraversal(it);
+                while (auto* prop = props->GetNextProp(it))
+                    if (auto* assembly = vtkPropAssembly::SafeDownCast(prop);
+                        assembly && assembly->GetParts()->GetNumberOfItems() > 0) hasBedWithoutTools = false;
+            }, Qt::BlockingQueuedConnection);
+            return hasBedWithoutTools;
+        }, 3000);
+    };
+    const auto verify = [&](bool locked, bool hover) {
+        return textureIs(0, locked, hover) && previewHasNoTools();
     };
     history.clear();
     if (!mount(0, RendererRole::Prepare) || !textureIs(0, false, false)) return 22;
     toggle();
-    if (!textureIs(0, true, false) || !mount(1, RendererRole::Preview) || !both(true, false)) return 23;
+    if (!textureIs(0, true, false) || !mount(1, RendererRole::Preview) || !verify(true, false)) return 23;
     hovered(true);
-    if (!both(true, true) || !history.undo() || !both(false, true) || !history.redo() || !both(true, true)) return 24;
+    if (!verify(true, true) || !history.undo() || !verify(false, true) ||
+        !history.redo() || !verify(true, true)) return 24;
     for (const auto& view : views)
         QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(true); }, Qt::BlockingQueuedConnection);
     toggle();
@@ -248,10 +268,10 @@ int checkPlateToolbarVtk(QGuiApplication& app, QOpenGLContext& rootContext) {
     document->notifyChange(bed.get(), ChangeType::PROPERTY_CHANGED);
     for (const auto& view : views)
         QMetaObject::invokeMethod(view.get(), [view] { view->setRenderingSuspended(false); }, Qt::BlockingQueuedConnection);
-    if (!both(false, true)) return 26;
+    if (!verify(false, true)) return 26;
     hovered(false);
-    if (!both(false, false) || isolatedNotifications != 8) return 27;
-    std::cout << "Prepare and Preview VTK lock textures matched CPU alpha through live replay, new mount and suspended coalescing\n";
+    if (!verify(false, false) || isolatedNotifications != 8) return 27;
+    std::cout << "Prepare lock textures matched CPU alpha through replay and coalescing, and Preview omitted the toolbar\n";
     return 0;
 }
 

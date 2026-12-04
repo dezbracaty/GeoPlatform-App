@@ -132,7 +132,7 @@ ContentPage {
         if (!PrinterService.connected || PrinterService.printing
                 || PrinterService.transferBusy || TaskStateNotifier.isBusy
                 || SlicingPreviewBridge.isLoading
-                || SliceSettingsBridge.hasPendingReslice
+                || (!SlicingPreviewBridge.nativePlateOutput && SliceSettingsBridge.hasPendingReslice)
                 || !SlicingPreviewBridge.printOutputReady || !format)
             return
         sendConfirmation.settingsRevision = SliceSettingsBridge.schemaRevision
@@ -524,7 +524,7 @@ ContentPage {
         readonly property bool contextValid: PrinterService.connected && PrinterService.supportsUpload && !PrinterService.printing
             && !PrinterService.transferBusy && !TaskStateNotifier.isBusy
             && !SlicingPreviewBridge.isLoading
-            && !SliceSettingsBridge.hasPendingReslice
+            && (SlicingPreviewBridge.nativePlateOutput || !SliceSettingsBridge.hasPendingReslice)
             && settingsRevision === SliceSettingsBridge.schemaRevision
             && SliceSettingsBridge.configurationError.length === 0
             && SlicingPreviewBridge.printOutputReady
@@ -1059,9 +1059,6 @@ ContentPage {
                         Preview3DPrintPage {
                             workspaceContext: sharedWorkspaceContext
                             renderActive: StartupState.ready && previewViewport.selected && !previewViewport.pending
-                            onPlateRenameRequested: function(printBedId, viewId) {
-                                root.openPlateRename("preview", viewId, printBedId)
-                            }
                             onWorkspaceRequested: function(workspaceName) {
                                 root.activatePage(workspaceName, true)
                             }
@@ -1292,6 +1289,13 @@ ContentPage {
         hasMultiplePrintBeds: preparePage.workspaceContent ? preparePage.workspaceContent.hasMultiplePrintBeds : false
         activePlateName: preparePage.workspaceContent ? preparePage.workspaceContent.activePlateName : ""
         activePlatePrintableCount: preparePage.workspaceContent ? preparePage.workspaceContent.activePlatePrintableCount : 0
+        previewPlateNumber: root.activePageName === "preview" && root.activeWorkspaceContent
+                            && root.activeWorkspaceContent.ordinaryPreview
+                            && root.activeWorkspaceContent.currentPlate
+                            ? root.activeWorkspaceContent.currentPlate.number : 0
+        previewPlateState: previewPlateNumber > 0
+                           ? (SlicingPreviewBridge.plateResults[SlicingPreviewBridge.currentPrintBedId] || "") : ""
+        canSlicePreviewPlate: previewPlateNumber > 0 && activePlatePrintableCount > 0 && !previewReady
         hasSelection: SelectionBridge.hasSelection
         selectedFileName: SelectionBridge.selectedModel
                           ? SelectionBridge.selectedModel.name : ""

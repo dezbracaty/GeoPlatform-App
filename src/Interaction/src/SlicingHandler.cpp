@@ -245,7 +245,12 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 m_context->setError(ActionErrorCode::Internal, message);
             }
             LOG_ERROR("SlicingHandler: {}", message.toStdString());
-            EnvironmentSwitchHandler::switchEnvironment("normal");
+            if (m_slicePrintBedId.isValid()) {
+                SlicingPreviewBridge::instance()->markPlateSliceFailed(m_slicePrintBedId);
+                EnvironmentSwitchHandler::switchEnvironment("preview");
+            } else {
+                EnvironmentSwitchHandler::switchEnvironment("normal");
+            }
         }
 
     } else if (actionCode == "model.importGCode") {
@@ -677,7 +682,7 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
 void SlicingHandler::startSliceWorker() {
     auto* bridge = SlicingPreviewBridge::instance();
     m_publicationEpoch = bridge->beginOutputTask();
-    m_outputAtStart = bridge->currentOutput();
+    m_outputAtStart = bridge->outputOnPrintBed(m_slicePrintBedId);
     m_sliceContext = m_context;
     m_slicePending = true;
     m_waitingForDocument = false;
@@ -809,12 +814,14 @@ void SlicingHandler::performSlice() {
     m_pendingOutput->sourceScope = m_sliceSourceScope;
     m_pendingOutput->sourceModelId = m_sliceSourceModelId;
     m_pendingOutput->sourceBedOffset = session->sourceBedOffset;
+    m_pendingOutput->profileRevision = session->profileRevision;
     auto& snapshot = m_pendingOutput->sourceTransforms.emplace();
     if (session->sources.size() == session->request.objects.size()) {
         for (std::size_t index = 0; index < session->sources.size(); ++index) {
             const DBInstanceID id(session->sources[index].modelId);
             m_pendingOutput->sourceModelIds.push_back(id);
-            snapshot.push_back({id, session->request.objects[index].transform});
+            snapshot.push_back({id, session->request.objects[index].transform,
+                                session->sources[index].geometryRevision});
         }
     }
     m_pendingOutput->printBedId = m_slicePrintBedId;
@@ -991,8 +998,11 @@ void SlicingHandler::onTaskCompleted() {
         } else {
             m_preparedPreview = {};
             cleanupUnownedTemporaryPrintOutputs();
-            if (!SlicingPreviewBridge::instance()->currentOutput()) EnvironmentSwitchHandler::switchEnvironment("normal");
-            else EnvironmentSwitchHandler::switchEnvironment("preview");
+            auto* preview = SlicingPreviewBridge::instance();
+            if (preview->acceptsPublication(completedTaskEpoch)) {
+                preview->markPlateSliceFailed(m_slicePrintBedId);
+                EnvironmentSwitchHandler::switchEnvironment("preview");
+            }
             emit sliceCompleted("", false, m_errorMessage);
             if (taskContext) {
                 taskContext->setError(ActionErrorCode::Internal, m_errorMessage);

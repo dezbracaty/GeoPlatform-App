@@ -6,6 +6,14 @@
 #include "ModelInstanceDB.hpp"
 #include "MaterialDB.hpp"
 #include "PrintBedDB.hpp"
+#include <SlicingConfigDB.hpp>
+#include <PlatePreviewView.hpp>
+#include <CameraDB.hpp>
+#include <ModelPreviewService.h>
+#include <ModelObjectDB.hpp>
+#include <QBuffer>
+#include <QPainter>
+#include <QVector3D>
 #include <PrintBedPlacementUtil.hpp>
 #include <Printer/PrinterQtFacade.hpp>
 #include "ToolpathPreviewDB.hpp"
@@ -23,6 +31,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -41,11 +50,46 @@ namespace {
 bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
     return !output.printBedId.isValid() || DocumentManager::instance()->getDB<PrintBedDB>(output.printBedId);
 }
+
+std::shared_ptr<GPlatform::SlicingConfigDB> slicingConfig() {
+    const auto configs = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+}
+
+bool sliceInputsCurrent(const GPlatform::SliceOutputRecord& output) {
+    if (!outputPrintBedAvailable(output) || !output.matchesSourceTransforms()) return false;
+    if (!output.profileRevision) return true;
+    const auto config = slicingConfig();
+    return config && output.profileRevision == config->getActiveRevision();
+}
+
+bool plateSourceSetCurrent(const GPlatform::SliceOutputRecord& output) {
+    if (!output.isModelSlice()) return true;
+    auto* document = DocumentManager::instance();
+    if (!ToolpathPreviewRelations::sourceModelsAvailable(output.sourceModelIds, output.printBedId)) return false;
+    for (const auto id : output.sourceModelIds) {
+        const auto model = document->getDB<ModelInstanceDB>(id);
+        if (!model || !model->getPrintable()) return false;
+    }
+    if (output.sourceScope != GPlatform::ToolpathPreviewSourceScope::Plate) return true;
+    for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+        if (model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == output.printBedId &&
+            std::find(output.sourceModelIds.begin(), output.sourceModelIds.end(), model->getDBInstanceID()) == output.sourceModelIds.end())
+            return false;
+    }
+    return true;
+}
 }
 
 SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     : bridge::BridgeBase(parent) {
     m_gcodeLines = new GCodeLineModel(this);
+    m_outputWatcher = new QFileSystemWatcher(this);
+    connect(m_outputWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
+        m_changedOutputFiles.insert(path);
+        queueDocumentRecheck();
+    });
     connect(this, &SlicingPreviewBridge::currentToolpathPreviewChanged, this, [this] {
         m_gcodeLines->setPreview(currentToolpathPreview());
         navigateGCode(true);
@@ -53,19 +97,44 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     const QPointer<SlicingPreviewBridge> self(this);
     m_documentListenerId = DocumentManager::instance()->addChangeListener([self](const auto& change) {
         if (!self) return;
-        const bool transform = change.dbType == TypeID::MODEL_INSTANCE_DB &&
-            change.changeType == ChangeType::PROPERTY_CHANGED && change.propertyName == "Transform";
+        const bool modelChanged = change.dbType == TypeID::MODEL_INSTANCE_DB &&
+            (change.changeType == ChangeType::OBJECT_CREATED || change.changeType == ChangeType::OBJECT_DELETED ||
+             change.propertyName == "Transform" || change.propertyName == "WorldBounds" ||
+             change.propertyName == "ParentPrintBedDBId" ||
+             change.propertyName == "Printable");
         const bool bedTransform = change.dbType == TypeID::PRINT_BED_DB &&
             change.changeType == ChangeType::PROPERTY_CHANGED && change.propertyName == "Transform";
+        const bool partInputs = change.dbType == TypeID::MODEL_PART_DB &&
+            (change.propertyName == "LocalTransform" || change.propertyName == "MeshRevision" ||
+             change.propertyName == "Role" || change.propertyName == "DefaultFilamentSlot" ||
+             change.propertyName == "FilamentBindingMode" || change.propertyName == "SurfaceAnnotations");
+        const bool sourceSettings = partInputs ||
+            ((change.dbType == TypeID::MODEL_OBJECT_DB || change.dbType == TypeID::MODEL_PART_DB) &&
+             (change.propertyName == "ProjectSemantics" || change.propertyName == "DefaultFilamentSlot"));
+        const bool bedSettings = change.dbType == TypeID::PRINT_BED_DB &&
+            (change.propertyName == "ProjectSemantics" || change.propertyName == "TemplateDBId");
+        const bool geometryChanged = change.dbType == TypeID::MODEL_GEOMETRY_DB && change.propertyName == "Geometry";
+        const bool activeBed = change.dbType == TypeID::SLICING_CONFIG_DB && change.propertyName == "ActivePrintBedDBId";
+        const bool settings = sourceSettings || bedSettings ||
+            (change.dbType == TypeID::SLICING_CONFIG_DB && change.propertyName == "ActiveRevision");
         const bool deletion = change.changeType == ChangeType::OBJECT_DELETED &&
             (change.dbType == TypeID::TOOLPATH_PREVIEW_DB || change.dbType == TypeID::MODEL_INSTANCE_DB ||
              change.dbType == TypeID::PRINT_BED_DB);
         std::shared_ptr<GPlatform::ToolpathPreviewDB> replayed;
         if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB && change.changeType == ChangeType::OBJECT_CREATED)
             replayed = DocumentManager::instance()->getDB<GPlatform::ToolpathPreviewDB>(change.id);
-        if (!transform && !bedTransform && !deletion && !replayed) return;
-        const auto collect = [self, change, transform, bedTransform, deletion, replayed] {
+        if (!modelChanged && !bedTransform && !deletion && !replayed && !settings && !geometryChanged && !activeBed) return;
+        const auto collect = [self, change, modelChanged, bedTransform, deletion, replayed,
+                              sourceSettings, bedSettings, geometryChanged, activeBed] {
             if (!self || self->m_shuttingDown.load()) return;
+            self->m_activeBedChanged |= activeBed;
+            self->m_thumbnailDirty |= modelChanged || bedTransform || bedSettings || sourceSettings || geometryChanged;
+            if (bedSettings) self->m_changedBedSettings.insert(change.id);
+            if (sourceSettings) {
+                const auto object = change.dbType == TypeID::MODEL_OBJECT_DB ? change.id
+                    : DocumentManager::instance()->getOwner(change.id);
+                if (object.isValid()) self->m_changedSourceObjects.insert(object);
+            }
             if (deletion) {
                 self->m_checkSources = true;
                 if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB)
@@ -73,7 +142,7 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
             }
             if (replayed) self->m_restoredPreviews.push_back(replayed);
             if (bedTransform) self->queuePrintBedRecheck({change.id});
-            if (transform) self->queueDocumentRecheck({change.id});
+            if (modelChanged) self->queueDocumentRecheck({change.id});
             else self->queueDocumentRecheck();
         };
         if (QThread::currentThread() == self->thread()) collect();
@@ -107,19 +176,23 @@ SlicingPreviewBridge* SlicingPreviewBridge::create(QQmlEngine* qmlEngine, QJSEng
 }
 
 std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPreview() const {
-    return (!m_currentOutput || !m_currentOutput->sourceBedOffset ||
-            m_currentOutput->matchesSourceTransforms()) ? m_activePreview : nullptr;
+    if (!m_currentOutput || (!m_currentOutput->profileRevision && !m_currentOutput->sourceBedOffset))
+        return m_activePreview;
+    return sliceInputsCurrent(*m_currentOutput) ? m_activePreview : nullptr;
 }
 
 std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
-    return m_currentOutput && outputPrintBedAvailable(*m_currentOutput) &&
-        (!m_currentOutput->sourceBedOffset || m_currentOutput->matchesSourceTransforms()) ? m_currentOutput : nullptr;
+    if (!m_currentOutput || !outputPrintBedAvailable(*m_currentOutput)) return nullptr;
+    if (!m_currentOutput->profileRevision && !m_currentOutput->sourceBedOffset) return m_currentOutput;
+    return sliceInputsCurrent(*m_currentOutput) ? m_currentOutput : nullptr;
 }
 
 std::shared_ptr<GPlatform::TemporaryPrintOutput> SlicingPreviewBridge::findOutputLease(const QString& path) const {
     Q_ASSERT(QThread::currentThread() == thread());
     if (m_currentOutput)
         if (auto lease = m_currentOutput->leaseFor(path)) return lease;
+    for (const auto& [id, result] : m_plateOutputs)
+        if (auto lease = result.output->leaseFor(path)) return lease;
     for (auto it = m_outputLeaseScopes.rbegin(); it != m_outputLeaseScopes.rend(); ++it)
         if (auto lease = (*it)->leaseFor(path)) return lease;
     return {};
@@ -142,7 +215,7 @@ QString SlicingPreviewBridge::resolveCurrentPrintOutputPath() const {
 }
 QString SlicingPreviewBridge::resolveCurrentPrintOutputPath(const QString& formatId) const {
     const auto output = currentOutput();
-    if (!output || !output->matchesSourceTransforms()) return {};
+    if (!output || !sliceInputsCurrent(*output) || !plateSourceSetCurrent(*output)) return {};
     if (formatId == QStringLiteral("gcode-3mf")) return output->package.path;
     if (formatId == QStringLiteral("gcode")) return output->gcode.path;
     return {};
@@ -178,6 +251,8 @@ void SlicingPreviewBridge::notifyCurrentOutput() {
     emit currentLayerChanged(); emit currentStepChanged(); emit layerRangeChanged();
     emit totalLayersChanged(); emit totalStepsChanged(); emit statisticsChanged();
     emit colorModeChanged(); emit pathVisibilityChanged(); emit previewLegendItemsChanged();
+    emit plateResultsChanged();
+    emit plateThumbnailChanged();
 }
 SlicingPreviewBridge::PreparedOutputPublication SlicingPreviewBridge::makeOutputPublication(
     std::shared_ptr<GPlatform::SliceOutputRecord> output,
@@ -212,20 +287,40 @@ std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBri
         if (error) *error = QStringLiteral("Slice source models are missing or no longer belong to the print bed");
         return std::nullopt;
     }
-    if (!output->matchesSourceTransforms()) {
-        if (error) *error = QStringLiteral("Slice source transforms changed. Slice again.");
+    if (!sliceInputsCurrent(*output) || (output->profileRevision && !plateSourceSetCurrent(*output))) {
+        if (error) *error = QStringLiteral("Slice inputs changed. Slice again.");
         return std::nullopt;
     }
     return makeOutputPublication(std::move(output), std::move(preview));
 }
 void SlicingPreviewBridge::installCommittedOutput(PreparedOutputPublication prepared) {
+    const auto bed = prepared.output->printBedId;
+    if (prepared.output->isModelSlice() && bed.isValid()) {
+        m_activeBedChanged = false;
+        m_selectedPlate = bed;
+        m_plateStates.erase(bed);
+        m_plateOutputs.insert_or_assign(bed, prepared);
+        refreshOutputWatches();
+    }
+    activateOutput(std::move(prepared), true);
+}
+
+void SlicingPreviewBridge::activateOutput(PreparedOutputPublication prepared, bool publication) {
     // All rejectable work and DB changes have already completed. Install every
     // field before notifying QML; this step never removes the previous DB.
+    if (!publication) pause();
     auto previousPreview = std::move(m_activePreview);
     auto previousOutput = std::move(m_currentOutput);
+    if (publication && previousOutput && !previousOutput->isModelSlice() && previousPreview &&
+        previousPreview != prepared.preview &&
+        DocumentManager::instance()->getDBInstance(previousPreview->getDBInstanceID()) == previousPreview) {
+        previousPreview->markRetired();
+        queueRetiredPreview({previousPreview, previousPreview->getMaterial(), previousOutput});
+        queueDocumentRecheck();
+    }
     m_currentOutput = std::move(prepared.output);
     m_activePreview = std::move(prepared.preview);
-    if (m_activePreview && m_currentOutput->sourceTransforms) {
+    if (publication && m_activePreview && m_currentOutput->sourceTransforms) {
         // History can restore the preview Actor after this output's file lease
         // has ended. Keep the source predicate without retaining the files.
         GPlatform::SliceOutputRecord source;
@@ -237,7 +332,7 @@ void SlicingPreviewBridge::installCommittedOutput(PreparedOutputPublication prep
         m_historicalSources.insert_or_assign(m_activePreview->getDBInstanceID(),
             HistoricalSource{m_activePreview, std::move(source)});
     }
-    m_currentOutput->geometryAvailable = bool(m_activePreview);
+    if (m_currentOutput) m_currentOutput->geometryAvailable = bool(m_activePreview);
     m_activePreviewName = std::move(prepared.modelName);
     m_currentModelId = prepared.displayModelId;
     m_previewArtifactPath = std::move(prepared.artifactPath);
@@ -252,14 +347,204 @@ void SlicingPreviewBridge::installCommittedOutput(PreparedOutputPublication prep
         m_previewCursorSnapEnabled = false;
     }
     // Publish the epoch after installing all fields. Its task listeners queue their work.
-    advancePublicationEpoch();
-    // Every newly accepted result starts in Line Type, including repeated imports and slices.
+    if (publication) advancePublicationEpoch();
+    // Every newly displayed result starts in Line Type.
     if (m_activePreview) setPreviewPanelViewType(QStringLiteral("lineType"));
     if (wasLoading) emit isLoadingChanged();
     if (modifierChanged) emit previewInspectModifierPressedChanged();
     if (snapChanged) emit previewCursorSnapEnabledChanged();
     if (panelChanged) emit previewPanelVisibleChanged();
     notifyCurrentOutput();
+}
+
+DBInstanceID SlicingPreviewBridge::selectedPlateId() const {
+    if (m_currentOutput && !m_currentOutput->isModelSlice() && m_currentOutput->printBedId.isValid())
+        return m_currentOutput->printBedId;
+    if (DocumentManager::instance()->getDB<PrintBedDB>(m_selectedPlate)) return m_selectedPlate;
+    if (const auto config = slicingConfig()) {
+        const auto id = config->getActivePrintBedDBId();
+        if (DocumentManager::instance()->getDB<PrintBedDB>(id)) return id;
+    }
+    return DBInstanceID{};
+}
+
+QString SlicingPreviewBridge::currentPrintBedId() const {
+    const auto id = selectedPlateId();
+    return id.isValid() ? id.toQString() : QString{};
+}
+
+QVariantMap SlicingPreviewBridge::plateResults() const {
+    QVariantMap results;
+    for (const auto& [id, state] : m_plateStates) {
+        results.insert(id.toQString(), state == PlateState::Expired ? QStringLiteral("expired") : QStringLiteral("failed"));
+    }
+    for (const auto& [id, result] : m_plateOutputs) {
+        const auto state = !sliceInputsCurrent(*result.output) || !GPlatform::SliceOutputRecord::readable(result.output->gcode.path)
+            ? QStringLiteral("expired") : result.preview ? QStringLiteral("sliced") : QStringLiteral("file");
+        results.insert(id.toQString(), state);
+    }
+    if (m_currentOutput && !m_currentOutput->isModelSlice() && printOutputReady())
+        results.insert(m_currentOutput->printBedId.toQString(), m_activePreview ? QStringLiteral("sliced") : QStringLiteral("file"));
+    return results;
+}
+
+std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::outputOnPrintBed(DBInstanceID id) const {
+    const auto cached = m_plateOutputs.find(id);
+    if (cached != m_plateOutputs.end()) return cached->second.output;
+    return m_currentOutput && m_currentOutput->printBedId == id ? m_currentOutput : nullptr;
+}
+
+std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::previewToReplace(
+    const GPlatform::SliceOutputRecord& output) const {
+    if (output.isModelSlice()) {
+        const auto cached = m_plateOutputs.find(output.printBedId);
+        if (cached != m_plateOutputs.end() && cached->second.preview) return cached->second.preview;
+    }
+    if (m_currentOutput && m_currentOutput->isModelSlice() &&
+        m_plateOutputs.contains(m_currentOutput->printBedId)) return {};
+    return m_activePreview;
+}
+
+void SlicingPreviewBridge::selectPrintBed(DBInstanceID id) {
+    if (!DocumentManager::instance()->getDB<PrintBedDB>(id)) return;
+    m_selectedPlate = id;
+    if (m_currentOutput && m_currentOutput->printBedId == id) return;
+    if (m_currentOutput && !m_currentOutput->isModelSlice()) retireCurrentOutput(false);
+    const auto cached = m_plateOutputs.find(id);
+    if (cached == m_plateOutputs.end() && !m_currentOutput && !m_activePreview) {
+        emit plateResultsChanged();
+        emit plateThumbnailChanged();
+        return;
+    }
+    if (cached != m_plateOutputs.end() &&
+        (!sliceInputsCurrent(*cached->second.output) || !GPlatform::SliceOutputRecord::readable(cached->second.output->gcode.path))) {
+        m_plateStates[id] = PlateState::Expired;
+        retirePlateOutput(id);
+        activateOutput({}, false);
+    } else {
+        activateOutput(cached == m_plateOutputs.end() ? PreparedOutputPublication{} : cached->second, false);
+    }
+}
+
+void SlicingPreviewBridge::updatePlateView(qulonglong viewId, bool allPlates, bool calibration) {
+    const auto view = DocumentManager::instance()->getDB<WindowDB>(DBInstanceID(viewId));
+    if (!view) return;
+    const auto preview = getCurrentPreview();
+    using Scope = WindowDB::PlatePreviewScope;
+    const auto scope = calibration ? Scope::Dedicated : allPlates ? Scope::All : Scope::Single;
+    view->setPlatePreview({scope, selectedPlateId(),
+                           preview ? preview->getDBInstanceID() : DBInstanceID{}});
+}
+
+QString SlicingPreviewBridge::plateThumbnail() const {
+    const auto output = currentOutput();
+    auto image = output && !output->package.path.isEmpty()
+        ? ModelPreviewService::extract3mfThumbnail(output->package.path) : QImage{};
+    if (image.isNull()) {
+        auto* document = DocumentManager::instance();
+        const auto id = selectedPlateId();
+        const auto bed = document->getDB<PrintBedDB>(id);
+        if (!bed || bed->getWidth() <= 0 || bed->getHeight() <= 0) return {};
+        Vector3 center;
+        try {
+            center = bed->getCenter() + PrintBedPlacementUtil::sceneOffset(*bed);
+        } catch (const std::invalid_argument&) {
+            return {};
+        }
+        const auto scale = std::min(78.0 / bed->getWidth(), 58.0 / bed->getHeight());
+        const QRectF outline(44 - bed->getWidth() * scale / 2, 34 - bed->getHeight() * scale / 2,
+                             bed->getWidth() * scale, bed->getHeight() * scale);
+        image = QImage(88, 68, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#363b41"));
+        painter.drawRoundedRect(outline, 4, 4);
+        painter.setClipRect(outline.adjusted(2, 2, -2, -2));
+        painter.setPen(QColor("#747a81"));
+        for (int i = 1; i < 8; ++i) {
+            const auto x = outline.left() + i * outline.width() / 8;
+            const auto y = outline.top() + i * outline.height() / 8;
+            painter.drawLine(QPointF(x, outline.top()), QPointF(x, outline.bottom()));
+            painter.drawLine(QPointF(outline.left(), y), QPointF(outline.right(), y));
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#eef0f3"));
+        for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+            const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+            if (!model || !model->getVisible() || model->getParentPrintBedDBId() != id) continue;
+            const auto bounds = model->worldBounds();
+            if (bounds.valid)
+                painter.drawRect(QRectF(44 + (bounds.min.x - center.x) * scale,
+                                       34 - (bounds.max.y - center.y) * scale,
+                                       (bounds.max.x - bounds.min.x) * scale,
+                                       (bounds.max.y - bounds.min.y) * scale));
+        }
+    } else {
+        image = image.scaled(88, 68, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    QByteArray encoded;
+    QBuffer buffer(&encoded);
+    buffer.open(QIODevice::WriteOnly);
+    if (!image.save(&buffer, "PNG")) return {};
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(encoded.toBase64());
+}
+
+void SlicingPreviewBridge::fitPlateView(qulonglong viewId, double availableWidth) {
+    auto* document = DocumentManager::instance();
+    const auto window = document->getDB<WindowDB>(DBInstanceID(viewId));
+    const auto camera = window ? window->getCamera() : nullptr;
+    if (!camera) return;
+    const auto scope = window->platePreview();
+    const auto viewport = window->getViewportSize();
+    if (scope.scope == WindowDB::PlatePreviewScope::Unrestricted || viewport.x < 1 || viewport.y < 1) return;
+    const float width = std::clamp(float(availableWidth), viewport.x * 0.25f, viewport.x);
+    const float horizontalShare = width / viewport.y;
+    const float verticalShare = std::max(0.4f, 1.0f - 160.0f / viewport.y);
+
+    const auto toQt = [](const Vector3& v) { return QVector3D(v.x, v.y, v.z); };
+    const auto fromQt = [](const QVector3D& v) { return Vector3(v.x(), v.y(), v.z()); };
+    const auto backward = (toQt(camera->getPosition()) - toQt(camera->getTarget())).normalized();
+    const auto right = QVector3D::crossProduct(toQt(camera->getUpVector()), backward).normalized();
+    const auto up = QVector3D::crossProduct(backward, right);
+    if (up.isNull()) return;
+    QVector3D minimum, maximum;
+    bool found = false;
+    for (const auto type : {TypeID::PRINT_BED_DB, TypeID::MODEL_INSTANCE_DB}) {
+        for (const auto& entry : document->getDBInstancesByType(type)) {
+            const auto actor = std::dynamic_pointer_cast<ActorDB>(entry);
+            if (!actor || !actor->getVisible() || !GPlatform::Rendering::includesPlatePreviewObject(scope, *actor)) continue;
+            const auto bounds = actor->worldBounds();
+            if (!bounds.valid) continue;
+            for (const float x : {bounds.min.x, bounds.max.x})
+                for (const float y : {bounds.min.y, bounds.max.y})
+                    for (const float z : {bounds.min.z, bounds.max.z}) {
+                        const QVector3D point(x, y, z);
+                        const auto project = [&](const QVector3D& axis) { return QVector3D::dotProduct(point, axis); };
+                        const QVector3D p(project(right), project(up), project(backward));
+                        minimum = found ? QVector3D(std::min(minimum.x(), p.x()), std::min(minimum.y(), p.y()),
+                                                    std::min(minimum.z(), p.z())) : p;
+                        maximum = found ? QVector3D(std::max(maximum.x(), p.x()), std::max(maximum.y(), p.y()),
+                                                    std::max(maximum.z(), p.z())) : p;
+                        found = true;
+                    }
+        }
+    }
+    if (!found) return;
+    const auto center = (minimum + maximum) * 0.5f;
+    const auto extent = maximum - minimum;
+    const float halfHeight = 0.55f * std::max(extent.x() / horizontalShare, extent.y() / verticalShare);
+    const float fov = std::clamp(camera->getFieldOfView(), 1.0f, 175.0f);
+    constexpr float pi = 3.14159265358979323846f;
+    const float distance = std::max(1.0f, halfHeight / std::tan(fov * pi / 360.0f) + extent.z() * 0.5f);
+    const float shift = halfHeight * (viewport.x - width) / viewport.y;
+    const auto target = right * (center.x() + shift) + up * center.y() + backward * center.z();
+    TransientUpdateGuard transient;
+    camera->setOrthographicSize(halfHeight * 2.0f);
+    camera->setTarget(fromQt(target));
+    camera->setPosition(fromQt(target + backward * distance));
+    camera->syncOrbitParametersFromPosition();
 }
 
 QString SlicingPreviewBridge::previewArtifactPath() const {
@@ -1647,6 +1932,11 @@ bool SlicingPreviewBridge::cleanRetiredPreview(RetiredPreview& retired) {
 
 void SlicingPreviewBridge::retireCurrentOutput(bool clear, const std::function<void()>& beforeSignals) {
     RetiredPreview retired{m_activePreview, m_activePreview ? m_activePreview->getMaterial() : nullptr, m_currentOutput};
+    if (retired.output && retired.output->isModelSlice()) {
+        const auto it = m_plateOutputs.find(retired.output->printBedId);
+        if (it != m_plateOutputs.end() && it->second.output == retired.output) m_plateOutputs.erase(it);
+        refreshOutputWatches();
+    }
     if (retired.preview) retired.preview->markRetired();
     if (retired.output) m_outputLeaseScopes.push_back(retired.output);
     const bool hasLeaseScope = bool(retired.output);
@@ -1662,6 +1952,42 @@ void SlicingPreviewBridge::retireCurrentOutput(bool clear, const std::function<v
     notifyCurrentOutput();
 }
 
+void SlicingPreviewBridge::retirePlateOutput(DBInstanceID id) {
+    const auto it = m_plateOutputs.find(id);
+    if (it == m_plateOutputs.end()) return;
+    const auto result = it->second;
+    m_plateOutputs.erase(it);
+    refreshOutputWatches();
+    if (result.output == m_currentOutput) {
+        retireCurrentOutput(false);
+    } else if (result.preview) {
+        result.preview->markRetired();
+        queueRetiredPreview({result.preview, result.preview->getMaterial(), result.output});
+        queueDocumentRecheck();
+    }
+}
+
+void SlicingPreviewBridge::refreshOutputWatches() {
+    QStringList paths;
+    for (const auto& [id, result] : m_plateOutputs) {
+        if (result.output->profileRevision && !result.output->gcode.path.isEmpty())
+            paths.append(result.output->gcode.path);
+    }
+    paths.removeDuplicates();
+    const auto watched = m_outputWatcher->files();
+    for (const auto& path : watched)
+        if (!paths.contains(path)) m_outputWatcher->removePath(path);
+    for (const auto& path : paths)
+        if (!watched.contains(path)) m_outputWatcher->addPath(path);
+}
+
+void SlicingPreviewBridge::markPlateSliceFailed(DBInstanceID id) {
+    if (!DocumentManager::instance()->getDB<PrintBedDB>(id)) return;
+    m_plateStates[id] = PlateState::Failed;
+    retirePlateOutput(id);
+    emit plateResultsChanged();
+}
+
 void SlicingPreviewBridge::checkDocumentChanges() {
     m_documentCheckQueued = false;
     auto& history = TransactionManager::instance();
@@ -1670,7 +1996,38 @@ void SlicingPreviewBridge::checkDocumentChanges() {
     auto beds = std::exchange(m_changedBeds, {});
     const auto deleted = std::exchange(m_deletedPreviews, {});
     const bool checkSources = std::exchange(m_checkSources, false);
+    const auto changedObjects = std::exchange(m_changedSourceObjects, {});
+    const auto changedBedSettings = std::exchange(m_changedBedSettings, {});
+    const auto changedFiles = std::exchange(m_changedOutputFiles, {});
+    if (std::exchange(m_thumbnailDirty, false)) emit plateThumbnailChanged();
     auto* document = DocumentManager::instance();
+    std::vector<std::pair<DBInstanceID, std::shared_ptr<GPlatform::SliceOutputRecord>>> expired;
+    for (const auto& [id, result] : m_plateOutputs) {
+        const auto& sourceIds = result.output->sourceModelIds;
+        const bool changedSourceSettings = !changedObjects.empty() &&
+            std::any_of(sourceIds.begin(), sourceIds.end(), [&](DBInstanceID modelId) {
+                const auto model = document->getDB<ModelInstanceDB>(modelId);
+                const auto object = model ? model->object() : nullptr;
+                return object && changedObjects.count(object->getDBInstanceID());
+            });
+        const bool current = sliceInputsCurrent(*result.output) &&
+            (!result.output->profileRevision || (!changedSourceSettings && !changedBedSettings.count(id) &&
+             !changedFiles.count(result.output->gcode.path) && plateSourceSetCurrent(*result.output) &&
+             GPlatform::SliceOutputRecord::readable(result.output->gcode.path)));
+        const bool previewExists = !result.preview || (!result.preview->isRetired() &&
+            document->getDBInstance(result.preview->getDBInstanceID()) == result.preview);
+        if (!current || !previewExists) expired.emplace_back(id, result.output);
+    }
+    for (const auto& [id, output] : expired) {
+        const auto cached = m_plateOutputs.find(id);
+        if (cached == m_plateOutputs.end() || cached->second.output != output) continue;
+        if (document->getDB<PrintBedDB>(id)) m_plateStates[id] = PlateState::Expired;
+        retirePlateOutput(id);
+    }
+    std::erase_if(m_plateStates, [document](const auto& entry) {
+        return !document->getDB<PrintBedDB>(entry.first);
+    });
+    if (!expired.empty()) emit plateResultsChanged();
     const auto output = m_currentOutput;
     const auto preview = m_activePreview;
     const bool removedPreview = preview && deleted.count(preview->getDBInstanceID()) &&
@@ -1749,6 +2106,12 @@ void SlicingPreviewBridge::checkDocumentChanges() {
         }
     }
     if (!history.isInTransaction()) {
+        if (std::exchange(m_activeBedChanged, false) && (!m_currentOutput || m_currentOutput->isModelSlice())) {
+            if (const auto config = slicingConfig()) {
+                const auto id = config->getActivePrintBedDBId();
+                if (id != m_selectedPlate) selectPrintBed(id);
+            }
+        }
         static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
         if (timing && !transforms.empty())
             LOG_INFO("[ORIENT TIMING] source check ns={} models={} retired={}",
@@ -1766,6 +2129,8 @@ bool SlicingPreviewBridge::retireInvalidOutputForReplacement(std::uint64_t epoch
     if (!history.isInTransaction()) {
         if (output->matchesSourceTransforms()) return true;
         const auto preview = m_activePreview;
+        if (m_plateOutputs.contains(output->printBedId))
+            m_plateStates[output->printBedId] = PlateState::Expired;
         retireCurrentOutput(false);
         const bool oldStillRegistered = preview &&
             DocumentManager::instance()->getDBInstance(preview->getDBInstanceID()) == preview;
@@ -1793,6 +2158,17 @@ void SlicingPreviewBridge::clearAllToolpathPreviewsInternal(int preservedModelId
         if (loadingChanged) emit isLoadingChanged();
         notifyCurrentOutput();
     } else {
+        if (preservedModelId < 0) {
+            m_plateStates.clear();
+            std::vector<DBInstanceID> inactive;
+            for (const auto& [id, result] : m_plateOutputs)
+                if (result.output != m_currentOutput) inactive.push_back(id);
+            for (const auto id : inactive) retirePlateOutput(id);
+            m_selectedPlate = DBInstanceID{};
+            m_activeBedChanged = false;
+        } else if (m_currentOutput && m_plateOutputs.contains(m_currentOutput->printBedId)) {
+            m_plateStates[m_currentOutput->printBedId] = PlateState::Expired;
+        }
         retireCurrentOutput(true, invalidateTask);
     }
 }
@@ -1927,7 +2303,7 @@ bool SlicingPreviewBridge::canExportPrintOutput(const QString& formatId) const {
     if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration &&
         (!m_currentOutput->calibrationValidity || !m_currentOutput->calibrationValidity->load())) return false;
     const QString sourcePath = resolveCurrentPrintOutputPath(formatId);
-    return !sourcePath.isEmpty() && QFileInfo::exists(sourcePath);
+    return GPlatform::SliceOutputRecord::readable(sourcePath);
 }
 
 bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const QString& path,

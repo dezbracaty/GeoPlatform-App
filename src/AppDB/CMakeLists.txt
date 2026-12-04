@@ -49,6 +49,7 @@ set(APPDB_HEADERS
     include/CutPreviewDB.hpp
     include/SelectionBoxWidgetDB.hpp
     include/WindowDB.hpp
+    include/PlatePreviewView.hpp
     include/WindowDBManager.hpp
     include/ToolpathPreviewTypes.hpp
     include/ToolpathPreviewUtils.hpp

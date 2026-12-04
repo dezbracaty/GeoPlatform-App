@@ -170,13 +170,14 @@ target_link_libraries(PrintCommandBarLayoutCheck PRIVATE
     Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 add_test(NAME PrintCommandBarLayoutCheck COMMAND PrintCommandBarLayoutCheck)
+add_test(NAME PrintPreviewPlateScopeCheck COMMAND PrintCommandBarLayoutCheck --preview-plates-only)
 add_test(NAME PrintPlateLockActionCheck COMMAND PrintCommandBarLayoutCheck --plate-lock-only)
 add_test(NAME PrintPlateRenameActionCheck COMMAND PrintCommandBarLayoutCheck --plate-rename-only)
 add_test(NAME PrintPlateMoveFrontActionCheck COMMAND PrintCommandBarLayoutCheck --plate-move-front-only)
 add_test(NAME PrintPlateDeleteCompactActionCheck COMMAND PrintCommandBarLayoutCheck --plate-delete-compact-only)
 add_test(NAME PrintPlateMoveFrontSupportCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-only)
 add_test(NAME PrintPlateMoveFrontSupportHighCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-high)
-set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
+set_tests_properties(PrintPreviewPlateScopeCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
     PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 set_tests_properties(PrintPlateMoveFrontSupportHighCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
@@ -187,7 +188,7 @@ set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
 
 if(WIN32)
     set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck SlicingPresetLayoutCheck
-        PrintCommandBarLayoutCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
+        PrintCommandBarLayoutCheck PrintPreviewPlateScopeCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
         PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck PrintPlateMoveFrontSupportHighCheck
         SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
         ENVIRONMENT_MODIFICATION

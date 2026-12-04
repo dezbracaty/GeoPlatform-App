@@ -19,6 +19,7 @@
 #include <map>
 
 class MaterialDB;
+class QFileSystemWatcher;
 
 namespace GPlatform {
     enum class ToolpathPreviewColorMode : int;
@@ -49,7 +50,11 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
     Q_PROPERTY(QString printOutputPath READ printOutputPath NOTIFY printOutputPathChanged)
     Q_PROPERTY(QString printPackagePath READ printPackagePath NOTIFY printOutputPathChanged)
     Q_PROPERTY(bool printOutputReady READ printOutputReady NOTIFY printOutputPathChanged)
+    Q_PROPERTY(bool nativePlateOutput READ nativePlateOutput NOTIFY printOutputPathChanged)
     Q_PROPERTY(bool geometryAvailable READ geometryAvailable NOTIFY currentToolpathPreviewChanged)
+    Q_PROPERTY(QString currentPrintBedId READ currentPrintBedId NOTIFY plateResultsChanged)
+    Q_PROPERTY(QVariantMap plateResults READ plateResults NOTIFY plateResultsChanged)
+    Q_PROPERTY(QString plateThumbnail READ plateThumbnail NOTIFY plateThumbnailChanged)
     Q_PROPERTY(QString previewStatusMessage READ previewStatusMessage NOTIFY currentToolpathPreviewChanged)
     Q_PROPERTY(bool printPackageExportAvailable READ printPackageExportAvailable NOTIFY printOutputPathChanged)
     Q_PROPERTY(bool resliceAvailable READ resliceAvailable NOTIFY currentToolpathPreviewChanged)
@@ -93,7 +98,16 @@ public:
         std::shared_ptr<GPlatform::ToolpathPreviewDB> preview,
         std::uint64_t epoch, QString* error) const;
     void installCommittedOutput(PreparedOutputPublication prepared);
-    bool geometryAvailable() const { return bool(m_activePreview); }
+    bool geometryAvailable() const { return bool(getCurrentPreview()); }
+    QString currentPrintBedId() const;
+    QVariantMap plateResults() const;
+    QString plateThumbnail() const;
+    Q_INVOKABLE void updatePlateView(qulonglong viewId, bool allPlates, bool calibration);
+    Q_INVOKABLE void fitPlateView(qulonglong viewId, double availableWidth);
+    void selectPrintBed(DBInstanceID id);
+    void markPlateSliceFailed(DBInstanceID id);
+    std::shared_ptr<const GPlatform::SliceOutputRecord> outputOnPrintBed(DBInstanceID id) const;
+    std::shared_ptr<GPlatform::ToolpathPreviewDB> previewToReplace(const GPlatform::SliceOutputRecord& output) const;
     QString previewStatusMessage() const;
     GCodeLineModel* gcodeLines() const { return m_gcodeLines; }
     static SlicingPreviewBridge* instance();
@@ -150,6 +164,7 @@ public:
     QString printOutputPath() const;
     QString printPackagePath() const;
     bool printOutputReady() const;
+    bool nativePlateOutput() const { return m_currentOutput && m_currentOutput->profileRevision != 0; }
     bool printPackageExportAvailable() const;
     bool resliceAvailable() const;
     bool previewInspectModifierPressed() const { return m_previewInspectModifierPressed; }
@@ -238,6 +253,8 @@ signals:
     void playbackSpeedChangeRequested(float speed);
     void playbackLoopingChangeRequested(bool looping);
     void currentToolpathPreviewChanged();
+    void plateResultsChanged();
+    void plateThumbnailChanged();
 
 private:
     explicit SlicingPreviewBridge(QObject* parent = nullptr);
@@ -262,11 +279,19 @@ private:
     void clearAllToolpathPreviewsInternal(int preservedModelId, const std::function<void()>& settleTask = {});
     void forgetCurrentOutput(bool cancelLoad, const std::function<void()>& beforeSignals = {});
     void retireCurrentOutput(bool clear, const std::function<void()>& beforeSignals = {});
+    void retirePlateOutput(DBInstanceID id);
+    void activateOutput(PreparedOutputPublication prepared, bool publication);
+    void refreshOutputWatches();
+    DBInstanceID selectedPlateId() const;
     void queueRetiredPreview(RetiredPreview retired);
     bool cleanRetiredPreview(RetiredPreview& retired);
     void checkDocumentChanges();
     void advancePublicationEpoch();
     std::vector<RetiredPreview> m_retiredPreviews;
+    std::map<DBInstanceID, PreparedOutputPublication> m_plateOutputs;
+    enum class PlateState { Expired, Failed };
+    std::map<DBInstanceID, PlateState> m_plateStates;
+    DBInstanceID m_selectedPlate;
     struct HistoricalSource {
         std::weak_ptr<GPlatform::ToolpathPreviewDB> preview;
         GPlatform::SliceOutputRecord provenance;
@@ -278,6 +303,12 @@ private:
     std::set<DBInstanceID> m_changedBeds;
     std::set<DBInstanceID> m_deletedPreviews;
     bool m_checkSources = false;
+    bool m_activeBedChanged = false;
+    std::set<DBInstanceID> m_changedSourceObjects;
+    std::set<DBInstanceID> m_changedBedSettings;
+    std::set<QString> m_changedOutputFiles;
+    QFileSystemWatcher* m_outputWatcher = nullptr;
+    bool m_thumbnailDirty = false;
     bool m_documentCheckQueued = false;
     bool m_clearingPreview = false;
     std::size_t m_committedListenerId = 0;

@@ -1,4 +1,5 @@
 #include "PrintBedDBSync.hpp"
+#include <WindowDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
 #include "VtkDBSyncFactory.hpp"
@@ -896,6 +897,7 @@ QImage nameImage(const QString& name, double maxAspect) {
 } // namespace
 
 void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
+    if (!PrintBedToolbar::enabledForRole(rendererRole())) return;
     const auto quads = PrintBedToolbar::geometry(bed);
     if (!quads) {
         for (const auto& button : m_toolbarButtons)
@@ -938,7 +940,7 @@ void PrintBedDBSync::syncToolbarGeometry(const PrintBedDB& bed) {
     }
 }
 
-void PrintBedDBSync::syncName(const PrintBedDB& bed, bool visible) {
+void PrintBedDBSync::syncName(const PrintBedDB& bed, bool visible, bool currentPreviewPlate) {
     const auto document = documentReadView();
     const auto model = bed.getTemplateDB();
     const double width = bed.getWidth();
@@ -952,7 +954,9 @@ void PrintBedDBSync::syncName(const PrintBedDB& bed, bool visible) {
     constexpr double nameHeight = 7.3125;
     const double height = std::min(width, nameHeight);
     const double maxAspect = width / height;
-    const auto text = plateName(bed, *document);
+    auto text = plateName(bed, *document);
+    if (currentPreviewPlate)
+        text = QCoreApplication::translate("PrintBedDBSync", "%1 · Current").arg(text);
     if (text != m_nameText || maxAspect != m_nameMaxAspect) {
         m_nameText = text;
         m_nameMaxAspect = maxAspect;
@@ -1008,6 +1012,9 @@ void PrintBedDBSync::synchronizeView() {
     const double* forward = camera->GetDirectionOfProjection();
     m_viewPolicy.update({forward[0], forward[1], forward[2]}, bed->getTransformMatrix());
     DBInstanceID activePrintBedId;
+    WindowDB::PlatePreview preview;
+    if (rendererRole() == GPlatform::Rendering::RendererRole::Preview)
+        if (const auto window = documentDB<WindowDB>(windowId())) preview = window->platePreview();
     if (const auto document = documentReadView()) {
         const auto configs = document->getDBs(TypeID::SLICING_CONFIG_DB);
         if (!configs.empty()) {
@@ -1015,6 +1022,8 @@ void PrintBedDBSync::synchronizeView() {
             if (config) activePrintBedId = config->getActivePrintBedDBId();
         }
     }
+    if (preview.scope == WindowDB::PlatePreviewScope::Single ||
+        preview.scope == WindowDB::PlatePreviewScope::All) activePrintBedId = preview.bedId;
     const bool inactive = bed->hasInactiveAppearance(activePrintBedId);
     const float gray = PrintBedDB::kInactivePlateGray;
     if (m_bedModelTransformFilter) {
@@ -1032,7 +1041,7 @@ void PrintBedDBSync::synchronizeView() {
                                          inactive ? gray : PrintBedViewDefaults::BED_COLOR_B);
     }
     const bool surfaceVisible = bed->getVisible() && !m_viewPolicy.bottom();
-    syncName(*bed, surfaceVisible);
+    syncName(*bed, surfaceVisible, preview.scope == WindowDB::PlatePreviewScope::All && !inactive);
     for (const auto& button : m_toolbarButtons)
         if (button.actor) button.actor->GetProperty()->SetOpacity(m_viewPolicy.bottom() ? 0.25 : 1.0);
     m_actor->SetVisibility(surfaceVisible);

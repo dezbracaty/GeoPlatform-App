@@ -3723,6 +3723,45 @@ msgstr "模型对象"
 msgid "Current plate"
 msgstr "当前平台"
 
+msgid "Display scope"
+msgstr "显示范围"
+
+msgid "Single plate"
+msgstr "单盘"
+
+msgid "All plates"
+msgstr "全部盘"
+
+msgid "Current print plate"
+msgstr "当前盘"
+
+msgid "Current plate thumbnail"
+msgstr "当前盘缩略图"
+
+msgid "Sliced"
+msgstr "已切片"
+
+msgid "G-code only"
+msgstr "已生成 G-code"
+
+msgid "Pending slice"
+msgstr "待切片"
+
+msgid "Slice failed"
+msgstr "切片失败"
+
+msgid "Out of date"
+msgstr "已过期"
+
+msgid "%1 · %2 layers"
+msgstr "%1 · %2 层"
+
+msgid "%1 · Current"
+msgstr "%1 · 当前"
+
+msgid "Plate %1 · G-code is ready"
+msgstr "第 %1 盘 · G-code 已生成"
+
 msgid "Plate %1"
 msgstr "打印盘 %1"
 
