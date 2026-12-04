@@ -21,7 +21,7 @@ FramelessWindow {
     height: 894
     minimumWidth: 1200
     minimumHeight: 700
-    visible: true
+    visible: !StartupState.precomposeMainWindow
     flags: Qt.Window | (Qt.platform.os === "osx" && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
     title: qsTr("GPlatform")
@@ -126,60 +126,64 @@ FramelessWindow {
         StartupState.attachMainWindow(window)
     }
     
-    // Submit this surface before retiring the bootstrap window, and keep the
-    // Prepare renderer visible beneath it until its own first frame.
-    WorkspaceLoadingFrame {
-        id: startupCover
+    // Platforms using the original visible-window handoff retain its cover.
+    Loader {
         parent: window.contentItem
-        objectName: "gplatform.startup.mainCover"
         anchors.fill: parent
         z: 100000
-        visible: !StartupState.ready || startupReveal.running
-        armed: !StartupState.ready
-        color: startupContent.backgroundColor
-        opacity: 0
-        state: StartupState.ready ? "ready" : "waiting"
-        states: [
-            State { name: "waiting"; PropertyChanges { target: startupCover; opacity: 1 } },
-            State { name: "ready" }
-        ]
-        transitions: Transition {
-            id: startupReveal
-            from: "waiting"
-            to: "ready"
-            enabled: window.active || StartupState.backgroundReplay
-            OpacityAnimator { target: startupCover; duration: 120; easing.type: Easing.OutCubic }
-        }
-        onFramePresented: StartupState.mainLoadingFramePresented()
-
-        MouseArea {
+        active: !StartupState.precomposeMainWindow
+        focus: active && !StartupState.ready
+        sourceComponent: WorkspaceLoadingFrame {
+            id: startupCover
+            objectName: "gplatform.startup.mainCover"
             anchors.fill: parent
-            enabled: !StartupState.ready
-            acceptedButtons: Qt.AllButtons
-            hoverEnabled: true
-            preventStealing: true
-            onWheel: function(event) { event.accepted = true }
-        }
-        StartupLoadingContent {
-            id: startupContent
-            readonly property rect splash: StartupState.splashGeometry
-            readonly property point panelCenter: {
-                if (splash.width <= 0 || splash.height <= 0)
-                    return Qt.point(startupCover.width / 2, startupCover.height / 2)
-                // Track main-window movement and map through the client area,
-                // including any native title bar offset.
-                const origin = startupCover.mapFromGlobal(window.x, window.y)
-                return Qt.point(origin.x + splash.x - window.x + splash.width / 2,
-                                origin.y + splash.y - window.y + splash.height / 2)
+            visible: !StartupState.ready || startupReveal.running
+            armed: !StartupState.ready
+            color: startupContent.backgroundColor
+            opacity: 0
+            state: StartupState.ready ? "ready" : "waiting"
+            states: [
+                State { name: "waiting"; PropertyChanges { target: startupCover; opacity: 1 } },
+                State { name: "ready" }
+            ]
+            transitions: Transition {
+                id: startupReveal
+                from: "waiting"
+                to: "ready"
+                enabled: window.active || StartupState.backgroundReplay
+                OpacityAnimator { target: startupCover; duration: 120; easing.type: Easing.OutCubic }
             }
-            width: Math.min(startupCover.width, splash.width > 0 ? splash.width : implicitWidth)
-            height: Math.min(startupCover.height, splash.height > 0 ? splash.height : implicitHeight)
-            x: Math.round(Math.max(0, Math.min(startupCover.width - width, panelCenter.x - width / 2)))
-            y: Math.round(Math.max(0, Math.min(startupCover.height - height, panelCenter.y - height / 2)))
-            enabled: !StartupState.ready
-            animating: startupCover.visible && StartupState.mainLoadingPresented
-                       && (window.active || StartupState.backgroundReplay)
-                       && window.visibility !== Window.Minimized
+            onFramePresented: StartupState.mainLoadingFramePresented()
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: !StartupState.ready
+                acceptedButtons: Qt.AllButtons
+                hoverEnabled: true
+                preventStealing: true
+                onWheel: function(event) { event.accepted = true }
+            }
+            StartupLoadingContent {
+                id: startupContent
+                readonly property rect splash: StartupState.splashGeometry
+                readonly property point panelCenter: {
+                    if (splash.width <= 0 || splash.height <= 0)
+                        return Qt.point(startupCover.width / 2, startupCover.height / 2)
+                    // Track main-window movement and map through the client area,
+                    // including any native title bar offset.
+                    const origin = startupCover.mapFromGlobal(window.x, window.y)
+                    return Qt.point(origin.x + splash.x - window.x + splash.width / 2,
+                                    origin.y + splash.y - window.y + splash.height / 2)
+                }
+                width: Math.min(startupCover.width, splash.width > 0 ? splash.width : implicitWidth)
+                height: Math.min(startupCover.height, splash.height > 0 ? splash.height : implicitHeight)
+                x: Math.round(Math.max(0, Math.min(startupCover.width - width, panelCenter.x - width / 2)))
+                y: Math.round(Math.max(0, Math.min(startupCover.height - height, panelCenter.y - height / 2)))
+                enabled: !StartupState.ready
+                animating: startupCover.visible && StartupState.mainLoadingPresented
+                           && (window.active || StartupState.backgroundReplay)
+                           && window.visibility !== Window.Minimized
+            }
         }
     }
 
@@ -247,6 +251,7 @@ FramelessWindow {
         target: NotificationManager
 
         function onActivationRequested() {
+            if (!StartupState.ready) return
             if (window.visibility === Window.Minimized || window.visibility === Window.Hidden) {
                 if (window.notificationRestoreVisibility === Window.Maximized)
                     window.showMaximized()
