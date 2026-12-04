@@ -162,7 +162,7 @@ private:
     void rebuildBedDecorations(const PrintBedDB& printBedDB);
     void clearBedDecorations();
     void syncToolbarGeometry(const PrintBedDB& bed);
-    void syncName(const PrintBedDB& bed, bool visible);
+    void syncName(const PrintBedDB& bed, bool visible, bool currentPreviewPlate);
     void clearPlateDecorations();
     void rebuildToolOnlyAreas(const PrintBedDB& bed);
     void clearToolOnlyAreas();

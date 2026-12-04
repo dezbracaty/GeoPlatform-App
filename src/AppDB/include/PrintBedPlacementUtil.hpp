@@ -11,6 +11,7 @@
 // Model instances retain scene-world transforms. A bed's fixed display
 // translation is removed exactly once at the slicing boundary.
 namespace PrintBedPlacementUtil {
+inline float defaultGap(float width) { return width * 0.2f; }
 inline Vector3 sceneOffset(const PrintBedDB& bed) {
     const auto matrix = bed.getTransformMatrix();
     for (int row = 0; row < 4; ++row) {

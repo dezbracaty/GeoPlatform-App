@@ -22,6 +22,6 @@ Window {
         id: startupContent
         anchors.fill: parent
         animating: root.visible && (root.active || StartupState.backgroundReplay)
-                   && !StartupState.mainWindowAttached
+                   && (StartupState.precomposeMainWindow || !StartupState.mainWindowAttached)
     }
 }

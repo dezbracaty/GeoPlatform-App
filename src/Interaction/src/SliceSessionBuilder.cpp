@@ -61,6 +61,7 @@ public:
         std::array<double, 16> transform{};
         std::uint64_t modelId{0};
         std::uint64_t meshRevision{0};
+        std::uint64_t geometryRevision{0};
         std::string projectSemantics;
         int defaultFilamentSlot{0};
         std::vector<Volume> volumes;
@@ -143,6 +144,7 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
         CapturedRequest::Model model;
         model.name = db->getDisplayName();
         model.modelId = modelId.getValue();
+        model.geometryRevision = instance->geometryRevision();
         const auto bed = document->getDB<PrintBedDB>(instance->getParentPrintBedDBId());
         if (!bed || (captured->printBedId.isValid() &&
                      captured->printBedId != bed->getDBInstanceID())) {
@@ -460,7 +462,8 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
         session->sources.push_back({
             model.modelId,
             model.meshRevision,
-            surfaceRevision});
+            surfaceRevision,
+            model.geometryRevision});
     }
 
     if (!session->valid()) {

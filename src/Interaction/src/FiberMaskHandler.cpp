@@ -1161,7 +1161,7 @@ bool FiberMaskHandler::prepareForAction(const QString& actionCode, HandlerType i
         return false;
     }
     if (incomingType != HandlerType::Exclusive && actionCode != "model.slice" &&
-        actionCode != "model.sliceAll" && actionCode != "slicing.reslice" &&
+        actionCode != "model.sliceAll" && actionCode != "model.sliceAllPlates" && actionCode != "slicing.reslice" &&
         actionCode != "support.manual.slice" && actionCode != "model.importGCode")
         return true;
     return finishEdit();

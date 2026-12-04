@@ -41,7 +41,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
     }
     // Pin both sides until rollback notifications are drained or the committed
     // result is installed. Document's pending changes contain raw DB pointers.
-    const auto previousOutput = bridge->currentOutput();
+    const auto previousOutput = bridge->outputOnPrintBed(output->printBedId);
     for (auto* artifact : {&output->gcode, &output->package})
         if (!artifact->lease) artifact->lease = bridge->findOutputLease(artifact->path);
     if (!prepared.geometryAvailable &&
@@ -50,7 +50,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
         return result;
     }
     if (!bridge->retireInvalidOutputForReplacement(epoch, &result.error)) return result;
-    const auto previousPreview = bridge->currentToolpathPreview();
+    const auto previousPreview = bridge->previewToReplace(*output);
     const auto previousMaterial = previousPreview ? previousPreview->getMaterial() : nullptr;
     const auto before = [&](auto stage) { if (beforeOperation) beforeOperation(stage); };
     enum class Attempt { Accepted, PreviewFailed, Rejected };
@@ -123,15 +123,11 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
                 before(PreviewPublicationStage::Commit);
                 mayDegrade = false;
             }
-            if (!bridge->acceptsPublication(epoch)) throw std::runtime_error("Task cancelled or superseded");
-            if (!output->validate(&result.error)) throw std::runtime_error(result.error.toStdString());
-            if (!output->matchesSourceTransforms())
-                throw std::runtime_error("Slice source transforms changed. Slice again.");
-            if (modelSlice && (!ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId) ||
-                (candidate && !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))))
+            publication = bridge->prepareOutputPublication(output, candidate, epoch, &result.error);
+            if (!publication) throw std::runtime_error(result.error.toStdString());
+            if (modelSlice && candidate &&
+                !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))
                 throw std::runtime_error("Slice source models or dependencies changed before publication");
-            if (output->printBedId.isValid() && !document->getDB<PrintBedDB>(output->printBedId))
-                throw std::runtime_error("The output print bed is unavailable");
             if (transaction) transaction->commit();
         } catch (const std::bad_alloc&) {
             if (transaction) { transaction->rollback(); document->flushPendingChanges(); }

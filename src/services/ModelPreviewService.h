@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE qlonglong temporaryPreviewDBId(const QString& filePath) const;
 
     int temporaryPreviewDBCount() const noexcept;
+    static QImage extract3mfThumbnail(const QString& filePath);
 
 signals:
     void previewReady(const QString& filePath, const QString& previewUrl);
@@ -68,7 +69,6 @@ private:
     static PreviewResult renderMeshPreview(const QString& filePath);
     static PreviewResult renderTrianglesPreview(
         const std::vector<GeomTriangle>& triangles);
-    static QImage extract3mfThumbnail(const QString& filePath);
 
     void enqueue(PreviewRequest request);
     void processNext();
