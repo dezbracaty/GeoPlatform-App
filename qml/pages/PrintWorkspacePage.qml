@@ -78,6 +78,31 @@ Item {
                     objectName: "print.viewport." + root.workspaceName + ".input"
                     anchors.fill: parent
                     rendererItem: threadRenderer
+                    property point platePressPosition
+                    property bool platePressMoved: false
+                    Connections {
+                        target: mouseControl
+                        enabled: root.rendererRole === ThreadRendererQmlItem.Preview
+                        function onPressed(mouse) {
+                            mouseControl.platePressPosition = Qt.point(mouse.x, mouse.y)
+                            mouseControl.platePressMoved = false
+                        }
+                        function onPositionChanged(mouse) {
+                            if (mouseControl.pressed && PrintBedToolbarInput.exceedsDragThreshold(
+                                    mouseControl.platePressPosition, Qt.point(mouse.x, mouse.y)))
+                                mouseControl.platePressMoved = true
+                        }
+                    }
+                    onClicked: function(mouse) {
+                        if (root.rendererRole !== ThreadRendererQmlItem.Preview
+                                || CalibrationBridge.previewActive || SlicingHandlerBridge.manualSupportActive
+                                || TaskStateNotifier.isBusy || mouse.button !== Qt.LeftButton
+                                || mouse.modifiers !== Qt.NoModifier || platePressMoved)
+                            return
+                        const bedId = PrintBedToolbarInput.plateAt(threadRenderer.viewId, Qt.point(mouse.x, mouse.y))
+                        if (bedId && bedId !== SlicingPreviewBridge.currentPrintBedId)
+                            ActionManager.triggerAction("plate.activate", {printBedId: bedId})
+                    }
                 }
 
                 MouseArea {

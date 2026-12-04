@@ -16,6 +16,7 @@ PanelSurface {
     readonly property bool codeTab: SlicingPreviewBridge.previewInspectorTab === "gcode"
     property var panelData: ({})
     property real maximumExpandedHeight: 560
+    property int plateNumber: 0
     readonly property int totalPreviewSteps: Math.max(0, SlicingPreviewBridge.totalSteps)
     readonly property int maxPreviewStep: Math.max(
                                                 0,
@@ -112,6 +113,12 @@ PanelSurface {
                 onClicked: SlicingPreviewBridge.previewInspectorTab = "gcode"
             }
             Item { Layout.fillWidth: true }
+            Label {
+                visible: root.plateNumber > 0
+                text: qsTr("Plate %1").arg(root.plateNumber)
+                font: Typography.caption
+                color: Theme.res.textFillColorSecondary
+            }
             PrintPopoverHeader.PanelFoldButton {
                 objectName: "slicing.preview.foldInspector"
                 folded: SlicingPreviewBridge.previewPanelFolded

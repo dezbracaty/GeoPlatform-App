@@ -22,6 +22,7 @@ add_library(DBRelations STATIC
     ManualSupportRelations.cpp
     FiberMaskRelations.cpp
     ManualSupportRelations.hpp
+    PrintBedAttachedActors.hpp
     PrintBedCollisionDetector.cpp
     PrintBedCollisionDetector.hpp
     PrintBedRelations.cpp

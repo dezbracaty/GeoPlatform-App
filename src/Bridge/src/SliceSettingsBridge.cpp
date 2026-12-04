@@ -6,6 +6,9 @@
 #include "DocumentManager.hpp"
 #include "SlicingConfigDB.hpp"
 #include "PrintBedDB.hpp"
+#include <PrintBedAttachedActors.hpp>
+#include <PrintBedDefinition.hpp>
+#include <CameraNavigationController.hpp>
 #include "ModelInstanceDB.hpp"
 #include "ModelPartDB.hpp"
 #include "ModelObjectDB.hpp"
@@ -1844,6 +1847,73 @@ void stagePrinterEdit(std::vector<PrinterDocumentEdit>& edits, Value oldValue, V
         [setter, oldValue = std::move(oldValue)] { setter(oldValue); }});
 }
 
+bool stagePrinterBedChanges(DocumentManager& document, const QVariantMap& machine,
+    std::vector<PrinterDocumentEdit>& edits, std::shared_ptr<PrintBedTemplateDB>& definition) {
+    const auto beds = PrintBedPlacementUtil::physicalOrder(document);
+    if (beds.size() != document.getDBInstancesByType(TypeID::PRINT_BED_DB).size())
+        throw std::runtime_error("A print plate has no machine definition");
+    if (beds.empty()) return false;
+
+    const auto desired = PrintBedDefinition::fromMachine(machine, beds.front()->getThickness());
+    if (!desired.valid()) throw std::runtime_error("The selected printer has an invalid build volume");
+
+    std::vector<std::shared_ptr<ModelInstanceDB>> models;
+    for (const auto& entry : document.getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        if (auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry))
+            models.push_back(std::move(model));
+    }
+
+    definition = PrintBedDefinition::findTemplate(document, desired.modelId, desired.variantId);
+    if (definition) {
+        stagePrinterEdit(edits, PrintBedDefinition::read(*definition), desired,
+            [target = definition](const auto& data) { data.apply(*target); });
+    } else {
+        edits.push_back({[&definition, desired] {
+            definition = trans::TransDB::create<PrintBedTemplateDB>();
+            if (!definition) throw std::runtime_error("Cannot create printer build volume");
+            desired.apply(*definition);
+        }, [&document, &definition] {
+            if (definition && !document.unregisterDBInstance(definition->getDBInstanceID()))
+                throw std::runtime_error("Cannot remove the unapplied printer build volume");
+        }});
+    }
+
+    const auto anchor = PrintBedPlacementUtil::sceneOffset(*beds.front());
+    const double pitch = double(desired.width) + PrintBedPlacementUtil::defaultGap(desired.width);
+    bool fitCamera = false;
+    for (std::size_t index = 0; index < beds.size(); ++index) {
+        const auto& bed = beds[index];
+        const auto oldTemplate = bed->getTemplateDBId();
+        const auto before = PrintBedPlacementUtil::sceneOffset(*bed);
+        auto after = anchor;
+        const double expectedX = double(anchor.x) + double(index) * pitch;
+        after.x = float(expectedX);
+        if (!std::isfinite(after.x) || std::abs(double(after.x) - expectedX) >
+                PrintBedAttachedActors::layoutToleranceMm)
+            throw std::runtime_error("The print plate layout exceeds transform precision");
+        fitCamera |= before != after || !PrintBedDefinition::read(*bed->getTemplateDB()).sameGeometry(desired);
+
+        if (!definition || oldTemplate != definition->getDBInstanceID()) {
+            edits.push_back({[bed, &definition] {
+                bed->setTemplateDBId(definition->getDBInstanceID());
+            }, [bed, oldTemplate] { bed->setTemplateDBId(oldTemplate); }});
+        }
+        const auto oldTransform = bed->getTransform();
+        auto newTransform = oldTransform;
+        newTransform.setPosition(after);
+        stagePrinterEdit(edits, oldTransform, newTransform,
+            [bed](const auto& transform) { bed->setTransform(transform); });
+        if (before != after) {
+            PrintBedAttachedActors::stageMove(bed->getDBInstanceID(), before, after, models,
+                [&](const auto& actor, const auto& oldPlacement, const auto& newPlacement) {
+                    stagePrinterEdit(edits, oldPlacement, newPlacement,
+                        [actor](const auto& transform) { actor->setTransform(transform); });
+                }, true);
+        }
+    }
+    return fitCamera;
+}
+
 void stageDocumentFilamentChanges(DocumentManager& document, std::size_t count,
     std::vector<PrinterDocumentEdit>& edits, int removed = 0, int replacement = 1)
 {
@@ -2013,8 +2083,13 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
     auto* document = DocumentManager::instance();
     std::vector<PrinterDocumentEdit> edits;
     std::shared_ptr<GPlatform::SlicingConfigDB> projection;
+    // Keep a newly created template alive until batched notifications drain,
+    // including when it was removed during rollback.
+    std::shared_ptr<PrintBedTemplateDB> targetDefinition;
+    bool fitCamera = false;
     try {
         if (document) {
+            fitCamera = stagePrinterBedChanges(*document, prepared.machine, edits, targetDefinition);
             const bool toolsChanged = machine &&
                 machine->variant.physical_tool_count != targetMachine.variant.physical_tool_count;
             const bool updateCount = toolsChanged &&
@@ -2042,39 +2117,58 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
 
     auto lease = backend.beginProjectCommit(pending.review.revision);
     if (!lease) return reject(tr("The configuration has changed. Choose the printer again."));
-    const auto installed = lease.install(candidate.configuration);
-    if (!installed) {
-        lease.release();
-        return reject(installed.diagnostics.empty() ? tr("Could not switch printer")
-            : QString::fromStdString(installed.diagnostics.front().message));
-    }
+    libslicer::ConfigurationInstallResult installed;
+    const auto flushDocumentChanges = [&] {
+        if (!document) return;
+        try { document->flushPendingChanges(); }
+        catch (...) { LOG_WARN("Printer switch document notification failed"); }
+    };
 
+    // Printer configuration is independent of document Undo/Redo. Use the
+    // transaction to batch observers and reverse the transient writes on error.
+    TransactionGuard transaction("Apply Printer Configuration");
     std::size_t applied = 0;
     try {
         TransientUpdateGuard transient;
-        while (applied < edits.size()) {
-            const auto& edit = edits[applied++];
-            edit.apply();
-        }
+        while (applied < edits.size()) edits[applied++].apply();
+        installed = lease.install(candidate.configuration);
+        if (!installed)
+            throw std::runtime_error(installed.diagnostics.empty() ? tr("Could not switch printer").toStdString()
+                : installed.diagnostics.front().message);
         if (projection) projection->setActiveRevision(installed.revision);
-    } catch (const std::exception& error) {
-        TransientUpdateGuard transient;
-        while (applied > 0) {
-            try { edits[--applied].restore(); }
-            catch (const std::exception& rollbackError) {
-                LOG_ERROR("SliceSettingsBridge: printer switch rollback: {}", rollbackError.what());
+    } catch (...) {
+        QString message = tr("Could not switch printer");
+        try { throw; }
+        catch (const std::exception& error) { message = QString::fromUtf8(error.what()); }
+        catch (...) {}
+
+        {
+            TransientUpdateGuard transient;
+            while (applied > 0) {
+                try { edits[--applied].restore(); }
+                catch (...) { LOG_ERROR("SliceSettingsBridge: failed to restore a printer document edit"); }
+            }
+            if (installed) {
+                const auto restored = lease.install(installed.previous);
+                if (restored && projection) projection->setActiveRevision(restored.revision);
             }
         }
-        const auto restored = lease.install(installed.previous);
-        if (restored && projection) projection->setActiveRevision(restored.revision);
+        transaction.rollback();
         lease.release();
-        return reject(QString::fromUtf8(error.what()));
+        flushDocumentChanges();
+        return reject(message);
     }
 
     const bool rememberSourceColors = !m_projectPalette;
     prepared.view.revision = installed.revision;
     installCommittedConfiguration(std::move(prepared), false);
+    transaction.commit();
     lease.release();
+    flushDocumentChanges();
+    if (fitCamera) {
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    }
     libslicer::SelectionSaveOptions saveOptions;
     if (current && machine && !machine->project_local && !pending.dependentPresetSaved) {
         saveOptions.previous = installed.previous;

@@ -294,6 +294,9 @@ msgstr "所有文件 (*)"
 msgid "All models on the build plate"
 msgstr "切片平台上的所有模型"
 
+msgid "All printable models on all plates"
+msgstr "所有盘上的全部可打印模型"
+
 msgid "Ambient Light"
 msgstr "环境光"
 
@@ -3723,6 +3726,45 @@ msgstr "模型对象"
 msgid "Current plate"
 msgstr "当前平台"
 
+msgid "Display scope"
+msgstr "显示范围"
+
+msgid "Single plate"
+msgstr "单盘"
+
+msgid "All plates"
+msgstr "全部盘"
+
+msgid "Current print plate"
+msgstr "当前盘"
+
+msgid "Current plate thumbnail"
+msgstr "当前盘缩略图"
+
+msgid "Sliced"
+msgstr "已切片"
+
+msgid "G-code only"
+msgstr "已生成 G-code"
+
+msgid "Pending slice"
+msgstr "待切片"
+
+msgid "Slice failed"
+msgstr "切片失败"
+
+msgid "Out of date"
+msgstr "已过期"
+
+msgid "%1 · %2 layers"
+msgstr "%1 · %2 层"
+
+msgid "%1 · Current"
+msgstr "%1 · 当前"
+
+msgid "Plate %1 · G-code is ready"
+msgstr "第 %1 盘 · G-code 已生成"
+
 msgid "Plate %1"
 msgstr "打印盘 %1"
 
@@ -4886,3 +4928,27 @@ msgstr "暂不支持将切割后的两部分保留为同一模型的独立零件
 
 msgid "Perform cut"
 msgstr "执行切割"
+
+msgid "%1 of %2 plates sliced."
+msgstr "%2 个盘中已完成 %1 个。"
+
+msgid "Cancelling plate slicing…"
+msgstr "正在取消切片…"
+
+msgid "Finish the current edit before slicing all plates."
+msgstr "请先结束当前编辑，再切片所有盘。"
+
+msgid "No printable models on any plate."
+msgstr "所有盘都没有可打印模型。"
+
+msgid "Preparing to slice all plates"
+msgstr "正在准备切片所有盘"
+
+msgid "Project or slice settings changed. Slicing stopped."
+msgstr "工程或切片设置已变更，已停止切片。"
+
+msgid "Skipped %1 empty or unprintable plates."
+msgstr "已跳过 %1 个空盘或无可打印模型的盘。"
+
+msgid "Slicing plate %1 (%2/%3)"
+msgstr "正在切片第 %1 盘（%2/%3）"

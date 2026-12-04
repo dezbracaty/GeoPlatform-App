@@ -27,6 +27,7 @@
 #include <vtkPoints.h>
 #include <vtkSTLReader.h>
 #include <PrintBedPlacementUtil.hpp>
+#include <PlatePreviewView.hpp>
 #include <SlicingHandler.hpp>
 #include <GCodeImportHandler.hpp>
 #include <QScopeGuard>
@@ -449,6 +450,101 @@ std::shared_ptr<GPlatform::SliceOutputRecord> makePlateSourceOutput(
         for (int col = 0; col < 4; ++col) source.matrix[row * 4 + col] = local(row, col);
     output->sourceTransforms = {source};
     return output;
+}
+
+void checkPreviewPlates(const QTemporaryDir& fixture) {
+    using namespace GPlatform;
+    using namespace GPlatform::Rendering;
+    auto* document = DocumentManager::instance();
+    auto* bridge = SlicingPreviewBridge::instance();
+    DBRelations::PrintBedRelations::registerRelations();
+    ToolpathPreviewRelations::registerRelations();
+    ModelGraphRelations::registerRelations();
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    definition->setWidth(200);
+    definition->setHeight(200);
+    const auto config = SlicingConfigDB::createDefault();
+    config->setActiveRevision(42);
+    const auto makePlate = [&](float offset, float size) {
+        auto bed = trans::TransDB::create<PrintBedDB>();
+        bed->setTemplateDBId(definition->getDBInstanceID());
+        bed->setPosition({offset, 0, 0});
+        ModelGraphUtil::InstanceCreateInfo info;
+        info.printBedId = bed->getDBInstanceID();
+        info.transform.setPosition({offset + 100, 100, 0});
+        const Vector3 p{}, q{size,0,0}, r{0,size,0}, s{0,0,size};
+        auto graph = ModelGraphUtil::createSinglePartObject(
+            {"Preview fixture"}, std::vector<GeomTriangle>{{p,r,q},{p,q,s},{q,r,s},{r,p,s}}, info);
+        check(bool(graph), "Create a distinct model on each print bed");
+        return std::make_pair(bed, graph.instance);
+    };
+    const auto [bedA, modelA] = makePlate(0, 10);
+    const auto [bedB, modelB] = makePlate(240, 20);
+    const auto idA = bedA->getDBInstanceID();
+    const auto idB = bedB->getDBInstanceID();
+    config->setActivePrintBedDBId(idA);
+
+    const auto view = WindowDB::createForQmlItem("print.viewport.slicing.renderer", QSize(1200, 800));
+    const auto viewId = document->registerDBInstance(view, TypeID::WINDOW_DB).getValue();
+    const auto drain = [&] {
+        document->flushPendingChanges();
+        QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
+    };
+    const auto select = [&](DBInstanceID id) {
+        auto action = std::make_shared<ActionContext>();
+        action->setActionCode("plate.activate");
+        action->setParam("printBedId", id.toQString());
+        ProjectControlHandler handler;
+        handler.onEnter(action);
+        check(!action->hasError() && bridge->currentPrintBedId() == id.toQString(),
+              "Plate selection used its stable identity");
+    };
+    drain();
+    auto outputA = makePlateSourceOutput(bedA, modelA, fixture.filePath("first.gcode"));
+    auto outputB = makePlateSourceOutput(bedB, modelB, fixture.filePath("second.gcode"));
+    outputA->profileRevision = outputB->profileRevision = 42;
+    write(outputB->gcode.path, QStringLiteral("G90\nG1 X80 E8 F1000\n"));
+    PreparedToolpathPreview geometry;
+    geometry.geometryAvailable = true;
+    geometry.data.layers.resize(2);
+    const auto first = publishToolpathResult(outputA, geometry, bridge->beginOutputTask());
+    check(first.accepted && first.preview, "Publish the first plate");
+    bridge->updatePlateView(viewId, false, false);
+    auto scope = view->platePreview();
+    check(includesPlatePreviewObject(scope, *bedA) && includesPlatePreviewObject(scope, *modelA)
+          && !includesPlatePreviewObject(scope, *bedB) && !includesPlatePreviewObject(scope, *modelB)
+          && includesPlatePreviewObject(scope, *first.preview), "Single preview contains the selected plate");
+    bridge->updatePlateView(viewId, true, false);
+    scope = view->platePreview();
+    check(includesPlatePreviewObject(scope, *bedA) && includesPlatePreviewObject(scope, *bedB)
+          && includesPlatePreviewObject(scope, *modelA) && includesPlatePreviewObject(scope, *modelB)
+          && bridge->currentOutput() == outputA && bedA->getVisible() && bedB->getVisible(),
+          "All plates changes view membership without changing selection or DB visibility");
+    select(idB);
+    check(!bridge->geometryAvailable() && !bridge->printOutputReady()
+          && !bridge->canExportPrintOutput("gcode"), "Pending plate cannot export another plate's output");
+    check(publishToolpathResult(outputB, {}, bridge->beginOutputTask()).accepted
+          && bridge->printOutputReady() && !bridge->geometryAvailable(), "File-only result remains exportable");
+    bridge->updatePlateView(viewId, true, false);
+    check(!includesPlatePreviewObject(view->platePreview(), *first.preview), "An inactive preview is excluded");
+    select(idA);
+    check(bridge->currentToolpathPreview() == first.preview && bridge->printOutputPath() == outputA->gcode.path,
+          "Switch back to the original toolpath and file");
+    select(idB);
+    const auto exported = fixture.filePath("exported.gcode");
+    check(bridge->exportCurrentPrintOutputAs("gcode", exported), "Export the selected file-only result");
+    QFile bytes(exported);
+    check(bytes.open(QIODevice::ReadOnly) && bytes.readAll().contains("X80 E8"), "Export contains the selected plate's distinct G-code");
+
+    modelA->setPosition({110, 100, 0});
+    drain();
+    check(bridge->currentOutput() == outputB, "Editing an inactive plate preserved the selected output");
+    select(idA);
+    check(bridge->plateResults().value(idA.toQString()) == QStringLiteral("expired") &&
+          !bridge->geometryAvailable() && !bridge->printOutputReady(), "Expired plate exposes neither path nor file");
+    bridge->clearPreview();
+    drain();
+    std::cout << "Preview plate scope, selection, export and invalidation passed\n";
 }
 
 void checkMovePrintPlate(const QTemporaryDir& fixture) {
@@ -1937,6 +2033,10 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     try {
         QTemporaryDir fixture;
+        if (app.arguments().contains("--preview-plates-only")) {
+            checkPreviewPlates(fixture);
+            return 0;
+        }
         const bool highSupportFixture = app.arguments().contains("--support-plate-replay-high");
         if (highSupportFixture || app.arguments().contains("--support-plate-replay-only")) {
             if (qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING"))

@@ -17,6 +17,11 @@ class PrintBedToolbarInput : public QObject {
 public:
     static QObject* create(QQmlEngine*, QJSEngine*) { return new PrintBedToolbarInput; }
 
+    Q_INVOKABLE QString plateAt(qulonglong view, const QPointF& position) const {
+        const auto bed = interactionPickService().pickPrintBedForView(DBInstanceID(view), position.toPoint());
+        return bed.isValid() ? bed.toQString() : QString{};
+    }
+
     Q_INVOKABLE QVariantMap buttonAt(qulonglong view, const QPointF& position) const {
         static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
         const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -70,10 +75,8 @@ private:
 
     std::optional<Hit> targetAt(
         DBInstanceID viewId, const QPointF& position) const {
-        using namespace GPlatform::Rendering;
         const auto& pickService = interactionPickService();
-        if (!supportsRendererRole(RendererRoleSets::PrepareAndPreview,
-                                  pickService.roleForView(viewId))) return {};
+        if (!PrintBedToolbar::enabledForRole(pickService.roleForView(viewId))) return {};
 
         ViewportProjectionSnapshot projection;
         const auto ray = pickService.cpuRayForView(viewId, position, &projection);
