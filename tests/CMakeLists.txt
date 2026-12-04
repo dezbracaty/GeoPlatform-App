@@ -1,5 +1,7 @@
 if(GPLATFORM_BUILD_TESTS)
-    include("${CMAKE_CURRENT_LIST_DIR}/../cmake/thirdparty/fetch_test_assets.cmake")
+    add_test(NAME TestAssetsReady
+        COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/thirdparty/fetch_test_assets.cmake")
+    set_tests_properties(TestAssetsReady PROPERTIES FIXTURES_SETUP TestAssets)
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -36,6 +38,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME JournalPythonClientCheck
         COMMAND ${Python3_EXECUTABLE} -m unittest discover
             -s ${CMAKE_CURRENT_SOURCE_DIR}/journal -p test_*.py -v)
+    if(GPLATFORM_BUILD_TESTS)
+        set_tests_properties(JournalPythonClientCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
+    endif()
 endif()
 
 if(GPLATFORM_BUILD_TESTS)
@@ -64,6 +69,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME PrintPlateRename3MFCheck COMMAND Model3MFIntegrationCheck --plate-name-only)
     add_test(NAME PrintPlateMoveFront3MFCheck COMMAND Model3MFIntegrationCheck --plate-move-front-only)
     add_test(NAME PrintPlateDeleteCompact3MFCheck COMMAND Model3MFIntegrationCheck --plate-delete-compact-only)
+    set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
+        PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
     set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PrintPlateMoveFront3MFCheck
         PrintPlateDeleteCompact3MFCheck PROPERTIES TIMEOUT 90)
     set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)

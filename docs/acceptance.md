@@ -65,7 +65,7 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
    同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
    按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-无显式 SHA 的原生测试 configure 在 macOS 使用 `macmini`，在 Windows 使用 `windows`。已有检出只在 HEAD 与本地记录的平台分支提交匹配时复用。传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。已有工作台可继续使用默认目录或通过 `--assets` 指向已经准备好的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
+依赖资产的 CTest 在启动前调用统一资产入口。已有检出时使用当前工作区，首次准备默认选 macOS 的 `macmini` 或 Windows 的 `windows`。在资产准备脚本的 `-P` 前传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
 迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录

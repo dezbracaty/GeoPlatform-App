@@ -102,7 +102,7 @@ class TestAssetsPreparation(unittest.TestCase):
         self.assertEqual(self.git(self.assets, 'branch', '--show-current'), 'developer')
         self.assertEqual((self.assets / '.git/index').read_bytes(), index)
 
-    def test_configure_selects_platform_and_reuses_only_matching_assets_offline(self):
+    def test_prepare_selects_platform_for_empty_directory_and_reuses_local_assets(self):
         self.git(self.remote, 'switch', 'windows')
         (self.remote / 'models/basic/editing.json').write_text('{"platform": "windows"}', encoding='utf-8')
         self.git(self.remote, 'commit', '-am', 'Windows fixture')
@@ -119,20 +119,27 @@ class TestAssetsPreparation(unittest.TestCase):
         catalog = windows_assets / 'catalog.json'
         edited = catalog.read_bytes() + b'\n'
         catalog.write_bytes(edited)
+        self.git(windows_assets, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-am', 'Local fixture change')
+        developer_sha = self.git(windows_assets, 'rev-parse', 'HEAD')
+        lfs_file = windows_assets / self.lfs_file
+        edited_lfs = lfs_file.read_bytes() + b'locally updated fixture'
+        lfs_file.write_bytes(edited_lfs)
         index = (windows_assets / '.git/index').read_bytes()
         with patch.dict(self.env, GIT_ALLOW_PROTOCOL=''):
             self.assertEqual(self.prepare(), (self.assets, default_sha))
             self.assertEqual(self.prepare(app=windows_app, windows=True),
-                             (windows_assets, windows_sha))
-            with self.assertRaisesRegex(RuntimeError, 'cannot be reused for[ \n]+macmini'):
-                self.prepare(app=windows_app, windows=False)
+                             (windows_assets, developer_sha))
+            self.assertEqual(self.prepare(app=windows_app, windows=False),
+                             (windows_assets, developer_sha))
             with self.assertRaisesRegex(RuntimeError, 'expected'):
                 self.prepare(self.sha, app=windows_app, windows=True)
-            self.assertEqual(self.prepare(windows_sha, app=windows_app, windows=False),
-                             (windows_assets, windows_sha))
+            with self.assertRaisesRegex(RuntimeError, 'differs in size'):
+                self.prepare(developer_sha, app=windows_app, windows=True)
         self.assertEqual(self.git(windows_assets, 'branch', '--show-current'), 'developer')
         self.assertEqual((windows_assets / '.git/index').read_bytes(), index)
         self.assertEqual(catalog.read_bytes(), edited)
+        self.assertEqual(lfs_file.read_bytes(), edited_lfs)
 
     def test_configure_never_repairs_an_existing_lfs_pointer(self):
         self.prepare()

@@ -1,5 +1,7 @@
 include_guard(GLOBAL)
 
+option(GPLATFORM_BUILD_TESTS "Build GPlatform tests" OFF)
+
 # Cache/command-line values take precedence over environment defaults.
 foreach(_input GPLATFORM_TARGET_ARCH CMAKE_FETCH_CACHE CMAKE_TOOLCHAIN_FILE
         CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_MAKE_PROGRAM
