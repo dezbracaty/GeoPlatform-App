@@ -15,7 +15,7 @@ import struct
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import quote
 
 from acceptance_checks import validate_expectations, verify_job, validate_project_gcode_expectations, verify_project_gcode
@@ -435,12 +435,20 @@ def bind_deployment_resources(document, metadata, application):
         return False
     require(isinstance(resources, dict) and resources, 'deploymentResources must be a nonempty mapping')
     captured = metadata.get('preconditions', {}).get('applicationDirectory')
-    require(application is not None and isinstance(captured, str) and Path(captured).is_absolute(),
-            'Deployment resources require an application and captured applicationDirectory')
-    directory = Path(application).resolve().parent
-    bundled = directory.name == 'MacOS' and directory.parent.name == 'Contents'
-    resource_root = directory.parent / 'Resources' if bundled else directory / 'resources'
-    captured_root = Path(captured).parent / 'Resources' if bundled else Path(captured) / 'resources'
+    missing_directory = 'Deployment resources require an application and captured applicationDirectory'
+    require(application is not None and isinstance(captured, str), missing_directory)
+    captured_directory = PureWindowsPath(captured)
+    if not captured_directory.is_absolute():
+        captured_directory = PurePosixPath(captured)
+    require(captured_directory.is_absolute(), missing_directory)
+
+    def deployment_resource_root(directory):
+        if directory.name == 'MacOS' and directory.parent.name == 'Contents':
+            return directory.parent / 'Resources'
+        return directory / 'resources'
+
+    captured_root = deployment_resource_root(captured_directory)
+    resource_root = deployment_resource_root(Path(application).resolve().parent)
     replacements = []
     for relative, expected_hash in resources.items():
         require(isinstance(relative, str) and relative.startswith('resources/')
@@ -448,8 +456,9 @@ def bind_deployment_resources(document, metadata, application):
                 and not any(char in relative for char in '\\:'), 'Invalid deployment resource path')
         require(isinstance(expected_hash, str) and re.fullmatch(r'[0-9a-f]{64}', expected_hash),
                 'Invalid deployment resource SHA256')
-        suffix = Path(relative).relative_to('resources')
-        resource = (resource_root / suffix).resolve()
+        suffix = PurePosixPath(relative).relative_to('resources').parts
+        runtime_path = resource_root.joinpath(*suffix)
+        resource = runtime_path.resolve()
         require(resource.is_relative_to(resource_root.resolve()) and resource.is_file(),
                 f'Missing deployment resource: {relative}')
         require(digest(resource) == expected_hash, f'Deployment resource hash differs: {relative}')
@@ -458,7 +467,7 @@ def bind_deployment_resources(document, metadata, application):
             encoded = str(value).encode('utf-8')
             return struct.pack('<Q', 11) + b'string.utf8' + struct.pack('<Q', len(encoded)) + encoded
 
-        replacements.append((relative, token(captured_root / suffix), token(resource_root / suffix)))
+        replacements.append((relative, token(captured_root.joinpath(*suffix)), token(runtime_path)))
     seen, changed = set(), False
     for entry in document['entries']:
         if isinstance(entry, str) or entry['kind'] != 'verify.db':

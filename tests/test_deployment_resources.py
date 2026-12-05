@@ -2,7 +2,7 @@
 import base64
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import struct
 import sys
 import tempfile
@@ -53,6 +53,20 @@ class DeploymentResources(unittest.TestCase):
         expected = b'\x01SBDTother fields' + string_token(self.resource) + b'untouched fields'
         self.assertEqual(base64.b64decode(entry['payload']['expectedSerialized']), expected)
         self.assertEqual(entry['atMs'], 1234)
+        self.assertEqual(self.journal.read_bytes(), authored)
+
+    def test_mac_bundle_capture_relocates_to_flat_deployment(self):
+        captured = PurePosixPath('/Users/recorder/GPlatform.app/Contents/MacOS')
+        self.metadata['preconditions']['applicationDirectory'] = str(captured)
+        recorded_path = captured.parent / 'Resources/bed.stl'
+        prefix = b'\x01SBDT' + str(recorded_path).encode('utf-8')
+        self.save(prefix + string_token(recorded_path) + b'untouched fields')
+        authored = self.journal.read_bytes()
+
+        runtime = json.loads(self.materialize().read_text(encoding='utf-8'))
+        payload = runtime['entries'][0]['payload']
+        expected = prefix + string_token(self.resource) + b'untouched fields'
+        self.assertEqual(base64.b64decode(payload['expectedSerialized']), expected)
         self.assertEqual(self.journal.read_bytes(), authored)
 
     def test_changed_or_missing_resource_is_rejected(self):
