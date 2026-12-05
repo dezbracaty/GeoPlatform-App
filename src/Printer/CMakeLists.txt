@@ -42,6 +42,21 @@ target_link_libraries(Printer PUBLIC
 )
 target_link_libraries(Printer PRIVATE MoonrakerPrinter miniz)
 
+if(TARGET boost_libs AND TARGET nlohmann_json)
+    target_sources(Printer PRIVATE
+        src/Bambu/BBLNetworkPlugin.cpp
+        src/Bambu/BBLCloudServiceAgent.cpp
+        src/Bambu/WebUserLoginDialog.cpp
+        src/Bambu/BambuPrinterAgent.cpp
+        src/Bambu/BambuPrinterAgent.hpp
+    )
+    target_include_directories(Printer SYSTEM PRIVATE "${GPLATFORM_LIBSLICER_SOURCE_DIR}/deps_src")
+    target_link_libraries(Printer PRIVATE boost_libs nlohmann_json Qt6::Network Qt6::Gui ${CMAKE_DL_LIBS})
+    if(GPLATFORM_HAS_BAMBU_WEBENGINE)
+        target_compile_definitions(Printer PRIVATE GPLATFORM_HAS_BAMBU_WEBENGINE)
+    endif()
+endif()
+
 gplatform_register_module(
     TARGET Printer
     HEADER Printer/PrinterRegistration.hpp
@@ -63,6 +78,48 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(PrinterQtFacadeCheck PROPERTIES TIMEOUT 15)
     if(WIN32)
         set_tests_properties(PrinterQtFacadeCheck PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>")
+    endif()
+endif()
+
+if(GPLATFORM_BUILD_TESTS AND TARGET boost_libs AND TARGET nlohmann_json)
+    add_executable(BambuLoginCheck tests/BambuLoginCheck.cpp)
+    target_compile_features(BambuLoginCheck PRIVATE cxx_std_17)
+    target_include_directories(BambuLoginCheck PRIVATE src)
+    target_link_libraries(BambuLoginCheck PRIVATE Printer Qt6::Core Qt6::Gui Qt6::Network)
+    gplatform_link_registered_modules(BambuLoginCheck Printer)
+
+    set(_bambu_fixture_root "${CMAKE_CURRENT_BINARY_DIR}/bambu-login-fixture")
+    add_library(BambuNetworkFixture SHARED tests/BambuNetworkFixture.cpp)
+    target_compile_features(BambuNetworkFixture PRIVATE cxx_std_17)
+    set_target_properties(BambuNetworkFixture PROPERTIES
+        OUTPUT_NAME bambu_networking_02.08.04.99
+        RUNTIME_OUTPUT_DIRECTORY "${_bambu_fixture_root}/plugins"
+        LIBRARY_OUTPUT_DIRECTORY "${_bambu_fixture_root}/plugins"
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+    )
+    add_dependencies(BambuLoginCheck BambuNetworkFixture)
+    add_test(NAME BambuLoginCheck COMMAND BambuLoginCheck "${_bambu_fixture_root}")
+    set_tests_properties(BambuLoginCheck PROPERTIES TIMEOUT 15)
+    if(GPLATFORM_HAS_BAMBU_WEBENGINE)
+        find_program(GPLATFORM_BAMBU_TEST_OPENSSL openssl)
+        if(GPLATFORM_BAMBU_TEST_OPENSSL)
+            find_package(Qt6 REQUIRED COMPONENTS Test)
+            target_sources(BambuLoginCheck PRIVATE tests/BambuWebFixture.hpp)
+            target_compile_definitions(BambuLoginCheck PRIVATE GPLATFORM_TEST_BAMBU_WEBENGINE)
+            target_link_libraries(BambuLoginCheck PRIVATE Qt6::Network Qt6::Test Qt6::WebEngineQuick Qt6::WebChannelQuick)
+            add_test(NAME BambuWebLoginCheck COMMAND BambuLoginCheck "${_bambu_fixture_root}"
+                --web "${PROJECT_SOURCE_DIR}/qml/dialogs/BambuLoginWindow.qml" "${GPLATFORM_BAMBU_TEST_OPENSSL}")
+            set_tests_properties(BambuLoginCheck BambuWebLoginCheck PROPERTIES RUN_SERIAL TRUE)
+            set_tests_properties(BambuWebLoginCheck PROPERTIES TIMEOUT 45)
+            if(WIN32)
+                set_tests_properties(BambuWebLoginCheck PROPERTIES ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>")
+            endif()
+        endif()
+    endif()
+    if(WIN32)
+        set_tests_properties(BambuLoginCheck PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>")
     endif()
 endif()

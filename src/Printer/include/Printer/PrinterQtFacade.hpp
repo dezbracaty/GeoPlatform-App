@@ -26,6 +26,7 @@ class PrinterQtFacade final : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QVariantList printingAccounts READ printingAccounts NOTIFY authChanged)
+    Q_PROPERTY(QObject* bambuAuthorization READ bambuAuthorization NOTIFY authChanged)
     Q_PROPERTY(QString currentCloudAccountSource READ currentCloudAccountSource NOTIFY selectedDeviceChanged)
     Q_PROPERTY(QString connectionTargetId READ connectionTargetId NOTIFY connectionChanged)
     Q_PROPERTY(bool connectionPending READ connectionPending NOTIFY connectionChanged)
@@ -138,6 +139,8 @@ public:
     static PrinterQtFacade* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
     explicit PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent,
                              QObject* parent = nullptr);
+    PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent,
+                    std::unique_ptr<PrinterCore::IPrinterAgent> bambu, QObject* parent);
     ~PrinterQtFacade() override;
 
     bool statusFresh() const { return connected() && m_hasStatus; }
@@ -173,6 +176,7 @@ public:
     QString accountName() const;
     QString authError() const;
     QVariantList printingAccounts() const;
+    QObject* bambuAuthorization() const;
     QString currentCloudAccountSource() const {
         return m_selectedDevice.accountSession ? m_selectedDevice.source : QString();
     }
@@ -251,6 +255,7 @@ public:
     Q_INVOKABLE void cancelConnection();
     Q_INVOKABLE void loginAccount(const QString& source, const QString& username, const QString& password);
     Q_INVOKABLE void cancelAccountLogin(const QString& source);
+    Q_INVOKABLE bool setBambuLoginRegion(const QString& selection);
     Q_INVOKABLE void logoutAccount(const QString& source);
     Q_INVOKABLE void refreshAccountDevices(const QString& source);
     Q_INVOKABLE void startDiscovery(bool initialOnly = false);
@@ -316,6 +321,7 @@ private:
         uint64_t authRequest{0};
         uint64_t accountSession{0};
         bool logoutPending{false};
+        QString pendingLoginRegion;
         DiscoveryState cloudState{DiscoveryIdle};
         QTimer* authTimer{nullptr};
     };

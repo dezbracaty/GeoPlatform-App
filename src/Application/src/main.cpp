@@ -20,6 +20,9 @@
 #include <SystemTypes.hpp>
 #include <TransDBSerialization.hpp>
 #include <QGuiApplication>
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+#include <QtWebEngineQuick>
+#endif
 #ifdef GPLATFORM_DESKTOP_USES_WIDGETS
 #include <QApplication>
 using Application = QApplication;
@@ -96,6 +99,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     // ========== 启动性能追踪结束 ==========
 
     GPlatform::Rendering::configureGraphicsBeforeApplication();
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    QtWebEngineQuick::initialize();
+#endif
 
 #ifdef SMOOTHUI_BUILD_STATIC_LIB
     // Initialize static Qt resources for SmoothUI modules

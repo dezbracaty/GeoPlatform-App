@@ -93,6 +93,7 @@ struct Capabilities {
     bool requiresJobId{false};
     bool cancelSubmission{false};
     bool automaticStatusRecovery{false};
+    bool webAuthorization{false};
 };
 
 enum class EventType {

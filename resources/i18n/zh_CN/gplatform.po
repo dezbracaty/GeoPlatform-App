@@ -5052,6 +5052,12 @@ msgstr "登录失败，请检查登录信息后重试。"
 msgid "Signed out locally. The service could not confirm sign-out."
 msgstr "已从本机退出，服务端未确认退出。"
 
+msgid "Bambu Lab could not sign out. You are still signed in."
+msgstr "拓竹账号退出失败，仍处于登录状态。"
+
+msgid "Browser sign-in requires a verifiable state. Continue signing in here."
+msgstr "无法验证浏览器登录请求。请在此窗口继续登录。"
+
 msgid "Unable to read the configured Moonraker device."
 msgstr "无法读取所配置的 Moonraker 设备。"
 
@@ -5075,3 +5081,24 @@ msgstr "在线 · 未连接"
 
 msgid "Sign in to access cloud devices"
 msgstr "登录后可访问云端设备"
+
+msgid "Bambu Lab Sign In"
+msgstr "拓竹账号登录"
+
+msgid "Login region"
+msgstr "登录地区"
+
+msgid "Global"
+msgstr "全球"
+
+msgid "Mainland China"
+msgstr "中国大陆"
+
+msgid "Changing regions signs you out of Bambu Lab."
+msgstr "切换地区会退出拓竹账号。"
+
+msgid "This Bambu Lab installation does not configure the selected login region."
+msgstr "当前拓竹组件未配置所选登录地区。"
+
+msgid "The Bambu Lab connection could not switch login regions."
+msgstr "拓竹服务无法切换登录地区。"

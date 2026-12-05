@@ -56,6 +56,20 @@ else()
     find_package(Qt6 COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg REQUIRED)
 endif()
 
+# Login stays optional for Qt installations without the matching WebEngine.
+if(TARGET boost_libs AND TARGET nlohmann_json)
+    find_package(Qt6WebEngineQuick ${Qt6_VERSION} EXACT QUIET CONFIG
+        PATHS "${Qt6_DIR}/../Qt6WebEngineQuick" NO_DEFAULT_PATH)
+    if(TARGET Qt6::WebEngineQuick)
+        find_package(Qt6WebChannelQuick ${Qt6_VERSION} EXACT QUIET CONFIG
+            PATHS "${Qt6_DIR}/../Qt6WebChannelQuick" NO_DEFAULT_PATH)
+    endif()
+endif()
+if(TARGET Qt6::WebEngineQuick AND TARGET Qt6::WebChannelQuick
+   AND TARGET boost_libs AND TARGET nlohmann_json)
+    set(GPLATFORM_HAS_BAMBU_WEBENGINE ON)
+endif()
+
 # Find spdlog package
 find_package(spdlog REQUIRED)
 
@@ -157,6 +171,9 @@ set(QML_SINGLETONS
 )
 
 list(APPEND QML_FILES qml/dialogs/PrinterVideoPlayer.qml)
+if(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    list(APPEND QML_FILES qml/dialogs/BambuLoginWindow.qml)
+endif()
 
 option(GPLATFORM_PROTECT_QML_IN_RELEASE "Protect QML sources in non-debug builds" ON)
 
@@ -319,6 +336,11 @@ if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 gplatform_add_renderer_resources(${PROJECT_NAME})
+
+if(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::WebEngineQuick Qt6::WebChannelQuick)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GPLATFORM_HAS_BAMBU_WEBENGINE)
+endif()
 
 qt_add_resources(${PROJECT_NAME} startup_resources
     PREFIX "/gplatform/startup"

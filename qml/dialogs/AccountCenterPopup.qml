@@ -62,9 +62,32 @@ AppPopup {
     function submitLogin() {
         if (!signInButton.enabled)
             return
-        const secret = password.text
+        const secret = account.webAuthorization ? "" : password.text
         password.clear()
-        PrinterService.loginAccount(provider, userName.text, secret)
+        PrinterService.loginAccount(provider, account.webAuthorization ? "" : userName.text, secret)
+    }
+
+    Loader {
+        id: bambuLogin
+        readonly property var authorization: PrinterService.bambuAuthorization
+        readonly property bool requested: control.opened && control.provider === "bambu" && !!authorization
+                && authorization.authorizationUrl.toString().length > 0
+        onRequestedChanged: {
+            if (requested)
+                setSource("BambuLoginWindow.qml", { authorization: authorization,
+                              transientParent: content.Window.window })
+            else
+                source = ""
+        }
+        onStatusChanged: {
+            if (status === Loader.Error)
+                PrinterService.cancelAccountLogin(control.provider)
+        }
+    }
+
+    Connections {
+        target: bambuLogin.item
+        function onCancellationRequested() { PrinterService.cancelAccountLogin(control.provider) }
     }
 
     function statusText(account) {
@@ -190,7 +213,7 @@ AppPopup {
                         }
                         onClicked: {
                             control.provider = modelData.source
-                            if (control.account.available && !control.signedIn)
+                            if (control.account.available && !control.signedIn && !control.account.webAuthorization)
                                 userName.forceActiveFocus(Qt.PopupFocusReason)
                             else
                                 content.forceActiveFocus(Qt.PopupFocusReason)
@@ -214,24 +237,49 @@ AppPopup {
                     color: control.SmoothUI.theme.res.systemFillColorCaution
                 }
 
+                RowLayout {
+                    visible: control.provider === "bambu" && !!control.account.available
+                    Label { text: qsTr("Login region"); font: Typography.caption }
+                    ComboBox {
+                        objectName: "bambuLoginRegion"
+                        model: [qsTr("Global"), qsTr("Mainland China")]
+                        currentIndex: control.account.loginRegion === "china" ? 1 : 0
+                        enabled: !control.account.logoutPending && (!PrinterService.transferBusy
+                                 || PrinterService.currentCloudAccountSource !== control.provider)
+                        onActivated: function(index) {
+                            PrinterService.setBambuLoginRegion(index === 1 ? "china" : "global")
+                            currentIndex = Qt.binding(() => control.account.loginRegion === "china" ? 1 : 0)
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: control.signedIn
+                        text: control.account.error || qsTr("Changing regions signs you out of Bambu Lab.")
+                        font: Typography.caption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: !!control.account.available && !control.signedIn
                     spacing: 8
-                    Label { text: qsTr("Phone number or email"); font: Typography.caption }
+                    Label { text: qsTr("Phone number or email"); font: Typography.caption; visible: userName.visible }
                     TextField {
                         id: userName
                         objectName: "printingAccountUsername"
                         Layout.fillWidth: true
-                        enabled: !control.signingIn && !control.account.logoutPending
+                        visible: !control.account.webAuthorization
+                        enabled: visible && !control.signingIn && !control.account.logoutPending
                         inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
                         onAccepted: password.forceActiveFocus()
                     }
-                    Label { text: qsTr("Password"); font: Typography.caption }
+                    Label { text: qsTr("Password"); font: Typography.caption; visible: password.visible }
                     PasswordBox {
                         id: password
                         objectName: "printingAccountPassword"
                         Layout.fillWidth: true
+                        visible: userName.visible
                         enabled: userName.enabled
                         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
                         onAccepted: control.submitLogin()
@@ -257,8 +305,9 @@ AppPopup {
                             text: control.account.state === PrinterService.SignedOut ? qsTr("Sign In") : qsTr("Retry sign-in")
                             visible: !control.signingIn
                             highlighted: true
-                            enabled: !!control.account.available && userName.enabled
-                                     && userName.text.trim().length > 0 && password.text.length > 0
+                            enabled: !!control.account.available && !control.account.logoutPending
+                                     && (control.account.webAuthorization || (userName.enabled
+                                         && userName.text.trim().length > 0 && password.text.length > 0))
                             onClicked: control.submitLogin()
                         }
                     }
@@ -273,8 +322,8 @@ AppPopup {
                     Button {
                         objectName: "printingAccountSignOut"
                         text: qsTr("Sign Out")
-                        enabled: !PrinterService.transferBusy
-                                 || PrinterService.currentCloudAccountSource !== control.provider
+                        enabled: !control.account.logoutPending && (!PrinterService.transferBusy
+                                 || PrinterService.currentCloudAccountSource !== control.provider)
                         onClicked: PrinterService.logoutAccount(control.provider)
                     }
                 }
@@ -297,7 +346,7 @@ AppPopup {
                     Button {
                         objectName: "printingAccountRefresh"
                         text: qsTr("Refresh")
-                        enabled: control.account.cloudState !== PrinterService.DiscoveryScanning
+                        enabled: !control.account.logoutPending && control.account.cloudState !== PrinterService.DiscoveryScanning
                         onClicked: PrinterService.refreshAccountDevices(control.provider)
                     }
                 }

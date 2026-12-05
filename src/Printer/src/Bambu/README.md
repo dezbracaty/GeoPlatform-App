@@ -1,0 +1,24 @@
+# Bambu account authorization
+
+The excerpts here come from [OrcaSlicer v2.5.3](https://github.com/SoftFever/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365). The upstream license is [AGPL-3.0-only](../../../../ThirdParty/OrcaSlicer/LICENSE.txt). The separately obtained Bambu network plug-in has its own terms.
+
+| Upstream source | GPlatform adaptation |
+| --- | --- |
+| `Utils/BBLNetworkPlugin` and `Utils/bambu_networking.hpp` | Keep the version and ABI table, native loader, symbol declarations, and agent destruction order. Use the GPlatform installation directory, Qt translations, and platform macros. Windows executable-directory fallback DLL discovery and production print/upload symbols are outside the account path. |
+| `Utils/BBLCloudServiceAgent` | Keep the SDK calls for initialization, account identity, login, cloud devices, and explicit logout. Take GPlatform's approved headers from its installation. |
+| `GUI/WebUserLoginDialog.cpp`, `ZUserLogin::OnScriptMessage`, and `GUI_App::handle_script_message` | Preserve the embedded ticket exchange and the `user_login` message. The Qt modal dialog supports its window close control, Cancel, and Escape. Qt WebEngine and WebChannel deliver the approved main frame's messages. After the dialog closes, queued adoption rechecks the request identity. |
+| `GUI/Preferences.cpp`, `PreferencesDialog::create_item_region_combobox`, and `libslic3r/AppConfig.cpp`, `AppConfig::get_country_code` | Select the region in the Bambu account details. End the existing Bambu request or session before setting the SDK country. Mainland China maps to `CN`, and the SDK supplies the login host and URL. |
+| `GUI/HttpServer.cpp` and the browser commands in `GUI/WebUserLoginDialog.cpp` | Advertise a request-scoped loopback URL and open approved HTTPS pages when the vendor launch supplies an unambiguous state. Browser tickets and codes require a matching state. The existing SDK worker exchanges tickets, retrieves profiles and adopts the session while the dialog remains cancellable. Use embedded sign-in when the vendor launch supplies no verifiable state. |
+| `GUI/DeviceCore/DevManager.cpp`, `parse_user_print_info`, and `GUI_App::request_user_logout` | Fetch the account-scoped list and sign out on a serialized worker. Publish request-scoped results through `IPrinterAgent`. `PrinterQtFacade` clears the source session when the SDK confirms that the session ended. |
+
+The runtime source requires matching Qt WebEngine Quick and WebChannel Quick. An approved GPlatform deployment is read from the app's `QStandardPaths::AppLocalDataLocation/bambu` directory. Its local `integration.json` supplies `pluginVersion`, `region`, `certificate` (a file name in the same directory), `userAgent`, the approved HTTPS `origin`, and SDK `headers` with `X-BBL-Client-Name` set to `GPlatform`. The vendor library is in that installation's `plugins` directory. Provision this directory only from the vendor agreement for GPlatform. The SDK must initialize and report the approved origin before the account can appear.
+
+To enable both regions, supply the second vendor-approved HTTPS origin as `chinaOrigin` when the deployment defaults to Global or `globalOrigin` when it defaults to `CN`. A selected region takes effect only when the SDK reports its exact configured origin. The working selection is saved in the same GPlatform directory in `preferences.ini`.
+
+The isolated authorization profile adds the `BBL-Slicer` web compatibility format from OrcaSlicer v2.5.3 to the GPlatform browser identity. It uses that tag's four-part `SLIC3R_VERSION` for the ticket-capable plug-in path. Keep `userAgent` set to GPlatform's identity without a separate `BBL-Slicer` product token. The SDK keeps the deployment's separate GPlatform client headers.
+
+The interactive web request stays open for vendor verification until the SDK finishes or the user cancels. On macOS the Qt host preserves both names exposed by Orca's pinned wxWebViewWebKit, `window.wx` and `window.webkit.messageHandlers.wx`. Both use the same approved main-frame WebChannel. Diagnostics record WebChannel readiness separately from receipt of the vendor's handshake and SDK confirmation, without recording authorization data.
+
+Before browser session adoption, GPlatform writes a credential-free pending marker in the deployment directory. A current, unexpired authorization removes it upon confirmation. Cancellation, expiry and restart with a pending marker require confirmed SDK sign-out before another sign-in can proceed.
+
+The test fixture is built only when native tests are enabled. With Qt WebEngine and the OpenSSL command line tool, the browser test exercises the production window against a loopback HTTPS fixture using a per-run test pin. Journal-launched application instances skip the external SDK deployment.

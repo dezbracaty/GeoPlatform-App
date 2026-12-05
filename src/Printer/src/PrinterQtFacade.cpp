@@ -7,6 +7,12 @@
 #include "MoonrakerEndpointInput.hpp"
 #include "Flashforge/FlashforgePrinterAgent.hpp"
 #include "Moonraker/MoonrakerPrinterAgent.hpp"
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+#include "Bambu/BambuPrinterAgent.hpp"
+#include <QCoreApplication>
+#include <QDir>
+#include <QStandardPaths>
+#endif
 
 #include <QFileInfo>
 #include <QFile>
@@ -108,13 +114,33 @@ PrinterQtFacade::PrinterQtFacade(QObject* parent)
     else
         primary = std::make_unique<FlashforgePrinterAgent>();
     installSource(m_currentSource, QStringLiteral("Flashforge"), std::move(primary));
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    if (qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") != 1) {
+        const auto appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if (!appData.isEmpty()) {
+            auto bambu = BambuPrinterAgent::fromInstallation(QDir(appData).filePath(QStringLiteral("bambu")));
+            if (bambu) {
+                QJSEngine::setObjectOwnership(bambu.get(), QJSEngine::CppOwnership);
+                installSource(QStringLiteral("bambu"), QStringLiteral("Bambu Lab"), std::move(bambu));
+                connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
+                        [this] { removeSource(QStringLiteral("bambu")); });
+            }
+        }
+    }
+#endif
 }
 
 PrinterQtFacade::PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent, QObject* parent)
-    : QObject(parent), m_qualifiedDeviceIds(false), m_devices(this) {
+    : PrinterQtFacade(std::move(agent), {}, parent) {}
+
+PrinterQtFacade::PrinterQtFacade(std::unique_ptr<PrinterCore::IPrinterAgent> agent,
+                                 std::unique_ptr<PrinterCore::IPrinterAgent> bambu, QObject* parent)
+    : QObject(parent), m_qualifiedDeviceIds(bool(bambu)), m_devices(this) {
     if (!agent) throw std::invalid_argument("PrinterQtFacade requires one printer agent");
     initialize();
     installSource(m_currentSource, QStringLiteral("Flashforge"), std::move(agent));
+    if (bambu)
+        installSource(QStringLiteral("bambu"), QStringLiteral("Bambu Lab"), std::move(bambu));
 }
 
 void PrinterQtFacade::initialize() {
@@ -195,6 +221,26 @@ void PrinterQtFacade::installSource(const QString& key, const QString& label,
     });
     if (key == m_currentSource) updateAgentProperties();
     source.agent->initialize();
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    if (key == QStringLiteral("bambu")) {
+        QMetaObject::invokeMethod(this, [this, key, generation] {
+            const auto it = m_sources.find(key);
+            if (it == m_sources.end() || it->second.generation != generation)
+                return;
+            auto& source = it->second;
+            auto* bambu = dynamic_cast<BambuPrinterAgent*>(source.agent.get());
+            if (!bambu || !source.available || source.auth != SignedOut || source.logoutPending)
+                return;
+
+            source.auth = SigningIn;
+            source.authRequest = ++m_nextRequestId;
+            if (!bambu->restoreAccount(source.authRequest)) {
+                source.auth = SignedOut;
+                source.authRequest = 0;
+            }
+        }, Qt::QueuedConnection);
+    }
+#endif
     emit authChanged();
 }
 
@@ -401,7 +447,9 @@ void PrinterQtFacade::handleSourceEvent(const QString& key, const PrinterCore::E
         if (source.auth != SigningIn || event.requestId != source.authRequest) return;
         source.authTimer->stop();
         source.auth = event.success && !event.accountId.empty() ? SignedIn : AuthError;
-        source.authError = source.auth == SignedIn ? QString() : tr("Sign-in failed. Check your credentials and try again.");
+        source.authError = source.auth == SignedIn ? QString()
+            : source.agent->capabilities().webAuthorization ? tr("Sign-in failed. Please try again.")
+            : tr("Sign-in failed. Check your credentials and try again.");
         if (source.auth == SignedIn) {
             const auto accountKey = key + QChar(0) + fromStd(event.accountRegion)
                 + QChar(0) + fromStd(event.accountId);
@@ -424,6 +472,19 @@ void PrinterQtFacade::handleSourceEvent(const QString& key, const PrinterCore::E
     case EventType::LogoutFinished:
         if (!source.logoutPending) return;
         source.logoutPending = false;
+        if (key == QStringLiteral("bambu")) {
+            const auto region = std::exchange(source.pendingLoginRegion, QString{});
+            if (!event.success) {
+                source.authError = tr("Bambu Lab could not sign out. You are still signed in.");
+                emit authChanged();
+                return;
+            }
+            source.auth = SignedOut;
+            clearAccountDevices(key, source);
+            if (!region.isEmpty())
+                setBambuLoginRegion(region);
+            return;
+        }
         if (!event.success) source.authError = tr("Signed out locally. The service could not confirm sign-out.");
         emit authChanged();
         return;
@@ -757,15 +818,33 @@ QString PrinterQtFacade::authError() const {
 QVariantList PrinterQtFacade::printingAccounts() const {
     QVariantList accounts;
     for (const auto& [key, source] : m_sources) {
-        if (!source.agent->capabilities().account) continue;
-        accounts.append(QVariantMap{
+        const auto capabilities = source.agent->capabilities();
+        if (!capabilities.account) continue;
+        QVariantMap account{
             {"source", key}, {"label", source.label}, {"available", source.available},
             {"componentError", source.error},
             {"state", source.auth}, {"name", source.accountName}, {"error", source.authError},
             {"cloudState", source.cloudState}, {"logoutPending", source.logoutPending},
-        });
+            {"webAuthorization", capabilities.webAuthorization},
+        };
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+        if (key == QStringLiteral("bambu")) {
+            if (const auto* bambu = dynamic_cast<BambuPrinterAgent*>(source.agent.get()))
+                account.insert(QStringLiteral("loginRegion"), bambu->loginRegion());
+        }
+#endif
+        accounts.append(account);
     }
     return accounts;
+}
+
+QObject* PrinterQtFacade::bambuAuthorization() const {
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    const auto it = m_sources.find(QStringLiteral("bambu"));
+    if (it != m_sources.end())
+        return dynamic_cast<BambuPrinterAgent*>(it->second.agent.get());
+#endif
+    return nullptr;
 }
 
 void PrinterQtFacade::login(const QString& username, const QString& password) {
@@ -774,14 +853,18 @@ void PrinterQtFacade::login(const QString& username, const QString& password) {
 
 void PrinterQtFacade::loginAccount(const QString& key, const QString& username, const QString& password) {
     const auto it = m_sources.find(key);
-    if (it == m_sources.end() || username.trimmed().isEmpty() || password.isEmpty()) return;
+    if (it == m_sources.end()) return;
     auto& source = it->second;
-    if (!source.agent->capabilities().account || !source.available || source.logoutPending
+    const auto capabilities = source.agent->capabilities();
+    if (!capabilities.account || !source.available || source.logoutPending
         || source.auth == SigningIn || source.auth == SignedIn) return;
+    if (!capabilities.webAuthorization && (username.trimmed().isEmpty() || password.isEmpty())) return;
     source.auth = SigningIn;
     source.authError.clear();
     source.authRequest = ++m_nextRequestId;
-    source.authTimer->start(45000);
+    // Web authorization waits for interactive input, including vendor verification codes.
+    if (!capabilities.webAuthorization)
+        source.authTimer->start(45000);
     emit authChanged();
     source.agent->login(username.trimmed().toStdString(), password.toStdString(), source.authRequest);
 }
@@ -796,6 +879,43 @@ void PrinterQtFacade::cancelAccountLogin(const QString& key) {
     source.authError.clear();
     source.agent->cancelLogin();
     emit authChanged();
+}
+
+bool PrinterQtFacade::setBambuLoginRegion(const QString& selection) {
+#if defined(GPLATFORM_HAS_BAMBU_WEBENGINE)
+    const auto key = QStringLiteral("bambu");
+    auto* bambu = qobject_cast<BambuPrinterAgent*>(bambuAuthorization());
+    if (!bambu) return false;
+    auto& source = m_sources.at(key);
+    if (!source.available || source.logoutPending) return false;
+    if (bambu->loginRegion() == selection) return true;
+    if (!bambu->supportsLoginRegion(selection)) {
+        source.authError = tr("This Bambu Lab installation does not configure the selected login region.");
+        emit authChanged();
+        return false;
+    }
+
+    if (source.auth == SignedIn) {
+        source.pendingLoginRegion = selection;
+        logoutAccount(key);
+        if (!source.logoutPending) {
+            source.pendingLoginRegion.clear();
+            return false;
+        }
+        return true;
+    } else {
+        cancelAccountLogin(key);
+    }
+
+    const bool changed = bambu->setLoginRegion(selection);
+    source.auth = changed ? SignedOut : AuthError;
+    source.authError = changed ? QString() : tr("The Bambu Lab connection could not switch login regions.");
+    emit authChanged();
+    return changed;
+#else
+    Q_UNUSED(selection)
+    return false;
+#endif
 }
 
 void PrinterQtFacade::clearAccountDevices(const QString& key, Source& source) {
@@ -827,16 +947,20 @@ void PrinterQtFacade::logoutAccount(const QString& key) {
     if (source.auth != SignedIn || source.logoutPending) return;
     if (m_selectedDevice.source == key && m_selectedDevice.accountSession
         && transferBusy()) return;
-    source.auth = SignedOut;
     source.authError.clear();
     source.logoutPending = true;
-    clearAccountDevices(key, source);
+    if (key == QStringLiteral("bambu")) {
+        emit authChanged();
+    } else {
+        source.auth = SignedOut;
+        clearAccountDevices(key, source);
+    }
     source.agent->logout();
 }
 
 void PrinterQtFacade::refreshAccountDevices(const QString& key) {
     const auto it = m_sources.find(key);
-    if (it == m_sources.end() || it->second.auth != SignedIn
+    if (it == m_sources.end() || it->second.auth != SignedIn || it->second.logoutPending
         || it->second.cloudState == DiscoveryScanning) return;
     it->second.agent->refreshDevices();
 }
