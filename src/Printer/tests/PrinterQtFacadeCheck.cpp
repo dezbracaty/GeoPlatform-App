@@ -38,6 +38,11 @@ public:
     void initialize() override {
         ++initializeCalls;
         ++lifetime->initializeCalls;
+        GPlatform::PrinterCore::Event event;
+        event.type = GPlatform::PrinterCore::EventType::Availability;
+        event.success = event.available = initiallyAvailable;
+        if (!event.available) event.error = "Connection component unavailable";
+        publishRaw(event);
     }
     void shutdown() override {
         ++shutdownCalls;
@@ -48,6 +53,10 @@ public:
         lastUsername = username;
         lastPassword = password;
         ++loginCalls;
+    }
+    void login(const std::string& username, const std::string& password, uint64_t requestId) override {
+        lastLoginRequestId = requestId;
+        login(username, password);
     }
     void logout() override { ++logoutCalls; }
     void selectDevice(const GPlatform::PrinterCore::Device& device) override {
@@ -94,17 +103,29 @@ public:
         event.deviceId = lastDevice.deviceId;
         event.sessionId = lastDevice.sessionId;
         if (event.type == GPlatform::PrinterCore::EventType::DeviceCommandFinished && event.requestId == 0) event.requestId = lastDeviceCommand.requestId;
-        if (event.requestId == 0)
-            event.requestId = event.command == "send" ? lastJob.requestId : lastControlRequestId;
+        if (event.type == GPlatform::PrinterCore::EventType::StatusChanged && event.status.deviceId.empty())
+            event.status.deviceId = lastDevice.deviceId;
+        if (event.requestId == 0) {
+            const auto type = event.type;
+            if (type == GPlatform::PrinterCore::EventType::LoginFinished
+                || type == GPlatform::PrinterCore::EventType::CloudDevicesChanged)
+                event.requestId = lastLoginRequestId;
+            else if (type == GPlatform::PrinterCore::EventType::TransferProgress || event.command == "send")
+                event.requestId = lastJob.requestId;
+            else
+                event.requestId = lastControlRequestId;
+        }
         return event;
     }
     void publish(const GPlatform::PrinterCore::Event& event) { publishRaw(contextual(event)); }
     void publishRaw(const GPlatform::PrinterCore::Event& event) { if (m_sink) m_sink(event); }
     EventSink sinkCopy() const { return m_sink; }
 
+    bool initiallyAvailable{true};
     GPlatform::PrinterCore::Capabilities caps{true, true, true, true, true, true, true, true, true};
     std::vector<std::string> formats{"gcode-3mf", "gcode"};
     uint64_t lastControlRequestId{0};
+    uint64_t lastLoginRequestId{0};
     std::string lastUsername;
     std::string lastPassword;
     std::string lastCredential;
@@ -146,8 +167,6 @@ bool deviceControlAndConnectionChecks() {
     auto agent = std::make_unique<FakePrinterAgent>(lifetime);
     auto* fake = agent.get();
     Facade facade(std::move(agent));
-    Event availability; availability.type = EventType::Availability; availability.available = true;
-    fake->publish(availability);
     Event scan; scan.type = EventType::ScanFinished;
     Device d; d.deviceId = "device-controls"; d.online = true; d.name = "Device controls";
     scan.devices.push_back(d); fake->publish(scan);
@@ -187,7 +206,10 @@ bool deviceControlAndConnectionChecks() {
     if (!require(!facade.connected(), "late success revived a disconnected device")) return false;
     if (!require(facade.reconnectDevice() && fake->selectCalls == 2, "reconnect did not query the retained device")) return false;
     const auto cancelledConnection = fake->contextual(connection);
-    if (!require(facade.disconnectDevice(), "pending connection could not be cancelled")) return false;
+    const auto releasesBeforeCancel = fake->releaseCalls;
+    facade.cancelConnection();
+    if (!require(!facade.connectionPending() && fake->releaseCalls == releasesBeforeCancel + 1,
+                 "pending connection could not be cancelled")) return false;
     fake->publishRaw(cancelledConnection);
     if (!require(!facade.connected(), "cancelled connection was revived")) return false;
     facade.reconnectDevice();fake->publish(connection);
@@ -207,6 +229,29 @@ bool deviceControlAndConnectionChecks() {
     std::cout << "PASS device control limits, interlocks, request identity, disconnect/reconnect/cancel and unknown outcomes\n";
     return true;
 }
+bool unavailableDiscoveryChecks() {
+    using namespace GPlatform::PrinterCore;
+    using Facade = GPlatform::Printer::PrinterQtFacade;
+    auto agent = std::make_unique<FakePrinterAgent>(std::make_shared<AgentLifetime>());
+    auto* fake = agent.get();
+    fake->initiallyAvailable = false;
+    Facade facade(std::move(agent));
+
+    if (!require(!facade.agentAvailable() && !facade.agentError().isEmpty(),
+                 "unavailable connection component was advertised as available")) return false;
+    facade.refreshDevices();
+    if (!require(fake->scanCalls == 0, "refresh was sent to an unavailable source")) return false;
+
+    facade.startDiscovery(true);
+    Event scan;
+    scan.type = EventType::ScanFinished;
+    scan.error = "Connection component unavailable";
+    fake->publish(scan);
+    return require(facade.discoveryState() == Facade::DiscoveryEmpty && facade.discoveryError().isEmpty()
+                       && facade.devices()->rowCount() == 0,
+                   "missing connection component was displayed as a failed device search");
+}
+
 bool manualRefreshConnectionNotificationChecks() {
     using namespace GPlatform::PrinterCore;
     using Facade = GPlatform::Printer::PrinterQtFacade;
@@ -215,8 +260,6 @@ bool manualRefreshConnectionNotificationChecks() {
     auto* fake = agent.get();
     fake->caps.discovery = false;
     Facade facade(std::move(agent));
-    Event available; available.type = EventType::Availability; available.available = true;
-    fake->publish(available);
     Device device; device.deviceId = "manual-endpoint"; device.online = true;
     Event list; list.type = EventType::ScanFinished; list.success = true; list.devices = {device};
     fake->publish(list);
@@ -303,16 +346,41 @@ int main(int argc, char* argv[]) {
     partialRefresh.error = "cloud refresh failed";
     fake->publish(partialRefresh);
     if (!require(facade->discoveryState()
-                     == GPlatform::Printer::PrinterQtFacade::DiscoveryWarning,
+                     == GPlatform::Printer::PrinterQtFacade::DiscoveryWarning
+                     && facade->discoveryError() == QString::fromStdString(partialRefresh.error),
                  "partial refresh did not expose a warning state")
         || !require(facade->devices()->rowCount() == 2,
                     "partial refresh discarded the available device results")) {
         return EXIT_FAILURE;
     }
-    facade->selectDevice(QStringLiteral("online-printer"));
+    using Facade = GPlatform::Printer::PrinterQtFacade;
+    using Event = GPlatform::PrinterCore::Event;
+    using EventType = GPlatform::PrinterCore::EventType;
+    auto authorizeCloudDevice = [&] {
+        facade->login("user", "test-password");
+        Event login;
+        login.type = EventType::LoginFinished;
+        login.success = true;
+        login.accountId = "fixture-account";
+        login.accountRegion = "configured";
+        login.accountName = "Fixture account";
+        fake->publish(login);
+        Event cloudList;
+        cloudList.type = EventType::CloudDevicesChanged;
+        cloudList.success = true;
+        auto cloudDevice = onlineDevice;
+        cloudDevice.deviceId = "cloud-printer";
+        cloudDevice.route = GPlatform::PrinterCore::DeviceRoute::Cloud;
+        cloudList.devices = {cloudDevice};
+        fake->publish(cloudList);
+        return require(facade->signedIn() && facade->deviceInfo("cloud-printer").value("online").toBool(),
+                       "authorized cloud device was not available");
+    };
+    if (!authorizeCloudDevice()) return EXIT_FAILURE;
+    facade->selectDevice(QStringLiteral("cloud-printer"));
     facade->provideDeviceAccess(QStringLiteral("2468"));
     if (!require(fake->selectCalls == 1
-                     && fake->lastDevice.deviceId == "online-printer",
+                     && fake->lastDevice.deviceId == "cloud-printer",
                  "the facade did not select the online printer")
         || !require(fake->accessCalls == 1 && fake->lastCredential == "2468",
                     "the facade did not forward the printer access credential")) {
@@ -329,6 +397,10 @@ int main(int argc, char* argv[]) {
     cameraStatus.status.state = "ready";
     cameraStatus.status.cameraAvailable = true;
     cameraStatus.status.cameraStreamUrl = "http://127.0.0.1/expired.m3u8";
+    auto wrongStatus = cameraStatus;
+    wrongStatus.status.deviceId = "another-printer";
+    fake->publish(wrongStatus);
+    if (!require(!facade->statusFresh(), "telemetry for another printer was accepted")) return EXIT_FAILURE;
     fake->publish(cameraStatus);
     facade->startCameraStream();
     if (!require(fake->cameraControlCalls == 1 && fake->cameraEnabled,
@@ -406,9 +478,6 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    using Facade = GPlatform::Printer::PrinterQtFacade;
-    using Event = GPlatform::PrinterCore::Event;
-    using EventType = GPlatform::PrinterCore::EventType;
     if (!require(!facade->printing() && facade->transferBusy(), "upload was mistaken for physical printing")) return EXIT_FAILURE;
     auto readyDuringUpload = cameraStatus;
     readyDuringUpload.status.cameraStreamUrl.clear();
@@ -419,7 +488,7 @@ int main(int argc, char* argv[]) {
     facade->submitJob(packagePath, "duplicate", "gcode-3mf", true, false, false, false, false, false);
     const int beforeSwitch = fake->selectCalls;
     facade->logout();
-    if (!require(fake->logoutCalls == 0 && facade->connected(),
+    if (!require(fake->logoutCalls == 0 && facade->connected() && facade->signedIn(),
                  "logout interrupted an active submission")) return EXIT_FAILURE;
     facade->selectDevice("offline-printer");
     if (!require(fake->submittedJobs == beforeDuplicate && fake->selectCalls == beforeSwitch,
@@ -480,12 +549,21 @@ int main(int argc, char* argv[]) {
 
     // Reconnecting assigns a new session. Late old-connection events must stay stale.
     const auto staleConnected = fake->contextual(connected);
-    facade->selectDevice("online-printer");
+    facade->selectDevice("cloud-printer");
     fake->publishRaw(staleConnected);
     if (!require(!facade->connected(), "old connection completion revived a new session")) return EXIT_FAILURE;
     fake->publish(connected);
-    fake->publish(upload);
-    if (!require(!facade->printing() && !facade->transferBusy(), "unsolicited progress revived a transfer")) return EXIT_FAILURE;
+    const auto jobBeforeTelemetry = facade->jobState();
+    auto unsolicitedProgress = fake->contextual(upload);
+    unsolicitedProgress.requestId = 0;
+    fake->publishRaw(unsolicitedProgress);
+    if (!require(facade->jobState() == jobBeforeTelemetry && !facade->transferBusy()
+                     && !facade->jobStatusFresh() && !facade->jobControllable()
+                     && facade->printProgress() == 0.0,
+                 "unsolicited progress revived a transfer or fresh job telemetry")) return EXIT_FAILURE;
+    fake->publish(readyDuringUpload);
+    if (!require(!facade->printing() && !facade->transferBusy(),
+                 "authoritative idle telemetry did not clear the previous job")) return EXIT_FAILURE;
 
     auto submit = [&](bool printNow, const QString& path = QString(), const QString& name = "sent",
                       const QString& format = "gcode-3mf") {
@@ -553,7 +631,7 @@ int main(int argc, char* argv[]) {
     if (!require(facade->transferState() == Facade::TransferUnknown, "unconfirmed start remained pending indefinitely")) return EXIT_FAILURE;
     facade->dismissJobStatus();
     if (facade->connected()) fake->publish(connectionLost);
-    facade->selectDevice("online-printer");
+    facade->selectDevice("cloud-printer");
     fake->publish(connected);
     fake->publish(readyDuringUpload);
 
@@ -595,9 +673,13 @@ int main(int argc, char* argv[]) {
     if (!require(deliveredOnOwnerThread && facade->nozzleTemperature() == 123.0, "worker event not marshalled to GUI thread")) return EXIT_FAILURE;
 
     // Logout must retire the connection before asynchronous SDK completion.
-    fake->publish(printing);
-    fake->publish(cameraStatus);
+    auto cloudPrintWithCamera = printing;
+    cloudPrintWithCamera.status.cameraAvailable = true;
+    cloudPrintWithCamera.status.cameraStreamUrl = cameraStatus.status.cameraStreamUrl;
+    fake->publish(cloudPrintWithCamera);
     facade->startCameraStream();
+    if (!require(facade->signedIn() && facade->printing() && facade->cameraSessionActive(),
+                 "cloud job and camera were not active before sign-out")) return EXIT_FAILURE;
     const auto preLogoutConnection = fake->contextual(connected);
     const auto preLogoutStatus = fake->contextual(printing);
     const auto preLogoutCamera = fake->contextual(cameraOpened);
@@ -606,7 +688,10 @@ int main(int argc, char* argv[]) {
     if (!require(fake->logoutCalls == 1 && fake->releaseCalls == 1,
                  "logout did not release the selected device")
         || !require(!facade->connected() && !facade->printing() && !facade->jobControllable()
-                    && facade->selectedDeviceId().isEmpty() && !facade->deviceAccessRequired()
+                    && !facade->signedIn() && !facade->selectedDeviceOnline()
+                    && !facade->canReconnect() && !facade->deviceAccessRequired()
+                    && facade->deviceInfo("cloud-printer").value("authorizationRequired").toBool()
+                    && facade->deviceInfo("online-printer").value("online").toBool()
                     && facade->cameraSessionState() == Facade::CameraIdle
                     && facade->cameraStreamUrl().isEmpty() && facade->printProgress() == 0.0,
                     "logout left stale connection, job, selection or camera state")) return EXIT_FAILURE;
@@ -623,7 +708,8 @@ int main(int argc, char* argv[]) {
 
     // A fresh selection has a new epoch, but an access-code retry within that
     // connection attempt must keep it so the agent's success remains valid.
-    facade->selectDevice("online-printer");
+    if (!authorizeCloudDevice()) return EXIT_FAILURE;
+    facade->selectDevice("cloud-printer");
     const auto retrySession = fake->lastDevice.sessionId;
     Event accessRequired;
     accessRequired.type = EventType::ConnectionChanged;
@@ -748,8 +834,8 @@ int main(int argc, char* argv[]) {
         if (!require(!changing.commandOutcomeUnknown() && changing.jobControllable(), "fresh device status did not restore controls")) return EXIT_FAILURE;
         neutral->publish(readyDuringUpload);
 
-        // A copied old-agent callback cannot change even non-device global state.
-        const auto oldSink = neutral->sinkCopy();
+        // A staged Moonraker endpoint cannot replace the current route before its handshake.
+        const auto currentSink = neutral->sinkCopy();
         const auto oldId = changing.selectedDeviceId();
         if (!require(!changing.connectMoonraker("http://user:secret@127.0.0.1:1", "key")
                      && changing.selectedDeviceId() == oldId,
@@ -767,20 +853,26 @@ int main(int argc, char* argv[]) {
         if (!require(QFile::exists(retiredPath), "old backend did not retain its queued source"))
             return EXIT_FAILURE;
         if (!require(changing.connectMoonraker("http://127.0.0.1:1", "memory-key")
-                     && changing.backendName() == "Moonraker"
-                     && !changing.supportsAccount() && changing.supportedPrintFormats().isEmpty()
-                     && !QFile::exists(retiredPath),
-                     "Moonraker did not replace/reset runtime capabilities")) return EXIT_FAILURE;
-        Event staleAvailability; staleAvailability.type = EventType::Availability;
-        staleAvailability.available = true; staleAvailability.version = "stale vendor";
-        oldSink(staleAvailability);
-        oldSink(discovered);
-        Event staleLogin; staleLogin.type = EventType::LoginFinished;
-        staleLogin.success = true; staleLogin.accountName = "stale account";
-        oldSink(staleLogin);
-        if (!require(changing.agentVersion() != "stale vendor" && !changing.signedIn()
-                     && changing.devices()->rowCount() == 0,
-                     "retired adapter changed global availability/discovery/auth")) return EXIT_FAILURE;
+                     && changing.backendName() == "Flashforge" && changing.selectedDeviceId() == oldId
+                     && changing.supportedPrintFormats() == QStringList{"gcode"} && QFile::exists(retiredPath),
+                     "staging Moonraker discarded the current route, capabilities or queued file")) return EXIT_FAILURE;
+        Event availability;
+        availability.type = EventType::Availability;
+        availability.available = true;
+        availability.version = "current vendor";
+        currentSink(availability);
+        currentSink(discovered);
+        Event staleLogin;
+        staleLogin.type = EventType::LoginFinished;
+        staleLogin.success = true;
+        staleLogin.accountId = "stale-account";
+        staleLogin.accountName = "Stale account";
+        currentSink(staleLogin);
+        if (!require(changing.agentVersion() == "current vendor" && !changing.signedIn()
+                     && changing.devices()->rowCount() == 2,
+                     "staging Moonraker interrupted the current source or accepted an unsolicited sign-in")) return EXIT_FAILURE;
+        neutral->lastJob.sourceLease.reset();
+        if (!require(!QFile::exists(retiredPath), "staging Moonraker retained the old source lease")) return EXIT_FAILURE;
         // Destruction occurs before queued discovery can issue any HTTP request.
     }
 
@@ -912,5 +1004,6 @@ int main(int argc, char* argv[]) {
 
     if (!deviceControlAndConnectionChecks()) return EXIT_FAILURE;
     if (!manualRefreshConnectionNotificationChecks()) return EXIT_FAILURE;
+    if (!unavailableDiscoveryChecks()) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
