@@ -26,7 +26,7 @@ from update_sdk import build_sdk_package, validate_package
 
 CONTROL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CONTROL / 'tools'))
-from output_scope import WorkScope, absolute_directory, output_root, recover_output
+from output_scope import WorkScope, absolute_directory, check_tree, identity as directory_identity, output_root, recover_output
 
 JOB_NAMES = dict(sdk='sdk-build', installer='app-build', regression='regression')
 
@@ -213,7 +213,8 @@ def windows_managed_scope(identity, kind):
         raise RuntimeError(f'The Windows runner output root must be provisioned: {root}')
     scope = WorkScope(root, identity['run'], identity['attempt'])
     version = scope.run + '-' + scope.attempt
-    paths = {'regression': root / 'regression', 'sdk': root / 'sdk/windows'}
+    paths = {'regression': root / 'regression', 'sdk': root / 'sdk/windows',
+             'installer': root / 'installer/windows'}
     return scope, absolute_directory(paths[kind] / version)
 
 
@@ -358,13 +359,10 @@ def execute(args, identity, value):
     versions = dict(value, platform_inputs=row, **control_fingerprint())
     results = result_path(args, identity)
     scope = None
-    if args.platform == 'windows' and args.kind != 'installer':
+    if args.platform == 'windows':
         scope, output = windows_managed_scope(identity, args.kind)
-    elif results:
-        output = results.stage
     else:
-        from common import runner_report_path
-        output = runner_report_path(dict(os.environ, PLATFORM='windows'), 'installer-results')
+        output = results.stage
     if args.platform == 'macos':
         lease = mac_lease(configured_mac_lock())
     else:
@@ -389,7 +387,7 @@ def execute(args, identity, value):
         env = git_settings(workspace, args.platform, args.kind, base=registered if results else None)
         env.pop('GITHUB_OUTPUT', None)
         worker_output = output
-        if scope and args.kind == 'sdk':
+        if scope and args.kind in ('sdk', 'installer'):
             worker_output = work_directory / args.kind
             worker_output.mkdir()
         env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(worker_output), args.platform])
@@ -427,6 +425,21 @@ def execute(args, identity, value):
                 time.sleep(.1)
             if job.active():
                 raise RuntimeError('Windows job still owns live descendants')
+        if scope and args.kind == 'installer':
+            expected = deliveries('installer', worker_output, status == 'passed')
+            for name in expected:
+                if status == 'passed' and not owned(worker_output, name).is_file():
+                    raise RuntimeError(f'Installer delivery is incomplete: {name}')
+            if status == 'passed':
+                package = absolute_directory(worker_output / 'package')
+                check_tree(package, directory_identity(scope.root)[0])
+                if {item.name for item in package.iterdir()} != {Path(name).name for name in expected[1:]}:
+                    raise RuntimeError('Installer package directory contains unlisted entries')
+                package.rename(output / 'package')
+            for name in ('build-result.json', 'installer-checks.json'):
+                evidence = owned(worker_output, name)
+                if evidence.is_file() and evidence.stat().st_nlink == 1:
+                    evidence.rename(output / name)
         if scope and args.kind == 'sdk':
             from sdk_delivery import SDKVersion
             version = SDKVersion(scope.root, args.platform, output.name)
@@ -469,6 +482,10 @@ def execute(args, identity, value):
                     reclaim_windows_attempt(scope, 'sealed', 'sealed_payload_only')
                 else:
                     reclaim_windows_attempt(scope, 'executing', 'not_requested')
+            elif args.kind == 'installer':
+                upload = 'not_requested' if status == 'cancelled' else 'pending'
+                write_json(output / 'delivery.json', dict(execution=status, upload=upload, files=files), durable=True)
+                finish_windows_attempt(scope, output, 'executing', 'installer_results_only')
             elif status == 'cancelled':
                 finish_windows_attempt(scope, output, 'executing', 'not_requested')
             else:
@@ -607,12 +624,16 @@ def main():
             if outcome not in ('success', 'failure', 'cancelled'):
                 raise RuntimeError('Windows regression upload outcome is unresolved')
             finish_windows_attempt(scope, output, 'uploading', outcome)
-    elif outcome == 'success' and os.environ.get('EXECUTE_OUTCOME') == 'success':
-        from common import remove_owned_tree, runner_report_path
-        output = runner_report_path(dict(os.environ, PLATFORM='windows'), 'installer-results')
-        package = owned(output, 'package')
-        if package.is_dir():
-            remove_owned_tree(package, output)
+    elif args.platform == 'windows' and args.kind == 'installer':
+        _, output = windows_managed_scope(identity, 'installer')
+        delivery = owned(output, 'delivery.json')
+        if delivery.is_file():
+            receipt = read(delivery)
+            if receipt['upload'] == 'pending':
+                receipt.update(upload=outcome if outcome in ('success', 'failure', 'cancelled') else 'unknown',
+                               artifact_id=os.environ.get('ARTIFACT_ID', ''),
+                               artifact_digest=os.environ.get('ARTIFACT_DIGEST', ''))
+                write_json(delivery, receipt, durable=True)
     if not args.local:
         from common import remove_owned_tree
         workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()

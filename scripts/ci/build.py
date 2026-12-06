@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 
 from common import (digest, git_env, init_source_submodules, machine_lock, materialize_sdk,
                     prepare_cached_source, preset_build_path, require_sha, run,
@@ -23,6 +24,31 @@ def cache_value(build, key):
         if line.startswith(key + ":"):
             return line.split("=", 1)[1]
     raise RuntimeError(f"CMake cache is missing {key}")
+
+
+def installer_stage(source, name):
+    build = preset_build_path(source, 'release')
+    cache = build / 'CMakeCache.txt'
+    key = f'GPLATFORM_{name.upper()}_STAGE:INTERNAL='
+    if cache.is_file():
+        value = next((line.removeprefix(key) for line in cache.read_text(encoding='utf-8').splitlines()
+                      if line.startswith(key)), None)
+        if value is not None:
+            path = Path(value)
+            if path != build / 'installer-stage' / name or path.resolve() != path or path.is_junction():
+                raise RuntimeError(f'Installer staging escapes the selected build: {path}')
+            return path
+    return source / name
+
+
+def copy_windows_installer(stage, destination, started):
+    packages = [path for path in stage.glob('*.exe')
+                if path.is_file() and not path.is_symlink() and path.stat().st_mtime_ns >= started]
+    if len(packages) != 1:
+        raise RuntimeError('Expected exactly one Windows installer from this build')
+    package = destination / packages[0].name
+    shutil.copy2(packages[0], package)
+    return package
 
 
 def runtime_env(build, env):
@@ -189,7 +215,8 @@ def inspect_installer(source, platform, package, output, env):
             with package.open('rb') as stream:
                 if stream.read(2) != b'MZ':
                     raise RuntimeError('Inno installer is not a Windows executable')
-            executable = source / 'dist/GPlatform.exe'
+            distribution = installer_stage(source, 'dist')
+            executable = distribution / 'GPlatform.exe'
             with executable.open('rb') as stream:
                 if stream.read(2) != b'MZ': raise RuntimeError('Deployed App is not PE')
                 stream.seek(0x3c); offset=struct.unpack('<I',stream.read(4))[0]
@@ -198,10 +225,12 @@ def inspect_installer(source, platform, package, output, env):
                     raise RuntimeError('Deployed installer payload is not AMD64')
             if digest(executable) != digest(preset_build_path(source, 'release') / 'GPlatform.exe'):
                 raise RuntimeError('Installer distribution App differs from the built SDK consumer')
-            result['distribution'] = {p.relative_to(source / 'dist').as_posix():digest(p)
-                                      for p in (source / 'dist').rglob('*') if p.is_file()}
-            result['installer_script_sha256'] = digest(source / 'package/InstallerScript.iss')
-            result['startup'] = smoke_application(source, executable, output / 'startup', env)
+            result['distribution'] = {p.relative_to(distribution).as_posix(): digest(p)
+                                      for p in distribution.rglob('*') if p.is_file()}
+            result['installer_script_sha256'] = digest(installer_stage(source, 'package') / 'InstallerScript.iss')
+            startup = smoke_application(source, executable, output / 'startup', env)
+            # The managed attempt reclaims the original distribution and startup work.
+            result['startup'] = {key: value for key, value in startup.items() if key not in ('application', 'report')}
             result['payload_check'] = 'official_Inno_target_distribution_hashes_and_deployed_AMD64_startup'
             result['not_tested'] = ['installed_registry', 'upgrade_uninstall', 'independent_extraction_of_Inno_payload']
         result['status'] = 'passed'
@@ -245,14 +274,9 @@ def package_installer(source, platform, sdk_root, output, env, report):
         qt = env.get("Qt6_DIR") or env.get("QT6_DIR")
         if qt:
             cmake_args.append("-DQt6_DIR=" + qt)
-        for old in (source / "package").glob("*.exe"):
-            old.unlink()
+        started = time.time_ns()
         windows_entry(source, ["GPlatform_installer"], cmake_args, env)
-        packages = list((source / "package").glob("*.exe"))
-        if len(packages) != 1:
-            raise RuntimeError("Expected exactly one Windows installer")
-        package = package_dir / packages[0].name
-        shutil.copy2(packages[0], package)
+        package = copy_windows_installer(installer_stage(source, 'package'), package_dir, started)
         report["architecture"] = "x64"
     else:
         scripts = Path(__file__).resolve().parents[1]

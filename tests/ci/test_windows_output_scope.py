@@ -151,3 +151,44 @@ with TaskJob(name) as job:
             self.assertFalse(scope.directory.exists())
             self.assertTrue((output / 'source-regression.json').is_file())
             self.assertEqual(json.loads((output / 'cleanup.json').read_text())['upload'], 'failure')
+
+    def test_installer_publishes_only_final_files_and_reclaims_before_upload(self):
+        checkout = self.root / 'workflow'
+        checkout.mkdir()
+        worker = """
+from pathlib import Path
+import json, os, sys
+assert sys.stdin.buffer.read(1) == b'1'
+output = Path(json.loads(os.environ['GPLATFORM_WORK_INPUT'])[3])
+(output / 'build-result.json').write_text(json.dumps({'package': 'GPlatform.exe'}))
+(output / 'installer-checks.json').write_text('{}')
+package = output / 'package'
+package.mkdir()
+(package / 'GPlatform.exe').write_bytes(b'MZ fixture')
+(package / 'GPlatform.exe.sha256').write_text('checksum fixture')
+(output / 'scratch.log').write_text('temporary')
+raise SystemExit(int(sys.argv[1]))
+"""
+        for code in (0, 1):
+            args = SimpleNamespace(platform='windows', kind='installer', workspace=checkout, local=False)
+            identity = dict(run=f'installer-{code}', attempt='1')
+
+            def start(_args, **options):
+                return subprocess.Popen([sys.executable, '-c', worker, str(code)], **options)
+
+            with patch.dict(os.environ, GPLATFORM_OUTPUT_ROOT=str(self.root), GITHUB_OUTPUT=''), \
+                    patch.object(run_task, 'verify', return_value={}), \
+                    patch.object(run_task, 'runner_workspace', return_value=checkout), \
+                    patch.object(run_task, 'control_fingerprint', return_value={}), \
+                    patch.object(run_task, 'machine_lock', return_value=nullcontext()), \
+                    patch.object(run_task, 'owned_popen', side_effect=start):
+                self.assertEqual(run_task.execute(args, identity, {'app_repository': 'owner/app'}), code)
+                scope, output = run_task.windows_managed_scope(identity, 'installer')
+            self.assertFalse(scope.directory.exists())
+            self.assertEqual(scope.read()['phase'], 'reclaimed')
+            self.assertTrue((output / 'installer-checks.json').is_file())
+            self.assertFalse((output / 'scratch.log').exists())
+            self.assertEqual((output / 'package/GPlatform.exe').is_file(), code == 0)
+            final = json.loads((output / 'delivery.json').read_text())
+            self.assertEqual(final['upload'], 'pending')
+            self.assertEqual(len(final['files']), 1 if code else 3)

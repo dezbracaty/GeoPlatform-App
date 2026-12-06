@@ -154,7 +154,7 @@ Windows 回归报告写入 `GPLATFORM_OUTPUT_ROOT/regression/<run>-<attempt>`。
 
 Windows Runner 可登记 `GPLATFORM_READONLY_TEST_ASSETS_ROOT`，其 `<完整 SHA>` 子目录须为实际独立、完整且干净的 TestAssets 检出。原生 CTest 和 Journal 使用同一登记路径并按冻结 SHA 回读。未配置时在本任务 `.work` 内物化测试资产。
 
-Windows 安装包报告沿用 `<type>-results/<run>-<attempt>/windows`。Mac 的统一根为 `~/GPlatformCI/results`。工作结果先写入 `staging/<type>/macos/<origin>/<attempt>`，结算后位于 `<type>/macos/<origin>/attempts/<attempt>`。GitHub 的 origin 为 `gh-<repo-id>-<run-id>`，本地为 `local-<session-id>`。Mac 每种任务保留最近两个已结算 run 和各自 attempt，未结算目录继续保留。GitHub 工件按七天保留。
+Windows 安装配置和部署暂存在本次构建树的 `installer-stage`。CI 将已核对的安装包、摘要和报告结算到 `output/installer/windows/<run>-<attempt>`，上传从该目录读取。执行成功、失败或可捕获取消后，按本次登记回收构建树，并在结果目录写入清理及上传收据。Mac 的统一根为 `~/GPlatformCI/results`。工作结果先写入 `staging/<type>/macos/<origin>/<attempt>`，结算后位于 `<type>/macos/<origin>/attempts/<attempt>`。GitHub 的 origin 为 `gh-<repo-id>-<run-id>`，本地为 `local-<session-id>`。Mac 每种任务保留最近两个已结算 run 和各自 attempt，未结算目录继续保留。GitHub 工件按七天保留。
 
 Mac 执行器先取得服务配置中的 `GPLATFORM_MACHINE_BUILD_LOCK=~/GPlatformCI/machine-build.lock` 对应的绝对路径，共用物理锁文件贯穿 checkout、构建、桌面使用及校验，锁文件在使用中须保持同一 inode。源码凭据只用于获取冻结输入。上传只读取密封文件，上传前登记状态，完成后写入实际结果与工件 ID、摘要。回归业务状态和上传结果分别报告。原进程或私有 control 消失后，可使用 runner 上审核过的控制版本执行 `run_task.py recover --kind <type> --origin <origin> --attempt <attempt>`。需要验证未知 GitHub 上传时再提供 `--repository <owner/repo>` 和具备读取权限的 `GPLATFORM_WORKFLOW_TOKEN`。证据仍不足时保留原文件。
 

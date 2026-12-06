@@ -123,11 +123,11 @@ open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
 安装 Inno Setup 7，并完成上面的 Release configure 后，在 App 根目录执行：
 
 ```powershell
-& $CMakePath --build build-Release --target GPlatform_installer
+& $CMakePath --build --preset release --target GPlatform_installer
 ```
 
-该目标依次构建程序、重新生成 `dist/`（部署 Qt、依赖 DLL 和切片资源），再编译安装模板。
-输出为 App 自己的 `package/CFSlicer-<版本号>-<YYYYMMDD>.exe`，例如 `CFSlicer-0.0.3-20261016.exe`；日期取打包当天。内置 VC++ x64 运行时，安装时按需安装运行时。
+该目标在当前 Release 构建树内重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
+安装包位于 `installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
 CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 非标准位置可在 configure 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
 缺少 ISCC 只会让安装包目标报错，普通 configure 和编译仍可使用；安装工具后重新 configure。

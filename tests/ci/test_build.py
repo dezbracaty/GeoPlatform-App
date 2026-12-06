@@ -312,34 +312,50 @@ class InstallerPayloadChecks(unittest.TestCase):
         import struct
         payload=bytearray(96);payload[:2]=b'MZ';struct.pack_into('<I',payload,0x3c,64)
         payload[64:68]=b'PE\x00\x00';struct.pack_into('<H',payload,68,architecture)
-        for name in ['dist/GPlatform.exe','build-Release/GPlatform.exe']:
+        build = root / 'build-Release'
+        staged = build / 'installer-stage'
+        for name in ['build-Release/installer-stage/dist/GPlatform.exe','build-Release/GPlatform.exe']:
             p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(bytes(payload)+deployed)
-        script=root/'package/InstallerScript.iss';script.parent.mkdir();script.write_text('[Files]\n')
+        script=staged/'package/InstallerScript.iss';script.parent.mkdir();script.write_text('[Files]\n')
+        (build / 'CMakeCache.txt').write_text(
+            f'GPLATFORM_DIST_STAGE:INTERNAL={staged / "dist"}\n'
+            f'GPLATFORM_PACKAGE_STAGE:INTERNAL={staged / "package"}\n', encoding='utf-8')
         installer=root/'GPlatform.exe';installer.write_bytes(b'MZInno-fixture')
         return installer
 
     def test_windows_checks_actual_amd64_distribution_and_binds_startup_identity(self):
         from build import inspect_installer
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);package=self.fixture(root)
+            root=Path(temporary).resolve();package=self.fixture(root)
+            deployed = root / 'build-Release/installer-stage/dist/GPlatform.exe'
             with patch('build.smoke_application',return_value={'status':'passed'}) as smoke:
                 result=inspect_installer(root,'windows',package,root/'checks',{})
             self.assertEqual(result['status'],'passed')
             self.assertFalse(result['installation_tested'])
-            self.assertEqual(result['distribution']['GPlatform.exe'],digest(root/'dist/GPlatform.exe'))
+            self.assertEqual(result['distribution']['GPlatform.exe'],digest(deployed))
             self.assertIn('independent_extraction_of_Inno_payload',result['not_tested'])
-            self.assertEqual(smoke.call_args.args[1],root/'dist/GPlatform.exe')
+            self.assertEqual(smoke.call_args.args[1],deployed)
 
     def test_windows_x86_or_stale_distribution_stops_before_startup(self):
         from build import inspect_installer
         for fault in ['x86','stale']:
             with self.subTest(fault=fault),tempfile.TemporaryDirectory() as temporary:
-                root=Path(temporary);package=self.fixture(root,architecture=0x14c if fault=='x86' else 0x8664)
+                root=Path(temporary).resolve();package=self.fixture(root,architecture=0x14c if fault=='x86' else 0x8664)
                 if fault=='stale':(root/'build-Release/GPlatform.exe').write_bytes(b'different product')
                 with patch('build.smoke_application') as smoke,self.assertRaises(RuntimeError):
                     inspect_installer(root,'windows',package,root/'checks',{})
                 smoke.assert_not_called()
                 self.assertEqual(json.loads((root/'checks/installer-checks.json').read_text())['status'],'failed')
+
+    def test_cached_stage_must_match_the_selected_build_path(self):
+        from build import installer_stage
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            self.fixture(root)
+            cache = root / 'build-Release/CMakeCache.txt'
+            cache.write_text(f'GPLATFORM_PACKAGE_STAGE:INTERNAL={root / "build-Release/old-package"}\n')
+            with self.assertRaisesRegex(RuntimeError, 'escapes the selected build'):
+                installer_stage(root, 'package')
 
 
 class InstallerSelectionChecks(unittest.TestCase):
