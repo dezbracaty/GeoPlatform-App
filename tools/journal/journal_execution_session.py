@@ -330,6 +330,13 @@ class JournalExecutionSession:
                         result.setdefault("cleanupErrors", []).append(str(exc))
                 result["applicationExitCode"] = process.poll()
                 result["applicationKeptOpen"] = result["applicationExitCode"] is None
+                cancel_connection_error = result.get("scriptCancelConnectionError")
+                if cancel_connection_error and not keep_app and not result["applicationKeptOpen"]:
+                    # Confirmed process exit already ended the script and released its writer.
+                    errors = result["cleanupErrors"]
+                    errors.remove(cancel_connection_error)
+                    if not errors:
+                        del result["cleanupErrors"]
             if not output_ready:
                 try:
                     if output is None:

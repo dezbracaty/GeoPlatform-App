@@ -787,7 +787,10 @@ class JournalRunner:
                 try:
                     self.client.request("journal.script.cancel", timeout=10)
                 except Exception as exc:
-                    state["summary"].setdefault("cleanupErrors", []).append(str(exc))
+                    summary = state["summary"]
+                    summary.setdefault("cleanupErrors", []).append(str(exc))
+                    if isinstance(exc, ConnectionError):
+                        summary["scriptCancelConnectionError"] = str(exc)
             if owned_comparisons:
                 self.comparisons.close()
                 self.comparisons = None
