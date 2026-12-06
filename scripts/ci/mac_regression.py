@@ -24,7 +24,7 @@ STATE_RECOVERY_SECONDS = 60
 PROGRESS_HEARTBEAT_SECONDS = 60
 
 
-def server_regression(source, executable, output, env, *, assets, timeout=14400):
+def server_regression(source, executable, output, env, *, assets, timeout=14400, evidence_protocol=None):
     """Own a normal Server process, submit one all-ID task, retain both attempt stages."""
     output = Path(output)
     tools = Path(source) / 'tools/journal'
@@ -108,8 +108,12 @@ def server_regression(source, executable, output, env, *, assets, timeout=14400)
                 time.sleep(.2)
             print('Journal Server ready: ' + base, flush=True)
             request('/api/login', {'token': code})
+            options = {}
+            if evidence_protocol and evidence_protocol in read_state(
+                    deadline, 'Journal Server capability check timed out').get('evidenceProtocols', []):
+                options.update(evidenceProtocol=evidence_protocol, managedExports=True)
             run_requested = True
-            operation('/api/run', {'cases': ids})
+            operation('/api/run', dict(cases=ids, **options))
             while True:
                 state = read_state(deadline, 'Journal Server regression budget exhausted')
                 task = state['task']
@@ -132,6 +136,8 @@ def server_regression(source, executable, output, env, *, assets, timeout=14400)
                     if directory.parent != (output / 'run').resolve():
                         raise RuntimeError('Server returned a result outside owned staging')
                     summary = json.loads((directory / 'summary.json').read_text(encoding='utf8'))
+                    if summary.get('evidenceProtocol') != options.get('evidenceProtocol'):
+                        raise RuntimeError('Journal evidence protocol did not match the negotiated capability')
                     if (task['state'] != 'completed' or summary.get('status') != 'passed'
                             or not summary.get('runComplete') or summary.get('cleanupError')
                             or summary.get('selectionScope') != 'all' or summary.get('candidateCollection')

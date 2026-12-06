@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run versioned App acceptance assets through JournalSystem and business checks."""
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from acceptance import (application_dependencies, digest, load_case, read_json, 
 from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configuration,
                                       configuration_environment, configuration_files,
                                       owned_application_exited, prepare_theme, seal_configuration)
+from acceptance_artifacts import EVIDENCE_PROTOCOL, settle_journal, settle_log, write_receipt
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
 from screenshot_review import checkpoint_declarations, collect_screenshots
 
@@ -84,6 +86,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     parser.add_argument('--capture-candidates', action='store_true',
                         help='Capture DB/screenshots at existing checkpoints for review; never adopts standards or passes formal acceptance')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--evidence-protocol', choices=[EVIDENCE_PROTOCOL],
+                        help='Settle temporary regression evidence after the negotiated readers finish')
     parser.add_argument('--exports', type=Path, help='Actual App export directory; files must be generated in this run')
     args = parser.parse_args(argv)
     try:
@@ -107,7 +111,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     sys.path.insert(0, str(args.journal_tools.resolve()))
     from journal_runner import load_journal
     from journal_execution_session import JournalExecutionSession
-    from journal_runner import ScreenshotComparisons
+    from journal_runner import ScreenshotComparisons, write_report
     from session_repository import JournalSessionRepository, discover_scenarios
     try:
         names = [directory.name for directory in discover_scenarios(args.assets / 'scenarios')]
@@ -143,6 +147,20 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                    selectionScope='all' if args.cases == 'all' and selected == names else 'explicit')
     if args.capture_candidates:
         summary['candidateCollection'] = True
+    compact = not args.capture_candidates and args.evidence_protocol == EVIDENCE_PROTOCOL
+    capture_reader = None
+    if compact:
+        summary.update(evidenceProtocol=EVIDENCE_PROTOCOL, evidenceRunId=output.name)
+        if os.name == 'nt':
+            # CI supplies its separately pinned reader when negotiating with a
+            # candidate App. Direct Windows invocations use the same reader.
+            path = os.environ.get('GPLATFORM_SCREENSHOT_VERIFIER') or app_root / 'scripts/ci/windows_capture.py'
+            if not Path(path).is_absolute():
+                raise ValueError('The Windows screenshot reader must be an absolute path')
+            spec = importlib.util.spec_from_file_location('gplatform_windows_capture', path)
+            reader = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(reader)
+            capture_reader = reader.decode_capture
     environment = regression_environment(background=args.jobs > 1)
     if environment is not None:
         summary['environmentOverrides'] = environment
@@ -190,7 +208,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     any(step.get('status') == 'pending' for step in execution.get('results', []))):
                 continue
             pending_reviews.append((case_output, reviews.submit(
-                collect_screenshots, checkpoints, execution, case_output)))
+                finish_review, case_output, checkpoints, execution)))
             waiting_reviews.remove(request)
         for case_output, future in pending_reviews[:]:
             if not future.done():
@@ -201,11 +219,33 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 result['reviewStatus'] = 'pending' if result['screenshotReview']['pendingCount'] else 'not_applicable'
             except Exception as exc:
                 result.update(reviewStatus='failed', screenshotReviewError=str(exc))
+                if compact:
+                    result.setdefault('evidenceCleanupErrors', []).append(str(exc))
             checks = json.loads((case_output / 'checks.json').read_text(encoding='utf-8'))
             write_case_result(case_output, result, checks)
             pending_reviews.remove((case_output, future))
             changed = True
         return changed
+
+    def finish_review(case_output, checkpoints, execution):
+        if not compact:
+            return collect_screenshots(checkpoints, execution, case_output)
+        if execution.get('applicationKeptOpen') or execution.get('cleanupErrors'):
+            raise RuntimeError('Replay evidence still has an application writer')
+        relative = case_output.relative_to(output)
+        stage = relative.parts[0] if len(relative.parts) > 1 else 'initial'
+        execution_path = case_output / 'execution_result.json'
+        execution = read_json(execution_path)
+        receipt = settle_journal(case_output, execution, checkpoints, run=output.name, stage=stage,
+                                 capture_reader=capture_reader)
+        status = read_json(case_output / 'case_result.json')['status']
+        settle_log(case_output, execution, status)
+        write_json(execution_path, execution)
+        write_report(case_output / 'verification_report.html', execution)
+        review = collect_screenshots(checkpoints, execution, case_output, compact=True)
+        receipt['settled'] = True
+        write_receipt(case_output / 'evidence-receipt.json', receipt)
+        return review
 
     def refresh_pending():
         changed = comparisons.collect(outputs=finished_outputs)
@@ -274,6 +314,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         print('BEGIN ' + name, flush=True)
         case_output = case_directory(output, name, stage)
         case_exports = args.exports
+        owned_exports = case_directory(output / '.exports', name, stage) if case_exports is None and compact else None
         if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
             case_exports = case_directory(args.exports / output.name, name, stage)
             case_exports.mkdir(parents=True, exist_ok=False)
@@ -309,7 +350,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 result = run_case(args.assets, name, args.application, case_output, case_exports,
                                   instance, load_journal, review_screenshots=True, environment_overrides=overrides,
                                   review_submit=submit_review, comparisons=comparisons, batch_report=output / 'report.html',
-                                  capture_candidates=args.capture_candidates)
+                                  capture_candidates=args.capture_candidates, compact_evidence=compact,
+                                  owned_exports=owned_exports)
                 if result['executionStatus'] == 'not_started':
                     safe_to_remove = True
                 elif (case_output / 'execution_result.json').is_file():
@@ -340,16 +382,19 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
 
     def check_cleanup():
         for case in summary['cases']:
-            case_path = output / case['result']
-            path = case_path.parent / 'execution_result.json'
-            execution = read_json(path) if path.is_file() else {}
-            errors = list(execution.get('cleanupErrors', []))
-            config_error = read_json(case_path).get('configuration', {}).get('cleanupError')
-            if config_error:
-                errors.append(config_error)
-            if errors:
-                summary['cleanupError'] = '; '.join(errors)
-                raise RuntimeError(summary['cleanupError'])
+            for attempt in case['attempts']:
+                case_path = output / attempt['result']
+                path = case_path.parent / 'execution_result.json'
+                execution = read_json(path) if path.is_file() else {}
+                result = read_json(case_path)
+                errors = list(execution.get('cleanupErrors', []))
+                errors.extend(str(error) for error in result.get('evidenceCleanupErrors', []))
+                config_error = result.get('configuration', {}).get('cleanupError')
+                if config_error:
+                    errors.append(config_error)
+                if errors:
+                    summary['cleanupError'] = '; '.join(errors)
+                    raise RuntimeError(summary['cleanupError'])
 
     def run_stage(names, jobs, stage):
         nonlocal comparisons
@@ -473,6 +518,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             finish_reviews()
             reviews.shutdown(wait=True)
             finish_reviews()
+            check_cleanup()
         except Exception as exc:
             summary.update(status='failed', screenshotReviewError=str(exc))
         finally:

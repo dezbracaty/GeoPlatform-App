@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 from urllib.parse import quote
 
+from acceptance_artifacts import owned_file
 from screenshot_comparison import comparison_images, raw_comparison_images
 import uuid
 
@@ -39,6 +40,8 @@ def snapshot_checkpoints(case, asset_root, verify_hashes=True):
     selected = {baseline['entryIndex']: baseline for baseline in case.get('selectedBaselines', [])}
     for row in rows:
         payload = case['document']['entries'][row['index'] - 1]['payload']
+        if row['kind'] == 'action':
+            row['actualPath'] = payload.get('params', {}).get('filepath')
         if row['kind'] != 'verify.screenshot' and not payload.get('baseline'):
             continue
         try:
@@ -58,18 +61,47 @@ def snapshot_checkpoints(case, asset_root, verify_hashes=True):
     return rows
 
 
-def collect_screenshots(checkpoints, execution, output):
+def collect_screenshots(checkpoints, execution, output, *, compact=False):
     output = Path(output).resolve()
     rows = []
     steps = {step['index']: step for step in execution.get('results', [])}
     for checkpoint in checkpoints:
-        row = {key: value for key, value in checkpoint.items() if key != 'baselineBytes'}
+        row = {key: value for key, value in checkpoint.items() if key not in ('baselineBytes', 'actualPath')}
         destination = output / 'review' / f"checkpoint-{row['index']:04d}"
         standard = 'baselineBytes' in checkpoint
         row.update(executionStatus='not_run', comparisonStatus='not_run', reviewStatus='not_applicable')
         step = steps.get(row['index'])
         if step:
             row.update(executionStatus=step['status'], automaticStatus=step['status'])
+        comparison = step.get('comparison', {}) if step else {}
+        if compact and step:
+            count = comparison.get('differentPixels')
+            passed = comparison.get('status') == 'passed' and step['status'] == 'passed'
+            row.update(comparisonStatus='identical' if passed else 'different' if count is not None else 'unavailable',
+                       differencePixelCount=count, message=step.get('message', ''),
+                       comparisonMetadata=dict(policyVersion='journal-exact', rawDifferencePixelCount=count,
+                                               excludedRegions=comparison.get('excludedRegions', [])))
+            if comparison.get('actualSha256'):
+                row['actualSha256'] = comparison['actualSha256']
+            for key, value in step.get('screenshotEvidence', {}).items():
+                path = Path(value)
+                try:
+                    relative = path.relative_to(output) if path.is_absolute() else path
+                    source = owned_file(output, relative)
+                    if key == 'actual':
+                        row['actualSha256'] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    if not passed:
+                        row[key] = relative.as_posix()
+                        if key == 'diff':
+                            row['rawDiff'] = row[key]
+                except (OSError, ValueError) as exc:
+                    row['evidenceError'] = str(exc)
+            rows.append(row)
+            continue
+        if compact:
+            row['message'] = execution.get('error') or '未执行到此检查点'
+            rows.append(row)
+            continue
         try:
             destination.mkdir(parents=True, exist_ok=True)
             if standard:

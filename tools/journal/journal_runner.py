@@ -287,10 +287,13 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
     from io import BytesIO
     with Image.open(expected_path) as source:
         expected = source.convert("RGBA")
-    with Image.open(BytesIO(actual_png)) as source:
+    with Image.open(BytesIO(actual_png), formats=['PNG']) as source:
+        source.verify()
+    with Image.open(BytesIO(actual_png), formats=['PNG']) as source:
         actual = source.convert("RGBA")
     if details is not None:
-        details.update(expectedSize=list(expected.size), actualSize=list(actual.size), differentPixels=None)
+        details.update(expectedSize=list(expected.size), actualSize=list(actual.size), differentPixels=None,
+                       actualSha256=hashlib.sha256(actual_png).hexdigest())
     if expected.size != actual.size:
         actual.save(diff_path)
         return False, 0.0, f"size mismatch: {expected.size} != {actual.size}"

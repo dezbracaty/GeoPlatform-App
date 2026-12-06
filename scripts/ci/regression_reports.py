@@ -69,7 +69,8 @@ def owned_file(directory, relative):
     if path.anchor or '..' in path.parts:
         return None
     path = directory / path
-    if path.resolve() == path and not path.is_symlink() and not path.is_junction() and path.is_file():
+    if (path.resolve() == path and not path.is_symlink() and not path.is_junction() and
+            path.is_file() and path.stat().st_nlink == 1):
         return path
     return None
 
@@ -98,6 +99,24 @@ def case_attempts(case):
     if case.get('result') != attempts[-1]['result'] or case['status'] != attempts[-1].get('status'):
         return []
     return directories
+
+
+def settlement_deliveries(summary_path):
+    """Ship the reports and settled attachments at their actual relative paths."""
+    summary = read_summary(summary_path)
+    if summary.get('evidenceProtocol') != 'attempt-evidence-v1':
+        return []
+    root = summary_path.parent
+    selected = [root / name for name in ('report.html', 'screenshot_review.json')]
+    for case in summary.get('cases', []):
+        for relative in case_attempts(case):
+            attempt = root / relative
+            selected.extend(attempt / name for name in (
+                'case_result.json', 'checks.json', 'case_report.html', 'verification_report.html',
+                'execution_result.json', 'evidence-receipt.json', 'review/screenshots.json'))
+            selected.extend(sorted((attempt / 'reports').glob('*.json')))
+            selected.extend(sorted((attempt / 'failures').rglob('*')))
+    return [path for path in selected if owned_file(root, path.relative_to(root).as_posix()) is not None]
 
 
 def checkpoint_rows(rows):
@@ -209,6 +228,14 @@ def compact_regression_report(output, *, workbench=False):
     if journal is None:
         return
     summary_path, summary = journal
+    if summary.get('evidenceProtocol'):
+        # The negotiated executor has settled every attempt. In particular,
+        # a final pass says nothing about retention of the initial attempt.
+        return
+    if any(case.get('outcome') == 'passed_after_recheck' for case in summary['cases']):
+        # A legacy result still references raw attachments. Without the
+        # per-attempt receipts there is no safe way to settle a recovered case.
+        return
     if workbench:
         report = summary
     run = output / 'journals/run'

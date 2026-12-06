@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 from acceptance_checks import validate_expectations, verify_job, validate_project_gcode_expectations, verify_project_gcode
 import acceptance_calibration
+from acceptance_artifacts import owned_file, settle_exports
 from verification_methods import SUPPLEMENTAL_VALIDATORS, journal_checks, method_results, verification_plan
 from screenshot_review import (attempt_stage_label, checkpoint_declarations, snapshot_checkpoints,
                                collect_screenshots, write_batch_report)
@@ -561,7 +562,8 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
 
 
 def run_case(root, name, application, output, exports, session, journal_loader, *, review_screenshots=False,
-             environment_overrides=None, capture_candidates=False, review_submit=None, comparisons=None, batch_report=None):
+             environment_overrides=None, capture_candidates=False, review_submit=None, comparisons=None, batch_report=None,
+             compact_evidence=False, owned_exports=None):
     """Run one fresh session; preserve its report and evaluate declared business checks."""
     root, output, application = Path(root).resolve(), Path(output).resolve(), Path(application).resolve()
     if output.exists():
@@ -612,6 +614,9 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         library = application.parent / 'libslicer.dll'
         if library.is_file():
             result['provenance']['deployedLibrary'] = dict(path=str(library), sha256=digest(library))
+        if metadata.get('artifacts') and owned_exports is not None:
+            owned_exports.mkdir(parents=True, exist_ok=False)
+            exports = owned_exports
         require(not metadata.get('artifacts') or exports is not None, 'Declared exports require --exports pointing to the App save directory')
         export_root = Path(exports).resolve() if exports is not None else None
         # A new case must never adopt a valid artifact left by a previous run.
@@ -640,7 +645,8 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
                 except Exception:
                     pass  # Invalid/unreadable declarations remain explicit preflight failures.
             try:
-                result['screenshotReview'] = collect_screenshots(checkpoints, dict(error=str(exc)), output)
+                result['screenshotReview'] = collect_screenshots(checkpoints, dict(error=str(exc)), output,
+                                                                 compact=compact_evidence)
             except Exception as review_error:
                 result['screenshotReviewError'] = str(review_error)
         result['executionStatus'] = 'not_started'
@@ -698,15 +704,20 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             source = export_root / artifact['fileName']
             require(source.is_file(), f'Missing exported artifact: {source}')
             require(source.stat().st_mtime_ns >= started, f'Stale artifact from an earlier run: {source}')
-            target = output / 'artifacts' / artifact['fileName']
-            target.parent.mkdir(exist_ok=True)
+            if owned_exports is not None:
+                source = owned_file(owned_exports, artifact['fileName'])
             before = digest(source)
-            shutil.copy2(source, target)
-            require(digest(target) == before == digest(source), f'Artifact changed during collection: {source}')
+            if owned_exports is None:
+                target = output / 'artifacts' / artifact['fileName']
+                target.parent.mkdir(exist_ok=True)
+                shutil.copy2(source, target)
+                relative = target.relative_to(output).as_posix()
+                require(digest(target) == before == digest(source), f'Artifact changed during collection: {source}')
+            else:
+                relative = artifact['fileName']
+                target = source
             archived[identifier] = target
-        if archived:
-            result['artifacts'] = {key: dict(path=p.relative_to(output).as_posix(), sha256=digest(p), bytes=p.stat().st_size)
-                                   for key, p in archived.items()}
+            result.setdefault('artifacts', {})[identifier] = dict(path=relative, sha256=before, bytes=target.stat().st_size)
         for check in metadata.get('checks', []):
             item = dict(id=check['id'], required=check['required'], status='failed', validator=check['validator'],
                         methods=[], supplemental=True)
@@ -742,6 +753,30 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
     result['elapsedSeconds'] = round((time.time_ns() - started) / 1e9, 2)
     result['executionStatus'] = ('completed' if execution_completed and
         execution.get('completedEntries') == len(case['document']['entries']) else 'failed')
+    if compact_evidence and not execution.get('applicationKeptOpen') and not execution.get('cleanupErrors'):
+        artifacts = result.get('artifacts', {})
+        try:
+            # An aborted Journal may have produced some registered exports
+            # before reaching the normal validation and inventory loop.
+            if owned_exports is not None:
+                for identifier, artifact in metadata.get('artifacts', {}).items():
+                    if identifier not in artifacts and (owned_exports / artifact['fileName']).exists():
+                        source = owned_file(owned_exports, artifact['fileName'])
+                        artifacts[identifier] = dict(path=source.name, sha256=digest(source), bytes=source.stat().st_size)
+                if artifacts:
+                    result['artifacts'] = artifacts
+            # Record the checks before releasing the final validator lease.
+            write_json(output / 'checks.json', checks)
+            for record in artifacts.values():
+                source = owned_file(owned_exports or output, record['path'])
+                require(digest(source) == record['sha256'], f'Export changed during validation: {source}')
+            settle_exports(output, artifacts, metadata.get('checks', []), checks, owned_exports=owned_exports)
+        except (OSError, ValueError, RuntimeError) as exc:
+            result['evidenceCleanupErrors'] = [str(exc)]
+            if owned_exports is not None:
+                for record in artifacts.values():
+                    if record.get('path') and not (output / record['path']).is_file():
+                        record['stagingName'] = record.pop('path')
     if review_screenshots and review_submit is not None:
         result['reviewStatus'] = 'processing'
         write_case_result(output, result, checks)

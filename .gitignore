@@ -17,3 +17,4 @@ __pycache__/
 
 # Independent TestAssets checkout prepared by CMake.
 /tests/TestAssets/
+/output/

@@ -43,20 +43,26 @@ class WindowsRegressionChecks(unittest.TestCase):
                             plannedCases=['scene'], completedCaseCount=1, cases=[dict(id='scene', status='passed')])
         self.window = dict(devicePixelRatio=1, logicalSize=[1382, 954])
         self.size = (1382, 954)
+        self.capture = 'actual.png'
+        self.truncate = False
         self.exit = 0
 
-    def execute(self, source, executable, output, env, *, assets):
+    def execute(self, source, executable, output, env, *, assets, evidence_protocol):
         self.assertEqual(source, self.source)
         self.assertEqual(assets, self.assets)
         self.assertEqual(executable, self.app)
         self.assertNotIn('QT_QPA_PLATFORM', env)
+        self.assertEqual(evidence_protocol, subject.EVIDENCE_PROTOCOL)
         run = self.output / 'run'
         case = run / 'scene'
         case.mkdir(parents=True)
         (run / 'summary.json').write_text(json.dumps(self.summary), encoding='utf-8')
-        Image.new('RGB', self.size, 'white').save(case / 'actual.png')
+        actual = case / 'actual.png'
+        Image.new('RGB', self.size, 'white').save(actual)
+        if self.truncate:
+            actual.write_bytes(actual.read_bytes()[:200])
         (case / 'execution_result.json').write_text(json.dumps(dict(actualWindow=self.window,
-            results=[dict(kind='verify.screenshot', evidence=['expected.png', 'actual.png'])])), encoding='utf-8')
+            results=[dict(kind='verify.screenshot', evidence=['expected.png', self.capture])])), encoding='utf-8')
         return self.summary, run
 
     def run_regression(self):
@@ -96,6 +102,21 @@ class WindowsRegressionChecks(unittest.TestCase):
     def test_wrong_screenshot_size_is_rejected(self):
         self.size = (2764, 1908)
         with self.assertRaisesRegex(RuntimeError, 'screenshot size'):
+            self.run_regression()
+
+    def test_correct_header_with_truncated_pixels_is_rejected(self):
+        self.truncate = True
+        with self.assertRaisesRegex(RuntimeError, 'could not be fully decoded'):
+            self.run_regression()
+
+    def test_missing_actual_capture_is_rejected(self):
+        self.capture = 'missing.png'
+        with self.assertRaisesRegex(RuntimeError, 'could not be fully decoded'):
+            self.run_regression()
+
+    def test_capture_link_cannot_point_outside_its_attempt(self):
+        self.capture = '../scene/actual.png'
+        with self.assertRaisesRegex(RuntimeError, 'outside its attempt'):
             self.run_regression()
 
     def test_unsupported_desktop_platform_is_rejected(self):

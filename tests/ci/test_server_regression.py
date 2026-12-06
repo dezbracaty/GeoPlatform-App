@@ -39,6 +39,12 @@ class Workbench:
         if mode=='candidate':summary['candidateCollection']=True
         if mode=='partial':summary['cases'].pop()
         if mode=='cleanup':summary['cleanupError']='still alive'
+        if mode in ('evidence', 'unconfirmed'):
+            if data.get('evidenceProtocol') != 'attempt-evidence-v1' or data.get('managedExports') is not True:
+                raise ValueError('Negotiated evidence mode did not reach the Server')
+            if mode == 'evidence':summary['evidenceProtocol']=data['evidenceProtocol']
+        elif data.get('evidenceProtocol') is not None:
+            raise ValueError('Legacy Server received an unadvertised evidence mode')
         (self.directory/'summary.json').write_text(json.dumps(summary))
     def state(self):
         self.reads+=1
@@ -51,7 +57,8 @@ class Workbench:
                 rows=[{'status':'passed'},{'status':'running' if self.reads<4 else 'passed'}])
             if self.reads>=4:self.task['state']='completed'
         elif self.reads>=2 and self.task['state']=='running' and mode not in ('cancel', 'cancel-slow-state'):self.task['state']='completed'
-        return {'task':self.task,'reads':self.reads}
+        return {'task':self.task,'reads':self.reads,
+                'evidenceProtocols':['attempt-evidence-v1'] if mode in ('evidence', 'unconfirmed') else []}
     def pause(self): pass
     def resume(self): pass
     def cancel(self):
@@ -79,9 +86,23 @@ class ServerRegressionTests(unittest.TestCase):
             (path/'Journal.json').write_text('{}')
         self.output=self.root/'evidence';self.output.mkdir()
 
-    def run_fixture(self,mode,timeout=10):
+    def run_fixture(self,mode,timeout=10,**options):
         (self.source/'mode').write_text(mode)
-        return server_regression(self.source,self.root/'unused-app',self.output,dict(os.environ),assets=self.assets,timeout=timeout)
+        return server_regression(self.source,self.root/'unused-app',self.output,dict(os.environ),assets=self.assets,timeout=timeout,**options)
+
+    def test_evidence_negotiation_requires_confirmation_and_old_servers_keep_their_contract(self):
+        for mode in ('passed', 'evidence', 'unconfirmed'):
+            with self.subTest(mode=mode):
+                self.output = self.root / (mode + '-attempt')
+                self.output.mkdir()
+                option = dict(evidence_protocol='attempt-evidence-v1')
+                if mode == 'unconfirmed':
+                    with self.assertRaisesRegex(RuntimeError, 'did not match the negotiated capability'):
+                        self.run_fixture(mode, **option)
+                else:
+                    summary, _ = self.run_fixture(mode, **option)
+                    self.assertEqual(summary.get('evidenceProtocol'),
+                                     'attempt-evidence-v1' if mode == 'evidence' else None)
 
     def test_login_all_inventory_waits_for_terminal_task_and_closes_owned_server(self):
         summary,directory=self.run_fixture('passed')

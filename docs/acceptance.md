@@ -67,6 +67,8 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
 
 依赖资产的 CTest 在启动前调用统一资产入口。已有检出时使用当前工作区，首次准备默认选 macOS 的 `macmini` 或 Windows 的 `windows`。在资产准备脚本的 `-P` 前传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
 
+工作台客户端与服务端都确认 `attempt-evidence-v1` 后，逐次结算图像、DB 和导出附件。命令行回归可显式传 `--evidence-protocol attempt-evidence-v1` 使用同一入口。Windows 受信读端完整解码实际 PNG，成功检查持久记录尺寸、哈希和结论后释放临时附件。复测通过时，初次失败的报告和附件仍可访问。旧控制端继续以 `evidence[1]` 读取实图，直到正式控制端全部完成协议迁移。主动录制、基准采集及显式导出继续使用原入口。
+
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
 迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录
 来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。Windows 分支迁移及复跑待相应阶段执行。

@@ -270,6 +270,7 @@ class JournalWorkbench:
                 defaultExports=tempfile.gettempdir(), parallelism=self.parallelism,
                 assetsRoot=str(self.assets), machine=socket.gethostname(), recordPort=self.record_port),
                 cases=cases, task=task, records=records, history=history,
+                evidenceProtocols=[run_acceptance.EVIDENCE_PROTOCOL],
                 recording=dict(connected=bool(self.client and self.client.client),
                     active=bool(self.runner and self.runner.recording),
                     pendingSave=bool(self.runner and self.runner.has_pending_save),
@@ -301,6 +302,9 @@ class JournalWorkbench:
 
     def run(self, data):
         ids = data.get('cases')
+        protocol = data.get('evidenceProtocol')
+        if protocol is not None and protocol != run_acceptance.EVIDENCE_PROTOCOL:
+            raise WorkbenchError('Unsupported acceptance evidence protocol')
         known = {c['id']: c for c in self.cases}
         if not isinstance(ids, list) or not ids or any(not isinstance(c, str) or c not in known for c in ids):
             raise WorkbenchError('请选择要回放的场景')
@@ -309,8 +313,8 @@ class JournalWorkbench:
             raise WorkbenchError('所选场景准备阻塞，请先查看场景详情')
         if not self.application or not Path(self.application).is_file():
             raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
+        exports = '' if protocol and data.get('managedExports') is True else self.exports
         needs_exports = any(known[c]['needsExports'] for c in ids)
-        exports = self.exports
         pause_each = data.get('pauseAfterEach', False)
         if not isinstance(pause_each, bool):
             raise WorkbenchError('pauseAfterEach 必须为布尔值')
@@ -324,6 +328,8 @@ class JournalWorkbench:
         args = ['--assets', str(self.assets), '--application', self.application,
             '--cases', 'all' if ids == list(known) else ','.join(ids),
             '--output', str(output), '--jobs', str(jobs), '--recheck-failed-serial']
+        if protocol:
+            args += ['--evidence-protocol', protocol]
         def progress(event):
             with self.lock:
                 self.task.update(case=event['case'], caseIndex=event['index'], total=event['total'],
@@ -349,9 +355,9 @@ class JournalWorkbench:
         def operation():
             with self._result_lease(item, output, 'all' if ids == list(known) else 'selected') as (env, outcome):
                 export_directory = exports
-                if item and (needs_exports or exports):
+                if item and (exports or (needs_exports and not protocol)):
                     export_directory = str(output.parents[1] / 'exports')
-                elif needs_exports and not export_directory:
+                elif needs_exports and not export_directory and not protocol:
                     export_directory = tempfile.mkdtemp(prefix='gplatform-journal-exports-')
                 run_args = args + ['--exports', export_directory] if export_directory else args
                 if export_directory:

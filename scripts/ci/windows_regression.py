@@ -5,11 +5,77 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
-import subprocess
+import re
 import sys
 
 from common import digest, text_git, write_json
 from mac_regression import server_regression
+from regression_reports import case_attempts
+from windows_capture import attempt_file, decode_capture
+
+
+EVIDENCE_PROTOCOL = 'attempt-evidence-v1'
+
+
+def verify_capture(attempt, step):
+    evidence = step.get('evidence')
+    if not isinstance(evidence, list) or len(evidence) < 2:
+        raise RuntimeError('Windows screenshot is missing its actual capture')
+    size = decode_capture(attempt, evidence[1])['decodedSize']
+    if size != [1382, 954]:
+        raise RuntimeError(f'Windows screenshot size differs: {attempt / evidence[1]}: {size}')
+
+
+def verify_receipts(directory, case, scene):
+    expected = set()
+    journal = json.loads((scene / 'events/Journal.json').read_text(encoding='utf-8'))
+    entries = (entry for entry in journal['entries'] if isinstance(entry, dict))
+    for index, entry in enumerate(entries, 1):
+        if (entry['kind'] == 'verify.screenshot' or
+                (entry['kind'] == 'action' and entry['payload'].get('code') == 'screenshot.capture')):
+            expected.add(index)
+    attempts = case_attempts(case)
+    if not attempts:
+        raise RuntimeError(f'Invalid screenshot attempt history: {case["id"]}')
+    for relative in attempts:
+        attempt = directory / relative
+        stage = relative.parent.name or 'initial'
+        execution = json.loads(attempt_file(attempt, 'execution_result.json').read_text(encoding='utf-8'))
+        receipt = json.loads(attempt_file(attempt, 'evidence-receipt.json').read_text(encoding='utf-8'))
+        identity = dict(protocol=EVIDENCE_PROTOCOL, run=directory.name, case=case['id'], attempt=stage)
+        if receipt.get('settled') is not True or any(receipt.get(key) != value for key, value in identity.items()):
+            raise RuntimeError(f'Screenshot receipt identity or settlement differs: {attempt}')
+        captures = receipt['captures']
+        rows = {row['step']: row for row in captures}
+        if len(rows) != len(captures) or rows.keys() != expected:
+            raise RuntimeError(f'Screenshot receipt inventory differs: {attempt}')
+        results = {row['index']: row for row in execution['results']}
+        for index in expected:
+            row, step = rows[index], results.get(index, {})
+            comparison = step.get('comparison', {})
+            if (row.get('status') not in ('passed', 'failed', 'not_run', 'skipped') or
+                    row['status'] != step.get('status', 'not_run') or
+                    row.get('decodedSize') != comparison.get('actualSize') or
+                    row.get('differentPixels') != comparison.get('differentPixels')):
+                raise RuntimeError(f'Screenshot receipt disagrees with the original result: {attempt} step {index}')
+            sha = row.get('sha256')
+            if sha is not None and (not isinstance(sha, str) or not re.fullmatch(r'[a-f0-9]{64}', sha)):
+                raise RuntimeError(f'Invalid screenshot SHA256: {attempt} step {index}')
+            if row['status'] == 'passed':
+                verify_window(execution, case['id'])
+                if (not sha or sha != comparison.get('actualSha256') or row['decodedSize'] != [1382, 954] or
+                        row['differentPixels'] != 0 or comparison.get('mode') != 'exact' or step.get('evidence')):
+                    raise RuntimeError(f'Screenshot receipt lacks a completed exact capture: {attempt} step {index}')
+            elif relative == attempts[-1]:
+                raise RuntimeError(f'Windows screenshot did not pass: {attempt} step {index}')
+            elif sha and (digest(attempt_file(attempt, step.get('screenshotEvidence', {}).get('actual'))) != sha):
+                raise RuntimeError(f'Failed screenshot attachment differs from its receipt: {attempt} step {index}')
+
+
+def verify_window(execution, case):
+    window = execution.get('actualWindow', {})
+    if window.get('devicePixelRatio') != 1 or window.get('logicalSize') != [1382, 954]:
+        raise RuntimeError(f'Windows regression display profile differs: {case}')
 
 
 def require_desktop():
@@ -37,7 +103,6 @@ def require_desktop():
 def regression(source, executable, output, env, *, assets, assets_sha):
     source, executable, output = Path(source), Path(executable), Path(output)
     require_desktop()
-    from PIL import Image
     if not executable.is_file():
         raise RuntimeError('Windows regression executable is missing from the deployed App')
     output.mkdir(parents=True, exist_ok=True)
@@ -65,8 +130,10 @@ def regression(source, executable, output, env, *, assets, assets_sha):
     native = dict(env)
     native.pop('QT_QPA_PLATFORM', None)
     native['PYTHONIOENCODING'] = 'utf-8'
+    native['GPLATFORM_SCREENSHOT_VERIFIER'] = str(Path(__file__).with_name('windows_capture.py').resolve())
     # The existing Server owns scheduling, display policy and serial rechecks.
-    summary, directory = server_regression(source, executable, output, native, assets=assets)
+    summary, directory = server_regression(source, executable, output, native, assets=assets,
+                                           evidence_protocol=EVIDENCE_PROTOCOL)
     if (summary.get('status') != 'passed' or not summary.get('runComplete')
             or summary.get('selectionScope') != 'all' or summary.get('candidateCollection') or summary.get('cleanupError')):
         raise RuntimeError('Windows regression did not pass the complete Server task')
@@ -75,19 +142,20 @@ def regression(source, executable, output, env, *, assets, assets_sha):
             or sorted(case['id'] for case in summary['cases']) != names
             or any(case.get('status') != 'passed' for case in summary['cases'])):
         raise RuntimeError('Windows regression did not pass every scene in the fixed asset inventory')
+    by_name = {scene.parent.name: scene.parent for scene in scenes}
     for case in summary['cases']:
-        result = directory / (case.get('result') or case['id'] + '/case_result.json')
-        execution_path = result.parent / 'execution_result.json'
-        result = execution_path
+        if summary.get('evidenceProtocol') == EVIDENCE_PROTOCOL:
+            verify_receipts(directory, case, by_name[case['id']])
+        attempts = case_attempts(case)
+        if not attempts:
+            raise RuntimeError(f'Invalid Windows regression attempt history: {case["id"]}')
+        result = attempt_file(directory / attempts[-1], 'execution_result.json')
         execution = json.loads(result.read_text(encoding='utf-8'))
-        window = execution.get('actualWindow', {})
-        if window.get('devicePixelRatio') != 1 or window.get('logicalSize') != [1382, 954]:
-            raise RuntimeError(f"Windows regression display profile differs: {case['id']}")
+        verify_window(execution, case['id'])
+        if summary.get('evidenceProtocol') == EVIDENCE_PROTOCOL:
+            continue
         for step in execution.get('results', []):
-            if step['kind'] == 'verify.screenshot':
-                actual = result.parent / step['evidence'][1]
-                with Image.open(actual) as capture:
-                    if capture.size != (1382, 954):
-                        raise RuntimeError(f'Windows screenshot size differs: {actual}')
+            if step['kind'] == 'verify.screenshot' or step.get('actionCode') == 'screenshot.capture':
+                verify_capture(result.parent, step)
     return dict(status='passed', assets_sha=assets_sha, assets_path=str(assets), case_count=summary['completedCaseCount'],
                 summary_path=str(directory / 'summary.json'))

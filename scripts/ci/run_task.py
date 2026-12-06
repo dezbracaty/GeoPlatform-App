@@ -10,6 +10,7 @@ import shutil
 import signal
 import sys
 import time
+import uuid
 
 from common import (API, build_log, freeze_published_sdk, git, git_env, machine_lock, owned_path as owned,
                     repository_url, require_sha, resolve_ref, run, sdk_repository, selected_platforms,
@@ -157,9 +158,24 @@ def deliveries(kind, output, passed):
             files += ['package/' + name, 'package/' + name + '.sha256']
         return files
     if kind == 'regression':
-        return ['source-regression.json', *(p.relative_to(output).as_posix()
-                 for p in sorted(output.glob('journals/run/session_*/summary.json')))]
+        from regression_reports import settlement_deliveries
+        files = ['source-regression.json']
+        for path in sorted(output.glob('journals/run/session_*/summary.json')):
+            files.extend(item.relative_to(output).as_posix() for item in [path, *settlement_deliveries(path)])
+        return files
     return []
+
+
+def write_regression_delivery(output, files):
+    destination = os.environ.get('GITHUB_OUTPUT')
+    if not destination:
+        return
+    paths = [(output / name).as_posix() for name in files]
+    if any('\r' in path or '\n' in path for path in paths):
+        raise ValueError('Invalid regression delivery path')
+    delimiter = uuid.uuid4().hex
+    with open(destination, 'a', encoding='utf-8') as stream:
+        stream.write(f'regression_files<<{delimiter}\n' + '\n'.join(paths) + f'\n{delimiter}\n')
 
 
 def result_path(args, identity):
@@ -282,6 +298,8 @@ def execute(args, identity, value):
         print(json.dumps(dict(archive=str(results.archive), execution=final['execution'],
                               files=len(final['files']), upload=final['upload']), ensure_ascii=False), flush=True)
     if files and status != 'cancelled' and not args.local:
+        if args.kind == 'regression':
+            write_regression_delivery(output, files)
         write_outputs(dict(directory=output.as_posix(), report=(output / report_name).as_posix() if report_name else '',
                            package=(output / files[1]).as_posix() if args.kind == 'installer' and len(files) > 1 else '',
                            checksum=(output / files[2]).as_posix() if args.kind == 'installer' and len(files) > 2 else ''))

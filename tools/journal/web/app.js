@@ -393,7 +393,10 @@
   async function startRun(ids) {
     if (!ids.length || taskBusy() || recordingBusy()) return;
     if (!$('parallelism').reportValidity()) return;
-    const response = await command('run', '/api/run', {cases: ids, pauseAfterEach: $('review-each').checked, parallelism: Number($('parallelism').value)});
+    const data = {cases: ids, pauseAfterEach: $('review-each').checked, parallelism: Number($('parallelism').value)};
+    const evidenceProtocol = 'attempt-evidence-v1';
+    if (array(state.evidenceProtocols).includes(evidenceProtocol)) data.evidenceProtocol = evidenceProtocol;
+    const response = await command('run', '/api/run', data);
     if (!response) return;
     try { await refreshState(); await viewRun(resultIdForTask()); } catch (error) { toast(error.message); }
   }
