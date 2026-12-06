@@ -393,9 +393,11 @@ class JournalExecutionSession:
             finish_result(result)
             if paths is not None and (not desktop_document or output_ready):
                 try:
-                    # Desktop replay writes its index alongside the user-data
-                    # results, outside the signed application bundle.
-                    playbacks = output.parent if desktop_document or output_dir is not None else paths["playbacks"]
+                    # Desktop documents and explicitly scoped owned runs index their
+                    # own results. Legacy JSON attachment discovers results through
+                    # the application's default playback index.
+                    owned_output = process is not None and output_dir is not None
+                    playbacks = output.parent if desktop_document or owned_output else paths["playbacks"]
                     JournalSessionRepository(playbacks=playbacks).remember_result(output)
                 except OSError as exc:
                     emit(f'无法记录最近结果入口：{exc}')
