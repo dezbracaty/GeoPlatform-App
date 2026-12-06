@@ -43,6 +43,8 @@ App 是被测代码的主身份。Build SDK 冻结 App 和 Root，在宿主的 `
 
 Build SDK 冻结 App 和宿主，检出准确组合并使用正式 preset 构建，由 `cmake/sdk/publish_sdk.py` 导出。校验生产来源、完整清单和所选架构槽位后，上传 `SDK/`、`source-receipt.json` 和 `package-manifest.json`。
 
+Windows producer 在本次 `.work` 拼齐并校验包，再同卷提升到 `output/sdk/windows/<run>-<attempt>`。更新中的交付收据位于 `output/sdk/windows/receipts`，与不可变包分开。上传结算取回同一工件 ZIP，核对工件、摘要、内容清单和来源，并确认保留期覆盖 24 小时的计划发布窗口。上传未知时保留已密封包及收据。运维可从审核过的常驻控制版本，用 `python scripts/ci/run_task.py recover --platform windows --kind sdk --origin <origin> --attempt <attempt> --repository <owner/repo>` 查证既有工件。恢复进程使用注册的 `GPLATFORM_OUTPUT_ROOT`，`GPLATFORM_WORKFLOW_TOKEN` 和 `gh` 使用的身份均需有相应 Actions 读取权限。
+
 ### 从本机发布
 
 在完整宿主 checkout 中执行。确认 Root、App 和各源码 fork 已检出候选，`gh auth status` 显示具有目标 SDK 仓库写权限的本机身份。指定已成功的 Build SDK run ID、attempt、选定的完整 Root/App SHA 与要更新的目标分支。
@@ -60,6 +62,8 @@ python3 App/scripts/ci/update_sdk.py \
 本机入口只接受该 run 和 attempt 的成功 Build SDK 工件，核对各平台的构建和上传步骤、工件摘要、完整包、槽位清单及实际生产来源。所有所选工件校验后再写分支。两平台指向同一目标时只更新一次。首次创建分支使用冻结的 SDK 仓库默认 HEAD，写入时验证分支仍不存在。已有分支按冻结的预期旧 SHA 更新，只替换所选槽位，保留其他槽位和 LFS 规则。LFS 对象校验与上传先于分支更新。本机回执记录工件 ID 和摘要、生产 Root/App SHA、更新槽位和实际远端 SDK SHA。
 
 Git 仅在本次进程中使用 `gh auth git-credential` 提供的当前本机身份。Build SDK 使用现有源码读取与 runner 配置，SDK 写权限仅用于本机发布。
+
+发布入口在尝试推送前持久记录旧目标 SHA、拟发布 SHA 和选定槽位。结果未确认时，再次执行先核对记录中的拟发布 SHA 与实际分支；分支仍有分歧时保留现场供结算。
 
 ## Run Regression
 

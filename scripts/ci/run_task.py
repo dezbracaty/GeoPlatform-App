@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -25,7 +26,7 @@ from update_sdk import build_sdk_package, validate_package
 
 CONTROL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CONTROL / 'tools'))
-from output_scope import WorkScope, output_root, recover_output
+from output_scope import WorkScope, absolute_directory, output_root, recover_output
 
 JOB_NAMES = dict(sdk='sdk-build', installer='app-build', regression='regression')
 
@@ -203,31 +204,111 @@ def result_path(args, identity):
     return None
 
 
-def windows_output(kind):
-    from common import runner_report_path
-    if kind == 'sdk':
-        return owned(Path(os.environ['RUNNER_TEMP']).resolve(),
-                     f'sdk-package-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}')
-    return runner_report_path(dict(os.environ, PLATFORM='windows'), kind + '-results')
-
-
-def windows_regression_scope(identity):
+def windows_managed_scope(identity, kind):
     configured = os.environ.get('GPLATFORM_OUTPUT_ROOT')
     if not configured:
-        raise RuntimeError('Register GPLATFORM_OUTPUT_ROOT for the Windows regression runner')
+        raise RuntimeError('Register GPLATFORM_OUTPUT_ROOT for the Windows platform runner')
     root = output_root(CONTROL, configured)
     if not root.is_dir():
         raise RuntimeError(f'The Windows runner output root must be provisioned: {root}')
     scope = WorkScope(root, identity['run'], identity['attempt'])
-    return scope, root / 'regression' / (scope.run + '-' + scope.attempt)
+    version = scope.run + '-' + scope.attempt
+    paths = {'regression': root / 'regression', 'sdk': root / 'sdk/windows'}
+    return scope, absolute_directory(paths[kind] / version)
 
 
 def finish_windows_attempt(scope, output, expected, upload):
+    receipt = reclaim_windows_attempt(scope, expected, upload)
+    write_json(output / 'cleanup.json', receipt, durable=True)
+
+
+def reclaim_windows_attempt(scope, expected, upload):
     scope.transfer(expected, 'finished', released=True, upload=upload)
     receipt = scope.reclaim()
-    write_json(output / 'cleanup.json', receipt, durable=True)
     if receipt['phase'] != 'reclaimed':
         raise RuntimeError(f'Windows output cleanup blocked: {receipt.get("cleanup_blocked")}')
+    return receipt
+
+
+def verify_uploaded_windows_sdk(scope, version, *, artifact_id, artifact_digest):
+    from update_sdk import gh_json
+    from windows_output_job import TaskJob
+
+    record = version.read()
+    repository = record['repository']
+    artifact_id = int(artifact_id)
+    env = dict(os.environ, GH_PROMPT_DISABLED='1')
+    artifact = gh_json(f'repos/{repository}/actions/artifacts/{artifact_id}', env)
+    digest_value = artifact_digest.removeprefix('sha256:')
+    if (artifact['id'] != artifact_id or artifact['workflow_run']['id'] != record['run'] or artifact['expired']
+            or artifact['name'] != f'sdk-windows-{record["run"]}-{record["attempt"]}'
+            or artifact['digest'] != 'sha256:' + digest_value):
+        raise RuntimeError('Uploaded SDK artifact differs from this run, attempt or digest')
+    expiry = datetime.fromisoformat(artifact['expires_at'].replace('Z', '+00:00')).timestamp()
+    verification = WorkScope(scope.root, scope.run, scope.attempt + '-sdk-' + uuid.uuid4().hex[:8])
+    work = None
+    try:
+        with TaskJob('Global\\GPlatform-' + uuid.uuid4().hex) as job:
+            work = verification.begin(owner='Windows SDK artifact verifier', job=job.name)
+            retrieved = work / 'package'
+            env['GPLATFORM_SDK_RETRIEVAL'] = json.dumps([repository, artifact, str(retrieved)])
+            child = owned_popen([sys.executable, __file__, 'download-sdk-artifact'], env=env, stdin=subprocess.PIPE)
+            try:
+                job.admit(child)
+                if child.wait():
+                    raise RuntimeError(f'Uploaded SDK artifact {artifact_id} could not be retrieved')
+            finally:
+                if job.active():
+                    job.terminate()
+                child.wait()
+            version.settle_upload('verified', artifact=dict(id=artifact_id, digest=artifact['digest'], expiresAt=expiry),
+                                  retrieved=retrieved)
+    finally:
+        if work is not None:
+            reclaim_windows_attempt(verification, 'executing', 'verification_finished')
+
+
+def recover_windows_sdk(args):
+    from run_queue import observe_upload
+    from sdk_delivery import SDKVersion
+    from output_scope import windows_process
+    from windows_output_job import active_job
+
+    scope, output = windows_managed_scope(dict(run=args.origin, attempt=args.attempt), 'sdk')
+    version = SDKVersion(scope.root, 'windows', output.name)
+    if scope.receipt.is_file():
+        pending = scope.read()
+        if pending['phase'] == 'sealed':
+            recorded = pending['process']
+            started, active = windows_process(recorded['pid'])
+            if (active and started == recorded['started']) or active_job(pending['job']):
+                raise RuntimeError('The SDK producer still owns its sealed staging')
+            if not version.package.is_dir():
+                version.seal(scope.directory / 'sdk/package')
+            else:
+                version.recover_sealed()
+            reclaim_windows_attempt(scope, 'sealed', 'sealed_payload_only')
+    record = version.read()
+    if record['phase'] == 'sealed':
+        return record
+    if record.get('repository') != args.repository or record['phase'] not in ('uploading', 'unknown'):
+        raise RuntimeError('No unresolved upload for the registered SDK source repository')
+    repo_id, run_id = args.origin.removeprefix('gh-').split('-')
+    if int(run_id) != record['run'] or int(args.attempt) != record['attempt']:
+        raise RuntimeError('SDK recovery does not match the registered run or attempt')
+    observed = observe_upload(API(), args.repository, repo_id, run_id, args.attempt, 'sdk-build-windows',
+                              'Upload SDK delivery evidence', f'sdk-windows-{run_id}-{args.attempt}')
+    if observed and observed['status'] == 'succeeded':
+        verify_uploaded_windows_sdk(scope, version, artifact_id=observed['artifact_id'],
+                                    artifact_digest=observed['artifact_digest'])
+    elif observed and observed['status'] == 'failed':
+        version.settle_upload('failed', error=observed['error'])
+    else:
+        version.settle_upload('unknown', error='No authoritative upload result yet')
+    final = version.read()
+    if final.get('publicationDeadlineExceeded') and final['phase'] == 'unknown':
+        raise RuntimeError(f'SDK publication window expired without a confirmed substitute: {version.receipt}')
+    return final
 
 
 def configured_mac_lock():
@@ -277,10 +358,13 @@ def execute(args, identity, value):
     versions = dict(value, platform_inputs=row, **control_fingerprint())
     results = result_path(args, identity)
     scope = None
-    if args.platform == 'windows' and args.kind == 'regression':
-        scope, output = windows_regression_scope(identity)
+    if args.platform == 'windows' and args.kind != 'installer':
+        scope, output = windows_managed_scope(identity, args.kind)
+    elif results:
+        output = results.stage
     else:
-        output = results.stage if results else windows_output(args.kind)
+        from common import runner_report_path
+        output = runner_report_path(dict(os.environ, PLATFORM='windows'), 'installer-results')
     if args.platform == 'macos':
         lease = mac_lease(configured_mac_lock())
     else:
@@ -298,12 +382,17 @@ def execute(args, identity, value):
             work_directory = scope.begin(owner='Windows GPlatform runner operations', job=job_name)
             workspace = work_directory / 'checkout'
             workspace.mkdir()
-            output.mkdir(parents=True)
+            if args.kind != 'sdk':
+                output.mkdir(parents=True)
         else:
             output.mkdir(parents=True)
         env = git_settings(workspace, args.platform, args.kind, base=registered if results else None)
         env.pop('GITHUB_OUTPUT', None)
-        env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(output), args.platform])
+        worker_output = output
+        if scope and args.kind == 'sdk':
+            worker_output = work_directory / args.kind
+            worker_output.mkdir()
+        env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(worker_output), args.platform])
         if scope is not None:
             temporary = work_directory / 'tmp'
             temporary.mkdir()
@@ -319,7 +408,7 @@ def execute(args, identity, value):
             code = child.wait()
             completed_group = child.pid
             if code:
-                detail = output / 'execution-error.json'
+                detail = worker_output / 'execution-error.json'
                 error = read(detail)['error'] if detail.is_file() else f'Platform execution exited with status {code}'
             else:
                 status = 'passed'
@@ -338,10 +427,26 @@ def execute(args, identity, value):
                 time.sleep(.1)
             if job.active():
                 raise RuntimeError('Windows job still owns live descendants')
+        if scope and args.kind == 'sdk':
+            from sdk_delivery import SDKVersion
+            version = SDKVersion(scope.root, args.platform, output.name)
+            if status == 'passed':
+                scope.transfer('executing', 'sealed', released=False, sdkVersion=output.name)
+                version.seal(worker_output / 'package')
+                version.begin_upload(repository=value['app_repository'], run=int(os.environ['GITHUB_RUN_ID']),
+                                     attempt=int(identity['attempt']))
+            else:
+                from acceptance_artifacts import write_receipt
+                version.receipt.parent.mkdir(parents=True, exist_ok=True)
+                write_receipt(version.receipt, dict(platform=args.platform, version=version.version, phase='failed',
+                                                    owner='SDK delivery operations', error=error))
         report_name = {'installer': 'build-result.json', 'regression': 'source-regression.json'}.get(args.kind)
         if report_name and not (output / report_name).is_file():
             write_json(output / report_name, dict(status=status, error=error, inputs=versions))
-        files = deliveries(args.kind, output, status == 'passed', managed_regression=scope is not None)
+        if scope and args.kind == 'sdk':
+            files = ['SDK', 'package-manifest.json', 'source-receipt.json'] if status == 'passed' else []
+        else:
+            files = deliveries(args.kind, output, status == 'passed', managed_regression=scope is not None)
         if results:
             # Drain independent CTest/Journal groups before touching their evidence.
             from run_ownership import boot_identity, reap_groups
@@ -359,7 +464,12 @@ def execute(args, identity, value):
             else:
                 results.record_upload('not_requested')
         elif scope:
-            if status == 'cancelled':
+            if args.kind == 'sdk':
+                if status == 'passed':
+                    reclaim_windows_attempt(scope, 'sealed', 'sealed_payload_only')
+                else:
+                    reclaim_windows_attempt(scope, 'executing', 'not_requested')
+            elif status == 'cancelled':
                 finish_windows_attempt(scope, output, 'executing', 'not_requested')
             else:
                 scope.transfer('executing', 'uploading', execution=status, files=files,
@@ -373,12 +483,20 @@ def execute(args, identity, value):
         if args.kind == 'regression':
             write_regression_delivery(output, files)
         write_outputs(dict(directory=output.as_posix(), report=(output / report_name).as_posix() if report_name else '',
+                           package_directory=(output if scope else output / 'package').as_posix() if args.kind == 'sdk' else '',
                            package=(output / files[1]).as_posix() if args.kind == 'installer' and len(files) > 1 else '',
                            checksum=(output / files[2]).as_posix() if args.kind == 'installer' and len(files) > 2 else ''))
     return 0 if status == 'passed' else 1
 
 
 def main():
+    if sys.argv[1:] == ['download-sdk-artifact']:
+        if sys.stdin.buffer.read(1) != b'1':
+            return 1
+        from update_sdk import download_artifact
+        repository, artifact, destination = json.loads(os.environ.pop('GPLATFORM_SDK_RETRIEVAL'))
+        download_artifact(repository, artifact, Path(destination), dict(os.environ))
+        return 0
     if sys.argv[1:] == ['work']:
         if os.environ.pop('GPLATFORM_WINDOWS_JOB_GATE', None) and sys.stdin.buffer.read(1) != b'1':
             return 1
@@ -408,6 +526,11 @@ def main():
     if args.command == 'recover':
         if not (args.origin and args.attempt):
             parser.error('Recovery requires --origin and --attempt')
+        if args.platform == 'windows':
+            if args.kind != 'sdk' or not args.repository:
+                parser.error('Windows SDK delivery recovery requires --kind sdk and --repository')
+            print(json.dumps(recover_windows_sdk(args), ensure_ascii=False))
+            return 0
         final = recover(args)
         if final:
             print(json.dumps({key: final[key] for key in ('execution', 'upload', 'settled')}))
@@ -463,17 +586,32 @@ def main():
             write_outputs(dict(execution=final['execution'], upload=final['upload'], archive=str(results.archive)))
         elif results.archive.is_dir():
             results.finalize()
+    elif args.platform == 'windows' and args.kind == 'sdk':
+        from sdk_delivery import SDKVersion
+        scope, output = windows_managed_scope(identity, 'sdk')
+        version = SDKVersion(scope.root, 'windows', output.name)
+        if version.receipt.is_file() and version.read()['phase'] == 'uploading':
+            if outcome == 'success':
+                try:
+                    verify_uploaded_windows_sdk(scope, version, artifact_id=os.environ['ARTIFACT_ID'],
+                                                artifact_digest=os.environ['ARTIFACT_DIGEST'])
+                except Exception as error:
+                    if version.read()['phase'] == 'uploading':
+                        version.settle_upload('unknown', error=str(error))
+                    raise
+            else:
+                version.settle_upload('failed' if outcome == 'failure' else 'unknown', error=outcome)
     elif args.platform == 'windows' and args.kind == 'regression':
-        scope, output = windows_regression_scope(identity)
+        scope, output = windows_managed_scope(identity, args.kind)
         if scope.receipt.is_file() and scope.read()['phase'] == 'uploading':
             if outcome not in ('success', 'failure', 'cancelled'):
                 raise RuntimeError('Windows regression upload outcome is unresolved')
             finish_windows_attempt(scope, output, 'uploading', outcome)
-    elif outcome == 'success' and args.kind in ('sdk', 'installer'):
-        from common import remove_owned_tree
-        output = windows_output(args.kind)
+    elif outcome == 'success' and os.environ.get('EXECUTE_OUTCOME') == 'success':
+        from common import remove_owned_tree, runner_report_path
+        output = runner_report_path(dict(os.environ, PLATFORM='windows'), 'installer-results')
         package = owned(output, 'package')
-        if package.is_dir() and (args.kind == 'sdk' or os.environ.get('EXECUTE_OUTCOME') == 'success'):
+        if package.is_dir():
             remove_owned_tree(package, output)
     if not args.local:
         from common import remove_owned_tree

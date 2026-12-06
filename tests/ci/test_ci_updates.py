@@ -233,6 +233,14 @@ class Updates(unittest.TestCase):
         for slot in delivery['updated_slots']:
             self.assertTrue(git(self.sdk_url, 'show', f'{sha}:{slot}/lib/test.a').startswith(b'version https://git-lfs.'))
 
+        resumed = {}
+        with (patch('update_sdk.gh_json', side_effect=lambda path, env: responses[path]),
+              patch('update_sdk.download_artifact', side_effect=AssertionError('Confirmed intent must not download again')),
+              patch('update_sdk.push_exact_commit', side_effect=AssertionError('Confirmed intent must not push again'))):
+            publish_run(args, resumed)
+        self.assertEqual(resumed['branches']['feature/shared']['sdk_sha'], sha)
+        self.assertEqual(resumed['branches']['feature/shared']['phase'], 'confirmed')
+
     def test_prepare_requires_targets_only_for_selected_platforms_and_preserves_expected_head(self):
         with self.assertRaisesRegex(ValueError, 'macos_sdk_target'):
             prepare_targets(self.declared_sdk_url, self.app_sha, 'all', windows_sdk_target='windows')

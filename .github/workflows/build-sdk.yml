@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -83,9 +84,9 @@ jobs:
         with:
           name: sdk-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ steps.execute.outputs.directory }}/package/SDK
-            ${{ steps.execute.outputs.directory }}/package/source-receipt.json
-            ${{ steps.execute.outputs.directory }}/package/package-manifest.json
+            ${{ steps.execute.outputs.package_directory }}/SDK
+            ${{ steps.execute.outputs.package_directory }}/source-receipt.json
+            ${{ steps.execute.outputs.package_directory }}/package-manifest.json
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -98,6 +99,7 @@ jobs:
           UPLOAD_OUTCOME: ${{ steps.artifacts.outcome }}
           ARTIFACT_ID: ${{ steps.artifacts.outputs.artifact-id }}
           ARTIFACT_DIGEST: ${{ steps.artifacts.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
         run: python "$CONTROL_PATH/scripts/ci/run_task.py" finalize --kind sdk --platform "$PLATFORM" --workspace "$GITHUB_WORKSPACE"
   queue_guard:
     needs: prepare

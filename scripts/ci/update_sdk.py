@@ -10,12 +10,14 @@ import shutil
 import subprocess
 import tempfile
 import re
+import stat
+import time
 from types import ModuleType
 from zipfile import ZipFile
 
 from common import (app_branch_name, branch_ref, checkout_sdk_base, commit_tree, digest, git, git_env,
                     parse_sdk_repository, preset_build_path, push_exact_commit, read_remote_head, repository_url, require_sha,
-                    run, SDK_DECLARATION, selected_platforms, text_git, write_outputs)
+                    run, SDK_DECLARATION, selected_platforms, text_git, write_json, write_outputs)
 
 SLOTS = {"windows": ("AMD64/Release",), "macos": ("arm64/Release", "x86_64/Release")}
 
@@ -285,6 +287,15 @@ def download_artifact(repo, artifact, package, env):
     if 'sha256:' + digest(path) != artifact['digest']:
         raise RuntimeError(f"GitHub artifact digest differs: {artifact['name']}")
     with ZipFile(path) as archive:
+        names = set()
+        for entry in archive.infolist():
+            name = entry.filename.rstrip('/')
+            parts = name.split('/')
+            if (any(part in ('', '.', '..') or ':' in part or '\\' in part for part in parts)
+                    or name.casefold() in names or stat.S_ISLNK(entry.external_attr >> 16)
+                    or parts[0] not in ('SDK', 'package-manifest.json', 'source-receipt.json')):
+                raise RuntimeError(f'Unsafe SDK ZIP entry: {entry.filename}')
+            names.add(name.casefold())
         archive.extractall(package)
     path.unlink()
     if {entry.name for entry in package.iterdir()} != {'SDK', 'package-manifest.json', 'source-receipt.json'}:
@@ -307,36 +318,103 @@ def publish_run(args, result):
     platforms = selected_platforms(args.platform)
     env = gh_git_env()
     info, artifacts = successful_build_artifacts(repo, args.run, args.attempt, platforms, env)
-    result.update(app_repository=repo, app_repository_id=info['repository']['id'],
+    result.update(source_sha=source_sha, app_sha=app_sha, run_id=args.run, attempt=args.attempt,
+                  app_repository=repo, app_repository_id=info['repository']['id'],
                   workflow_sha=info['head_sha'], artifacts={}, branches={})
     declared = parse_sdk_repository(text_git(source / 'App', 'show', f'{app_sha}:{SDK_DECLARATION}'))
     url = repository_url(declared)
     result['sdk_repository'] = declared
     plans = prepare_targets(url, args.app_branch, args.platform, windows_sdk_target=args.windows_sdk_target,
                             macos_sdk_target=args.macos_sdk_target, env=env)
-    with tempfile.TemporaryDirectory(prefix='sdk-downloads-') as directory:
-        downloads = Path(directory)
+    from sdk_delivery import SDKVersion
+    from output_scope import lock_file, output_root
+
+    root = output_root(source)
+    version_name = f'gh-{info["repository"]["id"]}-{args.run}-{args.attempt}'
+    versions = {name: SDKVersion(root, name, version_name) for name in platforms}
+    publication = versions[platforms[0]].receipt.with_name(version_name + '-publication.json')
+    publication.parent.mkdir(parents=True, exist_ok=True)
+    with lock_file(publication.with_suffix('.lock'), wait=True):
+        publish_artifacts(result, root, versions, publication, artifacts, plans, repo, source, url, env)
+
+
+def publish_artifacts(result, root, versions, publication, artifacts, plans, repo, source, url, env):
+    from output_scope import SCAN_SECONDS, WorkScope, recover_output
+    from uuid import uuid4
+
+    source_sha, app_sha = result['source_sha'], result['app_sha']
+    prior = json.loads(publication.read_text(encoding='utf-8')) if publication.is_file() else {}
+    if prior and any(prior.get(key) != result.get(key) for key in ('source_sha', 'app_sha', 'run_id', 'attempt', 'sdk_repository')):
+        raise RuntimeError('SDK publication receipt belongs to a different candidate')
+    result['branches'].update(prior.get('branches', {}))
+    result['owner'] = 'SDK publication operations'
+    pending = []
+    for plan in plans:
+        branch = plan['branch']
+        previous = result['branches'].get(branch, {})
+        intended = previous.get('intended_sha')
+        if not intended:
+            pending.append(plan)
+            continue
+        head = read_remote_head(url, branch, env=env, allow_missing=True)
+        if head != intended:
+            result['branches'][branch] = dict(previous, observed_sha=head, phase='unresolved')
+            write_json(publication, result, durable=True)
+            raise RuntimeError(f'SDK publication {branch} requires reconciliation of the recorded intent')
+        result['branches'][branch] = dict(previous, sdk_sha=head, published=True, phase='confirmed')
+        result['branches'][branch].pop('nextCheck', None)
+    if not pending:
+        result.update(artifacts=prior.get('artifacts', {}), status='passed', publication_receipt=str(publication))
+        write_json(publication, result, durable=True)
+        return
+    recover_output(root)
+    scope = WorkScope(root, 'sdk-publish-' + uuid4().hex)
+    workspace = scope.begin(owner='local SDK publisher')
+    result['publication_receipt'] = str(publication)
+    try:
+        packages = {}
         for platform, artifact in artifacts.items():
-            package = downloads / platform
+            package = workspace / platform
             download_artifact(repo, artifact, package, env)
             receipt = verify_downloaded_package(source, source_sha, app_sha, platform, package, url)
+            packages[platform] = versions[platform].seal(package) if platform == 'windows' else package
             result['artifacts'][platform] = dict(id=artifact['id'], name=artifact['name'],
                                                  digest=artifact['digest'], receipt=receipt)
-        for plan in plans:
-            slots = {slot: downloads / platform / 'SDK' / slot
+        for plan in pending:
+            branch = plan['branch']
+            slots = {slot: packages[platform] / 'SDK' / slot
                      for platform in plan['platforms'] for slot in SLOTS[platform]}
-            result['branches'][plan['branch']] = publish_slots(url, plan['branch'], plan['base'], plan['seed'],
-                                                              slots, source_sha, app_sha, env=env)
+            def before_push(commit):
+                result['branches'][branch] = dict(expected_base_sha=plan['base'], intended_sha=commit,
+                                                  updated_slots=list(slots), phase='publishing',
+                                                  nextCheck=time.time() + SCAN_SECONDS)
+                write_json(publication, result, durable=True)
+            delivered = publish_slots(url, branch, plan['base'], plan['seed'], slots, source_sha, app_sha,
+                                      env=env, work_root=workspace, before_push=before_push)
+            result['branches'][branch].update(delivered, phase='confirmed')
+            result['branches'][branch].pop('nextCheck', None)
+            write_json(publication, result, durable=True)
+        result['status'] = 'passed'
+    except BaseException as error:
+        result['error'] = str(error)
+        raise
+    finally:
+        scope.transfer('executing', 'finished', released=True, publication=str(publication))
+        cleanup = scope.reclaim()
+        result['cleanup'] = cleanup['phase']
+        write_json(publication, result, durable=True)
+        if cleanup['phase'] != 'reclaimed':
+            raise RuntimeError(f'SDK publication staging cleanup blocked: {cleanup.get("cleanup_blocked")}')
 
 
-def publish_slots(url, branch, base, seed, slots, source_sha, app_sha, *, env=None):
+def publish_slots(url, branch, base, seed, slots, source_sha, app_sha, *, env=None, work_root=None, before_push=None):
     """Commit all collected slots in one guarded target-branch update."""
     if env is None:
         env = git_env(secret=None)
     parent = require_sha(base or seed)
     if read_remote_head(url, branch, env=env, allow_missing=True) != base:
         raise RuntimeError("SDK expected base changed")
-    with tempfile.TemporaryDirectory(prefix="ci-sdk-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="ci-sdk-", dir=work_root) as temporary:
         checkout = Path(temporary) / "sdk"
         if checkout_sdk_base(url, parent, checkout, env=env) != parent:
             raise RuntimeError("SDK changed while preparing checkout")
@@ -370,7 +448,13 @@ def publish_slots(url, branch, base, seed, slots, source_sha, app_sha, *, env=No
         old_tree = text_git(checkout, "rev-parse", f"{parent}^{{tree}}")
         commit = base if base and tree == old_tree else commit_tree(
             checkout, tree, parent, f"Update SDK from Root {source_sha} App {app_sha}", env=env)
-        push_exact_commit(checkout, url, branch, base, commit, env=env, lfs=tree != old_tree, seed=seed)
+        if before_push:
+            before_push(commit)
+        try:
+            push_exact_commit(checkout, url, branch, base, commit, env=env, lfs=tree != old_tree, seed=seed)
+        except Exception:
+            if before_push is None or read_remote_head(url, branch, env=env, allow_missing=True) != commit:
+                raise
     return dict(target=branch, sdk_sha=commit, published=True, updated_slots=list(slots),
                 changed=commit != base, expected_base_sha=base, seed_sha=seed)
 

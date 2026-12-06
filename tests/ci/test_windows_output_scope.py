@@ -143,7 +143,7 @@ with TaskJob(name) as job:
                 patch.object(run_task, 'machine_lock', return_value=nullcontext()), \
                 patch.object(run_task, 'owned_popen', side_effect=start):
             self.assertEqual(run_task.execute(args, identity, {'app_repository': 'owner/app'}), 1)
-            scope, output = run_task.windows_regression_scope(identity)
+            scope, output = run_task.windows_managed_scope(identity, 'regression')
             self.assertTrue((scope.directory / 'owned-payload').is_file())
             self.assertEqual(scope.read()['phase'], 'uploading')
             self.assertTrue((output / 'source-regression.json').is_file())
