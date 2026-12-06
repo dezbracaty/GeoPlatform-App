@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
 import sys
 import time
 import uuid
@@ -22,6 +24,9 @@ from update_sdk import build_sdk_package, validate_package
 
 
 CONTROL = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(CONTROL / 'tools'))
+from output_scope import WorkScope, output_root, recover_output
+
 JOB_NAMES = dict(sdk='sdk-build', installer='app-build', regression='regression')
 
 def host_gate(host_ref, source_sha, declared_app_sha, app_sha):
@@ -146,7 +151,7 @@ def work(value, row, workspace, output, platform):
                     shutil.copy2(output / arch / file, evidence / (arch + '-' + file))
 
 
-def deliveries(kind, output, passed):
+def deliveries(kind, output, passed, *, managed_regression=False):
     if kind == 'sdk' and passed:
         return ['package/SDK', 'package/source-receipt.json', 'package/package-manifest.json']
     if kind == 'installer':
@@ -160,8 +165,22 @@ def deliveries(kind, output, passed):
     if kind == 'regression':
         from regression_reports import settlement_deliveries
         files = ['source-regression.json']
+        for folder in (('x64',) if managed_regression else ()):
+            arch = output / folder
+            for path in sorted(arch.glob('ctest*.xml')):
+                files.append(path.relative_to(output).as_posix())
+            for path in sorted((arch / 'orca-gcode').glob('*/report.json')):
+                files.append(path.relative_to(output).as_posix())
+                for attachment in sorted((path.parent / 'failures').rglob('*')):
+                    if attachment.is_file() and not attachment.is_symlink() and attachment.resolve() == attachment:
+                        files.append(attachment.relative_to(output).as_posix())
         for path in sorted(output.glob('journals/run/session_*/summary.json')):
             files.extend(item.relative_to(output).as_posix() for item in [path, *settlement_deliveries(path)])
+        if managed_regression:
+            files.extend(path.relative_to(output).as_posix() for path in sorted(output.rglob('*.log'))
+                         if path.is_file() and path.resolve() == path and
+                         (path.parent in (output, output / 'x64') or 'failures' in path.parts))
+            files = list(dict.fromkeys(files))
         return files
     return []
 
@@ -190,6 +209,25 @@ def windows_output(kind):
         return owned(Path(os.environ['RUNNER_TEMP']).resolve(),
                      f'sdk-package-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}')
     return runner_report_path(dict(os.environ, PLATFORM='windows'), kind + '-results')
+
+
+def windows_regression_scope(identity):
+    configured = os.environ.get('GPLATFORM_OUTPUT_ROOT')
+    if not configured:
+        raise RuntimeError('Register GPLATFORM_OUTPUT_ROOT for the Windows regression runner')
+    root = output_root(CONTROL, configured)
+    if not root.is_dir():
+        raise RuntimeError(f'The Windows runner output root must be provisioned: {root}')
+    scope = WorkScope(root, identity['run'], identity['attempt'])
+    return scope, root / 'regression' / (scope.run + '-' + scope.attempt)
+
+
+def finish_windows_attempt(scope, output, expected, upload):
+    scope.transfer(expected, 'finished', released=True, upload=upload)
+    receipt = scope.reclaim()
+    write_json(output / 'cleanup.json', receipt, durable=True)
+    if receipt['phase'] != 'reclaimed':
+        raise RuntimeError(f'Windows output cleanup blocked: {receipt.get("cleanup_blocked")}')
 
 
 def configured_mac_lock():
@@ -238,25 +276,46 @@ def execute(args, identity, value):
     workspace = runner_workspace(args.workspace, args.platform, value['app_repository'], CONTROL)
     versions = dict(value, platform_inputs=row, **control_fingerprint())
     results = result_path(args, identity)
-    output = results.stage if results else windows_output(args.kind)
+    scope = None
+    if args.platform == 'windows' and args.kind == 'regression':
+        scope, output = windows_regression_scope(identity)
+    else:
+        output = results.stage if results else windows_output(args.kind)
     if args.platform == 'macos':
         lease = mac_lease(configured_mac_lock())
     else:
         lease = machine_lock()
-    with lease as registered:
+    with lease as registered, ExitStack() as resources:
         if results:
             with results.lock():
                 results.recover_finished()
             results.begin(versions)
+        elif scope is not None:
+            from windows_output_job import TaskJob
+            recover_output(scope.root)
+            job_name = 'Global\\GPlatform-' + uuid.uuid4().hex
+            job = resources.enter_context(TaskJob(job_name))
+            work_directory = scope.begin(owner='Windows GPlatform runner operations', job=job_name)
+            workspace = work_directory / 'checkout'
+            workspace.mkdir()
+            output.mkdir(parents=True)
         else:
             output.mkdir(parents=True)
         env = git_settings(workspace, args.platform, args.kind, base=registered if results else None)
         env.pop('GITHUB_OUTPUT', None)
         env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(output), args.platform])
+        if scope is not None:
+            temporary = work_directory / 'tmp'
+            temporary.mkdir()
+            env.update(GPLATFORM_WORK_DIRECTORY=str(work_directory), GPLATFORM_WINDOWS_JOB_GATE='1',
+                       TMP=str(temporary), TEMP=str(temporary), TMPDIR=str(temporary))
         status, error = 'failed', None
-        child = owned_popen([sys.executable, __file__, 'work'], env=env)
+        child = owned_popen([sys.executable, __file__, 'work'], env=env,
+                            **({'stdin': subprocess.PIPE} if scope else {}))
         completed_group = None
         try:
+            if scope:
+                job.admit(child)
             code = child.wait()
             completed_group = child.pid
             if code:
@@ -267,12 +326,22 @@ def execute(args, identity, value):
         except KeyboardInterrupt:
             status, error = 'cancelled', 'Execution interrupted by operator or runner'
             if args.platform == 'windows':
-                run(['taskkill', '/PID', str(child.pid), '/T', '/F'])
+                if scope:
+                    job.terminate()
+                else:
+                    run(['taskkill', '/PID', str(child.pid), '/T', '/F'])
                 child.wait(timeout=15)
+        if scope and job.active():
+            job.terminate()
+            deadline = time.monotonic() + 15
+            while job.active() and time.monotonic() < deadline:
+                time.sleep(.1)
+            if job.active():
+                raise RuntimeError('Windows job still owns live descendants')
         report_name = {'installer': 'build-result.json', 'regression': 'source-regression.json'}.get(args.kind)
         if report_name and not (output / report_name).is_file():
             write_json(output / report_name, dict(status=status, error=error, inputs=versions))
-        files = deliveries(args.kind, output, status == 'passed')
+        files = deliveries(args.kind, output, status == 'passed', managed_regression=scope is not None)
         if results:
             # Drain independent CTest/Journal groups before touching their evidence.
             from run_ownership import boot_identity, reap_groups
@@ -289,9 +358,12 @@ def execute(args, identity, value):
                 results.start_upload()
             else:
                 results.record_upload('not_requested')
-        elif args.kind == 'regression':
-            from regression_reports import compact_regression_report
-            compact_regression_report(output)
+        elif scope:
+            if status == 'cancelled':
+                finish_windows_attempt(scope, output, 'executing', 'not_requested')
+            else:
+                scope.transfer('executing', 'uploading', execution=status, files=files,
+                               upload='pending', released=False)
     # Upload reads only sealed files. A vanished uploader leaves an unresolved receipt.
     if results and args.local:
         final = results.finalize()
@@ -308,6 +380,8 @@ def execute(args, identity, value):
 
 def main():
     if sys.argv[1:] == ['work']:
+        if os.environ.pop('GPLATFORM_WINDOWS_JOB_GATE', None) and sys.stdin.buffer.read(1) != b'1':
+            return 1
         value, row, workspace, output, platform = json.loads(os.environ.pop('GPLATFORM_WORK_INPUT'))
         try:
             work(value, row, Path(workspace), Path(output), platform)
@@ -389,6 +463,12 @@ def main():
             write_outputs(dict(execution=final['execution'], upload=final['upload'], archive=str(results.archive)))
         elif results.archive.is_dir():
             results.finalize()
+    elif args.platform == 'windows' and args.kind == 'regression':
+        scope, output = windows_regression_scope(identity)
+        if scope.receipt.is_file() and scope.read()['phase'] == 'uploading':
+            if outcome not in ('success', 'failure', 'cancelled'):
+                raise RuntimeError('Windows regression upload outcome is unresolved')
+            finish_windows_attempt(scope, output, 'uploading', outcome)
     elif outcome == 'success' and args.kind in ('sdk', 'installer'):
         from common import remove_owned_tree
         output = windows_output(args.kind)

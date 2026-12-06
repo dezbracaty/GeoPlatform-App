@@ -66,7 +66,11 @@ def discard(root, relative, errors):
     return True
 
 
-def settle_log(output, execution, status):
+def relative_evidence(path, output):
+    return Path(os.path.relpath(path, output)).as_posix()
+
+
+def settle_log(output, execution, status, *, failure_dir=None):
     if execution.get('applicationLogPath') != 'application.log':
         return
     source = owned_file(output, 'application.log')
@@ -74,13 +78,13 @@ def settle_log(output, execution, status):
         source.unlink()
         execution.pop('applicationLogPath')
     else:
-        destination = output / 'failures/execution/application.log'
+        destination = (failure_dir or output / 'failures') / 'execution/application.log'
         destination.parent.mkdir(parents=True, exist_ok=True)
         source.rename(destination)
-        execution['applicationLogPath'] = destination.relative_to(output).as_posix()
+        execution['applicationLogPath'] = relative_evidence(destination, output)
 
 
-def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader=None):
+def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader=None, failure_dir=None):
     """Use only names assigned to these checks by the regression executor."""
     screenshot_paths = {}
     for row in checkpoints:
@@ -167,7 +171,7 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
         for value in set(step.get('evidence', [])):
             references.setdefault(value, []).append(step)
     for index, values in failures.items():
-        destination = output / 'failures' / f'step-{index:04d}'
+        destination = (failure_dir or output / 'failures') / f'step-{index:04d}'
         for relative in sorted(values):
             try:
                 source = owned_file(output, relative)
@@ -183,7 +187,7 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
                 raise ValueError(f'A different attachment already occupies {target}')
             source.rename(target)
             for step in references[relative]:
-                retained = target.relative_to(output).as_posix()
+                retained = relative_evidence(target, output)
                 step['evidence'] = [retained if p == relative else p for p in step['evidence']]
                 if 'screenshotEvidence' in step:
                     step['screenshotEvidence'] = {role: retained if path == relative else path
@@ -191,7 +195,7 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
     return receipt
 
 
-def settle_exports(output, artifacts, declarations, checks, *, owned_exports):
+def settle_exports(output, artifacts, declarations, checks, *, owned_exports, failure_dir=None):
     """Retire an export only after every registered validator has released it."""
     statuses = {check['id']: check for check in checks}
     consumers = {}
@@ -214,12 +218,12 @@ def settle_exports(output, artifacts, declarations, checks, *, owned_exports):
         # Check IDs are report text and may contain path delimiters.
         check = ('export-' + hashlib.sha256(unresolved[0].encode('utf-8')).hexdigest()[:16]
                  if unresolved else 'exports')
-        target = output / 'failures' / check / source.name
+        target = (failure_dir or output / 'failures') / check / source.name
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             raise ValueError(f'A different export attachment already occupies {target}')
         source.rename(target)
-        record['path'] = target.relative_to(output).as_posix()
+        record['path'] = relative_evidence(target, output)
         for name in unresolved:
             if name in statuses:
                 statuses[name].setdefault('evidence', []).append(record['path'])

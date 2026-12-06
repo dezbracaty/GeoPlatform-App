@@ -491,7 +491,7 @@ def bind_deployment_resources(document, metadata, application):
     return changed
 
 
-def materialize_journal(case, output, export_root, *, capture_candidates=False, application=None):
+def materialize_journal(case, output, export_root, *, capture_candidates=False, application=None, declarations=None):
     """Bind declared portable output names; playback remains the formal Session.
 
     Preserve the authored document and separately hash the exact runtime JSON.
@@ -552,7 +552,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             baseline = entry['payload']['baseline']
             if not Path(baseline).is_absolute():
                 entry['payload']['baseline'] = str((case['journal'].parent / baseline).resolve())
-    path = output.parent / '.declarations' / output.name / 'events/Journal.json'
+    path = (declarations or output.parent / '.declarations' / output.name) / 'events/Journal.json'
     path.parent.mkdir(parents=True, exist_ok=False)
     write_json(path, document)
     # The shared Session reads process/display setup beside the runtime Journal.
@@ -563,7 +563,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
 
 def run_case(root, name, application, output, exports, session, journal_loader, *, review_screenshots=False,
              environment_overrides=None, capture_candidates=False, review_submit=None, comparisons=None, batch_report=None,
-             compact_evidence=False, owned_exports=None):
+             compact_evidence=False, owned_exports=None, declarations=None, failure_dir=None):
     """Run one fresh session; preserve its report and evaluate declared business checks."""
     root, output, application = Path(root).resolve(), Path(output).resolve(), Path(application).resolve()
     if output.exists():
@@ -625,7 +625,7 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         require(not existing, f'Export destination already exists: {existing}')
         runtime_journal, runtime_hash = materialize_journal(case, output, export_root,
                                                          capture_candidates=capture_candidates,
-                                                         application=application)
+                                                         application=application, declarations=declarations)
         result['provenance']['runtimeJournal'] = dict(path=str(runtime_journal), sha256=runtime_hash)
     except Exception as exc:
         output.mkdir(parents=True)
@@ -690,15 +690,16 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         require(execution.get('completedEntries') == len(case['document']['entries']), 'Journal did not complete every step')
         require(execution.get('journalSha256') == runtime_hash and digest(runtime_journal) == runtime_hash, 'Journal changed after preflight')
         require(load_case(root, name, journal_loader)['hashes'] == case['hashes'], 'Assets or expectations changed during execution')
-        inputs = output / 'inputs'
-        inputs.mkdir()
-        for source, filename, expected_hash in [
-                (case['journal'], 'authored-Journal.json', case['hashes']['journal']),
-                (runtime_journal, 'executed-Journal.json', runtime_hash),
-                (case['journal'].parent.parent / 'metadata.json', 'metadata.json', case['hashes']['metadata'])]:
-            target = inputs / filename
-            shutil.copy2(source, target)
-            require(digest(target) == expected_hash == digest(source), 'Scenario declaration changed during evidence collection')
+        if not compact_evidence:
+            inputs = output / 'inputs'
+            inputs.mkdir()
+            for source, filename, expected_hash in [
+                    (case['journal'], 'authored-Journal.json', case['hashes']['journal']),
+                    (runtime_journal, 'executed-Journal.json', runtime_hash),
+                    (case['journal'].parent.parent / 'metadata.json', 'metadata.json', case['hashes']['metadata'])]:
+                target = inputs / filename
+                shutil.copy2(source, target)
+                require(digest(target) == expected_hash == digest(source), 'Scenario declaration changed during evidence collection')
         archived = {}
         for identifier, artifact in metadata.get('artifacts', {}).items():
             source = export_root / artifact['fileName']
@@ -770,7 +771,8 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             for record in artifacts.values():
                 source = owned_file(owned_exports or output, record['path'])
                 require(digest(source) == record['sha256'], f'Export changed during validation: {source}')
-            settle_exports(output, artifacts, metadata.get('checks', []), checks, owned_exports=owned_exports)
+            settle_exports(output, artifacts, metadata.get('checks', []), checks,
+                           owned_exports=owned_exports, failure_dir=failure_dir)
         except (OSError, ValueError, RuntimeError) as exc:
             result['evidenceCleanupErrors'] = [str(exc)]
             if owned_exports is not None:

@@ -241,7 +241,8 @@ class JournalExecutionSession:
                         environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
                 # The app owns its Journal location. Buffer startup output until
                 # journal.paths is available; never guess it from the caller's cwd.
-                stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False)
+                stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False,
+                                                     dir=(environment_overrides or {}).get('TMPDIR'))
                 emit(f"启动独立测试实例，Journal 端口 {port}")
                 deadline = time.monotonic() + startup_timeout
                 process = self.launch(command, stdout=stream, stderr=subprocess.STDOUT,
@@ -387,7 +388,7 @@ class JournalExecutionSession:
                 try:
                     # Desktop replay writes its index alongside the user-data
                     # results, outside the signed application bundle.
-                    playbacks = output.parent if desktop_document else paths["playbacks"]
+                    playbacks = output.parent if desktop_document or output_dir is not None else paths["playbacks"]
                     JournalSessionRepository(playbacks=playbacks).remember_result(output)
                 except OSError as exc:
                     emit(f'无法记录最近结果入口：{exc}')

@@ -142,10 +142,13 @@ def execute_regression(source, app, selected_sdk, assets, actual, platform, outp
     assets_sha = report['assets_sha']
     transfer_env = git_env()
     report['sdk'] = dict(sdk_sha=text_git(selected_sdk, 'rev-parse', 'HEAD'), sdk_root=str(selected_sdk))
-    if actual != assets_sha or assets != asset_path(host_app):
+    external = assets != asset_path(host_app)
+    if actual != assets_sha or (external and platform != 'windows'):
         raise RuntimeError('Native TestAssets checkout differs from the prepared path or SHA')
     report.update(native_assets_path=str(assets), native_assets_sha=actual)
     env = native_checks.build_environment()
+    if external:
+        env['GPLATFORM_REGISTERED_TEST_ASSETS'] = assets.as_posix()
     for arch in (['x64'] if platform == 'windows' else ['arm64', 'x86_64']):
         check = native_checks.architecture(source, arch, output / arch, report, env, assets_sha=actual)
         if check['returncode']:
@@ -153,10 +156,15 @@ def execute_regression(source, app, selected_sdk, assets, actual, platform, outp
     consumer_receipt = output / 'consumer-receipt.json'
     consumer_payload = dict(app=str(app), ci_dir=ci_dir, platform=platform, sdk_root=str(selected_sdk),
                             receipt=str(consumer_receipt))
+    build_output = Path(os.environ['GPLATFORM_WORK_DIRECTORY']) if os.environ.get('GPLATFORM_WORK_DIRECTORY') else output
     try:
-        with build_log(output, 'sdk-consumer') as log:
+        with build_log(build_output, 'sdk-consumer') as log:
             run([sys.executable, '-c', APP_CONSUMER, json.dumps(consumer_payload)],
                 cwd=source, env=dict(os.environ), log=log)
+    except Exception:
+        if build_output != output:
+            native_checks.retain_native_logs(build_output, output)
+        raise
     finally:
         if consumer_receipt.is_file():
             report['consumer'] = json.loads(consumer_receipt.read_text(encoding='utf8'))
@@ -164,9 +172,10 @@ def execute_regression(source, app, selected_sdk, assets, actual, platform, outp
     if not executable.is_file():
         raise RuntimeError('The SDK consumer did not deploy its expected executable')
     report.update(application=str(executable), application_sha256=digest(executable))
-    if asset_path(host_app) != assets:
-        raise RuntimeError('Journal TestAssets path differs from the native checkout')
-    journal_assets_sha = check_runner_test_assets(host_app, assets, env=transfer_env)
+    if external:
+        journal_assets_sha = check_runner_test_assets(host_app, assets, env=transfer_env, external_sha=assets_sha)
+    else:
+        journal_assets_sha = check_runner_test_assets(host_app, assets, env=transfer_env)
     if journal_assets_sha != assets_sha:
         raise RuntimeError('Journal TestAssets checkout differs from the prepared SHA')
     report.update(journal_assets_path=str(assets), journal_assets_sha=journal_assets_sha)
@@ -197,7 +206,10 @@ def run_regression(source, app, sdk, assets, platform, output, value, row):
                            sdk_repository=value['sdk_repository'], assets_ref=row['assets_ref'],
                            assets_repository=value['assets_repository']) as report:
         verify_source(source, app, report)
-        actual = check_runner_test_assets(source / 'App', assets, env=git_env())
+        if assets == asset_path(source / 'App'):
+            actual = check_runner_test_assets(source / 'App', assets, env=git_env())
+        else:
+            actual = check_runner_test_assets(source / 'App', assets, env=git_env(), external_sha=row['assets_sha'])
         execute_regression(source, app, sdk, assets, actual, platform, output, report, run_platform_journal)
     return report
 

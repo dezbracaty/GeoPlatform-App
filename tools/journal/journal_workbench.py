@@ -21,6 +21,7 @@ from session_repository import JournalSessionRepository
 from review_model import ReviewBatch
 from screenshot_review import attempt_stage_label
 import run_acceptance
+from output_scope import output_root as managed_output_root, project_root
 
 
 DEFAULT_PARALLELISM = run_acceptance.DEFAULT_PARALLELISM
@@ -41,11 +42,12 @@ class JournalWorkbench:
         self.application = str(Path(application).resolve()) if application else ''
         self.exports = str(Path(exports).resolve()) if exports else ''
         defaults = JournalSessionRepository.default_paths(self.application or '.')
-        self.output_root = Path(output_root).resolve() if output_root else None
+        self.output_root = (Path(output_root).resolve() if output_root else
+                            managed_output_root(project_root(self.app_root)) / 'regression')
         self.archive = archive
         self.recording_lease = None
         self.repository = JournalSessionRepository(recordings=defaults['recordings'],
-            playbacks=self.output_root or defaults['playbacks'], scenarios=self.assets / 'scenarios')
+            playbacks=self.output_root, scenarios=self.assets / 'scenarios')
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
         self.cancel_event = threading.Event()
@@ -150,8 +152,6 @@ class JournalWorkbench:
             self.application = str(Path(application).resolve()) if application else ''
             self.exports = str(Path(exports).resolve()) if exports else ''
             self.application_hash = hashlib.sha256(Path(application).read_bytes()).hexdigest() if application else ''
-            if self.output_root is None:
-                self.repository.playbacks = JournalSessionRepository.default_paths(application or '.')['playbacks']
 
     def _register_run(self, directory):
         directory = Path(directory).resolve()
@@ -646,8 +646,8 @@ class JournalWorkbench:
                         rows.append(dict(id=identity + ':check:' + check['id'], case=case_name,
                             label=label_prefix + check['id'], kind='artifact', automaticStatus=check['status'],
                             message=check.get('message', ''), details=check, canReview=False,
-                            evidence=[dict(name=Path(p).name, url=self._url(identifier, root, directory / p))
-                                for p in check.get('evidence', [])]))
+                            evidence=[dict(name=Path(p).name, url=url) for p in check.get('evidence', [])
+                                      if (url := self._url(identifier, root, directory / p))]))
             except (OSError, ValueError, KeyError):
                 continue
         status = summary.get('status') if summary else model.document['status'] if model else 'pending'

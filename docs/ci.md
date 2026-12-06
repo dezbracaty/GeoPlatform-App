@@ -142,11 +142,15 @@ App runner 标签使用 GPLATFORM_WINDOWS_RUNNER_LABELS/GPLATFORM_MACOS_RUNNER_L
 
 PR 脚本测试用 Python 3.12 安装 `tests/ci/requirements.txt` 和 `tools/requirements.txt`。该 job 使用只读仓库权限，只检出 App 本身，且 checkout 不持久化凭据。产品回归 runner 继续预装 Journal 现有依赖，包括截图验证所需的 Pillow。
 
-App runner 在登记的工作区中使用 `host-source`、`source` 和 `sdk` 固定检出路径及各自的正式 preset 缓存。托管准备任务冻结 SHA 和 run/attempt，检查所选标签的在线 runner。托管队列任务用同一 attempt 观察启动，等待上限为准备结束后 30 分钟。部分重跑须改用 Re-run all jobs。
+托管准备任务冻结 SHA 和 run/attempt，检查所选标签的在线 runner。托管队列任务用同一 attempt 观察启动，等待上限为准备结束后 30 分钟。部分重跑须改用 Re-run all jobs。正式 CMake preset 把构建树写入项目的 `output/.work/cmake/<preset>`。Windows 托管回归的候选源码、构建树、私有配置与临时 SDK 均从属于已登记的 `.work/<run>/<attempt>`，Runner 的控制检出和工具缓存沿用服务工作区。
 
 回归和 Installer 的 `sdk` 检出保留 Git 和 LFS 对象，按冻结的 SDK SHA 获取所选平台槽位并执行完整校验。
 
-Windows 回归和安装包报告仍位于 `RUNNER_TEMP` 的父目录，使用原 `<type>-results/<run>-<attempt>/windows` 布局。Mac 的统一根为 `~/GPlatformCI/results`。工作结果先写入 `staging/<type>/macos/<origin>/<attempt>`，结算后位于 `<type>/macos/<origin>/attempts/<attempt>`。GitHub 的 origin 为 `gh-<repo-id>-<run-id>`，本地为 `local-<session-id>`。每种任务保留最近两个已结算 run 和各自 attempt，未结算目录继续保留。GitHub 工件仍按七天保留。
+Windows 回归报告写入 `GPLATFORM_OUTPUT_ROOT/regression/<run>-<attempt>`。Windows Runner 运维须为服务登记绝对 `GPLATFORM_OUTPUT_ROOT`，例如 `C:/GPlatformCI/output`，并授予执行与恢复身份所需的读写权限。Runner 的启动触发及不超过 15 分钟的定期触发，从服务可用且卷就绪开始，以审核过的常驻控制副本执行 `python scripts/ci/recover_windows_output.py --root <注册根>`。扫描结果写入 `.work/.registry/scan.json`。Windows Job Object 约束运行进程及其子进程。活跃或未知上传收到终态前继续持有阶段租约。确认失主、卷可写、句柄及租约已释放后，最多 60 分钟内回收。受阻记录在对应 attempt 的 `cleanup_blocked`，包含所有者、原因与下一次检查。
+
+Windows Runner 可登记 `GPLATFORM_READONLY_TEST_ASSETS_ROOT`，其 `<完整 SHA>` 子目录须为实际独立、完整且干净的 TestAssets 检出。原生 CTest 和 Journal 使用同一登记路径并按冻结 SHA 回读。未配置时在本任务 `.work` 内物化测试资产。
+
+Windows 安装包报告沿用 `<type>-results/<run>-<attempt>/windows`。Mac 的统一根为 `~/GPlatformCI/results`。工作结果先写入 `staging/<type>/macos/<origin>/<attempt>`，结算后位于 `<type>/macos/<origin>/attempts/<attempt>`。GitHub 的 origin 为 `gh-<repo-id>-<run-id>`，本地为 `local-<session-id>`。Mac 每种任务保留最近两个已结算 run 和各自 attempt，未结算目录继续保留。GitHub 工件按七天保留。
 
 Mac 执行器先取得服务配置中的 `GPLATFORM_MACHINE_BUILD_LOCK=~/GPlatformCI/machine-build.lock` 对应的绝对路径，共用物理锁文件贯穿 checkout、构建、桌面使用及校验，锁文件在使用中须保持同一 inode。源码凭据只用于获取冻结输入。上传只读取密封文件，上传前登记状态，完成后写入实际结果与工件 ID、摘要。回归业务状态和上传结果分别报告。原进程或私有 control 消失后，可使用 runner 上审核过的控制版本执行 `run_task.py recover --kind <type> --origin <origin> --attempt <attempt>`。需要验证未知 GitHub 上传时再提供 `--repository <owner/repo>` 和具备读取权限的 `GPLATFORM_WORKFLOW_TOKEN`。证据仍不足时保留原文件。
 

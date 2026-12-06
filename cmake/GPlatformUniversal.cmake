@@ -42,8 +42,6 @@ add_custom_target(GPlatform ALL
         --source-dir "${CMAKE_SOURCE_DIR}"
         --cmake "${CMAKE_COMMAND}"
         --build-dir "${CMAKE_BINARY_DIR}"
-        --arm64-build-dir "${CMAKE_SOURCE_DIR}/build-arm64-${CMAKE_BUILD_TYPE}"
-        --x86_64-build-dir "${CMAKE_SOURCE_DIR}/build-x86_64-${CMAKE_BUILD_TYPE}"
         --qt-dir "${Qt6_DIR}" --config "${CMAKE_BUILD_TYPE}"
         ${_universal_sdk_args}
         --target "${_universal_target}"
@@ -51,7 +49,6 @@ add_custom_target(GPlatform ALL
     USES_TERMINAL VERBATIM)
 add_custom_target(gplatform_build DEPENDS GPlatform)
 message(STATUS "Universal App: ${CMAKE_BINARY_DIR}/GPlatform.app")
-message(STATUS "Thin builds: build-arm64-${CMAKE_BUILD_TYPE}, build-x86_64-${CMAKE_BUILD_TYPE}")
 if(CMAKE_EXPORT_COMPILE_COMMANDS)
     message(STATUS "Compile commands are provided by the architecture-specific build directories")
 endif()

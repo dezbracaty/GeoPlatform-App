@@ -14,7 +14,7 @@ from types import ModuleType
 from zipfile import ZipFile
 
 from common import (app_branch_name, branch_ref, checkout_sdk_base, commit_tree, digest, git, git_env,
-                    parse_sdk_repository, push_exact_commit, read_remote_head, repository_url, require_sha,
+                    parse_sdk_repository, preset_build_path, push_exact_commit, read_remote_head, repository_url, require_sha,
                     run, SDK_DECLARATION, selected_platforms, text_git, write_outputs)
 
 SLOTS = {"windows": ("AMD64/Release",), "macos": ("arm64/Release", "x86_64/Release")}
@@ -55,17 +55,17 @@ def build_sdk_package(source, platform, package, env, *, log=None):
                    "} catch { [Console]::Error.WriteLine($_); exit 1 }")
         run(['pwsh', '-NoProfile', '-Command', command], cwd=source, log=log,
             env=dict(env, CI_BUILD_ENTRY=str(Path(__file__).resolve().parents[1] / 'build.ps1'), CI_SOURCE_DIR=str(source), CI_CMAKE_ARGS=json.dumps(arguments)))
-        builds = ['build-Release']
+        builds = [preset_build_path(source, 'release')]
     elif platform == 'macos':
         builds = []
-        for preset, directory in [('arm_release', 'build-arm64-Release'), ('x86_release', 'build-x86_64-Release')]:
+        for preset in ('arm_release', 'x86_release'):
             run(['bash', Path(__file__).resolve().parents[1] / 'build.sh', '--source-dir', source, '--preset', preset, '--configure-only', '--', *arguments], cwd=source, env=env, log=log)
             run(['cmake', '--build', '--preset', preset, '--target', 'gplatform_sdk_artifacts'], cwd=source, env=env, log=log)
-            builds.append(directory)
+            builds.append(preset_build_path(source, preset))
     else:
         raise ValueError('Unknown SDK platform')
     for directory in builds:
-        run([sys.executable, source / 'cmake/sdk/publish_sdk.py', '--export', source / directory / 'sdk-export',
+        run([sys.executable, source / 'cmake/sdk/publish_sdk.py', '--export', directory / 'sdk-export',
              '--output', package], cwd=source, env=env, log=log)
     return package
 

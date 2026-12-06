@@ -107,7 +107,8 @@ def settlement_deliveries(summary_path):
     if summary.get('evidenceProtocol') != 'attempt-evidence-v1':
         return []
     root = summary_path.parent
-    selected = [root / name for name in ('report.html', 'screenshot_review.json')]
+    selected = [root / name for name in ('report.html', 'junit.xml', 'screenshot_review.json')]
+    selected.extend(sorted((root / 'failures').rglob('*')))
     for case in summary.get('cases', []):
         for relative in case_attempts(case):
             attempt = root / relative

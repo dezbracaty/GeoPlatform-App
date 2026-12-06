@@ -51,7 +51,8 @@ class EvidenceSettlementTests(unittest.TestCase):
         for stage, status in [('initial', 'failed'), ('serial-recheck', 'passed')]:
             attempt, execution = self.make_capture(stage, status)
             receipt = settle_journal(attempt, execution, [{'index': 1}], run='run', stage=stage,
-                                     capture_reader=decode_capture)
+                                     capture_reader=decode_capture,
+                                     failure_dir=self.root / 'run/failures' / stage / 'scene')
             self.assertFalse(json.loads((attempt / 'evidence-receipt.json').read_text())['settled'])
             (attempt / 'execution_result.json').write_text(json.dumps(execution))
             self.assertFalse(list((attempt / 'reports').glob('*.bin')))
@@ -60,8 +61,7 @@ class EvidenceSettlementTests(unittest.TestCase):
             write_receipt(attempt / 'evidence-receipt.json', receipt)
             attempts.append(dict(stage=stage, status=status,
                                  result=(attempt / 'case_result.json').relative_to(self.root / 'run').as_posix()))
-        initial = self.root / 'run/scene'
-        retained = initial / 'failures/step-0001/screenshot_001_actual.png'
+        retained = self.root / 'run/failures/initial/scene/step-0001/screenshot_001_actual.png'
         self.assertTrue(retained.is_file())
         scene = self.root / 'assets/scene'
         (scene / 'events').mkdir(parents=True)

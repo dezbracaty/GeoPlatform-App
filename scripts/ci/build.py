@@ -14,7 +14,7 @@ import shutil
 import sys
 
 from common import (digest, git_env, init_source_submodules, machine_lock, materialize_sdk,
-                    prepare_cached_source, require_sha, run,
+                    prepare_cached_source, preset_build_path, require_sha, run,
                     runner_report_path, text_git, write_json, write_outputs)
 
 
@@ -101,22 +101,21 @@ def build_consumer(source, platform, sdk_root, env, receipt):
         if os.name != 'nt':
             raise RuntimeError('Windows build requires a Windows runner')
         windows_entry(source, ['GPlatform', 'SDKConsumerExtensionCheck'], arguments, env)
-        directories = ['build-Release']
-        executable = source / 'build-Release/GPlatform.exe'
+        directories = [preset_build_path(source, 'release')]
+        executable = directories[0] / 'GPlatform.exe'
     elif platform == 'macos':
         if sys.platform != 'darwin':
             raise RuntimeError('Mac build requires a Mac runner')
         run(['arch', '-x86_64', '/usr/bin/true'], env=env)
         directories = []
-        for preset, directory in [('arm_release', 'build-arm64-Release'), ('x86_release', 'build-x86_64-Release')]:
+        for preset in ('arm_release', 'x86_release'):
             run(['bash', Path(__file__).resolve().parents[1] / 'build.sh', '--source-dir', source, '--preset', preset, '--configure-only', '--', *arguments], cwd=source, env=env)
             run(['cmake', '--build', '--preset', preset, '--target', 'GPlatform', 'SDKConsumerExtensionCheck'], cwd=source, env=env)
-            directories.append(directory)
-        executable = source / 'build-arm64-Release/GPlatform.app/Contents/MacOS/GPlatform'
+            directories.append(preset_build_path(source, preset))
+        executable = directories[0] / 'GPlatform.app/Contents/MacOS/GPlatform'
     else:
         raise ValueError('Unknown consumer platform')
-    for directory in directories:
-        build_dir = source / directory
+    for build_dir in directories:
         if Path(cache_value(build_dir, 'GPLATFORM_SDK_ROOT')).resolve() != sdk_root:
             raise RuntimeError('CMake consumed a different SDK_ROOT')
         run(['ctest', '--test-dir', build_dir, '-R', '^SDKConsumerExtensionCheck$',
@@ -168,7 +167,7 @@ def inspect_installer(source, platform, package, output, env):
                 if len(bundles) != 1:
                     raise RuntimeError('DMG must contain exactly one App bundle')
                 bundle = bundles[0]
-                original = source / 'build-universal-Release/GPlatform.app'
+                original = preset_build_path(source, 'universal_release') / 'GPlatform.app'
                 spec = importlib.util.spec_from_file_location('installer_bundle_audit', Path(__file__).resolve().parents[1] / 'macos_bundle.py')
                 audit = importlib.util.module_from_spec(spec); spec.loader.exec_module(audit)
                 audit.audit_bundle(bundle)
@@ -197,7 +196,7 @@ def inspect_installer(source, platform, package, output, env):
                 stream.seek(offset)
                 if stream.read(6) != b'PE\x00\x00\x64\x86':
                     raise RuntimeError('Deployed installer payload is not AMD64')
-            if digest(executable) != digest(source / 'build-Release/GPlatform.exe'):
+            if digest(executable) != digest(preset_build_path(source, 'release') / 'GPlatform.exe'):
                 raise RuntimeError('Installer distribution App differs from the built SDK consumer')
             result['distribution'] = {p.relative_to(source / 'dist').as_posix():digest(p)
                                       for p in (source / 'dist').rglob('*') if p.is_file()}
@@ -259,7 +258,7 @@ def package_installer(source, platform, sdk_root, output, env, report):
         scripts = Path(__file__).resolve().parents[1]
         run([sys.executable, scripts / "build_macos_universal.py", "--source-dir", source,
              "--config", "Release", "--merge-only", "--sdk-root", sdk_root], cwd=source, env=env)
-        universal = source / "build-universal-Release"
+        universal = preset_build_path(source, 'universal_release')
         audit = json.loads((universal / "report.json").read_text())
         if audit.get("status") != "passed" or audit.get("architectures") != ["arm64", "x86_64"]:
             raise RuntimeError("Universal package audit did not pass")

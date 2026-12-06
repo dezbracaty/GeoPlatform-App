@@ -25,11 +25,11 @@ def capture(command):
     return subprocess.check_output(list(map(str, command)), text=True).strip()
 
 
-def run(command, log, environment=None):
+def run(command, log, environment=None, *, cwd=None):
     print("Running:", " ".join(map(str, command)), flush=True)
     with log.open("w") as output:
         result = subprocess.run(list(map(str, command)), stdout=output,
-                                stderr=subprocess.STDOUT, env=environment)
+                                stderr=subprocess.STDOUT, env=environment, cwd=cwd)
     if result.returncode:
         raise BuildError(f"Command failed ({result.returncode}); see {log}")
 

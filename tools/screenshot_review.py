@@ -2,6 +2,7 @@
 import hashlib
 import html
 import json
+import os
 import shutil
 from pathlib import Path
 from urllib.parse import quote
@@ -61,8 +62,9 @@ def snapshot_checkpoints(case, asset_root, verify_hashes=True):
     return rows
 
 
-def collect_screenshots(checkpoints, execution, output, *, compact=False):
+def collect_screenshots(checkpoints, execution, output, *, compact=False, evidence_root=None):
     output = Path(output).resolve()
+    evidence_root = Path(evidence_root) if evidence_root is not None else output
     rows = []
     steps = {step['index']: step for step in execution.get('results', [])}
     for checkpoint in checkpoints:
@@ -86,8 +88,9 @@ def collect_screenshots(checkpoints, execution, output, *, compact=False):
             for key, value in step.get('screenshotEvidence', {}).items():
                 path = Path(value)
                 try:
-                    relative = path.relative_to(output) if path.is_absolute() else path
-                    source = owned_file(output, relative)
+                    source = Path(os.path.abspath(output / path))
+                    source = owned_file(evidence_root, source.relative_to(evidence_root))
+                    relative = Path(os.path.relpath(source, output))
                     if key == 'actual':
                         row['actualSha256'] = hashlib.sha256(source.read_bytes()).hexdigest()
                     if not passed:

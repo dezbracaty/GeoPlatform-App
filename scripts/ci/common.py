@@ -299,22 +299,40 @@ def checkout_sdk_base(url, sha, path, *, env=None):
     return text_git(path, "rev-parse", "HEAD")
 
 
+def preset_build_path(source, preset):
+    source = Path(source)
+    declaration = source / 'CMakePresets.json'
+    if declaration.is_file():
+        presets = json.loads(declaration.read_text(encoding='utf-8-sig'))['configurePresets']
+        explicit = next(row['binaryDir'] for row in presets if row['name'] == preset)
+        prefix = '${sourceDir}/'
+        if not explicit.startswith(prefix) or '$' in explicit[len(prefix):]:
+            raise RuntimeError(f'Preset must declare a source-relative build tree: {preset}')
+        return owned_path(source, *Path(explicit[len(prefix):]).parts)
+    # Legacy callers can inspect caches before the selected project is checked out.
+    names = dict(release='build-Release', debug='build-Debug', arm_release='build-arm64-Release',
+                 arm_debug='build-arm64-Debug', x86_release='build-x86_64-Release', x86_debug='build-x86_64-Debug',
+                 universal_release='build-universal-Release', universal_debug='build-universal-Debug')
+    return source / names[preset]
+
+
 def preset_cache_excludes(source, platform, *, consumer=False):
     if platform == "windows":
-        builds = ["build-Release"]
+        presets = ['release']
     elif platform == "macos":
-        builds = ["build-arm64-Release", "build-x86_64-Release"]
+        presets = ['arm_release', 'x86_release']
         if consumer:
-            builds.append("build-universal-Release")
+            presets.append('universal_release')
     else:
         raise ValueError("Unknown build platform")
-    for name in builds:
-        path = source / name
+    builds = {preset: preset_build_path(source, preset) for preset in presets}
+    for path in builds.values():
+        name = path.relative_to(source).as_posix()
         if (path.is_symlink() or path.is_junction() or (path.exists() and not path.is_dir())
                 or git(source, "ls-tree", "HEAD", "--", name)):
             raise RuntimeError("Preset cache must be an untracked directory inside source")
-    for name in builds:
-        cache = source / name / "CMakeCache.txt"
+    for preset, path in builds.items():
+        cache = path / "CMakeCache.txt"
         if cache.is_symlink() or cache.is_junction() or (cache.exists() and not cache.is_file()):
             raise RuntimeError(f"Preset cache must be a real file: {cache}")
         if not cache.exists():
@@ -326,8 +344,8 @@ def preset_cache_excludes(source, platform, *, consumer=False):
                 values[key.split(":", 1)[0]] = value
         expected = {"CMAKE_HOME_DIRECTORY": str(source), "CMAKE_GENERATOR": "Ninja",
                     "CMAKE_BUILD_TYPE": "Release"}
-        if name in ("build-arm64-Release", "build-x86_64-Release"):
-            arch = "arm64" if name == "build-arm64-Release" else "x86_64"
+        if preset in ('arm_release', 'x86_release'):
+            arch = 'arm64' if preset == 'arm_release' else 'x86_64'
             expected.update(GPLATFORM_TARGET_ARCH=arch, CMAKE_OSX_ARCHITECTURES=arch)
         for key in ("Qt6_DIR", "CMAKE_FETCH_CACHE", "CMAKE_TOOLCHAIN_FILE",
                     "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM",
@@ -338,7 +356,10 @@ def preset_cache_excludes(source, platform, *, consumer=False):
             normalize = lambda item: os.path.normcase(os.path.normpath(item))
             if key not in values or normalize(values[key]) != normalize(value):
                 raise RuntimeError(f"Preset cache mismatch for {key}: {cache}; clean this owned build cache before changing build inputs")
-    return [argument for name in builds for argument in ("-e", f"/{name}/")]
+    keep = {'/output/', '/build-Release/', '/build-Debug/', '/build-arm64-Release/', '/build-x86_64-Release/',
+            '/build-universal-Release/'}
+    keep.update(f'/{path.relative_to(source).as_posix()}/' for path in builds.values())
+    return [argument for name in sorted(keep) for argument in ('-e', name)]
 
 
 def test_assets_cmake(*args, env=None):
@@ -369,9 +390,15 @@ def test_assets_checkout(app, *args, env):
     return Path(path), require_sha(sha)
 
 
-def check_runner_test_assets(app, assets, *, env):
+def check_runner_test_assets(app, assets, *, env, external_sha=None):
     """Verify ownership and cleanliness before touching a runner checkout."""
-    path, sha = test_assets_checkout(app, "-DGPLATFORM_TEST_ASSETS_MODE=checkout", env=env)
+    if external_sha is None:
+        path, sha = test_assets_checkout(app, '-DGPLATFORM_TEST_ASSETS_MODE=checkout', env=env)
+    else:
+        path, sha = test_assets_checkout(app, '-DGPLATFORM_TEST_ASSETS_PATH=' + assets.as_posix(),
+                                         '-DGPLATFORM_TEST_ASSETS_SHA=' + require_sha(external_sha), env=env)
+        if sha != external_sha:
+            raise RuntimeError('External TestAssets differ from the frozen revision')
     if path != assets:
         raise RuntimeError("CMake TestAssets checkout differs from the runner path")
     env = dict(env, GIT_OPTIONAL_LOCKS="0")

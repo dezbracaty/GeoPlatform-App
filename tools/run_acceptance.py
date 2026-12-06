@@ -10,8 +10,10 @@ import signal
 import sys
 import tempfile
 import threading
+import uuid
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
+from xml.etree import ElementTree
 
 from acceptance import (application_dependencies, digest, load_case, read_json, run_case,
                         refresh_case_comparisons, write_case_result, write_json, write_summary)
@@ -19,6 +21,7 @@ from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configurat
                                       configuration_environment, configuration_files,
                                       owned_application_exited, prepare_theme, seal_configuration)
 from acceptance_artifacts import EVIDENCE_PROTOCOL, settle_journal, settle_log, write_receipt
+from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
 from screenshot_review import checkpoint_declarations, collect_screenshots
 
@@ -64,6 +67,24 @@ def update_run_summary(summary):
     summary['status'] = ('failed' if 'failed' in statuses else 'blocked' if 'blocked' in statuses else
                          'pending' if 'pending' in statuses else
                          'not_verified' if not summary['runComplete'] or 'not_verified' in statuses else 'passed')
+
+
+def write_junit(output, summary):
+    cases = {case['id']: case for case in summary['cases']}
+    suite = ElementTree.Element('testsuite', name='Journal acceptance', tests=str(len(summary['plannedCases'])))
+    failed = skipped = 0
+    for name in summary['plannedCases']:
+        row = cases.get(name, {})
+        case = ElementTree.SubElement(suite, 'testcase', name=name, classname='Journal')
+        if row.get('status') in ('failed', 'blocked'):
+            failed += 1
+            ElementTree.SubElement(case, 'failure', message=row['status']).text = row['result']
+        elif row.get('status') != 'passed':
+            skipped += 1
+            ElementTree.SubElement(case, 'skipped', message=row.get('status', 'not_run'))
+    suite.set('failures', str(failed))
+    suite.set('skipped', str(skipped))
+    ElementTree.ElementTree(suite).write(output / 'junit.xml', encoding='utf-8', xml_declaration=True)
 
 
 def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None,
@@ -140,7 +161,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         selected = select_cases(names, args.cases, exclude=args.exclude)
     except ValueError as exc:
         parser.error(str(exc))
-    output = (args.output or Path('test-results/app-acceptance') / datetime.now().strftime('%Y%m%d_%H%M%S_%f')).resolve()
+    root = output_root(args.source.resolve() if args.source else project_root(app_root))
+    output = (args.output or root / 'regression' / datetime.now().strftime('local-%Y%m%d_%H%M%S_%f')).absolute()
+    absolute_directory(output)
     output.mkdir(parents=True, exist_ok=False)
     summary = dict(schemaVersion=1, status='not_verified', plannedCases=selected, cases=[],
                    applicationPath=str(args.application.resolve()), assetsRoot=str(args.assets.resolve()),
@@ -178,6 +201,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         cancel_event = getattr(session, 'cancel_event', None)
     initialization = summary['initialization'] = dict(status='not_started')
     workspace = None
+    scope = None
     seed_workspace = None
     seed_safe_to_remove = True
     reviews = ThreadPoolExecutor(max_workers=1, thread_name_prefix='journal-review')
@@ -234,15 +258,16 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             raise RuntimeError('Replay evidence still has an application writer')
         relative = case_output.relative_to(output)
         stage = relative.parts[0] if len(relative.parts) > 1 else 'initial'
+        failure_dir = output / 'failures' / stage / case_output.name
         execution_path = case_output / 'execution_result.json'
         execution = read_json(execution_path)
         receipt = settle_journal(case_output, execution, checkpoints, run=output.name, stage=stage,
-                                 capture_reader=capture_reader)
+                                 capture_reader=capture_reader, failure_dir=failure_dir)
         status = read_json(case_output / 'case_result.json')['status']
-        settle_log(case_output, execution, status)
+        settle_log(case_output, execution, status, failure_dir=failure_dir)
         write_json(execution_path, execution)
         write_report(case_output / 'verification_report.html', execution)
-        review = collect_screenshots(checkpoints, execution, case_output, compact=True)
+        review = collect_screenshots(checkpoints, execution, case_output, compact=True, evidence_root=output)
         receipt['settled'] = True
         write_receipt(case_output / 'evidence-receipt.json', receipt)
         return review
@@ -314,7 +339,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         print('BEGIN ' + name, flush=True)
         case_output = case_directory(output, name, stage)
         case_exports = args.exports
-        owned_exports = case_directory(output / '.exports', name, stage) if case_exports is None and compact else None
+        owned_exports = case_directory(workspace / 'exports', name, stage) if case_exports is None and compact else None
         if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
             case_exports = case_directory(args.exports / output.name, name, stage)
             case_exports.mkdir(parents=True, exist_ok=False)
@@ -351,7 +376,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                                   instance, load_journal, review_screenshots=True, environment_overrides=overrides,
                                   review_submit=submit_review, comparisons=comparisons, batch_report=output / 'report.html',
                                   capture_candidates=args.capture_candidates, compact_evidence=compact,
-                                  owned_exports=owned_exports)
+                                  owned_exports=owned_exports,
+                                  failure_dir=output / 'failures' / stage / name,
+                                  declarations=case_directory(workspace / 'declarations', name, stage))
                 if result['executionStatus'] == 'not_started':
                     safe_to_remove = True
                 elif (case_output / 'execution_result.json').is_file():
@@ -486,7 +513,16 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         check_cancelled()
         initialization['status'] = 'running'
         summary['applicationSha256'] = digest(args.application)
-        workspace = Path(tempfile.mkdtemp(prefix='gplatform-regression-')).resolve()
+        inherited = os.environ.get('GPLATFORM_WORK_DIRECTORY')
+        if inherited:
+            existing = absolute_directory(inherited)
+            if not existing.is_dir() or not existing.is_relative_to(root / '.work'):
+                raise ValueError('The inherited Journal work directory is outside the registered root')
+            workspace = Path(tempfile.mkdtemp(prefix='journal-', dir=existing))
+        else:
+            recover_output(root)
+            scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
+            workspace = scope.begin(owner='local Journal acceptance')
         seed_workspace = workspace / 'seed'
         print('BEGIN initialization', flush=True)
         initialize()
@@ -527,17 +563,21 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             cleanup_configuration(seed_workspace, initialization, safe=seed_safe_to_remove)
             if initialization.get('cleanupError'):
                 summary.setdefault('cleanupError', initialization['cleanupError'])
-        if workspace is not None:
+        if scope and workspace is not None and not summary.get('cleanupError'):
             try:
-                workspace.rmdir()
-            except OSError as exc:
+                scope.transfer('executing', 'finished', released=True, result=str(output))
+                receipt = scope.reclaim()
+                if receipt['phase'] != 'reclaimed':
+                    raise RuntimeError(receipt['cleanup_blocked']['reason'])
+            except (OSError, RuntimeError, ValueError) as exc:
                 summary.setdefault('cleanupError', str(exc))
         if summary.get('error') or summary.get('cleanupError'):
             summary['status'] = 'failed'
         summary['recheckPassedCount'] = sum(c.get('outcome') == 'passed_after_recheck' for c in summary['cases'])
         write_summary(output, summary)
+        write_junit(output, summary)
         try:
-            JournalSessionRepository(playbacks=JournalSessionRepository.default_paths(args.application)['playbacks']).remember_result(output)
+            JournalSessionRepository(playbacks=output.parent).remember_result(output)
         except OSError as exc:
             print(f'无法记录最近结果入口：{exc}', file=sys.stderr)
     return 0 if summary['status'] == 'passed' else 1 if summary['status'] in {'failed', 'blocked'} else 2

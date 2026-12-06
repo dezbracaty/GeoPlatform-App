@@ -124,7 +124,12 @@ def checkout_inputs(value, row, workspace, platform):
     if kind == 'regression':
         env = git_env()
         run(['git', '-C', source, 'lfs', 'pull', '--include', 'Core/tests/**', '--exclude', ''], env=env, attempts=3)
-        assets, actual = test_assets_checkout(source / 'App', '-DGPLATFORM_TEST_ASSETS_SHA=' + row['assets_sha'], env=env)
-        if actual != row['assets_sha'] or assets != asset_path(source / 'App'):
+        cache = os.environ.get('GPLATFORM_READONLY_TEST_ASSETS_ROOT') if platform == 'windows' else None
+        if cache:
+            assets = owned(Path(cache), row['assets_sha'])
+            actual = check_runner_test_assets(source / 'App', assets, external_sha=row['assets_sha'], env=env)
+        else:
+            assets, actual = test_assets_checkout(source / 'App', '-DGPLATFORM_TEST_ASSETS_SHA=' + row['assets_sha'], env=env)
+        if actual != row['assets_sha'] or (not cache and assets != asset_path(source / 'App')):
             raise RuntimeError('Native TestAssets differ from the frozen checkout')
     return source, app, sdk, assets

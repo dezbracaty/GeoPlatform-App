@@ -9,6 +9,7 @@ import re
 import sys
 import time
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -898,6 +899,9 @@ class JournalRunner:
 
 def main():
     from journal_execution_session import JournalExecutionSession
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from acceptance_configuration import configuration_environment
+    from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
     parser = argparse.ArgumentParser(description="Run a Journal through the shared execution session")
     parser.add_argument("--run", required=True, type=Path, help="Journal JSON file")
     parser.add_argument("--app", type=Path, help="Launch this executable as a dedicated test instance")
@@ -906,11 +910,28 @@ def main():
     parser.add_argument("--output", type=Path, help="New result directory (must not exist)")
     parser.add_argument("--keep-app", action="store_true", help="Keep this session's app open after testing")
     args = parser.parse_args()
+    scope = None
     try:
+        root = output_root(project_root(Path(__file__).resolve().parents[2]))
+        identifier = 'session_' + datetime.now().strftime('%Y%m%d_%H%M%S_') + uuid.uuid4().hex[:8]
+        output = absolute_directory(args.output.absolute() if args.output else root / 'regression' / identifier)
+        overrides = None
+        if args.app and not args.keep_app:
+            recover_output(root)
+            scope = WorkScope(root, identifier)
+            temporary = scope.begin(owner='local Journal replay')
+            config = temporary / 'config'
+            config.mkdir()
+            overrides = configuration_environment(config, None)
         result = JournalExecutionSession().run(
             args.run, application=args.app, host=args.host,
             port=args.port if args.port is not None else (0 if args.app else 9999),
-            output_dir=args.output, keep_app=args.keep_app)
+            output_dir=output, keep_app=args.keep_app, environment_overrides=overrides)
+        if scope and not result.get('applicationKeptOpen') and not result.get('cleanupErrors'):
+            scope.transfer('executing', 'finished', released=True, result=str(output))
+            receipt = scope.reclaim()
+            if receipt['phase'] != 'reclaimed':
+                raise RuntimeError(receipt['cleanup_blocked']['reason'])
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
         return 0 if result["acceptance"] == "passed" else (1 if not result["success"] else 2)
     except Exception as exc:

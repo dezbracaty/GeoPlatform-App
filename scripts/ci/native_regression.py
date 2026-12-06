@@ -11,7 +11,7 @@ import time
 
 from xml.etree import ElementTree
 
-from common import git_env, require_sha, write_json
+from common import git_env, preset_build_path, require_sha, write_json
 from run_ownership import owned_popen
 
 
@@ -142,17 +142,20 @@ def verify_native_junit(path):
 
 
 def architecture(source, arch, output, report, env, *, assets_sha):
-    preset, directory = {'x64': ('release', 'build-Release'),
-        'arm64': ('arm_release', 'build-arm64-Release'),
-        'x86_64': ('x86_release', 'build-x86_64-Release')}[arch]
-    build = source / directory
-    output.mkdir()
+    preset = {'x64': 'release', 'arm64': 'arm_release', 'x86_64': 'x86_release'}[arch]
+    build = preset_build_path(source, preset)
+    output.mkdir(parents=True)
+    workspace = Path(env['GPLATFORM_WORK_DIRECTORY']) / ('native-' + arch) if env.get('GPLATFORM_WORK_DIRECTORY') else output
+    if workspace != output:
+        workspace.mkdir()
     arguments = ['-DGPLATFORM_BUILD_TESTS=ON', '-DGPLATFORM_BUILD_SDK_CHECKS=ON',
                  '-DGPLATFORM_TEST_ASSETS_SHA=' + require_sha(assets_sha),
                  '-DJOURNALSYSTEM_BUILD_TESTS=ON',
                  '-DGPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON',
                  '-DQt6_DIR=' + env['Qt6_DIR'],
                  '-DPython3_EXECUTABLE=' + sys.executable]
+    if env.get('GPLATFORM_REGISTERED_TEST_ASSETS'):
+        arguments.append('-DGPLATFORM_TEST_ASSETS_PATH=' + env['GPLATFORM_REGISTERED_TEST_ASSETS'])
     if os.name == 'nt':
         invocation = ("$ErrorActionPreference = 'Stop'; try { $global:LASTEXITCODE = 0; "
                       "& $env:CI_BUILD_ENTRY -SourceDir $env:CI_SOURCE_DIR -Preset release -Targets all "
@@ -164,13 +167,15 @@ def architecture(source, arch, output, report, env, *, assets_sha):
         build_env = env
         build_args = ['bash', Path(__file__).resolve().parents[1] / 'build.sh', '--source-dir', source, '--preset', preset, '--configure-only', '--', *arguments]
     def build_tests():
-        code = command(build_args, source, build_env, output / 'configure-build.log')
+        code = command(build_args, source, build_env, workspace / 'configure-build.log')
         if code == 0 and os.name != 'nt':
-            code = command(['cmake', '--build', '--preset', preset, '--target', 'all'], source, env, output / 'build.log')
+            code = command(['cmake', '--build', '--preset', preset, '--target', 'all'], source, env, workspace / 'build.log')
         return {'returncode': code}
     built = phase(report, arch + '/build-tests', build_tests)
     test_env = runtime(source, build, env)
     if not built:
+        if workspace != output:
+            retain_native_logs(workspace, output)
         return {'returncode': 1}
 
     def ctest():
@@ -180,14 +185,25 @@ def architecture(source, arch, output, report, env, *, assets_sha):
         verify_native_inventory(tests, build)
         junit = output / 'ctest.xml'
         test_env['GPLATFORM_NATIVE_REGRESSION_REPORT_DIR'] = str((output / 'orca-gcode').resolve())
+        test_env['GPLATFORM_NATIVE_REGRESSION_WORK_DIR'] = str((workspace / 'probe-work').resolve())
         code = command(['ctest', '--test-dir', build, '--output-on-failure', '--no-tests=error',
                         '--timeout', '180', '--parallel', '1', '--output-junit', junit],
-                       source, test_env, output / 'ctest.log')
+                       source, test_env, workspace / 'ctest.log')
         if code == 0:
             verify_native_junit(junit)
         return {'returncode': code, 'registered_tests': len(tests)}
 
-    return {'returncode': 0 if phase(report, arch + '/ctest', ctest) else 1}
+    passed = phase(report, arch + '/ctest', ctest)
+    if not passed and workspace != output:
+        retain_native_logs(workspace, output)
+    return {'returncode': 0 if passed else 1}
+
+
+def retain_native_logs(workspace, output):
+    for path in sorted(workspace.glob('*.log')):
+        with path.open('rb') as stream:
+            stream.seek(max(0, path.stat().st_size - 128 * 1024))
+            (output / path.name).write_bytes(stream.read())
 
 
 def windows_environment(*, script=None):

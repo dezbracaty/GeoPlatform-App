@@ -68,8 +68,18 @@ def verify_receipts(directory, case, scene):
                     raise RuntimeError(f'Screenshot receipt lacks a completed exact capture: {attempt} step {index}')
             elif relative == attempts[-1]:
                 raise RuntimeError(f'Windows screenshot did not pass: {attempt} step {index}')
-            elif sha and (digest(attempt_file(attempt, step.get('screenshotEvidence', {}).get('actual'))) != sha):
-                raise RuntimeError(f'Failed screenshot attachment differs from its receipt: {attempt} step {index}')
+            elif sha:
+                reference = step.get('screenshotEvidence', {}).get('actual')
+                if isinstance(reference, str) and reference.startswith('../'):
+                    failure_dir = directory / 'failures' / stage / case['id']
+                    absolute = Path(os.path.abspath(attempt / reference))
+                    if not absolute.is_relative_to(failure_dir):
+                        raise RuntimeError(f'Failed screenshot points outside its evidence: {attempt} step {index}')
+                    capture = attempt_file(failure_dir, absolute.relative_to(failure_dir).as_posix())
+                else:
+                    capture = attempt_file(attempt, reference)
+                if digest(capture) != sha:
+                    raise RuntimeError(f'Failed screenshot attachment differs from its receipt: {attempt} step {index}')
 
 
 def verify_window(execution, case):

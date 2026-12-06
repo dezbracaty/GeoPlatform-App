@@ -30,7 +30,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-Release"
+      "binaryDir": "${sourceDir}/output/.work/cmake/release"
     },
     {
       "name": "debug-config",
@@ -48,7 +48,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-Debug"
+      "binaryDir": "${sourceDir}/output/.work/cmake/debug"
     },
     {
       "name": "arm_release",
@@ -59,7 +59,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-arm64-Release",
+      "binaryDir": "${sourceDir}/output/.work/cmake/arm_release",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "arm64"
       }
@@ -73,7 +73,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-arm64-Debug",
+      "binaryDir": "${sourceDir}/output/.work/cmake/arm_debug",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "arm64"
       }
@@ -87,7 +87,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-x86_64-Release",
+      "binaryDir": "${sourceDir}/output/.work/cmake/x86_release",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "x86_64"
       }
@@ -101,7 +101,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-x86_64-Debug",
+      "binaryDir": "${sourceDir}/output/.work/cmake/x86_debug",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "x86_64"
       }
@@ -115,7 +115,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-universal-Release",
+      "binaryDir": "${sourceDir}/output/.work/cmake/universal_release",
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
@@ -129,7 +129,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-universal-Debug",
+      "binaryDir": "${sourceDir}/output/.work/cmake/universal_debug",
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
