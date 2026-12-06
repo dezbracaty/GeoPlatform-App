@@ -1,4 +1,5 @@
 #include "BambuPrinterAgent.hpp"
+#include "BambuLanSession.hpp"
 
 #include <QDebug>
 #include <QDir>
@@ -237,7 +238,12 @@ void BambuPrinterAgent::publish(const PrinterCore::Event& event)
 void BambuPrinterAgent::initialize()
 {
     if (!m_sdkWorker) {
-        m_sdkWorker = new QObject;
+        m_sdkWorker = new BambuLanSession(m_plugin, m_lanSessionId, [this](const PrinterCore::Event& event) {
+            QMetaObject::invokeMethod(this, [this, event] {
+                if (m_sdkWorker && (!event.sessionId || event.sessionId == m_lanSessionId.load()))
+                    publish(event);
+            }, Qt::QueuedConnection);
+        });
         m_sdkWorker->moveToThread(&m_sdkThread);
         connect(&m_sdkThread, &QThread::finished, m_sdkWorker, &QObject::deleteLater);
         m_login.setSdkWorker(m_sdkWorker);
@@ -255,20 +261,28 @@ void BambuPrinterAgent::shutdown()
     cancelLogin();
     m_accountRequest = 0;
     ++m_deviceGeneration;
+    m_lanSessionId = 0;
     if (m_sdkWorker) {
         // Keep the agent and library alive until already submitted SDK operations finish.
         m_login.drainSdk();
+        QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker] { worker->stop(); },
+                                  Qt::BlockingQueuedConnection);
+    }
+    // Destroy the native agent while its callback receiver still exists.
+    m_plugin.unload();
+    if (m_sdkWorker) {
         m_sdkThread.quit();
         m_sdkThread.wait();
         m_sdkWorker = nullptr;
         m_login.setSdkWorker(nullptr);
     }
-    m_plugin.unload();
 }
 
 PrinterCore::Capabilities BambuPrinterAgent::capabilities() const
 {
     PrinterCore::Capabilities capabilities;
+    capabilities.discovery = m_sdkWorker ? m_sdkWorker->canDiscover()
+        : m_plugin.get_start_discovery() && m_plugin.get_set_on_ssdp_msg_fn();
     capabilities.account = true;
     capabilities.webAuthorization = true;
     return capabilities;
@@ -492,23 +506,43 @@ void BambuPrinterAgent::logout()
     }, Qt::QueuedConnection);
 }
 
+void BambuPrinterAgent::scan()
+{
+    if (m_sdkWorker)
+        QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker] { worker->scan(); }, Qt::QueuedConnection);
+}
+
 void BambuPrinterAgent::selectDevice(const PrinterCore::Device& device)
 {
-    PrinterCore::Event event;
-    event.type = PrinterCore::EventType::ConnectionChanged;
-    event.deviceId = device.deviceId;
-    event.sessionId = device.sessionId;
-    event.error = tr("This service provides account device discovery only.").toStdString();
-    publish(event);
+    if (!m_sdkWorker)
+        return;
+    m_lanSessionId = device.sessionId;
+    QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker, device] {
+        worker->selectDevice(device);
+    }, Qt::QueuedConnection);
+}
+
+void BambuPrinterAgent::provideDeviceAccess(const std::string& credential)
+{
+    if (m_sdkWorker)
+        QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker, session = m_lanSessionId.load(), credential] {
+            worker->provideDeviceAccess(session, credential);
+        }, Qt::QueuedConnection);
+}
+
+void BambuPrinterAgent::releaseDevice()
+{
+    m_lanSessionId = 0;
+    if (m_sdkWorker)
+        QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker] { worker->releaseDevice(); }, Qt::QueuedConnection);
 }
 
 void BambuPrinterAgent::controlDevice(const PrinterCore::DeviceCommand& command)
 {
-    PrinterCore::Event event;
-    event.type = PrinterCore::EventType::DeviceCommandFinished;
-    event.requestId = command.requestId;
-    event.command = command.action;
-    publish(event);
+    if (m_sdkWorker)
+        QMetaObject::invokeMethod(m_sdkWorker, [worker = m_sdkWorker, session = m_lanSessionId.load(), command] {
+            worker->controlDevice(session, command);
+        }, Qt::QueuedConnection);
 }
 
 } // namespace GPlatform::Printer

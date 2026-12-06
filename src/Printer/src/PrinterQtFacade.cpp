@@ -82,6 +82,7 @@ PrinterStatus fromCore(const PrinterCore::Status& value) {
     std::copy(std::begin(value.position), std::end(value.position), status.position);
     status.positionAvailable = value.positionAvailable;
     status.lightOn = value.lightOn;
+    status.lightCloseRecheck = value.lightCloseRecheck;
     status.fanSpeed = value.fanSpeed;
     return status;
 }
@@ -775,6 +776,7 @@ QString PrinterQtFacade::remainingTime() const {
 void PrinterQtFacade::refreshDevices() {
     for (auto& [key, source] : m_sources) {
         if (source.available && source.discovery != DiscoveryScanning) {
+            if (key == QStringLiteral("bambu")) source.agent->scan();
             source.agent->refreshDevices();
         } else if (!source.initialized && source.agent->capabilities().discovery) {
             source.scanWhenReady = true;
@@ -1052,7 +1054,8 @@ bool PrinterQtFacade::reconnectDevice() {
 }
 
 QVariantMap PrinterQtFacade::deviceCapabilities() const {
-    const auto& c = m_status.controls;
+    const auto c = m_currentSource == QStringLiteral("bambu") && !statusFresh()
+        ? PrinterCore::DeviceControls{} : m_status.controls;
     return {{"nozzleName", m_status.nozzleName}, {"nozzle", c.nozzle}, {"bed", c.bed}, {"motion", c.motion}, {"homing", c.homing},
         {"extrusion", c.extrusion}, {"light", c.light}, {"fan", c.fan}, {"fanPercentage", c.fanPercentage},
         {"maxNozzleTemperature", c.maxNozzleTemperature}, {"maxBedTemperature", c.maxBedTemperature},
@@ -1062,11 +1065,18 @@ QVariantMap PrinterQtFacade::deviceCapabilities() const {
 QVariantMap PrinterQtFacade::deviceDetails() const {
     return {{"firmware", m_status.firmware}, {"x", m_status.position[0]}, {"y", m_status.position[1]},
         {"z", m_status.position[2]}, {"positionAvailable", m_status.positionAvailable},
-        {"lightOn", m_status.lightOn}, {"fanSpeed", m_status.fanSpeed}};
+        {"lightOn", m_status.lightOn}, {"lightCloseRecheck", m_status.lightCloseRecheck}, {"fanSpeed", m_status.fanSpeed}};
+}
+
+QString PrinterQtFacade::lightControlTarget() const {
+    if (m_currentSource != QStringLiteral("bambu") || !connected() || !m_sessionId || m_attempt.session)
+        return {};
+    return QString::number(m_sessionId) + QLatin1Char('/') + m_selectedDevice.deviceId;
 }
 
 bool PrinterQtFacade::deviceControlsReady() const {
-    return statusFresh() && !m_attempt.session && !transferBusy() && m_controlRequestId == 0;
+    return statusFresh() && !m_attempt.session && !transferBusy() && m_controlRequestId == 0
+        && (m_currentSource != QStringLiteral("bambu") || (!deviceControlBusy() && !m_deviceOutcomeUnknown));
 }
 
 bool PrinterQtFacade::movementReady() const {
@@ -1074,7 +1084,11 @@ bool PrinterQtFacade::movementReady() const {
     return deviceControlsReady() && (s == "ready" || s == "completed" || s == "cancel");
 }
 
-void PrinterQtFacade::controlDevice(const QString& action, double value, const QString& axis) {
+void PrinterQtFacade::controlDevice(const QString& action, double value, const QString& axis,
+                                    const QString& lightConfirmationTarget) {
+    const bool confirmed = !lightConfirmationTarget.isEmpty();
+    if (confirmed && (action != "light" || value != 0 || lightConfirmationTarget != lightControlTarget()))
+        return;
     if (!deviceControlsReady()) return;
     const auto& c = m_status.controls;
     const bool valid = std::isfinite(value) && (
@@ -1086,7 +1100,7 @@ void PrinterQtFacade::controlDevice(const QString& action, double value, const Q
         || (action == "move" && c.motion && movementReady() && (axis == "x" || axis == "y" || axis == "z") && std::abs(value) <= 10 && value != 0)
         || (action == "home" && c.homing && movementReady())
         || (action == "extrude" && c.extrusion && movementReady() && m_status.nozzleTemperature >= c.minExtrudeTemperature && std::abs(value) <= 100 && value != 0)
-        || (action == "light" && c.light && (value == 0 || value == 1))
+        || (action == "light" && c.light && (value == 1 || (value == 0 && (!m_status.lightCloseRecheck || confirmed))))
         || (action == "fan" && c.fan && value >= 0 && value <= 100 && (c.fanPercentage || value == 0 || value == 100)));
     if (!valid) {
         m_deviceControlError = tr("This operation is unavailable or outside the device limits.");
@@ -1099,6 +1113,7 @@ void PrinterQtFacade::controlDevice(const QString& action, double value, const Q
     command.axis = axis.toStdString();
     command.heater = m_status.nozzleName.toStdString();
     command.value = value;
+    command.confirmed = confirmed;
     m_deviceRequestId = command.requestId;
     m_deviceAction = action;
     m_deviceControlError.clear();
@@ -1106,6 +1121,7 @@ void PrinterQtFacade::controlDevice(const QString& action, double value, const Q
     m_deviceCommandTimer.start();
     emit deviceControlChanged();
     emit jobChanged();
+    if (confirmed && lightConfirmationTarget != lightControlTarget()) return;
     LOG_INFO("Printer device command dispatched action={} value={} axis={} request={}", command.action, command.value, command.axis, command.requestId);
     m_agent->controlDevice(command);
 }

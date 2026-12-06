@@ -46,6 +46,7 @@ struct PrinterStatus {
     double position[3]{0, 0, 0};
     bool positionAvailable{false};
     bool lightOn{false};
+    bool lightCloseRecheck{false};
     double fanSpeed{0};
 };
 

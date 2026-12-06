@@ -4,9 +4,21 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 
 namespace Slic3r {
+
+typedef std::function<void(std::string topic_str)>  OnPrinterConnectedFn;
+typedef std::function<void(int status, std::string dev_id, std::string msg)> OnLocalConnectedFn;
+typedef std::function<void(std::string dev_id, std::string msg)> OnMessageFn;
+typedef std::function<void(std::string dev_info_json_str)> OnMsgArrivedFn;
+
+enum ConnectStatus {
+    ConnectStatusOk = 0,
+    ConnectStatusFailed = 1,
+    ConnectStatusLost = 2,
+};
 
 // Network ABI declarations from bambu_networking.hpp and the legacy version from AppConfig.hpp.
 #if defined(_WIN32) || defined(_WIN64)

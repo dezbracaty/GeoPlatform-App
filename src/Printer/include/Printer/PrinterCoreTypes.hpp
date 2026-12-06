@@ -37,6 +37,7 @@ struct DeviceCommand {
     std::string axis;
     std::string heater; // Identity shown in the UI when the command was requested.
     double value{0};
+    bool confirmed{false};
 };
 
 struct Status {
@@ -64,6 +65,7 @@ struct Status {
     double position[3]{0, 0, 0};
     bool positionAvailable{false};
     bool lightOn{false};
+    bool lightCloseRecheck{false};
     double fanSpeed{0};
 };
 

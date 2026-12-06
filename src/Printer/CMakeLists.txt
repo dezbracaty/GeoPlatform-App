@@ -47,11 +47,36 @@ if(TARGET boost_libs AND TARGET nlohmann_json)
         src/Bambu/BBLNetworkPlugin.cpp
         src/Bambu/BBLCloudServiceAgent.cpp
         src/Bambu/WebUserLoginDialog.cpp
+        src/Bambu/BambuLanSession.cpp
+        src/Bambu/OrcaBambuDevice.cpp
+        src/Bambu/OrcaBambuJsonDiff.cpp
         src/Bambu/BambuPrinterAgent.cpp
         src/Bambu/BambuPrinterAgent.hpp
     )
     target_include_directories(Printer SYSTEM PRIVATE "${GPLATFORM_LIBSLICER_SOURCE_DIR}/deps_src")
     target_link_libraries(Printer PRIVATE boost_libs nlohmann_json Qt6::Network Qt6::Gui ${CMAKE_DL_LIBS})
+    # OrcaSlicer v2.5.3's printer tables serve both model lookup and firmware overlays.
+    qt_add_resources(Printer bambu_printer_models
+        PREFIX "/gplatform/bambu"
+        BASE "resources/bambu"
+        FILES
+            resources/bambu/printers/BL-P001.json
+            resources/bambu/printers/BL-P002.json
+            resources/bambu/printers/C11.json
+            resources/bambu/printers/C12.json
+            resources/bambu/printers/C13.json
+            resources/bambu/printers/N1.json
+            resources/bambu/printers/N2S.json
+            resources/bambu/printers/N6.json
+            resources/bambu/printers/N7.json
+            resources/bambu/printers/N9.json
+            resources/bambu/printers/O1C.json
+            resources/bambu/printers/O1C2.json
+            resources/bambu/printers/O1D.json
+            resources/bambu/printers/O1E.json
+            resources/bambu/printers/O1S.json
+            resources/bambu/printers/version.txt
+    )
     if(GPLATFORM_HAS_BAMBU_WEBENGINE)
         target_compile_definitions(Printer PRIVATE GPLATFORM_HAS_BAMBU_WEBENGINE)
     endif()
@@ -86,7 +111,8 @@ if(GPLATFORM_BUILD_TESTS AND TARGET boost_libs AND TARGET nlohmann_json)
     add_executable(BambuLoginCheck tests/BambuLoginCheck.cpp)
     target_compile_features(BambuLoginCheck PRIVATE cxx_std_17)
     target_include_directories(BambuLoginCheck PRIVATE src)
-    target_link_libraries(BambuLoginCheck PRIVATE Printer Qt6::Core Qt6::Gui Qt6::Network)
+    target_include_directories(BambuLoginCheck SYSTEM PRIVATE "${GPLATFORM_LIBSLICER_SOURCE_DIR}/deps_src")
+    target_link_libraries(BambuLoginCheck PRIVATE Printer nlohmann_json Qt6::Core Qt6::Gui Qt6::Network)
     gplatform_link_registered_modules(BambuLoginCheck Printer)
 
     set(_bambu_fixture_root "${CMAKE_CURRENT_BINARY_DIR}/bambu-login-fixture")
@@ -101,6 +127,14 @@ if(GPLATFORM_BUILD_TESTS AND TARGET boost_libs AND TARGET nlohmann_json)
     add_dependencies(BambuLoginCheck BambuNetworkFixture)
     add_test(NAME BambuLoginCheck COMMAND BambuLoginCheck "${_bambu_fixture_root}")
     set_tests_properties(BambuLoginCheck PROPERTIES TIMEOUT 15)
+    if(GPLATFORM_HAS_BAMBU_WEBENGINE)
+        add_test(NAME BambuLanCheck COMMAND BambuLoginCheck "${_bambu_fixture_root}" --lan)
+        set_tests_properties(BambuLanCheck PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
+        if(WIN32)
+            set_tests_properties(BambuLanCheck PROPERTIES ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>")
+        endif()
+    endif()
     if(GPLATFORM_HAS_BAMBU_WEBENGINE)
         find_program(GPLATFORM_BAMBU_TEST_OPENSSL openssl)
         if(GPLATFORM_BAMBU_TEST_OPENSSL)

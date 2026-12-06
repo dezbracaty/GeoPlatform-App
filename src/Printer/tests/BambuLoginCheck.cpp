@@ -1,4 +1,5 @@
 #include "Bambu/BambuPrinterAgent.hpp"
+#include "Bambu/OrcaBambuDevice.hpp"
 #include "FixturePrinterAgent.hpp"
 #include "Printer/PrinterQtFacade.hpp"
 
@@ -8,6 +9,9 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLibrary>
 #include <QLocale>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -80,6 +84,8 @@ QString bambuDeviceId(GPlatform::Printer::PrinterQtFacade& facade) {
     }
     return {};
 }
+
+#include "BambuLanCheck.hpp"
 
 #ifdef GPLATFORM_TEST_BAMBU_WEBENGINE
 bool browserCallbackCheck(GPlatform::Printer::PrinterQtFacade& facade,
@@ -611,6 +617,7 @@ int main(int argc, char* argv[]) {
     }
 #endif
 
+    const bool lan = app->arguments().value(2) == "--lan";
     const QDir installation(app->arguments().at(1));
     QTemporaryDir missing;
     if (!require(missing.isValid() && !BambuPrinterAgent::fromInstallation(missing.path()),
@@ -625,19 +632,26 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
 
 #ifdef GPLATFORM_TEST_BAMBU_WEBENGINE
-    if (!web && !restoredSessionCheck(installation))
+    if (!web && !lan && !restoredSessionCheck(installation))
         return EXIT_FAILURE;
-    if (!web && !restartAfterLogoutCheck(installation))
+    if (!web && !lan && !restartAfterLogoutCheck(installation))
         return EXIT_FAILURE;
-    if (!web && !restartWithPendingBrowserSessionCheck(installation))
+    if (!web && !lan && !restartWithPendingBrowserSessionCheck(installation))
         return EXIT_FAILURE;
 #endif
 
+    if (lan) {
+        qputenv("GPLATFORM_BAMBU_TEST_LAN", "1");
+        qputenv("GPLATFORM_BAMBU_TEST_RETAINED_REGION", "US");
+        qputenv("GPLATFORM_BAMBU_TEST_DEVICE_RESPONSE", "request-failure");
+    }
     auto bambu = BambuPrinterAgent::fromInstallation(installation.absolutePath());
     if (!require(bool(bambu), "the upstream loader did not load the versioned ABI fixture"))
         return EXIT_FAILURE;
     auto* browser = bambu.get();
     PrinterQtFacade facade(std::make_unique<FixturePrinterAgent>("discovered"), std::move(bambu), nullptr);
+    if (lan)
+        return lanCheck(facade, installation) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (!require(account(facade, "bambu").value("available").toBool()
                  && account(facade, "bambu").value("webAuthorization").toBool()
                  && !account(facade, "flashforge").value("webAuthorization").toBool(),

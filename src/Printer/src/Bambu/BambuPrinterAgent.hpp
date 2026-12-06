@@ -8,9 +8,12 @@
 #include <QObject>
 #include <QThread>
 #include <QUrl>
+#include <atomic>
 #include <memory>
 
 namespace GPlatform::Printer {
+
+class BambuLanSession;
 
 class BambuPrinterAgent final : public QObject, public PrinterCore::IPrinterAgent {
     Q_OBJECT
@@ -28,15 +31,15 @@ public:
     void initialize() override;
     void shutdown() override;
     PrinterCore::Capabilities capabilities() const override;
-    void scan() override { refreshDevices(); }
+    void scan() override;
     void refreshDevices() override;
     void login(const std::string&, const std::string&) override {}
     void login(const std::string&, const std::string&, uint64_t requestId) override;
     void cancelLogin() override;
     void logout() override;
     void selectDevice(const PrinterCore::Device& device) override;
-    void provideDeviceAccess(const std::string&) override {}
-    void releaseDevice() override {}
+    void provideDeviceAccess(const std::string& credential) override;
+    void releaseDevice() override;
     std::vector<std::string> supportedPrintFormats() const override { return {}; }
     void submitJob(const PrinterCore::PrintJob&) override {}
     void controlJob(const std::string&, uint64_t) override {}
@@ -88,7 +91,8 @@ private:
     bool m_signingOut{false};
     bool m_needsConnection{false};
     QThread m_sdkThread;
-    QObject* m_sdkWorker{nullptr};
+    BambuLanSession* m_sdkWorker{nullptr};
+    std::atomic<uint64_t> m_lanSessionId{0}; // Invalidated before the SDK worker handles release.
 };
 
 } // namespace GPlatform::Printer

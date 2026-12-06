@@ -25,6 +25,15 @@ typedef int (*func_set_country_code)(void *agent, std::string country_code);
 typedef int (*func_start)(void *agent);
 typedef int (*func_connect_server)(void *agent);
 typedef bool (*func_start_discovery)(void *agent, bool start, bool sending);
+typedef int (*func_set_on_ssdp_msg_fn)(void *agent, OnMsgArrivedFn fn);
+typedef int (*func_set_on_printer_connected_fn)(void *agent, OnPrinterConnectedFn fn);
+typedef int (*func_set_on_local_connect_fn)(void *agent, OnLocalConnectedFn fn);
+typedef int (*func_set_on_local_message_fn)(void *agent, OnMessageFn fn);
+typedef int (*func_connect_printer)(void *agent, std::string dev_id, std::string dev_ip, std::string username, std::string password, bool use_ssl);
+typedef int (*func_disconnect_printer)(void *agent);
+typedef int (*func_send_message_to_printer)(void *agent, std::string dev_id, std::string json_str, int qos, int flag);
+typedef void (*func_install_device_cert)(void* agent, std::string dev_id, bool lan_only);
+typedef int (*func_send_message_to_printer_legacy)(void* agent, std::string dev_id, std::string json_str, int qos);
 typedef int (*func_change_user)(void *agent, std::string user_info);
 typedef bool (*func_is_user_login)(void *agent);
 typedef int (*func_user_logout)(void *agent, bool request);
@@ -57,6 +66,16 @@ public:
     func_set_country_code get_set_country_code() const { return m_set_country_code; }
     func_start get_start() const { return m_start; }
     func_connect_server get_connect_server() const { return m_connect_server; }
+    NetworkAbi network_abi() const { return m_network_abi; }
+    func_start_discovery get_start_discovery() const { return m_start_discovery; }
+    func_set_on_ssdp_msg_fn get_set_on_ssdp_msg_fn() const { return m_set_on_ssdp_msg_fn; }
+    func_set_on_printer_connected_fn get_set_on_printer_connected_fn() const { return m_set_on_printer_connected_fn; }
+    func_set_on_local_connect_fn get_set_on_local_connect_fn() const { return m_set_on_local_connect_fn; }
+    func_set_on_local_message_fn get_set_on_local_message_fn() const { return m_set_on_local_message_fn; }
+    func_connect_printer get_connect_printer() const { return m_connect_printer; }
+    func_disconnect_printer get_disconnect_printer() const { return m_disconnect_printer; }
+    func_send_message_to_printer get_send_message_to_printer() const { return m_send_message_to_printer; }
+    func_install_device_cert get_install_device_cert() const { return m_install_device_cert; }
     func_change_user get_change_user() const { return m_change_user; }
     func_is_user_login get_is_user_login() const { return m_is_user_login; }
     func_user_logout get_user_logout() const { return m_user_logout; }
@@ -99,6 +118,14 @@ private:
     func_start m_start{nullptr};
     func_connect_server m_connect_server{nullptr};
     func_start_discovery m_start_discovery{nullptr};
+    func_set_on_ssdp_msg_fn m_set_on_ssdp_msg_fn{nullptr};
+    func_set_on_printer_connected_fn m_set_on_printer_connected_fn{nullptr};
+    func_set_on_local_connect_fn m_set_on_local_connect_fn{nullptr};
+    func_set_on_local_message_fn m_set_on_local_message_fn{nullptr};
+    func_connect_printer m_connect_printer{nullptr};
+    func_disconnect_printer m_disconnect_printer{nullptr};
+    func_send_message_to_printer m_send_message_to_printer{nullptr};
+    func_install_device_cert m_install_device_cert{nullptr};
     func_change_user m_change_user{nullptr};
     func_is_user_login m_is_user_login{nullptr};
     func_user_logout m_user_logout{nullptr};

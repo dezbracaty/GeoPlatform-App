@@ -442,7 +442,14 @@ ColumnLayout {
                 objectName: "printerLightSwitch"
                 checked: root.details.lightOn
                 enabled: root.ready
-                onToggled: PrinterService.controlDevice("light", checked ? 1 : 0)
+                onToggled: {
+                    if (!checked && root.details.lightCloseRecheck) {
+                        checked = Qt.binding(() => root.details.lightOn);
+                        lightDialog.ask();
+                    } else {
+                        PrinterService.controlDevice("light", checked ? 1 : 0);
+                    }
+                }
             }
         }
         RowLayout {
@@ -555,6 +562,51 @@ ColumnLayout {
         text: qsTr("Connect to enable device controls.")
         wrapMode: Text.Wrap
         font: Typography.caption
+    }
+
+    ContentDialog {
+        id: lightDialog
+        objectName: "printerLightOffConfirmation"
+        property string lightTarget: ""
+        readonly property bool targetCurrent: lightTarget.length > 0 && lightTarget === PrinterService.lightControlTarget
+        onTargetCurrentChanged: {
+            if (!targetCurrent && lightTarget.length > 0) {
+                lightTarget = ""
+                if (visible)
+                    close()
+            }
+        }
+        onClosed: lightTarget = ""
+
+        function ask() {
+            lightTarget = PrinterService.lightControlTarget
+            if (targetCurrent)
+                open()
+        }
+
+        title: qsTr("Turn off the chamber light?")
+        Label {
+            width: lightDialog.availableWidth
+            text: qsTr("Turning off the light during the task can interrupt AI monitoring, including spaghetti detection.")
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Keep it on")
+                onClicked: lightDialog.close()
+            }
+            Button {
+                text: qsTr("Turn it off")
+                enabled: lightDialog.targetCurrent && root.ready && root.details.lightOn
+                onClicked: {
+                    if (!lightDialog.targetCurrent)
+                        return;
+                    const target = lightDialog.lightTarget;
+                    lightDialog.close();
+                    PrinterService.controlDevice("light", 0, "", target);
+                }
+            }
+        }
     }
 
     component FilamentMetric: Rectangle {

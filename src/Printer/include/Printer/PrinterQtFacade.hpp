@@ -32,6 +32,7 @@ class PrinterQtFacade final : public QObject {
     Q_PROPERTY(bool connectionPending READ connectionPending NOTIFY connectionChanged)
     Q_PROPERTY(bool canSwitchDevice READ canConfigureBackend NOTIFY connectionChanged)
     Q_PROPERTY(QString jobControlTarget READ jobControlTarget NOTIFY jobChanged)
+    Q_PROPERTY(QString lightControlTarget READ lightControlTarget NOTIFY connectionChanged)
     Q_PROPERTY(bool statusFresh READ statusFresh NOTIFY statusChanged)
     Q_PROPERTY(bool jobStatusFresh READ jobStatusFresh NOTIFY statusChanged)
     Q_PROPERTY(bool canDisconnect READ canDisconnect NOTIFY connectionChanged)
@@ -149,6 +150,7 @@ public:
     bool canReconnect() const;
     QVariantMap deviceCapabilities() const;
     QVariantMap deviceDetails() const;
+    QString lightControlTarget() const;
     bool deviceControlResultUnknown() const { return m_deviceOutcomeUnknown; }
     bool deviceControlBusy() const { return m_deviceRequestId != 0; }
     QString deviceControlError() const { return m_deviceControlError; }
@@ -248,7 +250,8 @@ public:
 
     Q_INVOKABLE bool disconnectDevice();
     Q_INVOKABLE bool reconnectDevice();
-    Q_INVOKABLE void controlDevice(const QString& action, double value = 0, const QString& axis = {});
+    Q_INVOKABLE void controlDevice(const QString& action, double value = 0, const QString& axis = {},
+                                   const QString& lightConfirmationTarget = {});
     Q_INVOKABLE bool connectMoonraker(const QString& endpoint, const QString& apiKey);
     Q_INVOKABLE QVariantMap deviceInfo(const QString& deviceId) const;
     Q_INVOKABLE bool connectDevice(const QString& deviceId);
