@@ -1,5 +1,6 @@
 """Real Git fixtures for retained runner sources and preset build directories."""
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -124,6 +125,17 @@ class SourceReuseTests(unittest.TestCase):
         prepare_cached_source(self.source, sha, "windows")
         self.assertEqual((self.source / "payload").read_text(), "next pin")
         self.assertTrue(marker.is_file())
+
+    def test_migrated_preset_keeps_claimed_output_and_historical_builds(self):
+        (self.source / 'CMakePresets.json').write_text(json.dumps(dict(configurePresets=[
+            dict(name='release', binaryDir='${sourceDir}/output/.work/cmake/release')])))
+        self.git('add', 'CMakePresets.json')
+        self.git('commit', '-qm', 'Migrate the preset output path')
+        current = self.marker('output/.work/cmake/release')
+        historical = self.marker('build-Release')
+        prepare_cached_source(self.source, self.git('rev-parse', 'HEAD'), 'windows')
+        self.assertEqual(current.read_text(), 'reuse')
+        self.assertEqual(historical.read_text(), 'reuse')
 
     def test_wrong_sha_or_external_checkout_fails_before_reset(self):
         (self.source / "payload").write_text("do not touch")

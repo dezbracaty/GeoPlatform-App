@@ -356,9 +356,11 @@ def preset_cache_excludes(source, platform, *, consumer=False):
             normalize = lambda item: os.path.normcase(os.path.normpath(item))
             if key not in values or normalize(values[key]) != normalize(value):
                 raise RuntimeError(f"Preset cache mismatch for {key}: {cache}; clean this owned build cache before changing build inputs")
-    keep = {'/output/', '/build-Release/', '/build-Debug/', '/build-arm64-Release/', '/build-x86_64-Release/',
-            '/build-universal-Release/'}
-    keep.update(f'/{path.relative_to(source).as_posix()}/' for path in builds.values())
+    selected = [path.relative_to(source) for path in builds.values()]
+    keep = {f'/{path.as_posix()}/' for path in selected}
+    if any(path.parts[0] == 'output' for path in selected):
+        keep.update(('/output/', '/build-Release/', '/build-Debug/', '/build-arm64-Release/',
+                     '/build-x86_64-Release/', '/build-universal-Release/'))
     return [argument for name in sorted(keep) for argument in ('-e', name)]
 
 
