@@ -1,6 +1,7 @@
 """Validate and publish only the selected SDK slots."""
 from __future__ import annotations
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import hashlib
 import os
@@ -12,6 +13,7 @@ import tempfile
 import re
 import stat
 import time
+from threading import Timer
 from types import ModuleType
 from zipfile import ZipFile
 
@@ -277,13 +279,76 @@ def successful_platform_artifacts(repo, run_id, attempt, platforms, env):
     return selected
 
 
+SDK_ARTIFACT_PART_BYTES = 1024 * 1024
+SDK_ARTIFACT_STREAM_THRESHOLD = 16 * 1024 * 1024
+
+
+def download_artifact_range(endpoint, first, last, total, path, env):
+    """Retrieve one bounded range using the existing GitHub CLI authentication."""
+    command = ['gh', 'api', '--hostname', 'github.com', '--include',
+               '-H', f'Range: bytes={first}-{last}', endpoint]
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as client:
+        timeout = Timer(180, client.kill)
+        timeout.daemon = True
+        timeout.start()
+        try:
+            stream = client.stdout
+            if not re.match(rb'HTTP/\S+ 206\s', stream.readline(1024)):
+                return False
+            content_range = None
+            for _ in range(80):
+                field = stream.readline(8192)
+                if field in (b'\n', b'\r\n'):
+                    break
+                name, _, value = field.partition(b':')
+                if name.lower() == b'content-range':
+                    content_range = value.strip()
+            else:
+                return False
+            if content_range != f'bytes {first}-{last}/{total}'.encode('ascii'):
+                return False
+            remaining = last - first + 1
+            with path.open('wb') as output:
+                while remaining:
+                    block = stream.read(min(remaining, 256 * 1024))
+                    if not block:
+                        return False
+                    output.write(block)
+                    remaining -= len(block)
+            return not stream.read(1) and client.wait() == 0
+        finally:
+            timeout.cancel()
+            if client.poll() is None:
+                client.kill()
+
+
+def download_artifact_ranges(endpoint, total, archive, env):
+    def fetch(first):
+        last = min(first + SDK_ARTIFACT_PART_BYTES, total) - 1
+        target = archive.with_name(f'{archive.name}.part-{first}')
+        for _ in range(3):
+            if download_artifact_range(endpoint, first, last, total, target, env):
+                return target
+        raise RuntimeError(f'SDK artifact byte range {first}-{last} did not complete')
+
+    with ThreadPoolExecutor(max_workers=12) as pool, archive.open('wb') as output:
+        for part in pool.map(fetch, range(0, total, SDK_ARTIFACT_PART_BYTES)):
+            with part.open('rb') as source:
+                shutil.copyfileobj(source, output)
+            part.unlink()
+
+
 def download_artifact(repo, artifact, package, env):
     package.mkdir()
     path = package / 'download.zip'
     endpoint = f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"
-    with path.open('wb') as stream:
-        subprocess.run(['gh', 'api', '--hostname', 'github.com', endpoint], env=env, stdout=stream,
-                       stderr=subprocess.DEVNULL, check=True)
+    if (artifact['name'].startswith('sdk-windows-')
+            and artifact.get('size_in_bytes', 0) >= SDK_ARTIFACT_STREAM_THRESHOLD):
+        download_artifact_ranges(endpoint, artifact['size_in_bytes'], path, env)
+    else:
+        with path.open('wb') as stream:
+            subprocess.run(['gh', 'api', '--hostname', 'github.com', endpoint], env=env, stdout=stream,
+                           stderr=subprocess.DEVNULL, check=True)
     if 'sha256:' + digest(path) != artifact['digest']:
         raise RuntimeError(f"GitHub artifact digest differs: {artifact['name']}")
     with ZipFile(path) as archive:

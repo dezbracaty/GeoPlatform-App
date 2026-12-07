@@ -1,6 +1,7 @@
 import json
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
@@ -65,6 +66,44 @@ class SDKDeliveryTests(unittest.TestCase):
         with patch('update_sdk.subprocess.run', side_effect=transfer):
             download_artifact('sandbox/repo', artifact, package, {})
         return artifact
+
+    def test_windows_range_retrieval_retries_a_short_part_and_checks_the_archive_digest(self):
+        stage = self.root / 'producer'
+        self.create_package(stage)
+        fixture = BytesIO()
+        with ZipFile(fixture, 'w') as archive:
+            for path in stage.rglob('*'):
+                if path.is_file():
+                    archive.write(path, path.relative_to(stage).as_posix())
+        archive_bytes = fixture.getvalue()
+        zip_path = self.root / 'fixture.zip'
+        zip_path.write_bytes(archive_bytes)
+        artifact = dict(id=123, name='sdk-windows-23-1',
+                        size_in_bytes=len(archive_bytes), digest='sha256:' + digest(zip_path))
+        attempts = []
+
+        def transfer(command, **kwargs):
+            first, last = map(int, command[command.index('-H') + 1].split('=')[-1].split('-'))
+            block = archive_bytes[first:last + 1]
+            if first == 0 and first not in attempts:
+                block = block[:-1]
+            attempts.append(first)
+            fields = f'HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {first}-{last}/{len(archive_bytes)}\r\n\r\n'
+            child = SimpleNamespace(stdout=BytesIO(fields.encode('ascii') + block), poll=lambda: 0,
+                                    wait=lambda: 0, kill=lambda: None)
+            return nullcontext(child)
+
+        with (patch('update_sdk.SDK_ARTIFACT_STREAM_THRESHOLD', 1),
+              patch('update_sdk.SDK_ARTIFACT_PART_BYTES', 256),
+              patch('update_sdk.subprocess.Popen', side_effect=transfer)):
+            destination = self.root / 'retrieved'
+            download_artifact('sandbox/repo', artifact, destination, {})
+            self.assertEqual(package_identity(destination, 'windows'), package_identity(stage, 'windows'))
+            self.assertEqual(attempts.count(0), 2)
+            corrupt = self.root / 'corrupt'
+            with self.assertRaisesRegex(RuntimeError, 'GitHub artifact digest differs'):
+                download_artifact('sandbox/repo', dict(artifact, digest='sha256:' + '0' * 64), corrupt, {})
+            self.assertFalse((corrupt / 'SDK').exists())
 
     def test_same_volume_seal_and_independent_retrieval_check_the_original_payload(self):
         stage = self.root / 'producer'
