@@ -285,7 +285,8 @@ SDK_ARTIFACT_STREAM_THRESHOLD = 16 * 1024 * 1024
 
 def download_artifact_range(endpoint, first, last, total, path, env):
     """Retrieve one bounded range using the existing GitHub CLI authentication."""
-    command = ['gh', 'api', '--hostname', 'github.com', '--include',
+    # The subprocess body is binary data written only into the staged archive.
+    command = ['gh', 'api', '--hostname', 'github.com', '--include', '--allow-escape-sequences',
                '-H', f'Range: bytes={first}-{last}', endpoint]
     with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as client:
         timeout = Timer(180, client.kill)
@@ -347,7 +348,8 @@ def download_artifact(repo, artifact, package, env):
         download_artifact_ranges(endpoint, artifact['size_in_bytes'], path, env)
     else:
         with path.open('wb') as stream:
-            subprocess.run(['gh', 'api', '--hostname', 'github.com', endpoint], env=env, stdout=stream,
+            subprocess.run(['gh', 'api', '--hostname', 'github.com', '--allow-escape-sequences', endpoint],
+                           env=env, stdout=stream,
                            stderr=subprocess.DEVNULL, check=True)
     if 'sha256:' + digest(path) != artifact['digest']:
         raise RuntimeError(f"GitHub artifact digest differs: {artifact['name']}")

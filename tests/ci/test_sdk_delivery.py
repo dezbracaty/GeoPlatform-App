@@ -59,7 +59,8 @@ class SDKDeliveryTests(unittest.TestCase):
         artifact = dict(id=123, name='controlled-mirror', digest='sha256:' + digest(zip_path),
                         expiresAt=time.time() + 60)
 
-        def transfer(_command, *, stdout, **_):
+        def transfer(command, *, stdout, **_):
+            self.assertIn('--allow-escape-sequences', command)
             with zip_path.open('rb') as mirror:
                 shutil.copyfileobj(mirror, stdout)
 
@@ -83,6 +84,7 @@ class SDKDeliveryTests(unittest.TestCase):
         attempts = []
 
         def transfer(command, **kwargs):
+            self.assertIn('--allow-escape-sequences', command)
             first, last = map(int, command[command.index('-H') + 1].split('=')[-1].split('-'))
             block = archive_bytes[first:last + 1]
             if first == 0 and first not in attempts:
