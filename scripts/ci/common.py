@@ -246,12 +246,18 @@ def text_git(repo, *args, **kwargs):
     return git(repo, *args, **kwargs).decode().strip()
 
 
-def git_env(secret="GPLATFORM_SOURCE_TOKEN"):
+def git_env(secret="GPLATFORM_SOURCE_TOKEN", *, credential_reset_parameter=False):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
                GIT_LFS_SKIP_SMUDGE="1")
+    settings = [("core.autocrlf", "false"), ("core.eol", "lf"), ("lfs.transfer.maxretries", "3")]
     # Never fall back to the developer's persistent credential store.
-    settings = [("credential.helper", ""), ("core.autocrlf", "false"),
-                ("core.eol", "lf"), ("lfs.transfer.maxretries", "3")]
+    if credential_reset_parameter:
+        # Windows CTest drops empty environment values while restoring its environment.
+        # Use Git's quoted command-parameter format to carry the empty helper reset.
+        parameters = env.get("GIT_CONFIG_PARAMETERS", "")
+        env["GIT_CONFIG_PARAMETERS"] = f"{parameters} 'credential.helper'=''".lstrip()
+    else:
+        settings.insert(0, ("credential.helper", ""))
     token = os.environ.get(secret) if secret else None
     if token:
         header = base64.b64encode(f"x-access-token:{token}".encode()).decode()

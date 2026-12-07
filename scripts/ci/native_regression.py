@@ -91,7 +91,7 @@ def runtime(source, build, env):
 
 
 def build_environment():
-    env = git_env()
+    env = git_env(credential_reset_parameter=os.name == 'nt')
     # os.environ is case-insensitive on Windows, dict(os.environ) is not.
     # CPython exposes those copied keys in uppercase; preserve the CMake name.
     qt = os.environ.get('Qt6_DIR') or os.environ.get('QT6_DIR')
