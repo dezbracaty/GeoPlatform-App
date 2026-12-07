@@ -13,7 +13,6 @@ from pathlib import Path
 import re
 import secrets
 import socket
-import sys
 import threading
 import time
 from urllib.parse import parse_qs, quote, urlsplit
@@ -247,16 +246,9 @@ def main(argv=None):
         parser.error(str(exc))
     if args.parallelism < 1:
         parser.error('并行数量必须为正整数')
-    archive = None
-    shared_lock = Path.home() / 'GPlatformCI/machine-build.lock'
-    lock = Path(os.environ.get('GPLATFORM_MACHINE_BUILD_LOCK', str(shared_lock)))
-    if (sys.platform == 'darwin' and args.output_root is None and lock == shared_lock and lock.is_file()
-            and (WEB.parents[2] / 'scripts/ci/run_results.py').is_file()):
-        from journal_archive import JournalArchive
-        archive = JournalArchive(Path.home() / 'GPlatformCI/results', lock)
     try:
         workbench = JournalWorkbench(args.application, args.app_root, args.exports, assets=args.assets,
-                                     output_root=args.output_root, parallelism=args.parallelism, archive=archive)
+                                     output_root=args.output_root, parallelism=args.parallelism)
     except WorkbenchError as exc:
         parser.error(str(exc))
     # Only one workbench may own this application/session repository at a time.

@@ -65,9 +65,11 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
    同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
    按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-依赖资产的 CTest 在启动前调用统一资产入口。已有检出时使用当前工作区，首次准备默认选 macOS 的 `macmini` 或 Windows 的 `windows`。在资产准备脚本的 `-P` 前传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
+依赖资产的 CTest 在启动前调用统一资产入口。已有检出时使用当前工作区，首次准备默认选 macOS 的 `macmini` 或 Windows 的 `windows`。在资产准备脚本的 `-P` 前传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。
 
-工作台客户端与服务端都确认 `attempt-evidence-v1` 后，逐次结算图像、DB 和导出附件。命令行回归可显式传 `--evidence-protocol attempt-evidence-v1` 使用同一入口。Windows 受信读端完整解码实际 PNG，成功检查持久记录尺寸、哈希和结论后释放临时附件。复测通过时，初次失败的报告和附件仍可访问。旧控制端继续以 `evidence[1]` 读取实图，直到正式控制端全部完成协议迁移。主动录制、基准采集及显式导出继续使用原入口。
+Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence: true` 启用精简证据。每轮尝试结算后保留结果和检查记录，清理已通过检查的临时截图、DB 文件和完成验证的导出副本。Windows 在清理已通过的截图前完整解码实际 PNG，并核对图像尺寸、哈希和显示配置。失败检查已有的附件按尝试保存在 `<run>/failures/<stage>/<id>/`，复测通过后仍可查看首轮失败的报告及附件。
+
+直接运行 `tools/run_acceptance.py` 时使用常规结果布局，保留回放图像、DB 证据和已归档的声明产物。需要串行复测时传入 `--recheck-failed-serial`。主动录制、基准采集和显式导出继续使用各自入口。
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
 迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录
@@ -92,7 +94,7 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
 
 `tools/run_acceptance.py` 同时支持完整宿主和独立 App，默认加载本 App 的 `tools/journal/`，
 不依赖完整宿主或另外配置工具目录。`--journal-tools` 仅用于显式选择开发中的另一份工具，
-实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；正式 CLI、Web 和 workflow 走同一验收入口。
+实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；正式 CLI 与 Web 工作台共用同一验收入口。
 共用 Journal 迁移在该入口统一加载源声明、预检基准并生成运行时 Journal，沿用现有 Session 与比较器。
 宿主旧 `ThirdParty/JournalSystem/tools` 仅保留命令行转发，不再维护一套模块。
 
@@ -114,7 +116,7 @@ DB 与截图验收分别复用正式 `verify.db` 与 `verify.screenshot`，入�
 ## 结果目录与判定
 
 所有活动场景统一放在 `scenarios/<id>/events/Journal.json`，旁边必须有正式 metadata。
-CLI、工作台和 CI 共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
+CLI 和工作台共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
 Journal 的顶层 metadata 时直接报错，不能静默漏项。迁移期间现有 `windows/events/Journal.json` 保留为历史平台版本。
 共用场景只登记一份源 Journal。输入文件放入模型目录并登记目录清单。
 
@@ -293,7 +295,7 @@ DB 使用已有 capture.db，截图使用已有 screenshot.capture，并进入�
 逐检查点核对业务目标。对于迁移后的场景，确需 Windows 覆盖的经审核原始文件放入
 `baselines/db/<case>/windows/` 或 `baselines/screenshots/<case>/windows/`，记录基准标识、来源、哈希及审核依据，
 再用原有 `verify.db`、`verify.screenshot` 完整回放。既有 `windows/` 场景子目录是保留原字节的历史资产。
-候选目录不能作为通过结果，CI 拒绝 `candidateCollection`。
+候选目录仅用于审查，报告标为 `candidateCollection`。
 
 包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA-256 的映射），
 并在 `preconditions.applicationDirectory` 保留采集目录。共用场景从选中的 `.bin` 装载预期字节。物化时先验证

@@ -9,10 +9,8 @@ from PIL import Image
 
 
 APP = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(APP / 'tools'), str(APP / 'scripts/ci')]
-from acceptance_artifacts import EVIDENCE_PROTOCOL, settle_exports, settle_journal, write_receipt
-from windows_capture import decode_capture
-from windows_regression import verify_receipts
+sys.path.insert(0, str(APP / 'tools'))
+from acceptance_artifacts import settle_exports, settle_journal
 
 
 class EvidenceSettlementTests(unittest.TestCase):
@@ -47,33 +45,15 @@ class EvidenceSettlementTests(unittest.TestCase):
         return attempt, execution
 
     def test_attempt_receipts_preserve_first_failure_and_remove_successful_check_files(self):
-        attempts = []
         for stage, status in [('initial', 'failed'), ('serial-recheck', 'passed')]:
             attempt, execution = self.make_capture(stage, status)
-            receipt = settle_journal(attempt, execution, [{'index': 1}], run='run', stage=stage,
-                                     capture_reader=decode_capture,
-                                     failure_dir=self.root / 'run/failures' / stage / 'scene')
+            settle_journal(attempt, execution, [{'index': 1}],
+                           failure_dir=self.root / 'run/failures' / stage / 'scene')
             self.assertFalse(json.loads((attempt / 'evidence-receipt.json').read_text())['settled'])
-            (attempt / 'execution_result.json').write_text(json.dumps(execution))
             self.assertFalse(list((attempt / 'reports').glob('*.bin')))
             self.assertFalse(list((attempt / 'screenshots').glob('*.png')))
-            receipt['settled'] = True
-            write_receipt(attempt / 'evidence-receipt.json', receipt)
-            attempts.append(dict(stage=stage, status=status,
-                                 result=(attempt / 'case_result.json').relative_to(self.root / 'run').as_posix()))
         retained = self.root / 'run/failures/initial/scene/step-0001/screenshot_001_actual.png'
         self.assertTrue(retained.is_file())
-        scene = self.root / 'assets/scene'
-        (scene / 'events').mkdir(parents=True)
-        (scene / 'events/Journal.json').write_text(json.dumps(dict(entries=[dict(kind='verify.screenshot')])))
-        case = dict(id='scene', attempts=attempts, result=attempts[-1]['result'], status='passed')
-        verify_receipts(self.root / 'run', case, scene)
-        path = attempt / 'evidence-receipt.json'
-        for field, replacement in [('settled', False), ('run', 'other-run'), ('protocol', 'other-protocol')]:
-            write_receipt(path, dict(receipt, **{field: replacement}))
-            with self.assertRaisesRegex(RuntimeError, 'identity or settlement'):
-                verify_receipts(self.root / 'run', case, scene)
-        self.assertEqual(receipt['protocol'], EVIDENCE_PROTOCOL)
 
     def test_shared_export_survives_for_last_failed_validator_without_a_second_copy(self):
         attempt = self.root / 'case'

@@ -1,7 +1,5 @@
-"""Task-owned staging and recovery shared by the Windows runner and acceptance."""
+"""Owned temporary configuration and cleanup for local Journal runs."""
 from contextlib import contextmanager
-import ctypes
-from ctypes import wintypes
 import errno
 import json
 import os
@@ -13,8 +11,7 @@ import time
 from acceptance_artifacts import write_receipt
 
 
-SCAN_SECONDS = 15 * 60
-RECOVERY_SECONDS = 60 * 60
+LOCAL_OWNERS = ('local Journal acceptance', 'local Journal replay')
 SESSION_SEGMENT = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\Z')
 
 
@@ -28,8 +25,8 @@ def absolute_directory(path):
     return path
 
 
-def output_root(project, configured=None):
-    return absolute_directory(configured or os.environ.get('GPLATFORM_OUTPUT_ROOT') or
+def output_root(project):
+    return absolute_directory(os.environ.get('GPLATFORM_OUTPUT_ROOT') or
                               Path(project) / 'output')
 
 
@@ -47,34 +44,6 @@ def identity(path):
             getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise ValueError(f'Output identity requires a real directory: {path}')
     return [info.st_dev, info.st_ino]
-
-
-def windows_process(pid):
-    """Return its creation time and whether it is still running."""
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4))
-    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    kernel.WaitForSingleObject.restype = wintypes.DWORD
-    handle = kernel.OpenProcess(0x00101000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
-    if not handle:
-        error = ctypes.get_last_error()
-        if error == 87:  # No process with that PID.
-            return None, False
-        raise ctypes.WinError(error)
-    try:
-        times = [wintypes.FILETIME() for _ in range(4)]
-        if not kernel.GetProcessTimes(handle, *(ctypes.byref(value) for value in times)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        state = kernel.WaitForSingleObject(handle, 0)
-        if state not in (0, 258):
-            raise ctypes.WinError(ctypes.get_last_error())
-        started = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
-        return started, state == 258
-    finally:
-        kernel.CloseHandle(handle)
 
 
 @contextmanager
@@ -134,17 +103,16 @@ class WorkScope:
             raise ValueError(f'Mismatched output receipt: {self.receipt}')
         return receipt
 
-    def begin(self, *, owner, job=None):
+    def begin(self, *, owner):
         absolute_directory(self.registry)
         absolute_directory(self.directory.parent)
         self.registry.mkdir(parents=True, exist_ok=True)
         with lock_file(self.lock, wait=True):
             if self.receipt.exists() or self.directory.exists():
                 raise FileExistsError('Output attempt already exists')
-            process = dict(pid=os.getpid(), started=windows_process(os.getpid())[0]) if os.name == 'nt' else None
             receipt = dict(schema=1, run=self.run, attempt=self.attempt, root=self.root.as_posix(),
-                           rootIdentity=identity(self.root), identity=None, process=process, owner=owner,
-                           phase='reserving', created=time.time(), job=job)
+                           rootIdentity=identity(self.root), identity=None, owner=owner,
+                           phase='reserving', created=time.time())
             write_receipt(self.receipt, receipt)
             self.directory.mkdir(parents=True, mode=0o700)
             receipt.update(identity=identity(self.directory), phase='executing')
@@ -158,76 +126,63 @@ class WorkScope:
             if value['phase'] != expected:
                 raise RuntimeError(f'Expected output phase {expected}, got {value["phase"]}')
             value.update(fields, phase=phase, updated=time.time())
-            if fields.get('released') is True:
-                value['eligibleSince'] = value['updated']
             write_receipt(self.receipt, value)
 
-    def reclaim(self, *, recover=False, now=None):
-        now = time.time() if now is None else now
+    def reclaim(self):
         absolute_directory(self.registry)
         with lock_file(self.lock):
             receipt = self.read()
-            phase = receipt['phase']
-            if phase == 'reclaimed':
+            if receipt.get('owner') not in LOCAL_OWNERS:
+                return receipt
+            if receipt['phase'] == 'reclaimed':
                 return receipt
             try:
-                if phase in ('uploading', 'sealed') or receipt.get('released') is not True:
-                    if phase in ('uploading', 'sealed'):
-                        raise RuntimeError(f'Consumer lease remains {phase}')
-                    if not recover or os.name != 'nt' or not receipt.get('job'):
-                        raise RuntimeError(f'Cannot establish child and reader exit during {phase}')
-                    process = receipt['process']
-                    started, active = windows_process(process['pid'])
-                    if active and started == process['started']:
-                        return receipt
-                    from windows_output_job import active_job
-                    if active_job(receipt['job']):
-                        raise RuntimeError('Owned task descendants have not exited')
+                if receipt['phase'] != 'finished' or receipt.get('released') is not True:
+                    raise RuntimeError('Cannot establish that the Journal run released its temporary files')
                 absolute_directory(self.directory)
                 if identity(self.root) != receipt['rootIdentity']:
                     raise ValueError('Registered output root was replaced')
-                if not self.directory.exists() and phase != 'reserving':
+                if not self.directory.exists():
                     raise FileNotFoundError('Registered work directory is missing')
-                if self.directory.exists():
-                    if identity(self.directory) != receipt['identity']:
-                        raise ValueError('Registered work directory was replaced')
-                    if receipt['identity'][0] != receipt['rootIdentity'][0]:
-                        raise ValueError('Registered work directory is on another volume')
-                    check_tree(self.directory, receipt['identity'][0])
-                    if os.name == 'nt':
-                        from windows_output_files import reclaim_tree
-                        reclaim_tree(self.directory, receipt['identity'])
-                    else:
-                        import shutil
-                        if not shutil.rmtree.avoids_symlink_attacks:
-                            raise RuntimeError('Directory removal does not guard against swaps')
-                        shutil.rmtree(self.directory)
-                eligible = receipt.get('eligibleSince', now)
-                receipt.update(phase='reclaimed', reclaimed=now, eligibleSince=eligible,
-                               recoveryOverdue=now - eligible > RECOVERY_SECONDS)
+                if identity(self.directory) != receipt['identity']:
+                    raise ValueError('Registered work directory was replaced')
+                if receipt['identity'][0] != receipt['rootIdentity'][0]:
+                    raise ValueError('Registered work directory is on another volume')
+                check_tree(self.directory, receipt['identity'][0])
+                if os.name == 'nt':
+                    from windows_output_files import reclaim_tree
+                    reclaim_tree(self.directory, receipt['identity'])
+                else:
+                    import shutil
+                    if not shutil.rmtree.avoids_symlink_attacks:
+                        raise RuntimeError('Directory removal does not guard against swaps')
+                    shutil.rmtree(self.directory)
+                receipt.update(phase='reclaimed', reclaimed=time.time())
                 receipt.pop('cleanup_blocked', None)
             except (OSError, ValueError, RuntimeError) as failure:
                 receipt['cleanup_blocked'] = dict(reason=str(failure), owner=receipt['owner'],
-                                                  checked=now, nextCheck=now + SCAN_SECONDS)
-                receipt.pop('eligibleSince', None)
+                                                  checked=time.time())
             write_receipt(self.receipt, receipt)
             return receipt
 
 
-def recover_output(root, *, now=None):
+def recover_output(root):
     root = absolute_directory(root)
     registry = absolute_directory(root / '.work' / '.registry')
     if not registry.is_dir():
         return []
-    now = time.time() if now is None else now
     results = []
     for path in sorted(registry.glob('*/*.json')):
+        if not path.parent.name.startswith(('journal-', 'session_')):
+            continue
         if not all(SESSION_SEGMENT.fullmatch(part) for part in (path.parent.name, path.stem)):
             continue
         scope = WorkScope(root, path.parent.name, path.stem)
         absolute_directory(scope.registry)
         try:
-            results.append(scope.reclaim(recover=True, now=now))
+            receipt = scope.read()
+            if receipt.get('owner') in LOCAL_OWNERS and receipt['phase'] == 'finished':
+                results.append(scope.reclaim())
         except OSError as failure:
             if failure.errno not in (errno.EACCES, errno.EAGAIN):
                 raise

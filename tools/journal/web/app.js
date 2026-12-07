@@ -249,9 +249,6 @@
     $('run-log').textContent = array(isCurrent ? task.logs : result && result.logs).map(line => typeof line === 'string' ? line : json(line)).join('\n');
     const outputPath = result && result.outputPath || (isCurrent && task.output);
     $('run-output').textContent = outputPath ? '运行机器上的输出目录：' + outputPath : '';
-    const exports = array(result && result.exports);
-    $('run-exports').hidden = !exports.length;
-    $('run-exports').innerHTML = exports.map(file => '<li><a href="' + esc(file.url) + '">' + esc(file.name) + '</a></li>').join('');
     $('run-summary').textContent = json(result && (result.summary || {status: result.status, error: result.error}));
     renderEvidence();
   }
@@ -394,8 +391,7 @@
     if (!ids.length || taskBusy() || recordingBusy()) return;
     if (!$('parallelism').reportValidity()) return;
     const data = {cases: ids, pauseAfterEach: $('review-each').checked, parallelism: Number($('parallelism').value)};
-    const evidenceProtocol = 'attempt-evidence-v1';
-    if (array(state.evidenceProtocols).includes(evidenceProtocol)) data.evidenceProtocol = evidenceProtocol;
+    data.compactEvidence = true;
     const response = await command('run', '/api/run', data);
     if (!response) return;
     try { await refreshState(); await viewRun(resultIdForTask()); } catch (error) { toast(error.message); }

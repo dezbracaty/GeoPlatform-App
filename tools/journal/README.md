@@ -40,7 +40,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-正式场景由 `tools/run_acceptance.py`、工作台的场景回放和 workflow 使用同一验收入口。
+正式场景的 CLI 与工作台回放共用 `tools/run_acceptance.py`。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
 生成现有格式的运行时 Journal，并记录源 Journal 与实际选中基准的路径和 SHA-256。
 参见 [场景与基准契约](../../docs/acceptance.md#输入与场景契约)。
@@ -85,7 +85,7 @@ outputPath/sessionPath 写为 `.`；读取时用结果文件所在目录解析�
 HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个会话重命名、移动或复制时无需修改文件内容。
 外部源脚本、基线和保留实例的临时实时日志仍保留外部路径，报告将外部证据标记为 external；
 这些外部资源不随结果目录迁移。运行期返回给 GUI/CLI 的绝对路径不变，仅持久化内部引用使用相对路径。
-网页将场景结果保留在回放记录内；CLI 显式 `--output` 可用于 CI 自定义位置。
+网页将场景结果保留在回放记录内；CLI 显式 `--output` 可指定本次结果的位置。
 应用启动输出先临时保存，连接后才取得正式目录；若启动失败、尚无法取得目录，
 诊断保存在系统临时目录 `journal-startup-failed-*`，并输出实际路径（系统可能清理临时文件）。
 `application.log` 是截至测试结束的日志；使用 `--keep-app` 时，后续输出仍写临时日志，

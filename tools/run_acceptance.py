@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Run versioned App acceptance assets through JournalSystem and business checks."""
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,7 +19,7 @@ from acceptance import (application_dependencies, digest, load_case, read_json, 
 from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configuration,
                                       configuration_environment, configuration_files,
                                       owned_application_exited, prepare_theme, seal_configuration)
-from acceptance_artifacts import EVIDENCE_PROTOCOL, settle_journal, settle_log, write_receipt
+from acceptance_artifacts import settle_journal, settle_log, write_receipt
 from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
 from screenshot_review import checkpoint_declarations, collect_screenshots
@@ -88,7 +87,7 @@ def write_junit(output, summary):
 
 
 def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None,
-         pause_requested=None, cancel_event=None):
+         pause_requested=None, cancel_event=None, compact_evidence=False):
     app_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, help='Complete host source (compatibility entry)')
@@ -107,8 +106,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     parser.add_argument('--capture-candidates', action='store_true',
                         help='Capture DB/screenshots at existing checkpoints for review; never adopts standards or passes formal acceptance')
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--evidence-protocol', choices=[EVIDENCE_PROTOCOL],
-                        help='Settle temporary regression evidence after the negotiated readers finish')
     parser.add_argument('--exports', type=Path, help='Actual App export directory; files must be generated in this run')
     args = parser.parse_args(argv)
     try:
@@ -170,20 +167,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                    selectionScope='all' if args.cases == 'all' and selected == names else 'explicit')
     if args.capture_candidates:
         summary['candidateCollection'] = True
-    compact = not args.capture_candidates and args.evidence_protocol == EVIDENCE_PROTOCOL
-    capture_reader = None
-    if compact:
-        summary.update(evidenceProtocol=EVIDENCE_PROTOCOL, evidenceRunId=output.name)
-        if os.name == 'nt':
-            # CI supplies its separately pinned reader when negotiating with a
-            # candidate App. Direct Windows invocations use the same reader.
-            path = os.environ.get('GPLATFORM_SCREENSHOT_VERIFIER') or app_root / 'scripts/ci/windows_capture.py'
-            if not Path(path).is_absolute():
-                raise ValueError('The Windows screenshot reader must be an absolute path')
-            spec = importlib.util.spec_from_file_location('gplatform_windows_capture', path)
-            reader = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(reader)
-            capture_reader = reader.decode_capture
+    compact = compact_evidence and not args.capture_candidates
     environment = regression_environment(background=args.jobs > 1)
     if environment is not None:
         summary['environmentOverrides'] = environment
@@ -261,8 +245,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         failure_dir = output / 'failures' / stage / case_output.name
         execution_path = case_output / 'execution_result.json'
         execution = read_json(execution_path)
-        receipt = settle_journal(case_output, execution, checkpoints, run=output.name, stage=stage,
-                                 capture_reader=capture_reader, failure_dir=failure_dir)
+        receipt = settle_journal(case_output, execution, checkpoints, failure_dir=failure_dir)
         status = read_json(case_output / 'case_result.json')['status']
         settle_log(case_output, execution, status, failure_dir=failure_dir)
         write_json(execution_path, execution)
@@ -513,16 +496,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         check_cancelled()
         initialization['status'] = 'running'
         summary['applicationSha256'] = digest(args.application)
-        inherited = os.environ.get('GPLATFORM_WORK_DIRECTORY')
-        if inherited:
-            existing = absolute_directory(inherited)
-            if not existing.is_dir() or not existing.is_relative_to(root / '.work'):
-                raise ValueError('The inherited Journal work directory is outside the registered root')
-            workspace = Path(tempfile.mkdtemp(prefix='journal-', dir=existing))
-        else:
-            recover_output(root)
-            scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
-            workspace = scope.begin(owner='local Journal acceptance')
+        recover_output(root)
+        scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
+        workspace = scope.begin(owner='local Journal acceptance')
         seed_workspace = workspace / 'seed'
         print('BEGIN initialization', flush=True)
         initialize()

@@ -130,7 +130,7 @@ def verify(third_party, manifest, expected, *, check_revisions=True, roots=None)
                 raise RuntimeError(f'{fork} managed manifest does not match its declared content digest')
     # Git checkouts are shared across platforms; the exported manifest can
     # describe another platform's checkout bytes. Verify actual inputs against
-    # the selected SDK without rewriting tracked files or creating CI commits.
+    # the selected SDK without rewriting tracked files.
     if expected and check_revisions and all((fork_directory(third_party, fork, roots) / '.git').exists() for fork in expected):
         inventory = {fork: managed_files(fork_directory(third_party, fork, roots)) for fork in expected}
         if manifest is not None and summary(manifest) == expected:

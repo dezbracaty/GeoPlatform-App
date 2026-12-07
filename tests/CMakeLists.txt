@@ -1,7 +1,6 @@
 if(GPLATFORM_BUILD_TESTS)
     add_test(NAME TestAssetsReady
         COMMAND "${CMAKE_COMMAND}" "-DGPLATFORM_TEST_ASSETS_SHA=${GPLATFORM_TEST_ASSETS_SHA}"
-            "-DGPLATFORM_TEST_ASSETS_PATH=${GPLATFORM_TEST_ASSETS_PATH}"
             -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/thirdparty/fetch_test_assets.cmake")
     set_tests_properties(TestAssetsReady PROPERTIES FIXTURES_SETUP TestAssets)
 endif()
@@ -190,7 +189,7 @@ set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck Print
 set_tests_properties(PrintPlateMoveFrontSupportHighCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
     # The 192 layout variants spend over 30 seconds settling even without
-    # rendering overhead. Allow headroom for Rosetta and concurrent CI work.
+    # rendering overhead. Allow headroom for Rosetta and concurrent workloads.
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 
 if(WIN32)

@@ -14,7 +14,6 @@ GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译
 | `qml/`、`resources/` | 页面、组件及应用资源 |
 | `ThirdParty/OrcaSlicer/` | 保留源码交付的切片依赖 |
 | `cmake/GPlatformThirdParty.cmake`、`cmake/thirdparty/` | 共用的第三方依赖入口与原有 fetch 规则 |
-| `cmake/sdk-repository.json` | SDK 仓库地址声明；实际版本由平台 SDK 完整 SHA 选择 |
 
 底层事务实现、通用渲染基类、线程、Session、帧交换和原生资源管理由 SDK 提供。
 `src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则，随 App 源码编译。
@@ -33,9 +32,9 @@ git clone --branch windows https://github.com/dezbracaty/GeoPlatform-SDK.git ../
 git -C ../GeoPlatform-SDK lfs pull
 ```
 
-上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。平台 CI 还支持显式 ref 和 App 同名 SDK 分支。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
-SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。所有本地与 CI 配置均必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
-SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。平台 CI 和参数见 [docs/ci.md](docs/ci.md)。缺少新 SDK 地址声明或不满足现有构建/SDK/Server 契约的历史 App 不使用旧入口兼容。
+上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
+SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。配置时必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
+SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。
 Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要，无需导出清单；没有 Git 元数据的文件包必须提供 `ThirdParty/source-inputs.json` 并通过同一摘要校验。
 
 ## CMake 编译
@@ -146,7 +145,7 @@ CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 ## 系统文件关联与网页打开
 
 应用支持从系统打开 STL、3MF、G-code 和 `.gpjournal`。STL 沿现有单位确认导入，3MF 保留项目/模型选择及替换确认，G-code 打开预览。冷启动以 `.gpjournal` 为首个打开请求时，应用就绪后在同一窗口回放。已有实例接收文件时沿用独立回放窗口。回放完成后保留结果窗口，报告保存在当前用户的 GPlatform 应用数据目录下的 `Journal/playbacks/`。
-桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发和 CI 的 Journal 工具仍由 Python 启动，测试实例在未指定配置根时使用隔离预设。
+桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发用的 Journal 工具由 Python 启动，测试实例在未指定配置根时使用隔离预设。
 
 `GPLATFORM_CONFIG_ROOT` 指定应用的配置根，其中包含 `GPlatform.ini`、`render.ini`、`keyboard_shortcuts.json` 和 `slicing/`。macOS 默认使用 `~/Library/Application Support/GPlatform/`，Windows 默认使用 `%LOCALAPPDATA%\GPlatform\`，Linux 默认使用 `$XDG_CONFIG_HOME/GPlatform/`（或 `~/.config/GPlatform/`）。设定独立配置根时应用从该根读取和保存设置。
 Windows 安装器、macOS App 的文档声明及 Linux 包的 desktop/MIME 配置提供打开方式；不覆盖用户已有的文件默认应用。
@@ -203,7 +202,7 @@ ctest --test-dir build-Release -R '^SDKConsumerExtensionCheck$' --output-on-fail
 ## 脚本与验收工具
 
 `cmake/` 负责接入 CMake；`scripts/` 包含独立 App 随包交付的构建、部署和诊断实现。
-完整仓库的根目录兼容脚本转发到这些实现，SDK 的原生导出保留在完整宿主，四工作流编排统一由 App/scripts/ci 维护。
+完整仓库的根目录兼容脚本转发到这些实现，SDK 的原生导出保留在完整宿主。
 终端辅助入口为 `scripts/build.sh`（macOS/Linux）与 `scripts/build.cmd`（Windows），均使用本仓库 presets。
 macOS 双架构实现为 `scripts/build_macos_universal.py`，默认目录与 preset 一致；
 普通 `GPlatform_dist` 调用 `scripts/deploy_macos.py`，两者共用 `scripts/macos_bundle.py` 的部署清理和依赖审计。
@@ -234,10 +233,6 @@ Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。当前模板提供 ma
 共用 `scripts/build.sh`；从编辑器环境设置 `Qt6_DIR`，可用 `GPLATFORM_PRESET` 选择预设，默认本机架构 Release。
 将两个任务 args 中的 GPLATFORM_SDK_ROOT 占位符替换为所选 SDK checkout 或导出包 SDK 目录的绝对路径；首次 Configure 也必须明确提供，不能依赖旧缓存。
 `.zed/` 与 `.vscode/` 一样默认忽略；复制模板前保留原有个人设置。
-
-## GitHub Actions
-
-App 仓库的 Windows / macOS 自动构建、手动选项与分支菜单规则见 [CI 使用说明](docs/ci.md)。
 
 ## 模型文件导出与工程保存
 

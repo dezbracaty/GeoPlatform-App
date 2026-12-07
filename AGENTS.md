@@ -7,9 +7,8 @@
 ## 远端排障
 
 - 远端构建、运行和回归故障直接通过 SSH 登录目标机器检查、修正和定点验证。
-- 禁止通过 Git 提交、推送或修改、触发 workflow 向远端下发诊断命令；禁止用反复触发 workflow 代替机器上的排障。
-- SSH 不通时检查地址、路由、端口与 SSH 服务，如实报告连接证据，不改用 workflow 执行诊断。已有流水线结果只作为原始失败证据，不能代替机器检查。
-- 正式 workflow 只用于已授权的最终候选验收。
+- 禁止通过 Git 提交或推送向远端下发诊断命令。
+- SSH 不通时检查地址、路由、端口与 SSH 服务，如实报告连接证据。已有构建和验证日志只作为原始失败证据。
 
 ## 技能选择
 
@@ -34,12 +33,12 @@
 
 ## 源码与依赖
 
-平台 SDK 选择、发布目标和 TestAssets 默认 macmini/windows 遵循 App 平台 CI，四个CI入口均由App维护，唯一完整规范见docs/ci.md；Root保留宿主构建/SDK导出能力，旧入口按该规范退役。正式平台构建冻结实际SDK/资产SHA并使用显式SDK_ROOT；本地与CI均必须显式提供GPLATFORM_SDK_ROOT；SDK仓库由cmake/sdk-repository.json唯一声明，不保留旧SDK gitlink回退。
+独立 App 必须通过 GPLATFORM_SDK_ROOT 显式选择 SDK。完整宿主提供源码构建与 SDK 导出。TestAssets 默认使用 macOS 的 macmini 或 Windows 的 windows。
 
-- 所有本次改动先进入功能分支；涉及修改的 App、源码库使用同名功能分支；SDK 由各入口选择，测试资产默认 macmini/windows，实际依赖以完整 SHA 固定。完整宿主的[统一提交与合并流程](https://github.com/dezbracaty/GPlatform/blob/feature/gplatform-ui/docs/Development/Task_Execution_Workflow.md)规定：功能分支提交推送后，workflow 固定候选执行 Mac mini 和 Windows 全量回归，审查及当前候选强制检查全部通过才允许合并；新候选不能沿用旧通过记录。独立 App 无宿主权限时仍遵循上述约束，并明确跨仓库证据缺口。
-- 平台 CI 显式冻结各个候选。原生检查用选定宿主及其 App gitlink，Journal 用独立选定的 App 和已发布 SDK。SDK 保留真实 producer Root/App 身份，源码与依赖分别严格校验。App MR 自动执行双平台回归；Root MR不自动触发，Root变化通过App手动回归选择host_ref验收。
+- 所有本次改动先进入功能分支；涉及修改的 App、源码库使用同名功能分支；SDK 由各入口选择，测试资产默认 macmini/windows，实际依赖以完整 SHA 固定。完整宿主的[统一提交与合并流程](https://github.com/dezbracaty/GPlatform/blob/feature/gplatform-ui/docs/Development/Task_Execution_Workflow.md)规定：功能分支提交推送后，应固定候选并在 Mac mini 和 Windows 执行全量回归，审查及当前候选强制检查全部通过才允许合并；新候选不能沿用旧通过记录。独立 App 无宿主权限时仍遵循上述约束，并明确跨仓库证据缺口。
+- 分别记录实际 App、宿主、SDK 和测试资产 SHA。SDK 保留真实生产来源，源码与依赖分别校验。
 - App、Orca 和 SDK 是不同提交边界；检查实际工作区和目标提交，未经任务授权不升级依赖指针。
-- 已授权的跨仓库提交/交付，子仓库目标提交推送成功后，及时同步本次任务涉及的父仓库 gitlink 并提交推送；开发分支引用同步不等待 CI 完成。CI 结果单独记录，正式合并/发布遵守对应验收要求。独立 App 无可访问宿主时说明该边界。
+- 已授权的跨仓库提交/交付，子仓库目标提交推送成功后，及时同步本次任务涉及的父仓库 gitlink 并提交推送。正式合并和发布遵守对应验收要求。独立 App 无可访问宿主时说明该边界。
 - 完整源码宿主、独立 App、Orca 单独构建使用各自的 CMake 入口。
 - 公共类布局、虚函数或 ABI 变化需要匹配的 SDK；不能用 Release SDK 顶替 Debug SDK。
 - 当前 UI 使用 SmoothUI/SmoothUIDock；组件 API、资源和主题 token 以可访问的当前源码或交付接口为准。

@@ -16,11 +16,24 @@ import shutil
 import subprocess
 import tempfile
 
-from ci.common import preset_build_path
 from macos_bundle import (ARCHITECTURES, BuildError, audit_bundle, capture,
                           create_disk_image, deploy_bundle, merge_bundles, run)
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def preset_build_path(source, preset):
+    declaration = source / "CMakePresets.json"
+    presets = json.loads(declaration.read_text(encoding="utf-8-sig"))["configurePresets"]
+    binary_dir = next(row["binaryDir"] for row in presets if row["name"] == preset)
+    prefix = "${sourceDir}/"
+    if not binary_dir.startswith(prefix) or "$" in binary_dir[len(prefix):]:
+        raise BuildError(f"Preset must declare a source-relative build tree: {preset}")
+    build = source / binary_dir[len(prefix):]
+    if not build.is_relative_to(source) or build.resolve() != build or any(
+            entry.is_junction() for entry in (build, *build.parents)):
+        raise BuildError(f"Refusing redirected build directory: {build}")
+    return build
 
 
 def cache(build):

@@ -1,14 +1,12 @@
 """Retire only verified, attempt-owned regression evidence."""
 
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import stat
 from tempfile import NamedTemporaryFile
-
-
-EVIDENCE_PROTOCOL = 'attempt-evidence-v1'
 
 
 def write_receipt(path, value):
@@ -84,7 +82,17 @@ def settle_log(output, execution, status, *, failure_dir=None):
         execution['applicationLogPath'] = relative_evidence(destination, output)
 
 
-def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader=None, failure_dir=None):
+def capture_size(capture):
+    from PIL import Image
+
+    with Image.open(BytesIO(capture), formats=['PNG']) as image:
+        image.verify()
+    with Image.open(BytesIO(capture), formats=['PNG']) as image:
+        image.load()
+        return list(image.size)
+
+
+def settle_journal(output, execution, checkpoints, *, failure_dir=None):
     """Use only names assigned to these checks by the regression executor."""
     screenshot_paths = {}
     for row in checkpoints:
@@ -98,8 +106,7 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
         else:
             screenshot_paths[index].add(prefix + '_actual.png')
     steps = {step['index']: step for step in execution['results']}
-    receipt = dict(protocol=EVIDENCE_PROTOCOL, run=run, attempt=stage, case=output.name,
-                   settled=False, captures=[])
+    receipt = dict(settled=False, captures=[])
     for index in screenshot_paths:
         step = steps.get(index, {})
         comparison = step.get('comparison', {})
@@ -112,7 +119,8 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
         sha = None
         if actual is not None:
             try:
-                sha = hashlib.sha256(owned_file(output, actual).read_bytes()).hexdigest()
+                capture = owned_file(output, actual).read_bytes()
+                sha = hashlib.sha256(capture).hexdigest()
             except FileNotFoundError:
                 if status == 'passed':
                     raise
@@ -121,11 +129,10 @@ def settle_journal(output, execution, checkpoints, *, run, stage, capture_reader
                                    comparison.get('actualSha256') != sha or comparison.get('status') != 'passed' or
                                    comparison.get('differentPixels') != 0):
             raise ValueError(f'Screenshot {index} does not identify the fully decoded capture')
-        if status == 'passed' and capture_reader is not None:
-            verified = capture_reader(output, actual)
+        if status == 'passed' and os.name == 'nt':
             window = execution.get('actualWindow', {})
-            if verified != dict(sha256=sha, decodedSize=size):
-                raise ValueError(f'Screenshot {index} changed before the Windows reader released it')
+            if capture_size(capture) != size:
+                raise ValueError(f'Screenshot {index} does not match the decoded Windows capture')
             if size != [1382, 954] or window.get('logicalSize') != size or window.get('devicePixelRatio') != 1:
                 raise ValueError(f'Screenshot {index} differs from the Windows display profile')
         receipt['captures'].append(dict(step=index, sha256=sha, decodedSize=size, status=status,
