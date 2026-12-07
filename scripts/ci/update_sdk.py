@@ -441,12 +441,18 @@ def publish_artifacts(result, root, versions, publication, artifacts, plans, rep
     try:
         packages = {}
         for platform, artifact in artifacts.items():
-            package = workspace / platform
-            download_artifact(repo, artifact, package, env)
+            version = versions[platform]
+            cached = None
+            if platform == 'windows':
+                cached = version.verified_package(repo, result['run_id'], result['attempt'], artifact)
+            package = cached if cached is not None else workspace / platform
+            if cached is None:
+                download_artifact(repo, artifact, package, env)
             receipt = verify_downloaded_package(source, source_sha, app_sha, platform, package, url)
-            packages[platform] = versions[platform].seal(package) if platform == 'windows' else package
+            packages[platform] = version.seal(package) if platform == 'windows' and cached is None else package
             result['artifacts'][platform] = dict(id=artifact['id'], name=artifact['name'],
-                                                 digest=artifact['digest'], receipt=receipt)
+                                                 digest=artifact['digest'], receipt=receipt,
+                                                 retrieval='verified-local' if cached is not None else 'github-artifact')
         for plan in pending:
             branch = plan['branch']
             slots = {slot: packages[platform] / 'SDK' / slot

@@ -63,6 +63,21 @@ class SDKVersion:
             raise RuntimeError('SDK delivery receipt identity differs')
         return record
 
+    def verified_package(self, repository, run, attempt, artifact):
+        if not self.receipt.is_file():
+            return None
+        record = self.read()
+        if record.get('phase') != 'verified':
+            return None
+        identity = record.get('artifact') or {}
+        if (record.get('repository') != repository or record.get('run') != run
+                or record.get('attempt') != attempt or identity.get('id') != artifact['id']
+                or identity.get('digest') != artifact['digest']):
+            raise RuntimeError('Verified SDK cache receipt differs from the selected Actions artifact')
+        if package_identity(self.package, self.platform) != record.get('payload'):
+            raise RuntimeError('Local SDK cache differs from its verified seal receipt')
+        return self.package
+
     def recover_sealed(self):
         with lock_file(self.lock, wait=True):
             record = self.read()

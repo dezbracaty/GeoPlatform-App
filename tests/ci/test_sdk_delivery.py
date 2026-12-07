@@ -125,6 +125,25 @@ class SDKDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'different immutable SDK version'):
             self.version.seal(replacement)
 
+    def test_verified_cache_requires_the_same_actions_artifact_and_an_intact_local_package(self):
+        stage = self.root / 'producer'
+        self.create_package(stage)
+        self.version.seal(stage)
+        self.version.begin_upload(repository='sandbox/repo', run=23, attempt=1, window=30)
+        artifact = dict(id=123, digest='sha256:' + '1' * 64, expiresAt=time.time() + 120)
+        self.assertIsNone(self.version.verified_package('sandbox/repo', 23, 1, artifact))
+        retrieved = self.root / 'retrieved'
+        self.create_package(retrieved)
+        self.version.settle_upload('verified', artifact=artifact, retrieved=retrieved)
+        self.assertEqual(self.version.verified_package('sandbox/repo', 23, 1, artifact), self.version.package)
+        with self.assertRaisesRegex(RuntimeError, 'differs from the selected Actions artifact'):
+            self.version.verified_package('sandbox/repo', 23, 2, artifact)
+        with self.assertRaisesRegex(RuntimeError, 'differs from the selected Actions artifact'):
+            self.version.verified_package('sandbox/repo', 23, 1, dict(artifact, digest='sha256:' + '2' * 64))
+        (self.version.package / 'SDK/AMD64/Release/library.lib').write_bytes(b'changed')
+        with self.assertRaises(RuntimeError):
+            self.version.verified_package('sandbox/repo', 23, 1, artifact)
+
     def test_retrieval_retention_and_zip_errors_keep_the_only_intact_version(self):
         stage = self.root / 'producer'
         self.create_package(stage)
