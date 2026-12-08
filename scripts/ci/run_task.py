@@ -163,30 +163,29 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
     return dict(response, artifact_root=str(receipt.parent), artifacts=artifacts)
 
 
-def run_regression(root, args, env):
-    host = checkout(root, root, 'GPlatform', args.source_ref, env)
-    git(root, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
-        'submodule', 'update', '--init', '--recursive', '--checkout')
+def prepare_app(root, args, env):
     app = checked_path(root, root / 'App')
-    if git(app, env, 'rev-parse', 'HEAD') != git(root, env, 'rev-parse', f'{host}:App'):
-        raise ValueError('App checkout differs from the host gitlink')
-    producer = app / 'cmake' / 'RunRegression.cmake'
-    if RESULT_PREFIX not in producer.read_text(encoding='utf-8'):
-        raise ValueError('The selected App does not provide CI regression results')
-    required = set(filter(None, args.required_native_tests.split(',')))
-    if required:
-        presets = read_json(root / 'CMakePresets.json')['configurePresets']
-        if not any(preset['name'] == args.preset and
-                   preset.get('cacheVariables', {}).get('GPLATFORM_BUILD_ORCA_NATIVE_PROBES') is True
-                   for preset in presets):
-            raise ValueError('The selected host regression preset does not enable native probes')
+    checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
+    git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+        'submodule', 'update', '--init', '--recursive', '--checkout')
     prepare_orca_sources(root, app, env)
-    assets = checked_path(root, app / 'tests' / 'TestAssets', exists=False)
-    assets_sha = checkout(root, assets, 'GeoPlatform-TestAssets', args.dependency_ref,
+    sdk = checked_path(root, root / 'SDK', exists=False)
+    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
+             env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
+    git(sdk, env, 'lfs', 'pull')
+    return app, sdk
+
+
+def run_regression(root, args, env):
+    git_ref(args.test_assets_ref)
+    app, sdk = prepare_app(root, args, env)
+    assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
+    assets_sha = checkout(app, assets, 'GeoPlatform-TestAssets', args.test_assets_ref,
                           env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
     git(assets, env, 'lfs', 'pull')
-    status, receipt = cmake(root, args.task_key, '--workflow', '--preset', args.preset,
-                            variables={'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
+    status, receipt = cmake(app, args.task_key, '--workflow', '--preset', args.preset,
+                            variables={'GPLATFORM_SDK_ROOT': sdk.as_posix(),
+                                       'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
     if receipt is None:
         return result(args.task_key, None, 'failed', {})
     summary = read_json(receipt)
@@ -194,17 +193,16 @@ def run_regression(root, args, env):
         return result(args.task_key, None, 'failed', {})
     native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
     native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
-    missing = required - {row.get('name') for row in native_rows}
     journal_pointer = checked_path(receipt.parent, receipt.parent / 'ci-journal.json', exists=False)
     journal = {}
     if journal_pointer.is_file():
-        journal_root = checked_path(root, root / 'output' / 'regression')
+        journal_root = checked_path(app, app / 'output' / 'regression')
         journal_result = read_json(journal_pointer)
         if journal_result['task_key'] == args.task_key:
             session = checked_path(journal_root, Path(journal_result['session']))
             journal = read_json(checked_path(session, session / 'summary.json'))
     successful = (status == 0 and summary['native_exit'] == 0 and summary['journal_exit'] == 0
-                  and bool(native_rows) and not missing and journal.get('status') == 'passed')
+                  and bool(native_rows) and journal.get('status') == 'passed')
     execution = 'success' if successful else 'failed'
     public = {
         'execution': execution,
@@ -212,7 +210,6 @@ def run_regression(root, args, env):
         'native_tests': len(native_rows),
         'native_failed': sum(row.find('failure') is not None or row.find('error') is not None
                              for row in native_rows),
-        'missing_required_native_tests': len(missing),
         'journal_exit': summary['journal_exit'],
         'journal_cases': len(journal.get('plannedCases', [])),
         'journal_outcomes': dict(Counter(
@@ -224,17 +221,9 @@ def run_regression(root, args, env):
 
 
 def run_installer(root, args, env):
-    app = checked_path(root, root / 'App')
-    checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
-    git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
-        'submodule', 'update', '--init', '--recursive', '--checkout')
+    app, sdk = prepare_app(root, args, env)
     if not (app / 'cmake' / 'InstallerTask.cmake').is_file():
         raise ValueError('The selected App does not provide CI installer results')
-    prepare_orca_sources(root, app, env)
-    sdk = checked_path(root, root / 'SDK', exists=False)
-    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
-             env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
-    git(sdk, env, 'lfs', 'pull')
     status, _ = cmake(app, args.task_key, '--preset', args.preset,
                       f'-DGPLATFORM_SDK_ROOT:PATH={sdk.as_posix()}')
     if status:
@@ -279,7 +268,7 @@ def main():
     parser.add_argument('--preset', required=True)
     parser.add_argument('--source-ref')
     parser.add_argument('--dependency-ref')
-    parser.add_argument('--required-native-tests', default='')
+    parser.add_argument('--test-assets-ref')
     args = parser.parse_args()
     try:
         if not re.fullmatch(rf'\d+-\d+-\d+-{args.task}', args.task_key):

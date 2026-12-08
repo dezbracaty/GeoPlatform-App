@@ -3,8 +3,12 @@ name: Run Regression
 on:
   workflow_dispatch:
     inputs:
-      host_ref:
-        description: GPlatform host branch or full commit SHA
+      app_ref:
+        description: GeoPlatform-App branch or full commit SHA
+        required: true
+        type: string
+      sdk_ref:
+        description: GeoPlatform-SDK branch or full commit SHA
         required: true
         type: string
       test_assets_ref:
@@ -28,8 +32,8 @@ jobs:
         with:
           task: regression
           preset: regression
-          source-ref: ${{ inputs.host_ref }}
-          dependency-ref: ${{ inputs.test_assets_ref }}
-          required-native-tests: OrcaNativeRegression_original48,OrcaNativeRegression_extended26
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+          test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

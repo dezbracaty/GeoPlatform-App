@@ -8,13 +8,13 @@ inputs:
     description: Project preset used by this task
     required: true
   source-ref:
-    description: Ref from the configured source repository
+    description: GeoPlatform-App ref
     required: true
   dependency-ref:
-    description: Ref from the configured dependency repository
+    description: GeoPlatform-SDK ref
     required: true
-  required-native-tests:
-    description: Comma-separated native tests required by the selected preset
+  test-assets-ref:
+    description: GeoPlatform-TestAssets ref required for regression
     required: false
     default: ''
 outputs:

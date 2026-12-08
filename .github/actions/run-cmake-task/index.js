@@ -38,7 +38,7 @@ async function runPython(phase) {
     args.push(
       '--source-ref', process.env['INPUT_SOURCE-REF'],
       '--dependency-ref', process.env['INPUT_DEPENDENCY-REF'],
-      '--required-native-tests', process.env['INPUT_REQUIRED-NATIVE-TESTS'] ?? '',
+      '--test-assets-ref', process.env['INPUT_TEST-ASSETS-REF'] ?? '',
     );
   }
   const python = process.env.GPLATFORM_PYTHON || 'python';
