@@ -235,6 +235,12 @@ def run_regression(workbench):
     finally:
         workbench.close()
     task = workbench.task
+    if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
+        path = Path(receipt)
+        temporary = path.with_suffix('.json.tmp')
+        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(task['output'])}
+        temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
+        temporary.replace(path)
     print('Journal report: ' + task['output'], flush=True)
     if task.get('error'):
         print(task['error'], flush=True)
@@ -289,7 +295,8 @@ def main(argv=None):
     if args.regression:
         # CTest on Windows may decode child output with the local code page.
         print('Journal Server: ' + local, flush=True)
-        print('Connection code: ' + token, flush=True)
+        if not os.environ.get('GPLATFORM_CI_TASK_KEY'):
+            print('Connection code: ' + token, flush=True)
         serving = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .25})
         serving.start()
         try:

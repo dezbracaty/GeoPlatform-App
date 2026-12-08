@@ -14,6 +14,7 @@ if(GPLATFORM_BUILD_TESTS)
             FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
         add_custom_target(GPlatform_regression
             COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
+                "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"
                 -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
             USES_TERMINAL VERBATIM)

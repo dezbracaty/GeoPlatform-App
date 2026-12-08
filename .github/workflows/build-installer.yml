@@ -1,0 +1,35 @@
+name: Build Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_ref:
+        description: GeoPlatform-App branch or full commit SHA
+        required: true
+        type: string
+      sdk_ref:
+        description: GeoPlatform-SDK branch or full commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF
+    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/run-cmake-task
+        with:
+          task: installer
+          preset: release
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+        env:
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}

@@ -1,0 +1,25 @@
+name: Run a CMake task
+description: Run, upload and finish one CMake task while the runner holds its task lock.
+inputs:
+  task:
+    description: CMake task to run
+    required: true
+  preset:
+    description: Project preset used by this task
+    required: true
+  source-ref:
+    description: Ref from the configured source repository
+    required: true
+  dependency-ref:
+    description: Ref from the configured dependency repository
+    required: true
+  required-native-tests:
+    description: Comma-separated native tests required by the selected preset
+    required: false
+    default: ''
+outputs:
+  artifact-id:
+    description: GitHub ID of the confirmed task artifact
+runs:
+  using: node24
+  main: dist/index.js

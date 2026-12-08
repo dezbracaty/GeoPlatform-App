@@ -1,0 +1,35 @@
+name: Run Regression
+
+on:
+  workflow_dispatch:
+    inputs:
+      host_ref:
+        description: GPlatform host branch or full commit SHA
+        required: true
+        type: string
+      test_assets_ref:
+        description: TestAssets branch or full commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF
+    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/run-cmake-task
+        with:
+          task: regression
+          preset: regression
+          source-ref: ${{ inputs.host_ref }}
+          dependency-ref: ${{ inputs.test_assets_ref }}
+          required-native-tests: OrcaNativeRegression_original48,OrcaNativeRegression_extended26
+        env:
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

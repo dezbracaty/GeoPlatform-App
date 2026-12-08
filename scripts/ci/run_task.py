@@ -1,0 +1,253 @@
+"""Run a project CMake task inside the Runner's execution guard."""
+
+import argparse
+import base64
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+
+ORGANIZATION = 'https://github.com/dezbracaty/'
+RESULT_PREFIX = 'GPLATFORM_TASK_RESULT='
+TASKS = ('regression', 'installer')
+
+
+def git_environment():
+    env = os.environ.copy()
+    token = env.pop('GPLATFORM_SOURCE_TOKEN', '')
+    env['GIT_TERMINAL_PROMPT'] = '0'
+    if token:
+        credentials = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
+        env.update(GIT_CONFIG_COUNT='2',
+                   GIT_CONFIG_KEY_0='http.https://github.com/.extraheader',
+                   GIT_CONFIG_VALUE_0=f'Authorization: Basic {credentials}',
+                   GIT_CONFIG_KEY_1='credential.helper', GIT_CONFIG_VALUE_1='')
+    return env
+
+
+def git(path, env, *arguments):
+    process = subprocess.run(
+        ['git', '-C', str(path), '-c', 'submodule.recurse=false', *arguments],
+        env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
+    )
+    if process.returncode:
+        raise RuntimeError(f'Git step failed: {arguments[0]}')
+    return process.stdout.strip()
+
+
+def git_ref(value):
+    if re.fullmatch(r'[a-fA-F0-9]{40}', value or ''):
+        return value
+    if not value or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_./-]*', value):
+        raise ValueError('Invalid source ref')
+    ref = value if value.startswith(('refs/heads/', 'refs/tags/')) else f'refs/heads/{value}'
+    if subprocess.run(['git', 'check-ref-format', ref], stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode:
+        raise ValueError('Invalid source ref')
+    return ref
+
+
+def checked_path(root, path, *, exists=True):
+    if not path.is_absolute() or not path.is_relative_to(root):
+        raise ValueError('Path is outside the configured source root')
+    if path.resolve(strict=exists) != path:
+        raise ValueError('Redirected CI path')
+    return path
+
+
+def checkout(root, path, repository, ref, env, *, initialize=False):
+    checked_path(root, path, exists=not initialize)
+    url = ORGANIZATION + repository
+    if initialize and not (path / '.git').exists():
+        path.mkdir(parents=True, exist_ok=True)
+        if any(path.iterdir()):
+            raise ValueError('Refusing to initialize a nonempty checkout')
+        git(path, env, 'init')
+        git(path, env, 'remote', 'add', 'origin', url + '.git')
+    if (Path(git(path, env, 'rev-parse', '--show-toplevel')).resolve() != path
+            or git(path, env, 'remote', 'get-url', 'origin').removesuffix('.git') != url):
+        raise ValueError('Unexpected checkout root or remote')
+    git(path, env, 'fetch', '--no-tags', 'origin', git_ref(ref))
+    commit = git(path, env, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
+    git(path, env, 'checkout', '--detach', commit)
+    return commit
+
+
+def cmake(path, task_key, *arguments, variables=None, keep_log=True):
+    env = os.environ.copy()
+    env.pop('GPLATFORM_SOURCE_TOKEN', None)
+    env['GPLATFORM_CI_TASK_KEY'] = task_key
+    env.update(variables or {})
+    executable = env.get('GPLATFORM_CMAKE', 'cmake')
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.run([executable, *arguments], cwd=path, env=env,
+                                 stdout=output, stderr=subprocess.STDOUT)
+        output.seek(0)
+        receipt = None
+        for line in output:
+            message = line.decode('utf-8', errors='replace').strip().removeprefix('-- ')
+            if message.startswith(RESULT_PREFIX):
+                receipt = checked_path(path, Path(message.removeprefix(RESULT_PREFIX)))
+        if receipt and keep_log:
+            log = checked_path(receipt.parent, receipt.parent / 'ci-command.log', exists=False)
+            output.seek(0)
+            with log.open('wb') as target:
+                shutil.copyfileobj(output, target)
+    return process.returncode, receipt
+
+
+def read_json(path):
+    with path.open(encoding='utf-8') as source:
+        return json.load(source)
+
+
+def result(task_key, receipt, execution, summary, installer=None):
+    if receipt is None:
+        return {'task_key': task_key, 'execution': 'failed', 'artifacts': []}
+    public_summary = checked_path(receipt.parent, receipt.parent / 'ci-summary.json', exists=False)
+    public_summary.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+    artifacts = [{'role': 'summary', 'path': public_summary.name}]
+    if installer is not None:
+        artifacts.append({'role': 'installer', 'path': installer.name})
+    return {'task_key': task_key, 'execution': execution,
+            'artifact_root': str(receipt.parent), 'artifacts': artifacts}
+
+
+def run_regression(root, args, env):
+    host = checkout(root, root, 'GPlatform', args.source_ref, env)
+    git(root, env, 'submodule', 'update', '--init', '--recursive', '--checkout')
+    app = checked_path(root, root / 'App')
+    if git(app, env, 'rev-parse', 'HEAD') != git(root, env, 'rev-parse', f'{host}:App'):
+        raise ValueError('App checkout differs from the host gitlink')
+    producer = app / 'cmake' / 'RunRegression.cmake'
+    if RESULT_PREFIX not in producer.read_text(encoding='utf-8'):
+        raise ValueError('The selected App does not provide CI regression results')
+    required = set(filter(None, args.required_native_tests.split(',')))
+    if required:
+        presets = read_json(root / 'CMakePresets.json')['configurePresets']
+        if not any(preset['name'] == args.preset and
+                   preset.get('cacheVariables', {}).get('GPLATFORM_BUILD_ORCA_NATIVE_PROBES') is True
+                   for preset in presets):
+            raise ValueError('The selected host regression preset does not enable native probes')
+    assets = checked_path(root, app / 'tests' / 'TestAssets', exists=False)
+    assets_sha = checkout(root, assets, 'GeoPlatform-TestAssets', args.dependency_ref, env,
+                          initialize=True)
+    git(assets, env, 'lfs', 'pull')
+    status, receipt = cmake(root, args.task_key, '--workflow', '--preset', args.preset,
+                            variables={'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
+    if receipt is None or read_json(receipt).get('task_key') != args.task_key:
+        return result(args.task_key, None, 'failed', {})
+
+    summary = read_json(receipt)
+    native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
+    native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
+    missing = required - {row.get('name') for row in native_rows}
+    journal_pointer = checked_path(receipt.parent, receipt.parent / 'ci-journal.json', exists=False)
+    journal = {}
+    if journal_pointer.is_file():
+        journal_root = checked_path(root, root / 'output' / 'regression')
+        journal_result = read_json(journal_pointer)
+        if journal_result['task_key'] == args.task_key:
+            session = checked_path(journal_root, Path(journal_result['session']))
+            journal = read_json(checked_path(session, session / 'summary.json'))
+    successful = (status == 0 and summary['native_exit'] == 0 and summary['journal_exit'] == 0
+                  and bool(native_rows) and not missing and journal.get('status') == 'passed')
+    execution = 'success' if successful else 'failed'
+    public = {
+        'execution': execution,
+        'native_exit': summary['native_exit'],
+        'native_tests': len(native_rows),
+        'native_failed': sum(row.find('failure') is not None or row.find('error') is not None
+                             for row in native_rows),
+        'missing_required_native_tests': len(missing),
+        'journal_exit': summary['journal_exit'],
+        'journal_cases': len(journal.get('plannedCases', [])),
+        'journal_outcomes': dict(Counter(
+            row['status'] if row.get('status') in ('passed', 'failed', 'blocked', 'not_verified')
+            else 'other' for row in journal.get('cases', [])
+        )),
+    }
+    return result(args.task_key, receipt, execution, public)
+
+
+def run_installer(root, args, env):
+    app = checked_path(root, root / 'App')
+    checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
+    git(app, env, 'submodule', 'update', '--init', '--recursive', '--checkout')
+    if not (app / 'cmake' / 'InstallerTask.cmake').is_file():
+        raise ValueError('The selected App does not provide CI installer results')
+    sdk = checked_path(root, root / 'SDK', exists=False)
+    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref, env, initialize=True)
+    git(sdk, env, 'lfs', 'pull')
+    status, _ = cmake(app, args.task_key, '--preset', args.preset,
+                      f'-DGPLATFORM_SDK_ROOT:PATH={sdk.as_posix()}')
+    if status:
+        return result(args.task_key, None, 'failed', {})
+    status, receipt = cmake(app, args.task_key, '--build', '--preset', args.preset,
+                            '--target', 'GPlatform_installer')
+    if receipt is None:
+        return result(args.task_key, None, 'failed', {})
+    installer_result = read_json(receipt)
+    if installer_result.get('task_key') != args.task_key:
+        return result(args.task_key, None, 'failed', {})
+    if status or 'installer' not in installer_result:
+        return result(args.task_key, receipt, 'failed', {'execution': 'failed'})
+    installer = checked_path(receipt.parent, receipt.parent / installer_result['installer'])
+    with installer.open('rb') as package:
+        digest = hashlib.file_digest(package, 'sha256').hexdigest()
+    if digest != installer_result['sha256']:
+        raise ValueError('Installer digest does not match this task')
+    return result(args.task_key, receipt, 'success', {'execution': 'success', 'sha256': digest}, installer)
+
+
+def finish(root, args):
+    cleanup = 'skipped'
+    if args.task == 'installer':
+        app = checked_path(root, root / 'App')
+        if (app / 'cmake' / 'InstallerTask.cmake').is_file():
+            status, _ = cmake(app, args.task_key, '--build', '--preset', args.preset,
+                              '--target', 'GPlatform_installer_cleanup', keep_log=False)
+            cleanup = 'failed' if status else 'success'
+    return {'task_key': args.task_key, 'cleanup': cleanup}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('phase', choices=('produce', 'finish'))
+    parser.add_argument('--task', required=True, choices=TASKS)
+    parser.add_argument('--task-key', required=True)
+    parser.add_argument('--preset', required=True)
+    parser.add_argument('--source-ref')
+    parser.add_argument('--dependency-ref')
+    parser.add_argument('--required-native-tests', default='')
+    args = parser.parse_args()
+    try:
+        if not re.fullmatch(rf'\d+-\d+-\d+-{args.task}', args.task_key):
+            raise ValueError('Invalid task identity')
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*', args.preset):
+            raise ValueError('Invalid CMake preset')
+        root = Path(os.environ['GPLATFORM_CI_SOURCE_ROOT'])
+        if not root.is_absolute() or root.resolve(strict=True) != root:
+            raise ValueError('Invalid GPlatform CI source root')
+        if args.phase == 'finish':
+            response = finish(root, args)
+        else:
+            task = run_regression if args.task == 'regression' else run_installer
+            response = task(root, args, git_environment())
+    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError):
+        if args.phase == 'finish':
+            response = {'task_key': args.task_key, 'cleanup': 'failed'}
+        else:
+            response = result(args.task_key, None, 'failed', {})
+    print(json.dumps(response))
+
+
+if __name__ == '__main__':
+    main()

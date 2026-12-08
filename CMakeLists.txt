@@ -679,13 +679,20 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
                   "$ENV{ProgramFiles}/Inno Setup 7")
         if(ISCC_EXECUTABLE AND EXISTS "${ISCC_EXECUTABLE}")
             add_custom_target(${PROJECT_NAME}_installer
-                COMMAND "${ISCC_EXECUTABLE}"
-                    "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss"
+                COMMAND "${CMAKE_COMMAND}" "-DISCC=${ISCC_EXECUTABLE}"
+                    "-DPACKAGE_DIRECTORY=${GPLATFORM_PACKAGE_STAGE}"
+                    "-DPACKAGE_BASENAME=${PROJECT_APP_NAME}-${PROJECT_VERSION}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallerTask.cmake"
                 DEPENDS "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss"
                         "${CMAKE_CURRENT_SOURCE_DIR}/config/GPlatform.defaults.ini"
                 VERBATIM
                 COMMENT "Building Windows installer with Inno Setup")
             add_dependencies(${PROJECT_NAME}_installer ${PROJECT_NAME}_dist)
+            add_custom_target(${PROJECT_NAME}_installer_cleanup
+                COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" -DCLEANUP_ONLY=ON
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                VERBATIM
+            )
         else()
             add_custom_target(${PROJECT_NAME}_installer
                 COMMAND "${CMAKE_COMMAND}" -E echo
