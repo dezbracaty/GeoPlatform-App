@@ -157,8 +157,8 @@ def run_regression(root, args, env):
             raise ValueError('The selected host regression preset does not enable native probes')
     prepare_orca_sources(root, app, env)
     assets = checked_path(root, app / 'tests' / 'TestAssets', exists=False)
-    assets_sha = checkout(root, assets, 'GeoPlatform-TestAssets', args.dependency_ref, env,
-                          initialize=True)
+    assets_sha = checkout(root, assets, 'GeoPlatform-TestAssets', args.dependency_ref,
+                          env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
     git(assets, env, 'lfs', 'pull')
     status, receipt = cmake(root, args.task_key, '--workflow', '--preset', args.preset,
                             variables={'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
@@ -206,7 +206,8 @@ def run_installer(root, args, env):
         raise ValueError('The selected App does not provide CI installer results')
     prepare_orca_sources(root, app, env)
     sdk = checked_path(root, root / 'SDK', exists=False)
-    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref, env, initialize=True)
+    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
+             env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
     git(sdk, env, 'lfs', 'pull')
     status, _ = cmake(app, args.task_key, '--preset', args.preset,
                       f'-DGPLATFORM_SDK_ROOT:PATH={sdk.as_posix()}')
