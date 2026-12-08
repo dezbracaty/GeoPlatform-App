@@ -40,6 +40,20 @@ class OwnedTerminationCheck(unittest.TestCase):
                 self.assertEqual(calls, expected + [('terminate', None)])
                 process.wait.assert_called_once_with(timeout=5)
 
+    def test_windows_termination_waits_on_the_same_process_after_initial_timeout(self):
+        process, result = self.process(), {}
+        process.wait.side_effect = [subprocess.TimeoutExpired('owned', 5), 1]
+        with (
+            patch.object(sessions.sys, 'platform', 'win32'),
+            patch.object(sessions, '_windows_priority_class', return_value=0x20),
+        ):
+            sessions._terminate_owned_application(process, result)
+        process.terminate.assert_called_once_with()
+        self.assertEqual([c.kwargs for c in process.wait.call_args_list],
+                         [{'timeout': 5}, {'timeout': 15}])
+        self.assertTrue(result['applicationTermination']['initialWaitTimedOut'])
+        self.assertGreaterEqual(result['applicationTermination']['elapsedMs'], 0)
+
     def test_termination_failure_restores_original_class_and_preserves_failure(self):
         for fail_at in ('terminate', 'wait'):
             with self.subTest(fail_at=fail_at):
@@ -86,7 +100,9 @@ class OwnedTerminationCheck(unittest.TestCase):
                 if mode == 'native-window':
                     client.window_info = Mock(return_value=dict(logicalSize=[1200, 800],
                         devicePixelRatio=1.25, availableLogicalSize=[1536, 912]))
-                if mode == 'timeout': process.wait.side_effect = subprocess.TimeoutExpired('owned', 5)
+                if mode == 'timeout':
+                    process.wait.side_effect = [subprocess.TimeoutExpired('owned', 5),
+                                                subprocess.TimeoutExpired('owned', 15)]
                 journal = write_journal(root/'source.json', [client.entry('action', {'code': 'existing.action'})])
                 replies = (script_reply("running"), script_reply("passed", native_result()))
                 client.request.side_effect = replies if mode == 'attach' else owned_replay_replies(*replies)
@@ -104,7 +120,9 @@ class OwnedTerminationCheck(unittest.TestCase):
                     self.assertFalse(result['success'])
                     self.assertTrue(result['applicationKeptOpen'])
                     self.assertIsNone(result['applicationExitCode'])
-                    self.assertIn('timed out after 5', ' '.join(result['cleanupErrors']))
+                    self.assertIn('timed out after 15', ' '.join(result['cleanupErrors']))
+                    self.assertTrue(result['applicationTermination']['initialWaitTimedOut'])
+                    process.terminate.assert_called_once_with()
                 else:
                     self.assertTrue(result['success'])
                     self.assertEqual(result['applicationExitCode'], 1)

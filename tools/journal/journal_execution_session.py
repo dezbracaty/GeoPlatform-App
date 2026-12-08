@@ -139,7 +139,8 @@ def _terminate_owned_application(process, result):
     # low-priority Ready threads can delay even TerminateProcess completion.
     # Normalize only this exiting child, without changing replay scheduling.
     original = None
-    if sys.platform == "win32":
+    windows = sys.platform == "win32"
+    if windows:
         evidence = result.setdefault("applicationTerminationPriority", {})
         try:
             current = _windows_priority_class(process)
@@ -152,10 +153,23 @@ def _terminate_owned_application(process, result):
             # Priority adjustment is best effort; the existing termination and
             # its strict five-second exit check still run and retain failures.
             evidence["error"] = str(exc)
+    started = time.monotonic()
+    if windows:
+        termination = result.setdefault("applicationTermination", {})
     try:
         process.terminate()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if not windows:
+                raise
+            # Windows termination is asynchronous. Wait on the same process handle
+            # while pending I/O is being cancelled, before collecting evidence.
+            termination["initialWaitTimedOut"] = True
+            process.wait(timeout=15)
     finally:
+        if windows:
+            termination["elapsedMs"] = round((time.monotonic() - started) * 1000)
         if original is not None and process.poll() is None:
             try:
                 _windows_priority_class(process, original)
