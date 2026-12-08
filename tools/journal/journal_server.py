@@ -255,11 +255,10 @@ def main(argv=None):
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--regression', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if not args.regression:
-        try:
-            token = connection_code(args.token)
-        except ValueError as exc:
-            parser.error(str(exc))
+    try:
+        token = connection_code(args.token)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.parallelism < 1:
         parser.error('并行数量必须为正整数')
     try:
@@ -284,16 +283,24 @@ def main(argv=None):
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         parser.error('此电脑已经启动 Journal 工作台，请使用现有服务')
+    server = WorkbenchServer((args.listen, args.port), workbench, token)
+    port = server.server_address[1]
+    local = f'http://{args.listen if args.listen not in ("0.0.0.0", "") else "127.0.0.1"}:{port}'
     if args.regression:
+        # CTest on Windows may decode child output with the local code page.
+        print('Journal Server: ' + local, flush=True)
+        print('Connection code: ' + token, flush=True)
+        serving = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .25})
+        serving.start()
         try:
             return run_regression(workbench)
         except WorkbenchError as exc:
             parser.error(str(exc))
         finally:
+            server.shutdown()
+            serving.join()
+            server.server_close()
             lock_file.close()
-    server = WorkbenchServer((args.listen, args.port), workbench, token)
-    port = server.server_address[1]
-    local = f'http://{args.listen if args.listen not in ("0.0.0.0", "") else "127.0.0.1"}:{port}'
     print('Journal 工作台（执行电脑：' + socket.gethostname() + '）', flush=True)
     print('本机访问：' + local, flush=True)
     if args.listen != '127.0.0.1':

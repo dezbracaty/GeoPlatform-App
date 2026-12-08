@@ -588,7 +588,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(max(peak), 3)
         self.assertEqual(observations, [True])
 
-    def test_rolling_scheduler_drains_before_pause_cancel_or_cleanup_stop(self):
+    def test_rolling_scheduler_honors_pause_and_cancel_but_continues_after_case_cleanup_failure(self):
         import run_acceptance
         import shutil
         import threading
@@ -622,6 +622,7 @@ class AcceptanceCheck(unittest.TestCase):
                             with lock:
                                 active.remove(name)
                     return SessionFixture(writer, overrides=dict(success=False, acceptance='failed',
+                        applicationExitCode=None, applicationKeptOpen=True,
                         cleanupErrors=['owned process remained']) if mode == 'cleanup' and name == 'job2' else {})
                 def progress(event):
                     if event['phase'] == 'end' and event['case'] == 'job2':
@@ -649,6 +650,12 @@ class AcceptanceCheck(unittest.TestCase):
                 if mode == 'pause':
                     self.assertTrue(boundary_seen.is_set())
                     self.assertEqual(set(created), {'job', 'job2', 'job3'})
+                elif mode == 'cleanup':
+                    self.assertEqual(set(created), {'job', 'job2', 'job3'})
+                    self.assertTrue(summary['runComplete'])
+                    self.assertEqual([c['status'] for c in summary['cases']], ['passed', 'failed', 'passed'])
+                    self.assertIn('owned process remained', summary['cases'][1]['attempts'][0]['cleanupError'])
+                    self.assertTrue(Path(summary['retainedWorkDirectory']).is_dir())
                 else:
                     self.assertEqual(set(created), {'job', 'job2'})
                     self.assertEqual(summary['notRunCases'], ['job3'])
@@ -953,7 +960,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertIn('href="serial-recheck/job/case_report.html"', html)
         self.assertNotIn('%5C', html)
 
-    def test_failed_worker_still_records_completed_peer(self):
+    def test_worker_startup_failure_is_recorded_and_next_case_runs(self):
         import run_acceptance
         import shutil
         from unittest.mock import patch
@@ -968,14 +975,13 @@ class AcceptanceCheck(unittest.TestCase):
         output = self.root / 'peer-failure'
         with patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
-                '--cases', 'all', '--jobs', '3', '--recheck-failed-serial', '--output', str(output)],
+                '--cases', 'all', '--jobs', '1', '--recheck-failed-serial', '--output', str(output)],
                 session_factory=factory)
         summary = read_json(output / 'summary.json')
         self.assertEqual(code, 1)
-        self.assertEqual(summary['notRunCases'], ['job'])
-        self.assertEqual(summary['cases'][0]['id'], 'job2')
-        self.assertEqual(summary['cases'][0]['status'], 'passed')
-        self.assertEqual(summary['error'], 'worker startup failed')
+        self.assertTrue(summary['runComplete'])
+        self.assertEqual([(c['id'], c['status']) for c in summary['cases']], [('job', 'blocked'), ('job2', 'passed')])
+        self.assertEqual(read_json(output / 'job/case_result.json')['error'], 'worker startup failed')
 
     def test_cancelled_or_unclean_batch_stops_before_the_next_round(self):
         import run_acceptance
@@ -1008,7 +1014,10 @@ class AcceptanceCheck(unittest.TestCase):
                 self.assertEqual((output / 'serial-recheck').exists(), stop_attempt == 2)
                 self.assertFalse((output / 'serial-recheck-2').exists())
                 summary = read_json(output / 'summary.json')
-                self.assertTrue(summary.get('cancelled') if mode == 'cancel' else summary.get('cleanupError'))
+                if mode == 'cancel':
+                    self.assertTrue(summary.get('cancelled'))
+                else:
+                    self.assertTrue(summary['cases'][0]['attempts'][-1]['cleanupError'])
 
     def test_pass_archives_real_files_and_preserves_original_acceptance(self):
         result = self.run_job(SessionFixture(self.writer))

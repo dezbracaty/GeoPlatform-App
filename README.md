@@ -221,7 +221,7 @@ $env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
 cmake --workflow --preset regression
 ```
 
-回归预设构建 Release App 和原生测试，先跑 CTest，再通过 Journal 工作台后端回放全部场景。场景报告位于 `output/regression/`。CTest 在执行相关测试前准备 Git/LFS 资产 `tests/TestAssets` 并显示路径和 SHA。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 可指定完整提交。普通构建和安装包不要求该目录。
+回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前准备 Git/LFS 资产 `tests/TestAssets` 并显示路径和 SHA。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 可指定完整提交。普通构建和安装包不要求该目录。
 
 仅运行 Journal 时，可从 App 根目录显式准备：
 

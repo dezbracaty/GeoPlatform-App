@@ -8,10 +8,15 @@ if(GPLATFORM_BUILD_TESTS)
             COMMAND "${CMAKE_COMMAND}" -E env
                 "GPLATFORM_OUTPUT_ROOT=${CMAKE_SOURCE_DIR}/output"
                 "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/journal/journal_server.py"
-                --regression --application "$<TARGET_FILE:GPlatform>"
+                --regression --port 0 --application "$<TARGET_FILE:GPlatform>"
                 --assets "${CMAKE_CURRENT_SOURCE_DIR}/TestAssets")
         set_tests_properties(GPlatformJournalRegression PROPERTIES
             FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
+        add_custom_target(GPlatform_regression
+            COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
+                -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            USES_TERMINAL VERBATIM)
     endif()
 endif()
 

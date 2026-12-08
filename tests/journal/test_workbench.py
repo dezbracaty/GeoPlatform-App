@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/journal'))
 from journal_workbench import JournalWorkbench, WorkbenchError
-from journal_server import WorkbenchServer, connection_code, main as server_main, run_regression
+from journal_server import WorkbenchServer, connection_code, main as server_main
 
 
 class ConnectionCodeTests(unittest.TestCase):
@@ -101,17 +101,42 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in state['task']['rows']], ['b', 'a'])
 
     def test_complete_batch_uses_the_cmake_entry(self):
+        servers = []
+
+        def create_server(*args):
+            server = WorkbenchServer(*args)
+            servers.append(server)
+            return server
+
         def main(args, *, compact_evidence, **kwargs):
             self.assertTrue(compact_evidence)
             self.assertEqual(args[args.index('--cases') + 1], 'all')
+            conn = http.client.HTTPConnection(*servers[0].server_address, timeout=3)
+            try:
+                conn.request('POST', '/api/login', json.dumps({'token': '012345'}),
+                             {'Content-Type': 'application/json'})
+                login = conn.getresponse()
+                self.assertEqual(login.status, 200)
+                cookie = login.getheader('Set-Cookie').split(';')[0]
+                login.read()
+                conn.request('GET', '/api/state', headers={'Cookie': cookie})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response)['task']['plannedCases'], ['a', 'b', 'c'])
+            finally:
+                conn.close()
             self.summary(Path(args[args.index('--output') + 1]), status='failed', planned=['a', 'b', 'c'])
             return 1
-        with patch('journal_workbench.run_acceptance.main', side_effect=main), patch('sys.stdout', new_callable=io.StringIO) as console:
+        with patch('journal_workbench.run_acceptance.main', side_effect=main), \
+                patch('journal_server.JournalWorkbench', return_value=self.w), \
+                patch('journal_server.WorkbenchServer', side_effect=create_server), \
+                patch('sys.stdout', new_callable=io.StringIO) as console:
             if sys.platform == 'win32':
                 with self.assertRaisesRegex(WorkbenchError, 'cmake --workflow --preset regression'):
                     self.w.run(dict(cases=['b', 'a', 'c']))
-            self.assertEqual(run_regression(self.w), 1)
+            self.assertEqual(server_main(['--regression', '--port', '0', '--token', '012345']), 1)
             self.assertIn('Journal report:', console.getvalue())
+        self.assertEqual(servers[0].fileno(), -1)
         self.assertEqual(self.w.task['plannedCases'], ['a', 'b', 'c'])
         self.assertEqual(self.w.task['state'], 'failed')
         self.assertEqual(self.w.task['summary']['status'], 'failed')

@@ -265,6 +265,18 @@
       "targets": [
         "all"
       ]
+    },
+    {
+      "name": "regression-check",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "targets": [
+        "GPlatform_regression"
+      ]
     }
   ],
   "testPresets": [
@@ -297,7 +309,7 @@
         "rhs": "Windows"
       },
       "output": {
-        "outputOnFailure": true
+        "verbosity": "verbose"
       },
       "execution": {
         "noTestsAction": "error"
@@ -323,12 +335,8 @@
           "name": "regression"
         },
         {
-          "type": "test",
-          "name": "regression-native"
-        },
-        {
-          "type": "test",
-          "name": "regression-journal"
+          "type": "build",
+          "name": "regression-check"
         }
       ]
     }

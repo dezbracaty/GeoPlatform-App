@@ -318,7 +318,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             raise RuntimeError('Application or deployed dependencies changed during initialization')
         initialization.update(seal_configuration(seed), status='ready')
 
-    def execute_case(case_index, name, stage, jobs):
+    def execute_case(case_index, name, stage, jobs, expected_inputs):
         check_cancelled()
         if progress:
             progress(dict(case=name, index=case_index, total=len(selected), phase='begin', stage=stage))
@@ -326,14 +326,16 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         case_output = case_directory(output, name, stage)
         case_exports = args.exports
         owned_exports = case_directory(workspace / 'exports', name, stage) if case_exports is None and compact else None
-        if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
-            case_exports = case_directory(args.exports / output.name, name, stage)
-            case_exports.mkdir(parents=True, exist_ok=False)
         attempt = None
         safe_to_remove = True
         config = dict(stage=stage, seedSha256=initialization['seedSha256'])
         try:
             try:
+                if expected_inputs is not None and load_case(args.assets, name, load_journal)['hashes'] != expected_inputs:
+                    raise RuntimeError('Scenario inputs changed before serial recheck: ' + name)
+                if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
+                    case_exports = case_directory(args.exports / output.name, name, stage)
+                    case_exports.mkdir(parents=True, exist_ok=False)
                 attempt = Path(tempfile.mkdtemp(dir=workspace, prefix='attempt-'))
                 root = attempt / 'config'
                 config['configurationRoot'] = str(root)
@@ -377,6 +379,16 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                         config['finalFiles'] = configuration_files(root)
                     except (OSError, ValueError) as exc:
                         config['fileEvidenceError'] = str(exc)
+        except Exception as exc:
+            if isinstance(exc, InterruptedError) and cancelled():
+                raise
+            case_output.mkdir(parents=True, exist_ok=True)
+            result_file = case_output / 'case_result.json'
+            checks_file = case_output / 'checks.json'
+            result = read_json(result_file) if result_file.is_file() else dict(
+                schemaVersion=3, id=name, executionResultPath=None, methodResults=[])
+            result.update(status='blocked' if safe_to_remove else 'failed', error=str(exc))
+            write_case_result(case_output, result, read_json(checks_file) if checks_file.is_file() else [])
         finally:
             if attempt is not None:
                 cleanup_configuration(attempt, config, safe=safe_to_remove)
@@ -393,21 +405,26 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         except (OSError, ValueError, TypeError, AttributeError):
             return None  # run_case records preparation blockers.
 
-    def check_cleanup():
+    def record_cleanup_failures():
         for case in summary['cases']:
-            for attempt in case['attempts']:
-                case_path = output / attempt['result']
-                path = case_path.parent / 'execution_result.json'
-                execution = read_json(path) if path.is_file() else {}
-                result = read_json(case_path)
-                errors = list(execution.get('cleanupErrors', []))
-                errors.extend(str(error) for error in result.get('evidenceCleanupErrors', []))
-                config_error = result.get('configuration', {}).get('cleanupError')
-                if config_error:
-                    errors.append(config_error)
-                if errors:
-                    summary['cleanupError'] = '; '.join(errors)
-                    raise RuntimeError(summary['cleanupError'])
+            attempt = case['attempts'][-1]
+            case_path = output / attempt['result']
+            path = case_path.parent / 'execution_result.json'
+            execution = read_json(path) if path.is_file() else {}
+            result = read_json(case_path)
+            errors = list(execution.get('cleanupErrors', []))
+            errors.extend(str(error) for error in result.get('evidenceCleanupErrors', []))
+            config_error = result.get('configuration', {}).get('cleanupError')
+            if config_error:
+                errors.append(config_error)
+            if errors:
+                message = '; '.join(errors)
+                attempt.update(status='failed', cleanupError=message)
+                case.update(status='failed', outcome='failed')
+                if result.get('cleanupError') != message or result['status'] != 'failed':
+                    result.update(status='failed', cleanupError=message, error=result.get('error') or message)
+                    write_case_result(case_path.parent, result, read_json(case_path.with_name('checks.json')))
+        update_run_summary(summary)
 
     def run_stage(names, jobs, stage):
         nonlocal comparisons
@@ -415,14 +432,11 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         write_summary(output, summary)
         index = 0
         futures = {}
-        errors = []
 
         with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='journal-replay') as replays:
             while index < len(names) or futures:
                 drained = not futures
                 if drained:
-                    if errors:
-                        raise errors[0]
                     check_cancelled()
                     if index >= len(names):
                         break
@@ -432,18 +446,20 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 # A pause request stops refilling, then waits for active peers to drain.
                 pause_pending = (not drained and between_cases is not None and
                                  (pause_requested is None or pause_requested()))
-                while (not errors and not cancelled() and not pause_pending and
+                while (not cancelled() and not pause_pending and
                        len(futures) < jobs and index < len(names)):
                     name = names[index]
+                    expected_inputs = None
                     if stage in SERIAL_RECHECK_STAGES:
                         first = next(c for c in summary['cases'] if c['id'] == name)['attempts'][0]
                         original = json.loads((output / first['result']).read_text(encoding='utf-8'))
                         if (digest(args.application) != summary['applicationSha256'] or
                                 sorted(application_dependencies(args.application), key=lambda d: d['path']) !=
-                                sorted(original['provenance']['deployedDependencies'], key=lambda d: d['path']) or
-                                load_case(args.assets, name, load_journal)['hashes'] != original['provenance']['inputs']):
-                            raise RuntimeError('Program or scenario inputs changed before serial recheck: ' + name)
-                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage, jobs)] = name
+                                sorted(original['provenance']['deployedDependencies'], key=lambda d: d['path'])):
+                            raise RuntimeError('Program or deployed dependencies changed before serial recheck: ' + name)
+                        expected_inputs = original['provenance']['inputs']
+                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage, jobs,
+                                           expected_inputs)] = name
                     index += 1
                 if not futures:
                     check_cancelled()
@@ -453,9 +469,10 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     name = futures.pop(future)
                     try:
                         result = future.result()
-                    except Exception as exc:
-                        errors.append(exc)
-                        continue  # Drain peers and retain their completed evidence.
+                    except InterruptedError:
+                        if cancelled():
+                            continue
+                        raise
                     relative = (case_directory(Path(), name, stage) / 'case_result.json').as_posix()
                     attempt = dict(stage=stage, parallelism=jobs, status=result['status'], result=relative)
                     case = next((c for c in summary['cases'] if c['id'] == name), None)
@@ -466,31 +483,26 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     case.update(status=result['status'], result=relative)
                     finished_outputs.add(str((output / relative).parent.resolve()))
                     summary['cases'].sort(key=lambda c: selected.index(c['id']))
-                    update_run_summary(summary)
                     finish_reviews()
+                    record_cleanup_failures()
                     write_summary(output, summary)
-                    print('END ' + stage + ' ' + name + ': ' + result['status'], flush=True)
+                    print('END ' + stage + ' ' + name + ': ' + case['status'], flush=True)
                     if progress:
                         progress(dict(case=name, index=selected.index(name) + 1, total=len(selected),
-                                      phase='end', status=result['status'], stage=stage))
-                try:
-                    check_cleanup()
-                except Exception as exc:
-                    errors.append(exc)
+                                      phase='end', status=case['status'], stage=stage))
                 # Finished scenes can be finalized while other writers replay;
                 # their output identities prevent mutating a live execution.
                 finish_comparisons(comparisons.collect(outputs=finished_outputs))
                 finish_reviews()
+                record_cleanup_failures()
                 write_summary(output, summary)
-        if errors:
-            raise errors[0]
         # Failure selection must see completed pixel checks, not pending results.
         finish_comparisons(comparisons.close())
         finish_reviews()
         wait([future for _, future in pending_reviews])
         finish_reviews()
+        record_cleanup_failures()
         write_summary(output, summary)
-        check_cleanup()
         check_cancelled()
 
     try:
@@ -507,10 +519,13 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         initialize()
         print('END initialization: ready', flush=True)
         run_stage(selected, args.jobs, 'initial')
-        failed = [c['id'] for c in summary['cases'] if c['status'] == 'failed']
-        summary['initialFailedCases'] = failed
+        summary['initialFailedCases'] = [c['id'] for c in summary['cases'] if c['status'] == 'failed']
         if args.recheck_failed_serial and not args.capture_candidates:
+            previous_stage = 'initial'
             for stage in SERIAL_RECHECK_STAGES:
+                failed = [c['id'] for c in summary['cases'] if c['status'] == 'failed'
+                          and c['attempts'][-1]['stage'] == previous_stage
+                          and not c['attempts'][-1].get('cleanupError')]
                 if not failed:
                     break
                 if between_cases is not None:
@@ -518,8 +533,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 check_cancelled()
                 comparisons = ScreenshotComparisons()
                 run_stage(failed, 1, stage)
-                failed = [c['id'] for c in summary['cases']
-                          if c['attempts'][-1]['stage'] == stage and c['status'] == 'failed']
+                previous_stage = stage
         summary['stage'] = 'finished'
     except Exception as exc:
         summary.update(status='failed', error=str(exc))
@@ -533,7 +547,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             finish_reviews()
             reviews.shutdown(wait=True)
             finish_reviews()
-            check_cleanup()
+            record_cleanup_failures()
         except Exception as exc:
             summary.update(status='failed', screenshotReviewError=str(exc))
         finally:
@@ -542,7 +556,10 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             cleanup_configuration(seed_workspace, initialization, safe=seed_safe_to_remove)
             if initialization.get('cleanupError'):
                 summary.setdefault('cleanupError', initialization['cleanupError'])
-        if scope and workspace is not None and not summary.get('cleanupError'):
+        retained = any(a.get('cleanupError') for c in summary['cases'] for a in c['attempts'])
+        if retained:
+            summary['retainedWorkDirectory'] = str(workspace)
+        elif scope and workspace is not None and not summary.get('cleanupError'):
             try:
                 scope.transfer('executing', 'finished', released=True, result=str(output))
                 receipt = scope.reclaim()

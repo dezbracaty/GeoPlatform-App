@@ -295,9 +295,6 @@ class JournalWorkbench:
         run_acceptance.select_cases(list(known), ','.join(ids))
         if sys.platform == 'win32' and not full_regression and len(known) > 1 and set(ids) == set(known):
             raise WorkbenchError('全量回归请运行 cmake --workflow --preset regression')
-        blocked = [f"{case}: {known[case]['error']}" for case in ids if known[case]['error']]
-        if blocked:
-            raise WorkbenchError('所选场景准备阻塞：' + ', '.join(blocked))
         if not self.application or not Path(self.application).is_file():
             raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
         exports = self.exports

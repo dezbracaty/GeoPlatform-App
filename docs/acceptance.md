@@ -11,7 +11,7 @@ App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/accep
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
 执行报告的唯一实现，相关 Python 测试位于 `tests/journal/`，与 App 提交一起版本化。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
-Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序，先运行原生测试，再将全部 Journal 场景交给现有工作台后端。网页可查看 `output/regression/` 内的结果或执行定点排障。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server，自动提交全部场景。Server 使用自动分配的本机端口，CMake 输出访问地址和连接码。回放结束时关闭本次 Server，报告保存在 `output/regression/`。两个测试阶段都通过时 CMake 返回 0，任一阶段失败时在汇总后返回非零。
 App 的浮动参数面板、参数拒绝、底部任务栏布局，以及本批迁移的四项模型关系和
 VTK／Filament 业务集成检查由 `App/tests` 维护。两个渲染集成检查使用宿主后端私有实现，
 仅在完整宿主提供对应后端时注册；其余检查沿用 App 的测试入口。
@@ -106,7 +106,7 @@ Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence:
 5. 按固定注册表调用公共检查器，并汇总每类必需方法的结果；metadata 不能提供任意脚本或 shell 命令。
 6. 输出每项检查、场景最终结论与批次汇总。每次输出目录必须是新目录。
 
-Journal Web Server 默认并行数为3，可通过`--parallelism`或批次启动前的网页输入配置正整数。首轮全部回放、比较、清理完成后，对失败场景最多串行复测两轮。第二轮仅复测第一轮仍失败的项。三次尝试分别保存在`<run>/<id>`、`<run>/serial-recheck/<id>`和`<run>/serial-recheck-2/<id>`，汇总中的`attempts`保留每轮原始结果，`result`指向最后一次结果。复测通过仍保留首轮失败，另标`outcome=passed_after_recheck`；`recheckPassedCount`独立统计。准备阻塞、pending、取消不作为复测失败项，清理失败或程序、部署依赖、输入/标准变化时停止后续执行。CLI 定点默认仍为串行，需显式`--recheck-failed-serial`启用复测。
+Journal Web Server 默认并行数为 3，可通过 `--parallelism` 或批次启动前的网页输入配置。单例的断言失败、App 异常退出、启动失败或清理失败均记录到本例，队列继续执行剩余场景。清理未确认时保留涉及的暂存目录，并在报告中记录位置。首轮结算后，符合条件的失败用例最多串行复测两轮，第二轮只复测仍失败的用例。准备阻塞、pending、取消和清理失败的用例跳过复测。各次结果保存到 `<run>/<id>`、`<run>/serial-recheck/<id>` 和 `<run>/serial-recheck-2/<id>`，`attempts` 保留原始结果。复测通过另标 `outcome=passed_after_recheck`。共享程序或部署依赖变化会阻止基于不同候选继续复测。CLI 定点默认串行，传入 `--recheck-failed-serial` 才启用复测。
 
 公共检查器 `gcode-job` 参数化检查层数、立方体尺寸、喷头高度段、耗材、多喷头配置、裙边/擦料塔、
 打印区、温度等待、挤出截面积和包内外 G-code 一致性，作为既有专项检查单独记录，不满足 DB 或截图验收。
