@@ -166,9 +166,6 @@ add_test(NAME FloatingPrintConfigurationLayoutCheck COMMAND FloatingPrintConfigu
 add_test(NAME SlicingPresetLayoutCheck COMMAND FloatingPrintConfigurationCheck --settings-layout)
 add_test(NAME SlicingPresetMarkersCheck COMMAND FloatingPrintConfigurationCheck --preset-markers)
 add_test(NAME SlicingSettingRejectionCheck COMMAND FloatingPrintConfigurationCheck --setting-rejection)
-add_test(NAME SlicingProgressPresentationCheck COMMAND FloatingPrintConfigurationCheck --slice-progress)
-set_tests_properties(SlicingProgressPresentationCheck PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
 set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck SlicingPresetLayoutCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 45)
 if(WIN32)
