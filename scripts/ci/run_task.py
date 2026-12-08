@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 
 ORGANIZATION = 'https://github.com/dezbracaty/'
 RESULT_PREFIX = 'GPLATFORM_TASK_RESULT='
+BUILD_DIRECTORY_PREFIX = 'GPLATFORM_TASK_BUILD_DIRECTORY='
 TASKS = ('regression', 'installer')
 
 
@@ -80,6 +81,18 @@ def checkout(root, path, repository, ref, env, *, initialize=False):
     return commit
 
 
+def prepare_orca_sources(root, app, env):
+    fork = checked_path(root, app / 'ThirdParty' / 'OrcaSlicer')
+    configured = git(fork, env, 'config', '--local', '--default', 'unset', '--get', 'core.autocrlf')
+    if configured == 'false':
+        return
+    if git(fork, env, 'status', '--porcelain', '--untracked-files=no'):
+        raise ValueError('Refusing to reset modified OrcaSlicer sources')
+    # The SDK records the bytes of its checked-out files, including line endings.
+    git(fork, env, '-c', 'core.autocrlf=false', 'checkout-index', '--force', '--all', '--index')
+    git(fork, env, 'config', '--local', 'core.autocrlf', 'false')
+
+
 def cmake(path, task_key, *arguments, variables=None, keep_log=True):
     env = os.environ.copy()
     env.pop('GPLATFORM_SOURCE_TOKEN', None)
@@ -91,12 +104,17 @@ def cmake(path, task_key, *arguments, variables=None, keep_log=True):
                                  stdout=output, stderr=subprocess.STDOUT)
         output.seek(0)
         receipt = None
+        build_directory = None
         for line in output:
             message = line.decode('utf-8', errors='replace').strip().removeprefix('-- ')
             if message.startswith(RESULT_PREFIX):
                 receipt = checked_path(path, Path(message.removeprefix(RESULT_PREFIX)))
-        if receipt and keep_log:
-            log = checked_path(receipt.parent, receipt.parent / 'ci-command.log', exists=False)
+            if message.startswith(BUILD_DIRECTORY_PREFIX):
+                build_directory = checked_path(path, Path(message.removeprefix(BUILD_DIRECTORY_PREFIX)))
+        log_directory = receipt.parent if receipt else build_directory
+        if log_directory and keep_log:
+            log_name = 'ci-configure.log' if arguments[0] == '--preset' else 'ci-command.log'
+            log = checked_path(log_directory, log_directory / log_name, exists=False)
             output.seek(0)
             with log.open('wb') as target:
                 shutil.copyfileobj(output, target)
@@ -108,21 +126,22 @@ def read_json(path):
         return json.load(source)
 
 
-def result(task_key, receipt, execution, summary, installer=None):
+def result(task_key, receipt, execution, summary, installer=None, *, cleanup_expected=False):
+    response = {'task_key': task_key, 'execution': execution, 'artifacts': [],
+                'cleanup_expected': cleanup_expected}
     if receipt is None:
-        return {'task_key': task_key, 'execution': 'failed', 'artifacts': []}
+        return response
     public_summary = checked_path(receipt.parent, receipt.parent / 'ci-summary.json', exists=False)
     public_summary.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     artifacts = [{'role': 'summary', 'path': public_summary.name}]
     if installer is not None:
         artifacts.append({'role': 'installer', 'path': installer.name})
-    return {'task_key': task_key, 'execution': execution,
-            'artifact_root': str(receipt.parent), 'artifacts': artifacts}
+    return dict(response, artifact_root=str(receipt.parent), artifacts=artifacts)
 
 
 def run_regression(root, args, env):
     host = checkout(root, root, 'GPlatform', args.source_ref, env)
-    git(root, env, 'submodule', 'update', '--init', '--recursive', '--checkout')
+    git(root, env, '-c', 'core.autocrlf=false', 'submodule', 'update', '--init', '--recursive', '--checkout')
     app = checked_path(root, root / 'App')
     if git(app, env, 'rev-parse', 'HEAD') != git(root, env, 'rev-parse', f'{host}:App'):
         raise ValueError('App checkout differs from the host gitlink')
@@ -136,16 +155,18 @@ def run_regression(root, args, env):
                    preset.get('cacheVariables', {}).get('GPLATFORM_BUILD_ORCA_NATIVE_PROBES') is True
                    for preset in presets):
             raise ValueError('The selected host regression preset does not enable native probes')
+    prepare_orca_sources(root, app, env)
     assets = checked_path(root, app / 'tests' / 'TestAssets', exists=False)
     assets_sha = checkout(root, assets, 'GeoPlatform-TestAssets', args.dependency_ref, env,
                           initialize=True)
     git(assets, env, 'lfs', 'pull')
     status, receipt = cmake(root, args.task_key, '--workflow', '--preset', args.preset,
                             variables={'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
-    if receipt is None or read_json(receipt).get('task_key') != args.task_key:
+    if receipt is None:
         return result(args.task_key, None, 'failed', {})
-
     summary = read_json(receipt)
+    if summary.get('task_key') != args.task_key:
+        return result(args.task_key, None, 'failed', {})
     native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
     native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
     missing = required - {row.get('name') for row in native_rows}
@@ -180,9 +201,10 @@ def run_regression(root, args, env):
 def run_installer(root, args, env):
     app = checked_path(root, root / 'App')
     checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
-    git(app, env, 'submodule', 'update', '--init', '--recursive', '--checkout')
+    git(app, env, '-c', 'core.autocrlf=false', 'submodule', 'update', '--init', '--recursive', '--checkout')
     if not (app / 'cmake' / 'InstallerTask.cmake').is_file():
         raise ValueError('The selected App does not provide CI installer results')
+    prepare_orca_sources(root, app, env)
     sdk = checked_path(root, root / 'SDK', exists=False)
     checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref, env, initialize=True)
     git(sdk, env, 'lfs', 'pull')
@@ -190,21 +212,25 @@ def run_installer(root, args, env):
                       f'-DGPLATFORM_SDK_ROOT:PATH={sdk.as_posix()}')
     if status:
         return result(args.task_key, None, 'failed', {})
-    status, receipt = cmake(app, args.task_key, '--build', '--preset', args.preset,
-                            '--target', 'GPlatform_installer')
-    if receipt is None:
-        return result(args.task_key, None, 'failed', {})
-    installer_result = read_json(receipt)
-    if installer_result.get('task_key') != args.task_key:
-        return result(args.task_key, None, 'failed', {})
-    if status or 'installer' not in installer_result:
-        return result(args.task_key, receipt, 'failed', {'execution': 'failed'})
-    installer = checked_path(receipt.parent, receipt.parent / installer_result['installer'])
-    with installer.open('rb') as package:
-        digest = hashlib.file_digest(package, 'sha256').hexdigest()
-    if digest != installer_result['sha256']:
-        raise ValueError('Installer digest does not match this task')
-    return result(args.task_key, receipt, 'success', {'execution': 'success', 'sha256': digest}, installer)
+    try:
+        status, receipt = cmake(app, args.task_key, '--build', '--preset', args.preset,
+                                '--target', 'GPlatform_installer')
+        if receipt is None:
+            return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+        installer_result = read_json(receipt)
+        if installer_result.get('task_key') != args.task_key:
+            return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+        if status or 'installer' not in installer_result:
+            return result(args.task_key, receipt, 'failed', {'execution': 'failed'}, cleanup_expected=True)
+        installer = checked_path(receipt.parent, receipt.parent / installer_result['installer'])
+        with installer.open('rb') as package:
+            digest = hashlib.file_digest(package, 'sha256').hexdigest()
+        if digest == installer_result['sha256']:
+            return result(args.task_key, receipt, 'success', {'execution': 'success', 'sha256': digest},
+                          installer, cleanup_expected=True)
+    except (OSError, ValueError, KeyError):
+        pass
+    return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
 
 
 def finish(root, args):

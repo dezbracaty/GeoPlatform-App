@@ -78,6 +78,7 @@ async function runProtectedTask() {
   let execution = 'failed';
   let delivery = 'skipped';
   let cleanup = 'failed';
+  let cleanupExpected = task === 'installer';
   let artifactId;
   let cancelled = false;
   const cancel = () => { cancelled = true; };
@@ -87,6 +88,7 @@ async function runProtectedTask() {
     if (produced.task_key !== key) {
       throw new Error('Result belongs to another task');
     }
+    cleanupExpected = produced.cleanup_expected === true;
     execution = produced.execution === 'success' ? 'success' : 'failed';
     if (!cancelled && produced.artifacts.length) {
       delivery = 'failed';
@@ -96,13 +98,17 @@ async function runProtectedTask() {
   } catch {
     console.error('The task could not finish execution or upload. See the local CMake results.');
   } finally {
-    try {
-      const finished = await runPython('finish');
-      if (finished.task_key === key && ['success', 'skipped'].includes(finished.cleanup)) {
-        cleanup = finished.cleanup;
+    if (cleanupExpected) {
+      try {
+        const finished = await runPython('finish');
+        if (finished.task_key === key && ['success', 'skipped'].includes(finished.cleanup)) {
+          cleanup = finished.cleanup;
+        }
+      } catch {
+        console.error('The task cleanup could not be confirmed.');
       }
-    } catch {
-      console.error('The task cleanup could not be confirmed.');
+    } else {
+      cleanup = 'skipped';
     }
     for (const signal of signals) process.off(signal, cancel);
   }

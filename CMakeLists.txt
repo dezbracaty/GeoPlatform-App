@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
+if("$ENV{GPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
+    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
+endif()
 if(GPLATFORM_UNIVERSAL_BUILD)
     include(cmake/GPlatformUniversal.cmake)
     return()
