@@ -11,7 +11,9 @@
       "hidden": true,
       "generator": "Ninja",
       "cacheVariables": {
-        "CMAKE_EXPORT_COMPILE_COMMANDS": true
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+        "GPLATFORM_BUILD_TESTS": false,
+        "GPLATFORM_LOCAL_REGRESSION": false
       }
     },
     {
@@ -30,7 +32,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/release"
+      "binaryDir": "${sourceDir}/build-Release"
     },
     {
       "name": "debug-config",
@@ -48,7 +50,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/debug"
+      "binaryDir": "${sourceDir}/build-Debug"
     },
     {
       "name": "arm_release",
@@ -59,7 +61,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/arm_release",
+      "binaryDir": "${sourceDir}/build-arm64-Release",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "arm64"
       }
@@ -73,7 +75,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/arm_debug",
+      "binaryDir": "${sourceDir}/build-arm64-Debug",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "arm64"
       }
@@ -87,7 +89,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/x86_release",
+      "binaryDir": "${sourceDir}/build-x86_64-Release",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "x86_64"
       }
@@ -101,7 +103,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/x86_debug",
+      "binaryDir": "${sourceDir}/build-x86_64-Debug",
       "cacheVariables": {
         "GPLATFORM_TARGET_ARCH": "x86_64"
       }
@@ -115,7 +117,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/universal_release",
+      "binaryDir": "${sourceDir}/build-universal-Release",
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
@@ -129,7 +131,7 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/universal_debug",
+      "binaryDir": "${sourceDir}/build-universal-Debug",
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
@@ -142,11 +144,9 @@
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
       },
-      "binaryDir": "${sourceDir}/output/.work/cmake/regression",
       "cacheVariables": {
         "GPLATFORM_BUILD_TESTS": true,
         "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}",
-        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
         "GPLATFORM_LOCAL_REGRESSION": true
       }
     }

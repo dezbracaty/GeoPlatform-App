@@ -60,7 +60,7 @@ VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
 macOS 只显示六个预设：`arm_release`、`arm_debug`、`x86_release`、`x86_debug`、`universal_release`、`universal_debug`。
 目录分别为 `build-arm64-Release/Debug`、`build-x86_64-Release/Debug`、`build-universal-Release/Debug`（Release、Debug 为两个不同目录）。
-`x86` 指 64 位 Intel。Windows/Linux 普通构建使用 `release/debug`，Windows 另有 `regression` 预设。构建目录位于 `output/.work/cmake/`。
+`x86` 指 64 位 Intel。Windows/Linux 普通构建使用 `release/debug`，目录分别为 `build-Release/` 和 `build-Debug/`。Windows 的 `regression` 与普通 `release` 共用 `build-Release/`。
 架构由预设选择；SDK_ROOT 与 Qt 路径由本机设置明确提供。完整源码主仓库与独立 App 使用相同的预设名和模板，
 前者构建应用及 SDK 导出产物，后者只构建 App。
 整个 `.vscode/` 和 `CMakeUserPresets.json` 均为本机文件，默认忽略。已有个人设置时按模板补充，不覆盖原有内容。
@@ -126,7 +126,7 @@ open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
 ```
 
 该目标在当前 Release 构建树内重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
-安装包位于 `installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
+安装包位于 `build-Release/installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
 CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 非标准位置可在 configure 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
 缺少 ISCC 只会让安装包目标报错，普通 configure 和编译仍可使用；安装工具后重新 configure。
@@ -214,7 +214,7 @@ Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dis
 
 `tests/startup/check_translations.py` 属于 App 自身检查；
 `tests/startup/run_window_checks.py` 在 Windows 上运行，需要显式提供 `--application` 和 `--output`，默认使用本仓库的 Journal 工具。
-在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。
+在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-Release/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
 
 ```powershell
 $env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
@@ -222,6 +222,8 @@ cmake --workflow --preset regression
 ```
 
 回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前准备 Git/LFS 资产 `tests/TestAssets` 并显示路径和 SHA。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 可指定完整提交。普通构建和安装包不要求该目录。
+
+同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
 
 仅运行 Journal 时，可从 App 根目录显式准备：
 

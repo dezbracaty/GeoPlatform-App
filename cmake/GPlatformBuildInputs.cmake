@@ -1,6 +1,7 @@
 include_guard(GLOBAL)
 
 option(GPLATFORM_BUILD_TESTS "Build GPlatform tests" OFF)
+option(GPLATFORM_LOCAL_REGRESSION "Register the local regression workflow targets" OFF)
 
 # Cache/command-line values take precedence over environment defaults.
 foreach(_input GPLATFORM_TARGET_ARCH CMAKE_FETCH_CACHE CMAKE_TOOLCHAIN_FILE
