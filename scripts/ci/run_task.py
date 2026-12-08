@@ -33,12 +33,13 @@ def git_environment():
     return env
 
 
-def git(path, env, *arguments):
+def git(path, env, *arguments, input_data=None, allow_missing=False):
     process = subprocess.run(
         ['git', '-C', str(path), '-c', 'submodule.recurse=false', *arguments],
         env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        input=input_data,
     )
-    if process.returncode:
+    if process.returncode and not (allow_missing and process.returncode == 1):
         raise RuntimeError(f'Git step failed: {arguments[0]}')
     return process.stdout.strip()
 
@@ -77,20 +78,43 @@ def checkout(root, path, repository, ref, env, *, initialize=False):
         raise ValueError('Unexpected checkout root or remote')
     git(path, env, 'fetch', '--no-tags', 'origin', git_ref(ref))
     commit = git(path, env, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
-    git(path, env, 'checkout', '--detach', commit)
+    options = ['--detach']
+    if initialize and not git(path, env, 'rev-parse', '--verify', '--quiet', 'HEAD', allow_missing=True):
+        # A cancelled first checkout can leave files before it installs its index.
+        options.append('--force')
+    git(path, env, 'checkout', *options, commit)
     return commit
 
 
 def prepare_orca_sources(root, app, env):
     fork = checked_path(root, app / 'ThirdParty' / 'OrcaSlicer')
-    configured = git(fork, env, 'config', '--local', '--default', 'unset', '--get', 'core.autocrlf')
-    if configured == 'false':
+    policy = git(fork, env, 'config', '--local', '--get-regexp',
+                 r'^core\.(autocrlf|eol)$', allow_missing=True)
+    if (set(policy.splitlines()) == {'core.autocrlf false', 'core.eol lf'}
+            and not git(fork, env, 'status', '--porcelain', '--untracked-files=no')):
         return
-    if git(fork, env, 'status', '--porcelain', '--untracked-files=no'):
-        raise ValueError('Refusing to reset modified OrcaSlicer sources')
     # The SDK records the bytes of its checked-out files, including line endings.
-    git(fork, env, '-c', 'core.autocrlf=false', 'checkout-index', '--force', '--all', '--index')
+    crlf_files = []
+    for entry in git(fork, env, 'ls-files', '--eol', '-z').split('\0'):
+        flags, separator, name = entry.partition('\t')
+        if separator and flags.startswith('i/lf ') and 'w/crlf ' in flags and 'eol=crlf' not in flags:
+            crlf_files.append(name)
+    if git(fork, env, '-c', 'core.autocrlf=true', 'diff', '--name-only', 'HEAD'):
+        raise ValueError('Refusing to replace modified OrcaSlicer sources')
+    git_dir = checked_path(root, Path(git(fork, env, 'rev-parse', '--absolute-git-dir')))
+    flags = ('-c', 'core.autocrlf=false', '-c', 'core.eol=lf')
+    # Build a clean index from HEAD so no cached CRLF file size survives the conversion.
+    with tempfile.TemporaryDirectory(prefix='ci-index-', dir=git_dir) as directory:
+        temporary_index = Path(directory) / 'index'
+        index = env | {'GIT_INDEX_FILE': str(temporary_index)}
+        git(fork, index, 'read-tree', 'HEAD')
+        if crlf_files:
+            git(fork, index, *flags, 'checkout-index', '--force', '--index', '--stdin', '-z',
+                input_data='\0'.join(crlf_files) + '\0')
+        git(fork, index, *flags, 'update-index', '--refresh')
+        temporary_index.replace(checked_path(git_dir, git_dir / 'index'))
     git(fork, env, 'config', '--local', 'core.autocrlf', 'false')
+    git(fork, env, 'config', '--local', 'core.eol', 'lf')
 
 
 def cmake(path, task_key, *arguments, variables=None, keep_log=True):
@@ -141,7 +165,8 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
 
 def run_regression(root, args, env):
     host = checkout(root, root, 'GPlatform', args.source_ref, env)
-    git(root, env, '-c', 'core.autocrlf=false', 'submodule', 'update', '--init', '--recursive', '--checkout')
+    git(root, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+        'submodule', 'update', '--init', '--recursive', '--checkout')
     app = checked_path(root, root / 'App')
     if git(app, env, 'rev-parse', 'HEAD') != git(root, env, 'rev-parse', f'{host}:App'):
         raise ValueError('App checkout differs from the host gitlink')
@@ -201,7 +226,8 @@ def run_regression(root, args, env):
 def run_installer(root, args, env):
     app = checked_path(root, root / 'App')
     checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
-    git(app, env, '-c', 'core.autocrlf=false', 'submodule', 'update', '--init', '--recursive', '--checkout')
+    git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
+        'submodule', 'update', '--init', '--recursive', '--checkout')
     if not (app / 'cmake' / 'InstallerTask.cmake').is_file():
         raise ValueError('The selected App does not provide CI installer results')
     prepare_orca_sources(root, app, env)
