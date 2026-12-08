@@ -11,7 +11,7 @@ App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/accep
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
 执行报告的唯一实现，相关 Python 测试位于 `tests/journal/`，与 App 提交一起版本化。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
-主仓库 `scripts/run_journals.py` 只是共享入口的兼容转发，不再在内存中替换执行器源码。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序，先运行原生测试，再将全部 Journal 场景交给现有工作台后端。网页可查看 `output/regression/` 内的结果或执行定点排障。
 App 的浮动参数面板、参数拒绝、底部任务栏布局，以及本批迁移的四项模型关系和
 VTK／Filament 业务集成检查由 `App/tests` 维护。两个渲染集成检查使用宿主后端私有实现，
 仅在完整宿主提供对应后端时注册；其余检查沿用 App 的测试入口。

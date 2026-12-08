@@ -41,7 +41,7 @@ Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要�
 
 请使用与 SDK 二进制兼容的 C++ 工具链及 Qt；实际生产环境记录在所选 `<架构>/<构建类型>/sdk-build.json`。当前独立 App 要求 Qt 版本完全匹配；Windows 的 MSVC 主次版本及运行库也必须与 SDK 匹配。
 Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
-安装 CMake 3.24+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
+安装 CMake 3.25+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
 将 Ninja 等构建工具加入 PATH；macOS/Linux 将所选 CMake 加入 PATH。下面是 Windows/Linux 的终端示例；
 macOS Apple Silicon 使用 `arm_release`，Intel 使用 `x86_release`。VS Code 用户使用下述界面入口即可。
 在本仓库根目录执行：
@@ -60,7 +60,7 @@ VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
 macOS 只显示六个预设：`arm_release`、`arm_debug`、`x86_release`、`x86_debug`、`universal_release`、`universal_debug`。
 目录分别为 `build-arm64-Release/Debug`、`build-x86_64-Release/Debug`、`build-universal-Release/Debug`（Release、Debug 为两个不同目录）。
-`x86` 指 64 位 Intel；Windows/Linux 只显示 `release/debug`，目录为 `build-Release/build-Debug`。
+`x86` 指 64 位 Intel。Windows/Linux 普通构建使用 `release/debug`，Windows 另有 `regression` 预设。构建目录位于 `output/.work/cmake/`。
 架构由预设选择；SDK_ROOT 与 Qt 路径由本机设置明确提供。完整源码主仓库与独立 App 使用相同的预设名和模板，
 前者构建应用及 SDK 导出产物，后者只构建 App。
 整个 `.vscode/` 和 `CMakeUserPresets.json` 均为本机文件，默认忽略。已有个人设置时按模板补充，不覆盖原有内容。
@@ -201,9 +201,8 @@ ctest --test-dir build-Release -R '^SDKConsumerExtensionCheck$' --output-on-fail
 
 ## 脚本与验收工具
 
-`cmake/` 负责接入 CMake；`scripts/` 包含独立 App 随包交付的构建、部署和诊断实现。
-完整仓库的根目录兼容脚本转发到这些实现，SDK 的原生导出保留在完整宿主。
-终端辅助入口为 `scripts/build.sh`（macOS/Linux）与 `scripts/build.cmd`（Windows），均使用本仓库 presets。
+`CMakePresets.json` 定义构建预设，`scripts/` 包含 CMake 使用的部署实现和独立的诊断工具。
+从仓库根目录运行 `cmake --preset <preset>` 和 `cmake --build --preset <preset>`。SDK 的原生导出由完整宿主负责。
 macOS 双架构实现为 `scripts/build_macos_universal.py`，默认目录与 preset 一致；
 普通 `GPlatform_dist` 调用 `scripts/deploy_macos.py`，两者共用 `scripts/macos_bundle.py` 的部署清理和依赖审计。
 Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dist`，输出位于本仓库 `dist/`。
@@ -215,7 +214,14 @@ Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dis
 
 `tests/startup/check_translations.py` 属于 App 自身检查；
 `tests/startup/run_window_checks.py` 在 Windows 上运行，需要显式提供 `--application` 和 `--output`，默认使用本仓库的 Journal 工具。
-模型、场景 JSON 和预期来自独立 TestAssets 仓库。启用 `GPLATFORM_BUILD_TESTS=ON` 时，CMake 在 configure 阶段将 Git/LFS 资产准备到 `tests/TestAssets` 并显示路径和完整 SHA。默认选择 macOS 的 `macmini` 或 Windows 的 `windows`，传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。后续配置会离线核对并复用匹配的检出。已有目录的 HEAD 与所选 SHA 或本地记录的默认平台分支不符时，configure 停止并提示显式准备，保留用户分支和工作区。普通构建、SDK 检查和安装包构建不要求该目录。
+在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。
+
+```powershell
+$env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
+cmake --workflow --preset regression
+```
+
+回归预设构建 Release App 和原生测试，先跑 CTest，再通过 Journal 工作台后端回放全部场景。场景报告位于 `output/regression/`。CTest 在执行相关测试前准备 Git/LFS 资产 `tests/TestAssets` 并显示路径和 SHA。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 可指定完整提交。普通构建和安装包不要求该目录。
 
 仅运行 Journal 时，可从 App 根目录显式准备：
 
@@ -224,14 +230,12 @@ cmake -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
 脚本模式沿用平台默认分支。可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 固定版本。CMake 使用本机 Git 凭据，并输出实际路径和 SHA。若已有检出的版本不匹配，先保存改动，再用 Git 手动选定版本。
-共享业务验收入口为 `tools/run_acceptance.py`，Python 工具和网页工作台唯一实现位于 `tools/journal/`，
-随本 App 一起更新，完整宿主和独立 App 都默认使用它。网页工作台入口为 `tools/journal/journal_server.py`；执行与文件保留在服务电脑，其他电脑通过浏览器访问。
+共享执行业务验收的是 `tools/run_acceptance.py`。网页工作台 `tools/journal/journal_server.py` 仍提供录制、结果查看和定点排障。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。
 
-Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。当前模板提供 macOS/Linux Configure、Build，
-共用 `scripts/build.sh`；从编辑器环境设置 `Qt6_DIR`，可用 `GPLATFORM_PRESET` 选择预设，默认本机架构 Release。
-将两个任务 args 中的 GPLATFORM_SDK_ROOT 占位符替换为所选 SDK checkout 或导出包 SDK 目录的绝对路径；首次 Configure 也必须明确提供，不能依赖旧缓存。
+Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build 任务直接运行 CMake。
+将两个任务中的预设占位符设为本机的 `release`、`arm_release` 或 `x86_release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
 `.zed/` 与 `.vscode/` 一样默认忽略；复制模板前保留原有个人设置。
 
 ## 模型文件导出与工程保存

@@ -40,7 +40,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-正式场景的 CLI 与工作台回放共用 `tools/run_acceptance.py`。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`，由工作台后台执行。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
 生成现有格式的运行时 Journal，并记录源 Journal 与实际选中基准的路径和 SHA-256。
 参见 [场景与基准契约](../../docs/acceptance.md#输入与场景契约)。

@@ -284,17 +284,20 @@ class JournalWorkbench:
         output = self.repository.playbacks / ('session_' + time.strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:8])
         return self._register_run(output), output
 
-    def run(self, data):
-        ids = data.get('cases')
+    def run(self, data, *, full_regression=False):
+        known = {c['id']: c for c in self.cases}
+        ids = list(known) if full_regression else data.get('cases')
         compact_evidence = data.get('compactEvidence', False)
         if not isinstance(compact_evidence, bool):
             raise WorkbenchError('精简证据选项必须为布尔值')
-        known = {c['id']: c for c in self.cases}
         if not isinstance(ids, list) or not ids or any(not isinstance(c, str) or c not in known for c in ids):
             raise WorkbenchError('请选择要回放的场景')
         run_acceptance.select_cases(list(known), ','.join(ids))
-        if any(known[c]['error'] for c in ids):
-            raise WorkbenchError('所选场景准备阻塞，请先查看场景详情')
+        if sys.platform == 'win32' and not full_regression and len(known) > 1 and set(ids) == set(known):
+            raise WorkbenchError('全量回归请运行 cmake --workflow --preset regression')
+        blocked = [f"{case}: {known[case]['error']}" for case in ids if known[case]['error']]
+        if blocked:
+            raise WorkbenchError('所选场景准备阻塞：' + ', '.join(blocked))
         if not self.application or not Path(self.application).is_file():
             raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
         exports = self.exports

@@ -227,6 +227,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send(code, response)
 
 
+def run_regression(workbench):
+    workbench.run({'compactEvidence': True}, full_regression=True)
+    try:
+        while workbench.worker.is_alive():
+            workbench.worker.join(.25)
+    finally:
+        workbench.close()
+    task = workbench.task
+    print('Journal report: ' + task['output'], flush=True)
+    if task.get('error'):
+        print(task['error'], flush=True)
+    return 0 if task['state'] == 'completed' else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--application', type=Path, help='A 电脑上的 GPlatform 可执行文件')
@@ -239,11 +253,13 @@ def main(argv=None):
     parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GPlatform 的 Journal 端口')
     parser.add_argument('--token', default=os.environ.get('GPLATFORM_WORKBENCH_TOKEN'), help='6位数字连接码，默认每次随机生成')
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--regression', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    try:
-        token = connection_code(args.token)
-    except ValueError as exc:
-        parser.error(str(exc))
+    if not args.regression:
+        try:
+            token = connection_code(args.token)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.parallelism < 1:
         parser.error('并行数量必须为正整数')
     try:
@@ -268,6 +284,13 @@ def main(argv=None):
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         parser.error('此电脑已经启动 Journal 工作台，请使用现有服务')
+    if args.regression:
+        try:
+            return run_regression(workbench)
+        except WorkbenchError as exc:
+            parser.error(str(exc))
+        finally:
+            lock_file.close()
     server = WorkbenchServer((args.listen, args.port), workbench, token)
     port = server.server_address[1]
     local = f'http://{args.listen if args.listen not in ("0.0.0.0", "") else "127.0.0.1"}:{port}'
@@ -302,4 +325,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

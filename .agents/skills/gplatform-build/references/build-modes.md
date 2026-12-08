@@ -16,7 +16,7 @@ App 路径相对 `APP_ROOT`；完整源码宿主用 `HOST_ROOT` 明示。
 
 - `CMakePresets.json` 与构建目标拥有项目级构建选择；先确认它们能否直接表达本次任务。
 - `cmake/GPlatformBuildInputs.cmake` 处理标准输入，`cmake/GPlatformThirdParty.cmake` 组合生产/消费共用的依赖 recipe，`cmake/GPlatformCacheContract.cmake` 检查缓存约定。
-- `scripts/build.sh` 是 preset configure/build 的兼容入口；宿主 `scripts/build.sh` 转发到 App 实现并传入宿主 source-dir，不是另一份独立构建逻辑。
+- 配置和编译从所选源码根目录执行该项目的 CMake configure/build presets。
 - `cmake/GPlatformUniversal.cmake` 调用现有 universal 脚本组合薄架构；部署使用当前 CMake 和 App 脚本入口。
 
 先区分命令/机器选择错误与共享构建逻辑缺陷。个人路径沿既有本机配置表达；确需 recipe 修复时检查直接受影响的生产与消费模式。避免复制 recipe、新建另一套 PATH/Qt 探测、手工拼链接命令，或为一次排错加入永久全局开关。

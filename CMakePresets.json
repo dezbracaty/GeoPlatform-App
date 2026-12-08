@@ -1,8 +1,8 @@
 {
-  "version": 5,
+  "version": 6,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 24,
+    "minor": 25,
     "patch": 0
   },
   "configurePresets": [
@@ -133,6 +133,22 @@
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
+    },
+    {
+      "name": "regression",
+      "inherits": "release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "binaryDir": "${sourceDir}/output/.work/cmake/regression",
+      "cacheVariables": {
+        "GPLATFORM_BUILD_TESTS": true,
+        "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}",
+        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
+        "GPLATFORM_LOCAL_REGRESSION": true
+      }
     }
   ],
   "buildPresets": [
@@ -236,6 +252,84 @@
       },
       "targets": [
         "GPlatform"
+      ]
+    },
+    {
+      "name": "regression",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "targets": [
+        "all"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "regression-native",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "exclude": {
+          "name": "^GPlatformJournalRegression$"
+        }
+      }
+    },
+    {
+      "name": "regression-journal",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "include": {
+          "name": "^GPlatformJournalRegression$"
+        }
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "regression",
+      "displayName": "Windows local regression",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "regression"
+        },
+        {
+          "type": "build",
+          "name": "regression"
+        },
+        {
+          "type": "test",
+          "name": "regression-native"
+        },
+        {
+          "type": "test",
+          "name": "regression-journal"
+        }
       ]
     }
   ]

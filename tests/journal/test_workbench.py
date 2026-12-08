@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/journal'))
 from journal_workbench import JournalWorkbench, WorkbenchError
-from journal_server import WorkbenchServer, connection_code, main as server_main
+from journal_server import WorkbenchServer, connection_code, main as server_main, run_regression
 
 
 class ConnectionCodeTests(unittest.TestCase):
@@ -60,8 +60,8 @@ class WorkbenchTests(unittest.TestCase):
         self.w = self.workbench
         self.w.repository.recordings = self.root / 'recordings'
         self.w.application_hash = hashlib.sha256(self.program.read_bytes()).hexdigest()
-        self.w.cases = [dict(id=n, name=n, error=None, needsExports=False, latestStatus=None) for n in ('a', 'b')]
-        self.w.case_hashes = {'a': {'journal': 'input-a'}, 'b': {'journal': 'input-b'}}
+        self.w.cases = [dict(id=n, name=n, error=None, needsExports=False, latestStatus=None) for n in ('a', 'b', 'c')]
+        self.w.case_hashes = {name: {'journal': 'input-' + name} for name in ('a', 'b', 'c')}
 
     def wait(self):
         self.w.worker.join(3)
@@ -100,17 +100,21 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(state['task']['state'], 'completed')
         self.assertEqual([r['id'] for r in state['task']['rows']], ['b', 'a'])
 
-    def test_complete_default_order_is_marked_all_without_changing_explicit_order(self):
-        seen=[]
-        def main(args,**kwargs):
-            seen.append(args[args.index('--cases')+1])
-            self.summary(Path(args[args.index('--output')+1]))
-            return 0
-        with patch('journal_workbench.run_acceptance.main',side_effect=main):
-            self.w.run(dict(cases=['a','b']));self.wait()
-            self.w.run(dict(cases=['b','a']));self.wait()
-            self.w.run(dict(cases=['a']));self.wait()
-        self.assertEqual(seen,['all','b,a','a'])
+    def test_complete_batch_uses_the_cmake_entry(self):
+        def main(args, *, compact_evidence, **kwargs):
+            self.assertTrue(compact_evidence)
+            self.assertEqual(args[args.index('--cases') + 1], 'all')
+            self.summary(Path(args[args.index('--output') + 1]), status='failed', planned=['a', 'b', 'c'])
+            return 1
+        with patch('journal_workbench.run_acceptance.main', side_effect=main), patch('sys.stdout', new_callable=io.StringIO) as console:
+            if sys.platform == 'win32':
+                with self.assertRaisesRegex(WorkbenchError, 'cmake --workflow --preset regression'):
+                    self.w.run(dict(cases=['b', 'a', 'c']))
+            self.assertEqual(run_regression(self.w), 1)
+            self.assertIn('Journal report:', console.getvalue())
+        self.assertEqual(self.w.task['plannedCases'], ['a', 'b', 'c'])
+        self.assertEqual(self.w.task['state'], 'failed')
+        self.assertEqual(self.w.task['summary']['status'], 'failed')
 
     def test_explicit_assets_are_used_for_discovery_execution_and_report(self):
         assets = self.root / 'windows-assets'

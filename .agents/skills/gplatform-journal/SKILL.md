@@ -9,9 +9,9 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 ## 明确验收入口
 
-**全量回归必须从 Journal Web server 发起。** 开始前先启动或复用 `APP_ROOT/tools/journal/journal_server.py`，核对服务配置的实际被测程序、资产和当前任务，再通过网页“全部回放”或该服务已有的 `/api/run` 接口创建完整场景任务。不得直接运行 `run_acceptance.py --cases all` 另起网页不可见的全量批次；它仍是 server 复用的底层验收实现，CLI 可用于定点排障。已有回放或未保存录制时先处理当前任务，不能并发抢占桌面，也不能把旧 CLI 任务声称为 server 任务。
+**Windows 本地全量回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，经 Journal 工作台后台提交全部场景。其他平台的全量 Journal 回归继续由网页或工作台 `/api/run` 发起。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。已有回放或未保存录制时先处理当前任务。
 
-服务就绪后向用户提供当前可访问的地址和6位连接码；其他电脑访问时监听 `0.0.0.0`，使用执行电脑当前的局域网 IP，不沿用旧地址。连接码取实际服务配置，不写死在技能中。启动与接口使用说明见 [网页工作台](../../../tools/journal/README.md)。任务必须能在网页中看到计划场景、实时进度和结果，pending 仍不能算通过。
+独立使用网页工作台时，提供当前可访问的地址和连接码，见 [网页工作台](../../../tools/journal/README.md)。CMake 会等待 Journal 的最终结论并输出报告位置，pending 仍不能算通过。
 
 先确定用户要求验证的是输入控件、正式 Action、业务状态、输出文件还是视觉效果。菜单/键盘/拖拽需求必须经过相应真实输入；直接 Action 可以验证业务入口，但不能声称覆盖了文件选择或 UI 输入。
 

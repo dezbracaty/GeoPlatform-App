@@ -87,7 +87,7 @@ def write_junit(output, summary):
 
 
 def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None,
-         pause_requested=None, cancel_event=None, compact_evidence=False):
+         pause_requested=None, cancel_event=None, compact_evidence=False, from_cli=False):
     app_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, help='Complete host source (compatibility entry)')
@@ -158,6 +158,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         selected = select_cases(names, args.cases, exclude=args.exclude)
     except ValueError as exc:
         parser.error(str(exc))
+    if (sys.platform == 'win32' and from_cli and set(selected) == set(names)
+            and (args.cases == 'all' or len(names) > 1)):
+        parser.error('Full regression: cmake --workflow --preset regression')
     root = output_root(args.source.resolve() if args.source else project_root(app_root))
     output = (args.output or root / 'regression' / datetime.now().strftime('local-%Y%m%d_%H%M%S_%f')).absolute()
     absolute_directory(output)
@@ -562,4 +565,4 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
 if __name__ == '__main__':
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    sys.exit(main(cancel_event=stop))
+    sys.exit(main(cancel_event=stop, from_cli=True))

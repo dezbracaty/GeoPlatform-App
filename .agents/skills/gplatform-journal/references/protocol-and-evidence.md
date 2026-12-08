@@ -48,7 +48,7 @@
 `journal_runner.py --run ... --app ... --output ...` 使用共享 JournalExecutionSession。指定 `--app` 时启动独立实例、选择本地端口，以 replay ID 验证身份和 ready；不要向碰巧监听的另一个程序发送命令。
 `--output` 必须是新目录。保留输入哈希、entry 结果、startup log、`execution_result.json` 与 `verification_report.html`。结果路径通过正式服务与 session 获取，不硬编码开发者日志目录。
 包含 `applicationEnvironment` 的场景需要由 session 启动程序；测试 fixture 环境需与实际设备任务区分。关闭/清理失败也纳入执行结果，不能丢弃诊断后重写为成功。
-`APP_ROOT/tools/run_acceptance.py` 在正式 session 之后执行 metadata 声明的业务检查，保存 `case_result.json`；宿主 `scripts/run_journals.py` 只转发。批次主题写入每次尝试的 App INI。应用退出并收集证据后清理临时目录。GUI 直接回放仍只报告 Journal 原始 acceptance。
+`APP_ROOT/tools/run_acceptance.py` 在正式 session 之后执行 metadata 声明的业务检查并保存 `case_result.json`。Windows 本地全量回归从 CMake 回归预设发起，工作台后台复用同一执行器。批次主题写入每次尝试的 App INI。应用退出并收集证据后清理临时目录。GUI 直接回放仍只报告 Journal 原始 acceptance。
 
 ## 断言与结果
 
