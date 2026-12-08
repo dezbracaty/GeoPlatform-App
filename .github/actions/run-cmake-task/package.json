@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "ncc build index.js --out dist --license licenses.txt"
+    "build": "ncc build index.js --out dist --license licenses.txt",
+    "postbuild": "node normalize-dist.mjs"
   },
   "dependencies": {
     "@actions/artifact": "6.3.1"
