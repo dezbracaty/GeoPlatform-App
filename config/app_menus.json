@@ -6,6 +6,15 @@
     "normal": {
       "description": "Normal 工作环境",
       "groups": {
+        "PrepareFileToolbar": {
+          "description": "Prepare workspace file toolbar",
+          "items": [
+            {"text": "Import…", "iconSource": "graph_Import", "actionCode": "model.import.choose", "enabled": true},
+            {"text": "Export STL", "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": false},
+            {"text": "Save Project", "iconSource": "graph_Save", "actionCode": "file.save", "enabled": false},
+            {"text": "Open 3MF", "iconSource": "graph_FolderOpen", "actionCode": "project.open.choose", "enabled": true}
+          ]
+        },
         "Menu": {
           "description": "应用主菜单栏",
           "items": [

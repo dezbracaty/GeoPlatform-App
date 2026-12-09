@@ -35,9 +35,13 @@ ModelFileController::ModelFileController() {
         };
         for(const auto* name:{"Menu","NoSelection","SingleModel","MultipleModels","ModelPart"})
             if(const auto* group=MenuData::getInstance()->getGroup(name))for(auto* item:group->items())update(item);
+        // Prepare can remain instantiated while another menu environment is active.
+        if(const auto* group=MenuData::getInstance()->getGroup("PrepareFileToolbar", "normal"))
+            for(auto* item:group->items())update(item);
     };
     connect(this,&ModelFileController::capabilitiesChanged,this,updateMenus);
     connect(MenuData::getInstance(),&MenuData::environmentChanged,this,updateMenus);
+    connect(MenuData::getInstance(),&MenuData::availableEnvironmentsChanged,this,updateMenus);
     updateMenus();
     // One process-lifetime projection, like the other document singleton bridges.
     DocumentManager::instance()->addChangeListener([this](const auto& change) {

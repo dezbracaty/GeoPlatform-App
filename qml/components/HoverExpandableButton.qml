@@ -16,6 +16,11 @@ Item {
 
     // 展开窗口的配置
     property var expandItems: []  // 展开项列表: [{icon, text, action, enabled, shortcut}]
+    // Menu-backed groups retain TMenuItem objects while their properties change.
+    // Existing tool groups continue to use expandItems and action callbacks.
+    property var menuItems: null
+    property var menuItemPresentation: ({})
+    readonly property var effectiveItems: menuItems !== null ? menuItems : expandItems
     property int expandDirection: 0  // 0=右, 1=下, 2=左, 3=上
     property int hoverDelay: 300     // hover延迟毫秒
     property int hideDelay: 500      // 隐藏延迟毫秒
@@ -56,7 +61,7 @@ Item {
 
         // Keep explicit activation available for keyboard and touch input.
         onClicked: {
-            if (root.expandItems.length > 0) {
+            if (root.effectiveItems.length > 0) {
                 expandPopup.open()
                 expandPopup.forceActiveFocus()
             }
@@ -69,7 +74,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 8
             height: 8
-            visible: root.expandItems.length > 0
+            visible: root.effectiveItems.length > 0
             source: {
                 switch (root.expandDirection) {
                     case 1: return FluentIcons.graph_ChevronDownSmall
@@ -126,7 +131,7 @@ Item {
         id: showTimer
         interval: root.hoverDelay
         onTriggered: {
-            if (root.enabled && mainButton.hovered && root.expandItems.length > 0) {
+            if (root.enabled && mainButton.hovered && root.effectiveItems.length > 0) {
                 expandPopup.open()
             }
         }
@@ -214,20 +219,23 @@ Item {
                 spacing: 2
 
                 Repeater {
-                    model: root.expandItems
+                    model: root.effectiveItems
 
                     delegate: ItemDelegate {
                         id: expandItemButton
-                        objectName: itemData.targetName || ""
+                        objectName: presentation.targetName || ""
                         Layout.fillWidth: true
-                        Layout.preferredHeight: itemData.rowHeight || PrintWorkspaceStyle.popoverRowHeight
+                        Layout.preferredHeight: presentation.rowHeight || PrintWorkspaceStyle.popoverRowHeight
                         Layout.minimumWidth: 136
                         Layout.maximumWidth: 232
 
                         property var itemData: modelData
+                        readonly property bool menuBacked: root.menuItems !== null
+                        readonly property var presentation: menuBacked
+                            ? (root.menuItemPresentation[itemData.actionCode] || {}) : itemData
 
                         enabled: root.enabled && (itemData.enabled !== undefined ? itemData.enabled : true)
-                        highlighted: itemData.active === true
+                        highlighted: presentation.active === true
                         hoverEnabled: true
 
                         // 使用计数器来跟踪 hover 状态
@@ -255,16 +263,16 @@ Item {
 
                             // 图标
                             Icon {
-                                Layout.preferredWidth: itemData.iconSize || 16
-                                Layout.preferredHeight: itemData.iconSize || 16
-                                source: itemData.icon || ""
+                                Layout.preferredWidth: presentation.iconSize || 16
+                                Layout.preferredHeight: presentation.iconSize || 16
+                                source: menuBacked ? (FluentIcons[itemData.iconSource] || "") : (itemData.icon || "")
                                 color: expandItemButton.SmoothUI.textColor
                             }
 
                             // 文字
                             Label {
                                 Layout.fillWidth: true
-                                text: itemData.text || ""
+                                text: menuBacked ? qsTranslate("LeftPrintToolbar", itemData.text) : (itemData.text || "")
                                 font: Typography.body
                                 color: expandItemButton.SmoothUI.textColor
                                 elide: Text.ElideRight
@@ -272,8 +280,8 @@ Item {
 
                             // 快捷键
                             Label {
-                                visible: itemData.shortcut !== undefined
-                                text: itemData.shortcut || ""
+                                visible: presentation.shortcut !== undefined
+                                text: presentation.shortcut || ""
                                 font: Typography.caption
                                 color: expandItemButton.enabled
                                        ? expandItemButton.SmoothUI.theme.res.textFillColorSecondary
@@ -283,15 +291,17 @@ Item {
 
                         onClicked: {
                             expandPopup.close()
-                            if (itemData.action && typeof itemData.action === "function") {
+                            if (menuBacked) {
+                                itemData.onTriggered()
+                            } else if (itemData.action && typeof itemData.action === "function") {
                                 itemData.action()
                             }
                         }
 
                         // 工具提示
                         ToolTip {
-                            visible: parent.hovered && !!itemData.tooltip
-                            text: itemData.tooltip || ""
+                            visible: parent.hovered && !!presentation.tooltip
+                            text: presentation.tooltip || ""
                             delay: 1000
                         }
                     }

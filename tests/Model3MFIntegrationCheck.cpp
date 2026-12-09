@@ -1757,6 +1757,14 @@ void checkAlpha500ToolArea() {
 
 void checkModelFileExport() {
     checkContextFileMenus();
+    const auto* toolbar=MenuData::getInstance()->getGroup("PrepareFileToolbar", "normal");
+    require(toolbar && toolbar->items().size()==4,"Prepare file toolbar must come from its JSON group");
+    const auto toolbarItems=toolbar->items();
+    const QStringList toolbarActions{"model.import.choose", "model.export.selection.stl.choose", "file.save", "project.open.choose"};
+    for(int i=0;i<toolbarItems.size();++i)
+        require(toolbarItems[i]->actionCode()==toolbarActions[i],"Prepare file toolbar action/order changed");
+    require(toolbarItems[0]->enabled() && !toolbarItems[1]->enabled() && !toolbarItems[2]->enabled() && toolbarItems[3]->enabled(),
+            "Late-loaded toolbar capabilities must match an empty document");
     importAndWait("complete-project.3mf","project");
     auto* document=DocumentManager::instance();
     auto instances=objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
@@ -1809,6 +1817,15 @@ void checkModelFileExport() {
     require(owner.value("success").toBool(),"Explicit owning-model export failed");
     SelectionBridge::instance()->setSelectedObjects({selectedId});
     require(menu->getCurrentContext()=="SingleModel","Single model export context was not selected");
+    require(toolbarItems[1]->enabled() && toolbarItems[2]->enabled(),"Selected project did not enable the prepare file actions");
+    MenuData::getInstance()->setCurrentEnvironment("slicing");
+    SelectionBridge::instance()->setSelectedObjects({});
+    require(!toolbarItems[1]->enabled() && toolbarItems[2]->enabled(),"Retained prepare toolbar did not follow selection in another environment");
+    SelectionBridge::instance()->setSelectedObjects({selectedId});
+    require(toolbarItems[1]->enabled(),"Retained prepare toolbar did not re-enable selection export");
+    MenuData::getInstance()->setCurrentEnvironment("normal");
+    require(MenuData::getInstance()->getGroup("PrepareFileToolbar", "normal")->items()==toolbarItems,
+            "Capability and environment updates replaced prepare toolbar items");
     auto exported=runExport("model.export",{{"filePath",directory.filePath("selected.stl")},{"format","stl"},{"scope","selection"}});
     require(exported.value("success").toBool() && QFileInfo(directory.filePath("selected.stl")).size()>84,"Selected STL export failed");
     require(ModelFileController::instance()->projectFile().endsWith("editable.3mf"),"STL export replaced the editable project path");
@@ -1887,6 +1904,8 @@ int main(int argc,char** argv) {
         writeUserPresetFixtures(settings.path());
         SettingsHelper::getInstance()->init(argv);
         registerApplicationModules();
+        // Cover a controller that exists before the application menu extension loads.
+        if (app.arguments().contains("--model-file-export")) ModelFileController::instance();
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(THREE_MF_MENUS));
         QQmlEngine engine;
         auto* configuration=SliceSettingsBridge::instance();

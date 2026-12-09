@@ -18,6 +18,17 @@ ToolbarSurface {
     readonly property var guideGroups: [fileGroupButton, viewGroupButton, transformGroupButton,
                                        editGroupButton, sliceGroupButton]
 
+    property var fileMenuGroup: null
+    function refreshFileMenuGroup() {
+        fileMenuGroup = MenuData.getGroup("PrepareFileToolbar", "normal")
+    }
+    Component.onCompleted: refreshFileMenuGroup()
+    Connections {
+        target: MenuData
+        function onAvailableEnvironmentsChanged() { leftPrintToolbar.refreshFileMenuGroup() }
+        function onEnvironmentChanged() { leftPrintToolbar.refreshFileMenuGroup() }
+    }
+
     signal analyzeMeshRequested()
 
     ScrollView {
@@ -39,48 +50,25 @@ ToolbarSurface {
                 objectName: "print.toolbar.file"
                 icon.name: FluentIcons.graph_Document
                 tooltip: qsTr("File")
-                expandItems: [
-                    {
+                menuItems: leftPrintToolbar.fileMenuGroup ? leftPrintToolbar.fileMenuGroup.items : []
+                menuItemPresentation: ({
+                    "model.import.choose": {
                         targetName: "print.toolbar.file.import",
-                        icon: FluentIcons.graph_Import,
-                        text: qsTr("Import…"),
-                        tooltip: qsTr("Import model or GCode file"),
-                        enabled: true,
-                        action: function() {
-                            Global.starter.chooseModel({});
-                        }
+                        tooltip: qsTr("Import model or GCode file")
                     },
-                    {
+                    "model.export.selection.stl.choose": {
                         targetName: "print.toolbar.file.exportSelectedStl",
-                        icon: FluentIcons.graph_Export,
-                        text: qsTr("Export STL"),
-                        tooltip: qsTr("Export selected model as STL"),
-                        enabled: ModelFileController.canExportSelection,
-                        action: function() {
-                            Global.starter.exportModels("selection", "stl", false, false);
-                        }
+                        tooltip: qsTr("Export selected model as STL")
                     },
-                    {
+                    "file.save": {
                         targetName: "print.toolbar.file.saveProject",
-                        icon: FluentIcons.graph_Save,
-                        text: qsTr("Save Project"),
-                        tooltip: qsTr("Save current project"),
-                        enabled: ModelFileController.canSaveProject,
-                        action: function() {
-                            Global.starter.exportModels("project", "3mf", false, false);
-                        }
+                        tooltip: qsTr("Save current project")
                     },
-                    {
+                    "project.open.choose": {
                         targetName: "print.toolbar.file.openProject",
-                        icon: FluentIcons.graph_FolderOpen,
-                        text: qsTr("Open 3MF"),
-                        tooltip: qsTr("Open 3MF"),
-                        enabled: true,
-                        action: function() {
-                            Global.starter.chooseThreeMf({});
-                        }
+                        tooltip: qsTr("Open 3MF")
                     }
-                ]
+                })
                 expandDirection: 0
                 hoverDelay: 300
                 hideDelay: 100
