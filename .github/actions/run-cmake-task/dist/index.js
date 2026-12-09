@@ -87151,6 +87151,15 @@ async function upload(produced) {
   return artifact.id;
 }
 
+function uploadFailureReason(error) {
+  let reason = error instanceof Error ? error.message : String(error);
+  for (const name of ['ACTIONS_RUNTIME_TOKEN', 'GPLATFORM_SOURCE_TOKEN', 'GITHUB_TOKEN']) {
+    const secret = process.env[name];
+    if (secret) reason = reason.split(secret).join('[redacted]');
+  }
+  return reason.replace(/https?:\/\/\S+/g, '[url]').replace(/\s+/g, ' ').slice(0, 1000);
+}
+
 async function runProtectedTask() {
   let execution = 'failed';
   let delivery = 'skipped';
@@ -87169,8 +87178,24 @@ async function runProtectedTask() {
     execution = produced.execution === 'success' ? 'success' : 'failed';
     if (!cancelled && produced.artifacts.length) {
       delivery = 'failed';
-      artifactId = await upload(produced);
-      delivery = 'success';
+      const attempts = process.platform === 'darwin' && task === 'installer' ? 4 : 1;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (attempts > 1) console.log(`Artifact upload attempt ${attempt}/${attempts}`);
+        try {
+          artifactId = await upload(produced);
+          delivery = 'success';
+          if (attempts > 1) console.log(`Artifact upload attempt ${attempt}/${attempts}: success`);
+          break;
+        } catch (error) {
+          if (attempts === 1) throw error;
+          console.error(`Artifact upload attempt ${attempt}/${attempts}: failed: ${uploadFailureReason(error)}`);
+          if (attempt === attempts || cancelled) throw error;
+          const delay = 5000 * (2 ** (attempt - 1));
+          console.log(`Retrying artifact upload in ${delay / 1000} seconds`);
+          await new Promise(resolveDelay => setTimeout(resolveDelay, delay));
+          if (cancelled) throw error;
+        }
+      }
     }
   } catch {
     console.error('The task could not finish execution or upload. See the local CMake results.');
