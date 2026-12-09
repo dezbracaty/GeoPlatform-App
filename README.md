@@ -74,6 +74,16 @@ Apple Silicon 上构建/运行 Intel 程序需要 Rosetta。Universal 预设自�
 输出为 `build-universal-<配置>/GPlatform.app`。完整源码主仓库与独立 App 使用同一套 Universal 实现，
 独立 App 的两侧 SDK 包均须存在，Debug 不能回退到 Release。
 
+独立 App 的 Mac 安装包复用 `universal_release`，显式选择 Installer 目标：
+
+```sh
+cmake --preset universal_release -DGPLATFORM_SDK_ROOT=/path/to/GeoPlatform-SDK
+cmake --build --preset universal_release --target GPlatform_installer
+```
+
+该目标执行一次现有 Universal 构建、部署、Mach-O 审计和签名流程，再生成
+`build-universal-Release/GPlatform.dmg`。普通 Universal 构建仍只生成 App；本地签名不含公证。
+
 命令行用户在已配置 MSVC 开发环境的 PowerShell 中显式选择本机安装路径和 Qt：
 
 ```powershell

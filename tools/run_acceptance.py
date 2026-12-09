@@ -406,9 +406,13 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             return None  # run_case records preparation blockers.
 
     def record_cleanup_failures():
+        reviewing = {path for path, _ in pending_reviews}
         for case in summary['cases']:
             attempt = case['attempts'][-1]
             case_path = output / attempt['result']
+            if case_path.parent in reviewing:
+                # The background evidence review can still rewrite the execution result.
+                continue
             path = case_path.parent / 'execution_result.json'
             execution = read_json(path) if path.is_file() else {}
             result = read_json(case_path)

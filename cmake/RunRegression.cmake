@@ -1,6 +1,11 @@
 set(task_key "$ENV{GPLATFORM_CI_TASK_KEY}")
+if(CMAKE_HOST_APPLE AND NOT task_key)
+    string(RANDOM LENGTH 32 ALPHABET 0123456789abcdef nonce)
+    set(task_key "local-macos-${nonce}-regression")
+    set(local_task_environment "GPLATFORM_CI_TASK_KEY=${task_key}")
+endif()
 if(task_key)
-    if(NOT task_key MATCHES "^[0-9]+-[0-9]+-[0-9]+-regression$" OR
+    if((NOT local_task_environment AND NOT task_key MATCHES "^[0-9]+-[0-9]+-[0-9]+-regression$") OR
        NOT IS_ABSOLUTE "${TESTING_DIRECTORY}")
         message(FATAL_ERROR "Invalid CI regression result identity or directory")
     endif()
@@ -12,9 +17,14 @@ if(task_key)
     set(native_junit "${TESTING_DIRECTORY}/ci-native.xml")
     set(journal_receipt "${TESTING_DIRECTORY}/ci-journal.json")
     file(REMOVE "${native_junit}" "${journal_receipt}")
+    if(local_task_environment)
+        file(REMOVE "${TESTING_DIRECTORY}/ci-regression.json" "${TESTING_DIRECTORY}/ci-regression.json.tmp"
+            "${journal_receipt}.tmp")
+    endif()
     set(native_options --output-junit "${native_junit}" --output-log "${TESTING_DIRECTORY}/ci-native.log")
     set(journal_options --output-log "${TESTING_DIRECTORY}/ci-journal.log")
-    set(journal_environment "${CMAKE_COMMAND}" -E env "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
+    set(journal_environment "${CMAKE_COMMAND}" -E env ${local_task_environment}
+        "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env

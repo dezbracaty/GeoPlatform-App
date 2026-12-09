@@ -3,7 +3,7 @@ if(GPLATFORM_BUILD_TESTS)
         COMMAND "${CMAKE_COMMAND}" "-DGPLATFORM_TEST_ASSETS_SHA=${GPLATFORM_TEST_ASSETS_SHA}"
             -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/thirdparty/fetch_test_assets.cmake")
     set_tests_properties(TestAssetsReady PROPERTIES FIXTURES_SETUP TestAssets)
-    if(WIN32 AND GPLATFORM_LOCAL_REGRESSION)
+    if((WIN32 OR APPLE) AND GPLATFORM_LOCAL_REGRESSION)
         add_test(NAME GPlatformJournalRegression
             COMMAND "${CMAKE_COMMAND}" -E env
                 "GPLATFORM_OUTPUT_ROOT=${CMAKE_SOURCE_DIR}/output"
