@@ -56,7 +56,7 @@ python3 tools/run_acceptance.py \
   --output /tmp/gcode-acceptance-result
 ```
 
-迁移旧脚本时，临时命令 `tools/journal/journal_rerecord.py --run <旧Journal> --app <可执行文件> --output <新目录>` 使用新版本 App 执行原有操作、采集真实信号并生成 v3 候选。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>`，沿用场景主题、基准和参数绑定。采集可在历史检查点和首个文件选择器或预览输入前多留出观察时间，也可用 `--observe-before <操作序号>` 定点观察已知的异步事件。候选仍保留原有操作间隔。采集和候选回放都执行原有检查点，分别写入 `capture/` 和 `verification/`。源 Journal 和基准原地保留。
+迁移旧脚本时，`tools/journal/journal_rerecord.py --run <旧Journal> --app <可执行文件> --output <新目录>` 启动独立 App 实例，按原 `atMs` 和同刻顺序执行一遍。旧顶层 `#` 标记和 `payload.uiReady` 在翻录时丢弃。App 在同一遍回放中采集真实信号，输出 v3 `Journal.json` 和 `capture/` 下的排程、实际派发时间及运行日志。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>` 以应用主题和输入输出绑定。检查点声明随候选保留，截图、DB 和严格信号验收由正式回归执行。`--capture-only` 现为默认行为，旧 `--observation-ms` 和 `--observe-before` 参数继续接受且不影响时序。
 批量迁移可加 `--capture-only`，这一遍只执行和采集操作并生成待验收的 v3，统一由正式 CMake 回归严格回放和比较。
 
 诊断录制文件或已有的运行时 Journal 时，可直接调用同一回放 Session。

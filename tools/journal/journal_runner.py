@@ -98,7 +98,7 @@ def _blur_radius(value):
     return value
 
 
-def load_journal(path, *, source=None):
+def load_journal(path, *, source=None, validate_checkpoints=True):
     path = Path(path)
     if source is None:
         source = path.read_bytes()
@@ -145,6 +145,9 @@ def load_journal(path, *, source=None):
             raise JournalFormatError(f"entries[{index}] must use lifecycle signals for checkpoint readiness")
         if entry["kind"] == "action" and not payload.get("code"):
             raise JournalFormatError(f"entries[{index}] action has no code")
+        if not validate_checkpoints:
+            operations.append(entry)
+            continue
         if entry["kind"] == "capture.db":
             from journalsystem import JournalSystem
             try:
@@ -670,7 +673,7 @@ class JournalRunner:
         paths = self.client.paths() if output_dir is None else {}
         return JournalSessionRepository(playbacks=paths.get("playbacks")).create_playback(output_dir)
 
-    def _script_context(self, document, output, validate):
+    def _script_context(self, document, output, validate, *, capture_signals=False):
         journal_path = Path(document["journalPath"])
         return {
             "document": document,
@@ -678,20 +681,22 @@ class JournalRunner:
                         "journalSha256": document["journalSha256"],
                         "totalEntries": len(document["entries"]),
                         "outputPath": str(output), "results": []},
-            "evidence": ReplayEvidence(journal_path, output, validate,
-                                       self.comparisons, compare_serialized_data),
+            "evidence": ReplayEvidence(journal_path, output, validate, self.comparisons,
+                                       compare_serialized_data, capture_signals=capture_signals),
         }
 
     def _submit_script(self, state, validate, manual=False, capture_signals=False):
         document = state["document"]
         state["evidence"].prepare(document["entries"])
-        source = runtime_document(document["source"], Path(state["summary"]["outputPath"]))
+        output = Path(state["summary"]["outputPath"])
+        source = runtime_document(document["source"], output, capture_signals=capture_signals)
         parameters = {
             "document": source, "validate": validate, "manual": manual,
             "sourceDirectory": str(Path(document["journalPath"]).parent),
         }
         if capture_signals:
             parameters["captureSignals"] = True
+            state["summary"]["scriptStartCount"] = 1
         self.client.request("journal.script.start", parameters, timeout=10)
 
     def _await_script(self, state, progress=None, cancel_event=None, deadline=None):
@@ -744,10 +749,11 @@ class JournalRunner:
     def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
             *, capture_signals=False, timeout=None):
         """Submit one Journal document; the application owns its dispatch."""
+        validate = validate and not capture_signals
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
             self.comparisons = ScreenshotComparisons()
-        state = self._script_context(document, Path(output_dir), validate)
+        state = self._script_context(document, Path(output_dir), validate, capture_signals=capture_signals)
         submitted = False
         try:
             if cancel_event is not None and cancel_event.is_set():

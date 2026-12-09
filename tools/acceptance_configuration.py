@@ -28,7 +28,13 @@ def prepare_theme(path, theme):
         return
     if theme not in ('light', 'dark'):
         raise ValueError('Scenario theme must be light or dark')
-    config = read_ini(path)
+    if path.exists():
+        config = read_ini(path)
+    else:
+        config = configparser.ConfigParser(interpolation=None)
+        config.optionxform = str
+    if not config.has_section('General'):
+        config.add_section('General')
     value = '0' if theme == 'light' else '1'
     if config.get('General', 'darkMode', fallback=None) != value:
         config['General']['darkMode'] = value

@@ -197,7 +197,9 @@ class JournalExecutionSession:
         # symlinks so a document cannot opt in to process environment setup.
         desktop_document = Path(journal_path).suffix.lower() == ".gpjournal"
         journal_path = Path(journal_path).resolve()
-        document = load_journal(journal_path, source=journal_source)  # Freeze input before launching.
+        # Freeze input before launching. Signal capture only executes business operations.
+        document = load_journal(journal_path, source=journal_source,
+                                **({"validate_checkpoints": False} if capture_signals else {}))
         application_environment = {} if desktop_document else load_application_environment(journal_path)
         if environment_overrides is not None and not application:
             raise ValueError("environment_overrides requires launching a new test application")

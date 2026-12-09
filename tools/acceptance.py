@@ -170,7 +170,7 @@ def resolve_shared_baselines(root, name, document):
     return selected
 
 
-def load_case(root, name, journal_loader):
+def load_case(root, name, journal_loader, *, verify=True):
     root = Path(root).resolve()
     require(re.fullmatch('[a-z0-9][a-z0-9_-]*', name) is not None, f'Invalid scenario ID: {name}')
     directory = inside(root, 'scenarios/' + name)
@@ -186,7 +186,7 @@ def load_case(root, name, journal_loader):
     source = journal.read_bytes()
     authored = json.loads(source)
     runtime_source, selected_baselines = None, []
-    if isinstance(authored, dict) and isinstance(authored.get('entries'), list) and any(
+    if verify and isinstance(authored, dict) and isinstance(authored.get('entries'), list) and any(
             isinstance(entry, dict) and isinstance(entry.get('payload'), dict) and 'baselineId' in entry['payload']
             for entry in authored['entries']):
         require('dbBaselines' not in metadata, f'{name}: Shared Journal cannot have legacy dbBaselines')
@@ -245,6 +245,8 @@ def load_case(root, name, journal_loader):
                 '\\' not in filename and ':' not in filename, f'Invalid artifact filename: {identifier}')
         require(filename not in filenames, 'Artifact filenames must be distinct')
         filenames.add(filename)
+    if not verify:
+        return dict(metadata=metadata, journal=journal, modelPaths=model_paths)
     identifiers = set()
     for check in metadata.get('checks', []):
         require(set(check) == {'id', 'validator', 'required', 'artifacts'}, 'Invalid check fields')
@@ -491,7 +493,8 @@ def bind_deployment_resources(document, metadata, application):
     return changed
 
 
-def materialize_journal(case, output, export_root, *, capture_candidates=False, application=None, declarations=None):
+def materialize_journal(case, output, export_root, *, capture_candidates=False, application=None,
+                        declarations=None, bind_baselines=True):
     """Bind declared portable output names; playback remains the formal Session.
 
     Preserve the authored document and separately hash the exact runtime JSON.
@@ -500,7 +503,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
     # Use the replay document before the loader adds wire sequence and flattens signals.
     runtime_source = case.get('runtimeSource')
     document = json.loads(runtime_source) if runtime_source is not None else read_json(case['journal'])
-    resources_bound = bind_deployment_resources(document, case['metadata'], application)
+    resources_bound = bind_baselines and bind_deployment_resources(document, case['metadata'], application)
     changed = runtime_source is not None or resources_bound
     declared = {a['fileName'] for a in case['metadata'].get('artifacts', {}).values()}
     operations = [entry for entry in document['entries'] if not isinstance(entry, str)]
@@ -547,8 +550,8 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             path = params.get('filePath')
             if isinstance(path, str) and path and '://' not in path and not Path(path).is_absolute():
                 params['filePath'] = str((case['journal'].parent / path).resolve())
-        elif entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
-                entry['payload'].get('code') == 'screenshot.capture' and entry['payload'].get('baseline')):
+        elif bind_baselines and (entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
+                entry['payload'].get('code') == 'screenshot.capture' and entry['payload'].get('baseline'))):
             baseline = entry['payload']['baseline']
             if not Path(baseline).is_absolute():
                 entry['payload']['baseline'] = str((case['journal'].parent / baseline).resolve())

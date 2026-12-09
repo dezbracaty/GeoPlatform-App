@@ -36,6 +36,7 @@ from journal_runner import (  # noqa: E402
 from journalsystem.journalsystem import JournalSystem  # noqa: E402
 from session_repository import JournalSessionRepository, discover_scenarios  # noqa: E402
 from journal_display_profile import WINDOW_PROFILE  # noqa: E402
+from journal_rerecord import capture_document, with_signals, write_candidate  # noqa: E402
 
 
 class FakeSocket:
@@ -249,6 +250,30 @@ def restart_probe_directory():
 
 
 class JournalPythonClientCheck(unittest.TestCase):
+    def test_rerecord_keeps_operation_times_order_and_literal_data(self):
+        operations = [
+            {"atMs": 100, "kind": "action", "payload": {"code": "example", "params": {"text": "#literal"}}},
+            {"atMs": 250, "kind": "verify.screenshot", "payload": {"baselineId": "open.png"}},
+            {"atMs": 250, "kind": "action", "payload": {"code": "next"}},
+        ]
+        old_entries = ["#old", operations[0], "# free-form marker",
+                       dict(operations[1], payload=dict(operations[1]["payload"], uiReady={"timeoutMs": 6500})),
+                       "##old", operations[2], "#old.tail"]
+        groups = [{"group": index, "observed": names} for index, names in enumerate(
+            (["#main.ready"], [], ["#popup.opened"], ["#popup.closed"]))]
+        expected = ["#main.ready", operations[0], operations[1], "#popup.opened", operations[2], "#popup.closed"]
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "Journal.json"
+            for version in (2, 3):
+                with self.subTest(version=version):
+                    capture = capture_document(json.dumps({"formatVersion": version, "entries": old_entries}))
+                    self.assertEqual(capture, {"formatVersion": 2, "entries": operations})
+                    write_candidate(candidate, with_signals(capture["entries"], groups))
+                    self.assertEqual(json.loads(candidate.read_bytes()), {"formatVersion": 3, "entries": expected})
+                    self.assertEqual(len(load_journal(candidate, validate_checkpoints=False)["entries"]), 3)
+                    with self.assertRaises(JournalFormatError):
+                        load_journal(candidate)
+
     def test_checkpoints_use_lifecycle_signals(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'Journal.json'
