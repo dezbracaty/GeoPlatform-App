@@ -36,18 +36,23 @@ foreach(_input CMAKE_MAKE_PROGRAM CMAKE_FETCH_CACHE Python3_EXECUTABLE
         list(APPEND _universal_environment "${_input}=${${_input}}")
     endif()
 endforeach()
+set(_universal_command "${CMAKE_COMMAND}" -E env ${_universal_environment}
+    "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../scripts/build_macos_universal.py"
+    --source-dir "${CMAKE_SOURCE_DIR}" --cmake "${CMAKE_COMMAND}"
+    --build-dir "${CMAKE_BINARY_DIR}"
+    --qt-dir "${Qt6_DIR}" --config "${CMAKE_BUILD_TYPE}"
+    ${_universal_sdk_args} --target "${_universal_target}")
 add_custom_target(GPlatform ALL
-    COMMAND "${CMAKE_COMMAND}" -E env ${_universal_environment}
-        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../scripts/build_macos_universal.py"
-        --source-dir "${CMAKE_SOURCE_DIR}"
-        --cmake "${CMAKE_COMMAND}"
-        --build-dir "${CMAKE_BINARY_DIR}"
-        --qt-dir "${Qt6_DIR}" --config "${CMAKE_BUILD_TYPE}"
-        ${_universal_sdk_args}
-        --target "${_universal_target}"
+    COMMAND ${_universal_command}
     COMMENT "Build, deploy and verify macOS arm64 + x86_64 ${CMAKE_BUILD_TYPE}"
     USES_TERMINAL VERBATIM)
 add_custom_target(gplatform_build DEPENDS GPlatform)
+if(_universal_target STREQUAL "GPlatform" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_custom_target(GPlatform_installer
+        COMMAND ${_universal_command} --dmg
+        COMMENT "Build, deploy, verify and package macOS Universal installer"
+        USES_TERMINAL VERBATIM)
+endif()
 message(STATUS "Universal App: ${CMAKE_BINARY_DIR}/GPlatform.app")
 if(CMAKE_EXPORT_COMPILE_COMMANDS)
     message(STATUS "Compile commands are provided by the architecture-specific build directories")
