@@ -599,10 +599,10 @@ void SliceSettingsBridge::refreshPresetState(bool refreshToolAreas) {
         slotsChanged = projectedSlots != m_filamentSlots;
         m_filamentSlots.swap(projectedSlots);
     }
-    if (selectionChanged) {
-        publishActiveSlicingConfig(active->revision, active->filament_slots);
-        emit presetSelectionChanged();
-    }
+    // Every accepted configuration edit advances the slicing input identity,
+    // including parameter edits that retain the same preset selection.
+    publishActiveSlicingConfig(active->revision, active->filament_slots);
+    if (selectionChanged) emit presetSelectionChanged();
     if (areasChanged) emit machineSelectionChanged();
     if (slotsChanged) emit filamentSlotsChanged();
     if (schemaChanged) emit this->schemaChanged();

@@ -507,6 +507,11 @@ void checkPreviewPlates(const QTemporaryDir& fixture) {
     PreparedToolpathPreview geometry;
     geometry.geometryAvailable = true;
     geometry.data.layers.resize(2);
+    auto staleOutput = std::make_shared<SliceOutputRecord>(*outputA);
+    staleOutput->profileRevision = 41;
+    const auto stale = publishToolpathResult(staleOutput, geometry, bridge->beginOutputTask());
+    check(!stale.accepted && stale.error.contains("Slice inputs changed") && !bridge->currentOutput(),
+          "A result captured before a real configuration revision change was published");
     const auto first = publishToolpathResult(outputA, geometry, bridge->beginOutputTask());
     check(first.accepted && first.preview, "Publish the first plate");
     bridge->updatePlateView(viewId, false, false);

@@ -733,6 +733,8 @@ int main(int argc, char** argv) {
         settings->markCurrentAsSliced();
         require(!settings->hasPendingReslice() && settings->modifiedSettingKeys().contains("layer_height"),
                 "Slicing incorrectly cleared unsaved process preset edits");
+        require(config->getActiveRevision() == GPlatform::SlicingBackend::instance().configurationRevision(),
+                "Parameter edit left the publication input revision stale");
         const auto edited = trans::serializeState(*config);
         click(window, panel, "print.configuration.collapse");
         click(window, panel, "print.configuration.collapse");
