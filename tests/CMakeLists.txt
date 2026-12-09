@@ -15,6 +15,8 @@ if(GPLATFORM_BUILD_TESTS)
         add_custom_target(GPlatform_regression
             COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
                 "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"
+                "-DAPP_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:GPlatform>"
+                "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"
                 -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
             USES_TERMINAL VERBATIM)

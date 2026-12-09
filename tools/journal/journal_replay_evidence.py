@@ -54,8 +54,6 @@ class ReplayEvidence:
     def process(self, entry, native):
         result = {key: native[key] for key in ("index", "kind", "atMs", "status")}
         result.update(message=native.get("message", "executed"), evidence=[])
-        if "uiReadiness" in native:
-            result["uiReadiness"] = native["uiReadiness"]
         if entry["kind"] == "action":
             result["actionCode"] = entry["payload"]["code"]
         if result["status"] == "skipped":

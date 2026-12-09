@@ -7,6 +7,7 @@ import GPlatform
 
 AppPopup {
     id: control
+    objectName: "printerControlPopup"
     windowEscapeEnabled: !diagnostics.opened && !moonrakerConnection.opened && !detailPane.dialogOpen
     expandable: true
     SmoothUI.theme: Theme.of(control)

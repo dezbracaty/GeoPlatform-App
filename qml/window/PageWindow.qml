@@ -8,6 +8,9 @@ import GPlatform 1.0
 FramelessWindow {
     id: window
     property var argument
+    objectName: argument && argument.url
+        ? "gplatform.page." + String(argument.url).split("/").pop().replace(/\.qml$/, "")
+        : ""
     property alias infoBarManager: infobar_manager
 
     width: 1080

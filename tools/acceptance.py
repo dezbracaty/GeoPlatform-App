@@ -660,7 +660,9 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             setup['comparisons'] = comparisons
         if capture_candidates:
             setup['validate'] = False
-        execution = session.run(runtime_journal, application=application, output_dir=output, startup_timeout=120, **setup)
+        replay_timeout = 120 + case['document']['entries'][-1]['atMs'] / 1000
+        execution = session.run(runtime_journal, application=application, output_dir=output,
+                                startup_timeout=120, replay_timeout=replay_timeout, **setup)
         result['executionResultPath'] = 'execution_result.json'
         result['journalAcceptance'] = execution.get('acceptance')
         result['completedEntries'] = execution.get('completedEntries', 0)

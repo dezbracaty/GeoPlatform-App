@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
@@ -118,6 +117,7 @@ Item {
                 InspectorRow {
                     label: qsTr("Build Plate Color")
                     ColorPickerButton {
+                        objectName: "sceneSettings.buildPlateColor"
                         selectedColor: Qt.rgba(
                             PrintBedPropertyBridge.platformColor.x,
                             PrintBedPropertyBridge.platformColor.y,
@@ -273,8 +273,10 @@ Item {
 
         onClicked: colorDialog.open()
 
-        ColorDialog {
+        LifecycleColorDialog {
             id: colorDialog
+            objectName: colorButton.objectName ? colorButton.objectName + ".dialog" : ""
+            parentWindow: colorButton.Window.window
             selectedColor: colorButton.selectedColor
             onAccepted: {
                 colorButton.selectedColor = colorDialog.selectedColor

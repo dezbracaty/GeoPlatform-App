@@ -25,7 +25,7 @@ class CaptureSession:
         self.baseline, self.fail_input, self.mutate_standard = baseline, fail_input, mutate_standard
         self.mismatch = mismatch
 
-    def run(self, journal, *, application, output_dir, startup_timeout):
+    def run(self, journal, *, application, output_dir, startup_timeout, replay_timeout=None):
         original = self.baseline.read_bytes()
         if self.mutate_standard:
             Image.new('RGBA', (1382, 954), 'blue').save(self.baseline)

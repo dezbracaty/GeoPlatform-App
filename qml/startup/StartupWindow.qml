@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Window
+import SmoothUI.Controls
 import GPlatform 1.0
 
-Window {
+LifecycleWindow {
     id: root
     objectName: "gplatform.startup"
     readonly property rect workArea: StartupState.splashWorkArea

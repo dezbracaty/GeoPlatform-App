@@ -17,7 +17,10 @@ if(task_key)
     set(journal_environment "${CMAKE_COMMAND}" -E env "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
-execute_process(COMMAND "${CTEST_COMMAND}" --preset regression-native ${native_options}
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+    --modify "PATH=path_list_prepend:${QT_RUNTIME_DIRECTORY}"
+    --modify "PATH=path_list_prepend:${APP_RUNTIME_DIRECTORY}"
+    "${CTEST_COMMAND}" --preset regression-native ${native_options}
     RESULT_VARIABLE native_result)
 execute_process(COMMAND ${journal_environment} "${CTEST_COMMAND}" --preset regression-journal ${journal_options}
     RESULT_VARIABLE journal_result)

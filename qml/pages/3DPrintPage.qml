@@ -884,6 +884,7 @@ ContentPage {
 
         WorkspaceLoadingFrame {
             id: loadingOverlay
+            property bool previewPresentationPending: false
             objectName: "print.workspace.loading." + viewport.pageName
             anchors.fill: parent
             z: 5
@@ -893,6 +894,22 @@ ContentPage {
             armed: viewport.pending && viewport.host.pendingWorkspace.waitingForPaint
                    && viewport.loadingState === "waiting"
             onFramePresented: viewport.host.startWorkspaceAfterLoadingFrame(viewport.pageName)
+            onVisibleChanged: {
+                if (viewport.pageName === "preview" && visible)
+                    previewPresentationPending = true
+            }
+
+            Connections {
+                target: loadingOverlay.Window.window
+                enabled: loadingOverlay.previewPresentationPending
+
+                function onFrameSwapped() {
+                    if (!viewport.selected || !viewport.hasFrame || loadingOverlay.visible || viewportReveal.running)
+                        return
+                    loadingOverlay.previewPresentationPending = false
+                    loadingOverlay.SmoothUI.reportComponentEvent("ready")
+                }
+            }
 
             state: viewport.loadingState
             states: [

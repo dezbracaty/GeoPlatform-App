@@ -188,7 +188,7 @@ class JournalExecutionSession:
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False, replay_timeout=None):
+            capture_signals=False, replay_timeout=None, journal_source=None):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
         progress = progress if progress is not None else self.progress
@@ -197,7 +197,7 @@ class JournalExecutionSession:
         # symlinks so a document cannot opt in to process environment setup.
         desktop_document = Path(journal_path).suffix.lower() == ".gpjournal"
         journal_path = Path(journal_path).resolve()
-        document = load_journal(journal_path)  # Freeze input before launching.
+        document = load_journal(journal_path, source=journal_source)  # Freeze input before launching.
         application_environment = {} if desktop_document else load_application_environment(journal_path)
         if environment_overrides is not None and not application:
             raise ValueError("environment_overrides requires launching a new test application")

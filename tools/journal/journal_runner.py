@@ -142,34 +142,7 @@ def load_journal(path, *, source=None):
             raise JournalFormatError(
                 f"entries[{index}] has unsupported kind {entry['kind']!r}")
         if "uiReady" in payload:
-            condition = payload["uiReady"]
-            if (entry["kind"] not in {"verify.screenshot", "verify.db"} or not isinstance(condition, dict) or
-                    not {"timeoutMs", "targets"} <= set(condition) or
-                    set(condition) - {"timeoutMs", "targets", "window"} or
-                    type(condition.get("timeoutMs")) is not int or
-                    not 1 <= condition["timeoutMs"] <= 300000 or
-                    not isinstance(condition.get("targets"), list) or not condition["targets"] or
-                    any(not isinstance(target, dict) or set(target) != {"target", "state"} or
-                        not isinstance(target.get("target"), str) or not target["target"] or
-                        not isinstance(target.get("state"), str) or
-                        target.get("state") not in {"input-ready", "hidden", "absent"}
-                        for target in condition["targets"])):
-                raise JournalFormatError(f"entries[{index}] invalid checkpoint uiReady condition")
-            if "window" in condition:
-                window = condition["window"]
-                if (not isinstance(window, dict) or set(window) != {"objectName"} or
-                        not isinstance(window["objectName"], str) or not window["objectName"]):
-                    raise JournalFormatError(f"entries[{index}] uiReady.window requires objectName")
-            window_name = condition.get("window", WINDOW_PROFILE["window"])["objectName"]
-            for target in condition["targets"]:
-                if target["state"] == "absent" and not any(
-                        prior["kind"] in {"input.mouse", "input.key", "input.wheel"} and
-                        prior["payload"].get("target") == target["target"] and
-                        isinstance(prior["payload"].get("window"), dict) and
-                        prior["payload"]["window"].get("objectName") == window_name
-                        for prior in operations):
-                    raise JournalFormatError(
-                        f"entries[{index}] absent observation requires earlier real named input to the same window and target")
+            raise JournalFormatError(f"entries[{index}] must use lifecycle signals for checkpoint readiness")
         if entry["kind"] == "action" and not payload.get("code"):
             raise JournalFormatError(f"entries[{index}] action has no code")
         if entry["kind"] == "capture.db":
@@ -725,13 +698,17 @@ class JournalRunner:
         entries = state["document"]["entries"]
         summary = state["summary"]
         results = summary["results"]
+        waiting_group = None
         while True:
             cancelled = cancel_event is not None and cancel_event.is_set()
             remaining = deadline - time.monotonic() if not cancelled and deadline is not None else 10
             if remaining <= 0:
+                if waiting_group is not None:
+                    summary["waitingSignalGroup"] = waiting_group
                 raise TimeoutError("Journal replay timed out")
             method = "journal.script.cancel" if cancelled else "journal.script.status"
             status = self.client.request(method, {"after": len(results)}, timeout=min(10, remaining))
+            waiting_group = status.get("waitingSignalGroup")
             for native in status["results"]:
                 index = native["index"]
                 if index != len(results) + 1 or index > len(entries):

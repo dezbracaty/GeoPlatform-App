@@ -41,6 +41,8 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 `run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
 Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址和连接码。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
+同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
+批量验收的单例回放上限为录制时长加 120 秒。到时取消当前用例，记录仍在等待的事件组，并继续其它用例。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
 生成现有格式的运行时 Journal，并记录源 Journal 与实际选中基准的路径和 SHA-256。
 参见 [场景与基准契约](../../docs/acceptance.md#输入与场景契约)。
@@ -53,6 +55,9 @@ python3 tools/run_acceptance.py \
   --cases gcode_layer_slider \
   --output /tmp/gcode-acceptance-result
 ```
+
+迁移旧脚本时，临时命令 `tools/journal/journal_rerecord.py --run <旧Journal> --app <可执行文件> --output <新目录>` 使用新版本 App 执行原有操作、采集真实信号并生成 v3 候选。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>`，沿用场景主题、基准和参数绑定。采集可在历史检查点和首个文件选择器或预览输入前多留出观察时间，也可用 `--observe-before <操作序号>` 定点观察已知的异步事件。候选仍保留原有操作间隔。采集和候选回放都执行原有检查点，分别写入 `capture/` 和 `verification/`。源 Journal 和基准原地保留。
+批量迁移可加 `--capture-only`，这一遍只执行和采集操作并生成待验收的 v3，统一由正式 CMake 回归严格回放和比较。
 
 诊断录制文件或已有的运行时 Journal 时，可直接调用同一回放 Session。
 
@@ -183,6 +188,7 @@ CLI 连接已有实例回放时，仍使用 `journal.replay.begin` 及 replayId 
 JSON 字符串，例如 `"#gplatform.main.ready"`。标记不含时间，操作仍按自身 `atMs` 执行。
 v3 拒绝对象式标记，旧工具也会拒绝含字符串标记的文件。
 C++ 把首操作前、各操作之间与末操作后的标记分组，等待全部名称及次数吻合。脚本中的标记只表达期望。
+信号组提前到齐时仍保留脚本写明的操作间隔。信号晚到时顺延该步，后续间隔从实际执行时刻计算。
 多发立刻失败。缺项会阻止下一步并持续等待，`journal.script.status` 的 `waitingSignalGroup` 会列出当前等待组。
 取消回放时，报告的 `signalGroups` 保留该等待组。尾组还需连续安静 100 毫秒才封存。
 
@@ -195,34 +201,16 @@ C++ 把首操作前、各操作之间与末操作后的标记分组，等待全�
 UI 操作不使用业务属性断言或查询接口；默认命名目标找不到或输入派发失败，该条目直接失败并停止执行。
 无验证条目的场景明确标为 not_verified，不把“取到了数据”当作业务正确。
 
-异步界面就绪可由组件在真实生命周期上报。例如文件浏览器首次呈现并可交互时上报
-`#smoothui.fileBrowser.ready`。从实际录制获得的标记放在相关操作之间，由原生回放等待。
+窗口、弹窗和异步界面从真实生命周期上报事件。将录制得到的标记放在触发操作与依赖它的下一步之间，例如 `#smoothui.fileBrowser.ready`。窗口实际可交互时上报打开完成，关闭或淡出完成时上报 `closed`。每次生命周期各上报一次。App 的业务完成事件由对应的 Action 或页面上报。
+路径预览在首帧已经显示、加载遮罩实际退出后上报 `#print.workspace.loading.preview.ready`。需要检查预览画面的场景使用该次加载的实际完成事件。
+切片通知层由 SmoothUI 记录 `#gplatform.notificationOverlay.opened` 和 `#gplatform.notificationOverlay.closed`。退出事件以通知淡出后的实际可见状态为准。
+顶部成功提示通过 `#gplatform.infoBarOverlay.success.opened` 和 `#gplatform.infoBarOverlay.success.closed` 记录，关闭事件在退出动画完成、提示移除时上报。
 
-需要等待明确的观察前置条件时，仅 `verify.screenshot` 和 `verify.db` 可显式添加：
+生命周期和业务事件使用同一套 v3 信号组。回放按组等待名称及次数一致，再执行后续输入、截图或 DB 比较。场景应把等待同一组异步事件的标记连续放置，避免在这一组中插入无关操作。
 
-```json
-"uiReady": {
-  "timeoutMs": 60000,
-  "targets": [
-    {"target": "slicing.preview.viewSelector", "state": "input-ready"},
-    {"target": "gplatform.notificationOverlay", "state": "hidden"}
-  ]
-}
-```
-
-`timeoutMs` 同样为 1–300000 的整数；可指定 `window:{"objectName":"..."}`，默认使用统一回放主窗口。
-原生执行器在每轮核对全部目标。`hidden` 要求目标存在且不可见，禁用和空几何不算隐藏。
-`hidden` 的目标缺失、歧义和非法描述不能通过。达到全部前置条件后只捕获一次，交给现有独立比较规则。
-该例只表示预览控件可输入及指定 Overlay 隐藏，不表示切片业务成功、没有警告或其他通知全部消失。
-未标注的截图和其他场景保持原语义。
-
-正常用户提交会卸载控件时，可显式选择第三种状态 `absent`（控件不再存在，
-隐藏或禁用但仍存在均不满足）。文件必须在该观察之前含有同一明确
-`window.objectName`、同一 `target` 的真实命名 mouse/key/wheel 输入；缺少该依据、
-不同窗口或未限定窗口的输入均拒绝加载。共享执行器遇到该输入失败会立即停止，
-因此不能以拼错从未出现的目标作为完成条件。该条件仅表示控件生命周期结束，
-不保证业务成功；随后 `verify.db` 只读取一次完整原始字节并照原标准比较，
-取消或到期会阻止该检查点读取 DB。
+窗口和弹窗的 `objectName` 是标记来源。App 使用 SmoothUI 的窗口、弹窗和 Qt 对话框组件，事件由库统一上报。窗口在首帧和隐藏时上报，弹窗在打开和退出过渡完成时上报，Qt 对话框按平台对话框的可见状态上报。工具在有效录制或回放会话里接收事件。截图和 DB 继续沿用原有比较规则。旧场景迁移时，从实际录制补齐事件再复跑。
+SmoothUI 取色控件的内嵌弹窗使用控件名加 `.dialog`，区分打开取色和取色完成后退出弹窗。
+SmoothUI 组合框的下拉层使用控件名加 `.popup`，打开事件在下拉动画完成后上报。
 
 只需要保存截图时，JSON 直接使用已有 `action`，code 为 `screenshot.capture`，
 params 例如 `{"filepath":"screenshots/all.png","notify":false}`，不新增截图 Action 或条目类型。

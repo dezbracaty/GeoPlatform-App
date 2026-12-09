@@ -38,6 +38,8 @@ Rectangle {
         NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
     }
 
+    ItemLifecycle { item: root }
+
     layer.enabled: visible
     layer.effect: MultiEffect {
         shadowEnabled: true
@@ -268,6 +270,7 @@ Rectangle {
 
     Popup {
         id: notificationListPopup
+        objectName: root.objectName ? root.objectName + ".list" : ""
 
         parent: root
         width: root.width

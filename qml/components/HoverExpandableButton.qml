@@ -147,6 +147,7 @@ Item {
     // 展开弹窗
     Popup {
         id: expandPopup
+        objectName: root.objectName ? root.objectName + ".popup" : ""
 
         parent: root
         SmoothUI.dark: root.SmoothUI.dark

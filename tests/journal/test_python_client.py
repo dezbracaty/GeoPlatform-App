@@ -249,37 +249,18 @@ def restart_probe_directory():
 
 
 class JournalPythonClientCheck(unittest.TestCase):
-    def test_absent_file_contract_requires_earlier_same_explicit_window_named_input(self):
+    def test_checkpoints_use_lifecycle_signals(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'Journal.json'
-            checkpoint = {'atMs': 1, 'kind': 'verify.screenshot', 'payload': {'baseline': 'original.png',
-                'uiReady': {'timeoutMs': 100, 'targets': [{'target': 'paint.done', 'state': 'absent'}]}}}
-            for prior in (None,
-                    {'atMs': 0, 'kind': 'action', 'payload': {'code': 'paint.done'}},
-                    {'atMs': 0, 'kind': 'input.mouse', 'payload': {'target': 'paint.done'}},
-                    {'atMs': 0, 'kind': 'input.mouse', 'payload': {'target': 'paint.done', 'window': {'objectName': 'other'}}},
-                    {'atMs': 0, 'kind': 'input.mouse', 'payload': {'target': 'other', 'window': {'objectName': 'gplatform.main'}}}):
-                path.write_text(json.dumps({'formatVersion': 2, 'entries': ([prior] if prior else []) + [checkpoint]}))
-                with self.assertRaisesRegex(JournalFormatError, 'earlier real named input'): load_journal(path)
-            later = {'atMs': 2, 'kind': 'input.mouse', 'payload': {'target': 'paint.done', 'window': {'objectName': 'gplatform.main'}}}
-            path.write_text(json.dumps({'formatVersion': 2, 'entries': [checkpoint, later]}))
-            with self.assertRaisesRegex(JournalFormatError, 'earlier real named input'): load_journal(path)
+            checkpoint = {'atMs': 0, 'kind': 'verify.screenshot', 'payload': {'baseline': 'baseline.png'}}
+            document = {'formatVersion': 3, 'entries': ['#example.notification.closed', checkpoint]}
+            path.write_text(json.dumps(document))
+            load_journal(path)
 
-    def test_screenshot_ui_ready_contract_is_narrow_and_explicit(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / 'Journal.json'
-            valid = {'timeoutMs': 100, 'targets': [{'target': 'overlay', 'state': 'hidden'}]}
-            invalid = [None, {}, dict(valid, timeoutMs=True), dict(valid, timeoutMs=0),
-                dict(valid, targets=[]), dict(valid, targets=[{'target': 'overlay', 'state': []}]),
-                dict(valid, targets=[{'target': 'overlay', 'state': 'opacity-zero'}]),
-                dict(valid, window={'title': 'any'}), dict(valid, arbitraryProperty='value')]
-            for condition in invalid:
-                path.write_text(json.dumps({'formatVersion': 2, 'entries': [{'atMs': 0,
-                    'kind': 'verify.screenshot', 'payload': {'baseline': 'baseline.png', 'uiReady': condition}}]}))
-                with self.assertRaisesRegex(JournalFormatError, 'uiReady'): load_journal(path)
-            path.write_text(json.dumps({'formatVersion': 2, 'entries': [{'atMs': 0,
-                'kind': 'input.key', 'payload': {'target': 'x', 'uiReady': valid}}]}))
-            with self.assertRaisesRegex(JournalFormatError, 'uiReady'): load_journal(path)
+            checkpoint['payload']['uiReady'] = {'timeoutMs': 100, 'targets': [{'target': 'overlay', 'state': 'hidden'}]}
+            path.write_text(json.dumps(document))
+            with self.assertRaisesRegex(JournalFormatError, 'must use lifecycle signals'):
+                load_journal(path)
 
     def test_opt_in_receive_has_absolute_fragment_deadline_and_inflight_cancel(self):
         for chunks in ([b'1', b'0:', b'0123456789'], [b'10:', b'01234', b'56789'],

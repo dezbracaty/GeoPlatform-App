@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
@@ -72,8 +71,10 @@ PanelSurface {
     DBPropertyBridge {
         id: sceneModels
     }
-    ColorDialog {
+    LifecycleColorDialog {
         id: modelColorDialog
+        objectName: "print.configuration.modelColorDialog"
+        parentWindow: root.Window.window
         title: qsTr("Model Appearance Color")
         selectedColor: Qt.rgba(ModelPropertyBridge.diffuseColor.x, ModelPropertyBridge.diffuseColor.y, ModelPropertyBridge.diffuseColor.z, 1)
         onAccepted: if (root.editingEnabled && SelectionBridge.selectionCount === 1)
