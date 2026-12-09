@@ -140,9 +140,9 @@
       "name": "regression",
       "inherits": "release",
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
       },
       "cacheVariables": {
         "GPLATFORM_BUILD_TESTS": true,
@@ -258,9 +258,9 @@
       "name": "regression",
       "configurePreset": "regression",
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
       },
       "targets": [
         "all"
@@ -270,9 +270,9 @@
       "name": "regression-check",
       "configurePreset": "regression",
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
       },
       "targets": [
         "GPlatform_regression"
@@ -284,9 +284,9 @@
       "name": "regression-native",
       "configurePreset": "regression",
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
       },
       "output": {
         "outputOnFailure": true
@@ -304,9 +304,9 @@
       "name": "regression-journal",
       "configurePreset": "regression",
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
       },
       "output": {
         "verbosity": "verbose"
@@ -324,7 +324,7 @@
   "workflowPresets": [
     {
       "name": "regression",
-      "displayName": "Windows local regression",
+      "displayName": "Local regression",
       "steps": [
         {
           "type": "configure",
