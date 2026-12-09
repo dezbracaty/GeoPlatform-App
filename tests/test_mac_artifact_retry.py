@@ -94,7 +94,7 @@ class MacArtifactRetry(unittest.TestCase):
                                      capture_output=True, text=True, timeout=30)
             rows = [json.loads(line) for line in events.read_text().splitlines()]
             calls = [row for row in rows if row['event']=='upload']
-            maximum = 4 if platform=='darwin' and task=='installer' else 1
+            maximum = 4 if platform=='darwin' else 1
             expected = 1 if cancel else min(failures+1, maximum)
             self.assertEqual(len(calls), expected, process.stdout+process.stderr)
             self.assertEqual(sum(row['event']=='produce' for row in rows), 1)
@@ -117,7 +117,9 @@ class MacArtifactRetry(unittest.TestCase):
                 ('darwin','installer',0,False), ('darwin','installer',1,False),
                 ('darwin','installer',3,False), ('darwin','installer',4,False),
                 ('darwin','installer',1,True), ('win32','installer',1,False),
-                ('darwin','regression',1,False),
+                ('darwin','regression',0,False), ('darwin','regression',1,False),
+                ('darwin','regression',3,False), ('darwin','regression',4,False),
+                ('darwin','regression',1,True), ('win32','regression',1,False),
             ]:
                 with self.subTest(script=relative,platform=platform,task=task,failures=failures,cancel=cancel):
                     self.execute(ACTION / relative, platform, task, failures, cancel)

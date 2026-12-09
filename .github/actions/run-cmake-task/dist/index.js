@@ -87178,7 +87178,7 @@ async function runProtectedTask() {
     execution = produced.execution === 'success' ? 'success' : 'failed';
     if (!cancelled && produced.artifacts.length) {
       delivery = 'failed';
-      const attempts = process.platform === 'darwin' && task === 'installer' ? 4 : 1;
+      const attempts = process.platform === 'darwin' ? 4 : 1;
       for (let attempt = 1; attempt <= attempts; attempt++) {
         if (attempts > 1) console.log(`Artifact upload attempt ${attempt}/${attempts}`);
         try {
