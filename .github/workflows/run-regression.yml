@@ -1,8 +1,19 @@
 name: Run Regression
+run-name: Run ${{ inputs.platform || 'windows' }} Regression from ${{ inputs.app_ref }} with ${{ inputs.sdk_ref }}
 
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: Regression platform
+        required: true
+        default: windows
+        type: choice
+        options: [windows, macos]
+      macos_cases:
+        description: Optional comma-separated Mac Journal IDs; empty runs all
+        required: false
+        type: string
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -21,7 +32,7 @@ permissions:
 
 jobs:
   regression:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF && inputs.platform != 'macos'
     runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -36,4 +47,40 @@ jobs:
           dependency-ref: ${{ inputs.sdk_ref }}
           test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+  macos-regression:
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
+    runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          path: .mac-regression-control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dezbracaty/GeoPlatform-App
+          ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
+          token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: .mac-regression-control/.mac-guard
+          sparse-checkout: |
+            scripts/ci/common.py
+            scripts/ci/run_ownership.py
+          sparse-checkout-cone-mode: false
+      - name: Identify shared Mac source
+        run: |
+          python3 -c 'import os; print("GPlatform source root:", os.environ["GPLATFORM_CI_SOURCE_ROOT"])'
+      - uses: ./.mac-regression-control/.github/actions/run-cmake-task
+        with:
+          task: regression
+          preset: regression
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+          test-assets-ref: ${{ inputs.test_assets_ref }}
+        env:
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-regression-control
+          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-regression-control/.mac-guard/scripts/ci
+          GPLATFORM_REGRESSION_CASES: ${{ inputs.macos_cases }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

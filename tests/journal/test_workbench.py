@@ -12,14 +12,31 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/journal'))
 from journal_workbench import JournalWorkbench, WorkbenchError
-from journal_server import WorkbenchServer, connection_code, main as server_main
+from journal_server import WorkbenchServer, connection_code, main as server_main, run_regression
 
 
 class ConnectionCodeTests(unittest.TestCase):
+    def test_optional_mac_regression_selection_keeps_default_and_windows_full(self):
+        for platform, selected, expected in [('darwin', '', None), ('darwin', 'model_color_paint', ['model_color_paint']),
+                                              ('win32', 'model_color_paint', None)]:
+            with self.subTest(platform=platform, selected=selected):
+                workbench = MagicMock()
+                workbench.worker.is_alive.return_value = False
+                workbench.task = dict(state='completed', output='fixture')
+                with patch('journal_server.sys.platform', platform), \
+                        patch.dict(os.environ, {'GPLATFORM_REGRESSION_CASES': selected}, clear=True), \
+                        patch('sys.stdout', new_callable=io.StringIO):
+                    self.assertEqual(run_regression(workbench), 0)
+                request = {'compactEvidence': True}
+                if expected:
+                    request['cases'] = expected
+                workbench.run.assert_called_once_with(request, full_regression=expected is None)
+                workbench.close.assert_called_once_with()
+
     def test_generated_codes_keep_leading_zeroes_and_six_digits(self):
         with patch('journal_server.secrets.randbelow', side_effect=[0, 42, 999999]) as random:
             self.assertEqual([connection_code() for _ in range(3)], ['000000', '000042', '999999'])

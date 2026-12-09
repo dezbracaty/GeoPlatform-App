@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 from urllib.parse import parse_qs, quote, urlsplit
@@ -228,7 +229,11 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
 
 def run_regression(workbench):
-    workbench.run({'compactEvidence': True}, full_regression=True)
+    selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
+    request = {'compactEvidence': True}
+    if selected:
+        request['cases'] = selected.split(',')
+    workbench.run(request, full_regression=not bool(selected))
     try:
         while workbench.worker.is_alive():
             workbench.worker.join(.25)

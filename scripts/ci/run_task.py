@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -165,14 +166,21 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
 
 def prepare_app(root, args, env):
     app = checked_path(root, root / 'App')
+    if sys.platform == 'darwin' and git(app, env, 'status', '--porcelain', '--untracked-files=all'):
+        raise ValueError('Refusing to change modified Mac App sources')
     checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
     git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
         'submodule', 'update', '--init', '--recursive', '--checkout')
     prepare_orca_sources(root, app, env)
     sdk = checked_path(root, root / 'SDK', exists=False)
+    if sys.platform == 'darwin' and (sdk / '.git').exists() and git(sdk, env, 'status', '--porcelain'):
+        raise ValueError('Refusing to change modified Mac SDK checkout')
     checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
              env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
-    git(sdk, env, 'lfs', 'pull')
+    if sys.platform == 'darwin':
+        git(sdk, env, 'lfs', 'pull', '--include=arm64/Release/**,x86_64/Release/**', '--exclude=')
+    else:
+        git(sdk, env, 'lfs', 'pull')
     return app, sdk
 
 
@@ -217,6 +225,11 @@ def run_regression(root, args, env):
             else 'other' for row in journal.get('cases', [])
         )),
     }
+    if sys.platform == 'darwin':
+        public.update(app_sha=git(app, env, 'rev-parse', 'HEAD'),
+                      sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'), test_assets_sha=assets_sha,
+                      planned_cases=journal.get('plannedCases', []),
+                      selection_scope=journal.get('selectionScope'))
     return result(args.task_key, receipt, execution, public)
 
 
@@ -242,7 +255,17 @@ def run_installer(root, args, env):
         with installer.open('rb') as package:
             digest = hashlib.file_digest(package, 'sha256').hexdigest()
         if digest == installer_result['sha256']:
-            return result(args.task_key, receipt, 'success', {'execution': 'success', 'sha256': digest},
+            public = {'execution': 'success', 'sha256': digest}
+            if sys.platform == 'darwin':
+                audit = read_json(checked_path(receipt.parent, receipt.parent / 'report.json'))
+                app_sha = git(app, env, 'rev-parse', 'HEAD')
+                if (audit.get('status') != 'passed' or audit.get('configuration') != 'Release'
+                        or audit.get('architectures') != ['arm64', 'x86_64']
+                        or audit.get('sourceCommit') != app_sha):
+                    raise ValueError('Universal audit does not match the selected App')
+                public.update(app_sha=app_sha, sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'),
+                              architectures=audit['architectures'], binaries=len(audit['binaries']))
+            return result(args.task_key, receipt, 'success', public,
                           installer, cleanup_expected=True)
     except (OSError, ValueError, KeyError):
         pass

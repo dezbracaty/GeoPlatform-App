@@ -87087,6 +87087,7 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK'];
 const task = process.env.INPUT_TASK;
 const key = [process.env.GITHUB_REPOSITORY_ID, process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT, task].join('-');
 const actionFile = (0,node_url__WEBPACK_IMPORTED_MODULE_4__.fileURLToPath)(import.meta.url);
+const controlRoot = process.env.GPLATFORM_CI_CONTROL_ROOT || process.env.GITHUB_WORKSPACE;
 
 function inside(root, path) {
   const child = (0,node_path__WEBPACK_IMPORTED_MODULE_3__.relative)(root, path);
@@ -87105,7 +87106,7 @@ function taskEnvironment() {
 }
 
 async function runPython(phase) {
-  const script = (0,node_path__WEBPACK_IMPORTED_MODULE_3__.resolve)(process.env.GITHUB_WORKSPACE, 'scripts', 'ci', 'run_task.py');
+  const script = (0,node_path__WEBPACK_IMPORTED_MODULE_3__.resolve)(controlRoot, 'scripts', 'ci', 'run_task.py');
   const args = [
     script, phase, '--task', task, '--task-key', key,
     '--preset', process.env.INPUT_PRESET,
@@ -87150,6 +87151,15 @@ async function upload(produced) {
   return artifact.id;
 }
 
+function uploadFailureReason(error) {
+  let reason = error instanceof Error ? error.message : String(error);
+  for (const name of ['ACTIONS_RUNTIME_TOKEN', 'GPLATFORM_SOURCE_TOKEN', 'GITHUB_TOKEN']) {
+    const secret = process.env[name];
+    if (secret) reason = reason.split(secret).join('[redacted]');
+  }
+  return reason.replace(/https?:\/\/\S+/g, '[url]').replace(/\s+/g, ' ').slice(0, 1000);
+}
+
 async function runProtectedTask() {
   let execution = 'failed';
   let delivery = 'skipped';
@@ -87168,8 +87178,24 @@ async function runProtectedTask() {
     execution = produced.execution === 'success' ? 'success' : 'failed';
     if (!cancelled && produced.artifacts.length) {
       delivery = 'failed';
-      artifactId = await upload(produced);
-      delivery = 'success';
+      const attempts = process.platform === 'darwin' ? 4 : 1;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (attempts > 1) console.log(`Artifact upload attempt ${attempt}/${attempts}`);
+        try {
+          artifactId = await upload(produced);
+          delivery = 'success';
+          if (attempts > 1) console.log(`Artifact upload attempt ${attempt}/${attempts}: success`);
+          break;
+        } catch (error) {
+          if (attempts === 1) throw error;
+          console.error(`Artifact upload attempt ${attempt}/${attempts}: failed: ${uploadFailureReason(error)}`);
+          if (attempt === attempts || cancelled) throw error;
+          const delay = 5000 * (2 ** (attempt - 1));
+          console.log(`Retrying artifact upload in ${delay / 1000} seconds`);
+          await new Promise(resolveDelay => setTimeout(resolveDelay, delay));
+          if (cancelled) throw error;
+        }
+      }
     }
   } catch {
     console.error('The task could not finish execution or upload. See the local CMake results.');
@@ -87207,17 +87233,21 @@ async function runProtectedTask() {
 }
 
 function launchTask() {
-  const launcher = process.env.GPLATFORM_TASK_LAUNCHER;
-  if (!launcher || !(0,node_path__WEBPACK_IMPORTED_MODULE_3__.isAbsolute)(launcher) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
+  const macos = process.platform === 'darwin';
+  const launcher = macos ? (process.env.GPLATFORM_PYTHON || 'python3') : process.env.GPLATFORM_TASK_LAUNCHER;
+  const command = macos
+    ? [(0,node_path__WEBPACK_IMPORTED_MODULE_3__.resolve)(controlRoot, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
+    : ['run', '--'];
+  if (!launcher || (!macos && !(0,node_path__WEBPACK_IMPORTED_MODULE_3__.isAbsolute)(launcher)) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
     throw new Error('Configure the protected task launcher and source root on this Runner');
   }
   const source = (0,node_fs__WEBPACK_IMPORTED_MODULE_2__.realpathSync)(process.env.GPLATFORM_CI_SOURCE_ROOT);
-  const workspace = (0,node_fs__WEBPACK_IMPORTED_MODULE_2__.realpathSync)(process.env.GITHUB_WORKSPACE);
+  const workspace = (0,node_fs__WEBPACK_IMPORTED_MODULE_2__.realpathSync)(controlRoot);
   if (inside(source, workspace) || inside(workspace, source)) {
     throw new Error('The Runner must keep control and product checkouts separate');
   }
   return new Promise((resolveExit, reject) => {
-    const child = (0,node_child_process__WEBPACK_IMPORTED_MODULE_1__.spawn)(launcher, ['run', '--', process.execPath, actionFile, '--inside-task'], {
+    const child = (0,node_child_process__WEBPACK_IMPORTED_MODULE_1__.spawn)(launcher, [...command, process.execPath, actionFile, '--inside-task'], {
       stdio: ['pipe', 'inherit', 'inherit'],
       windowsHide: true,
     });
