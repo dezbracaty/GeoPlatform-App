@@ -11,6 +11,7 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK'];
 const task = process.env.INPUT_TASK;
 const key = [process.env.GITHUB_REPOSITORY_ID, process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT, task].join('-');
 const actionFile = fileURLToPath(import.meta.url);
+const controlRoot = process.env.GPLATFORM_CI_CONTROL_ROOT || process.env.GITHUB_WORKSPACE;
 
 function inside(root, path) {
   const child = relative(root, path);
@@ -29,7 +30,7 @@ function taskEnvironment() {
 }
 
 async function runPython(phase) {
-  const script = resolve(process.env.GITHUB_WORKSPACE, 'scripts', 'ci', 'run_task.py');
+  const script = resolve(controlRoot, 'scripts', 'ci', 'run_task.py');
   const args = [
     script, phase, '--task', task, '--task-key', key,
     '--preset', process.env.INPUT_PRESET,
@@ -134,13 +135,13 @@ function launchTask() {
   const macos = process.platform === 'darwin';
   const launcher = macos ? (process.env.GPLATFORM_PYTHON || 'python3') : process.env.GPLATFORM_TASK_LAUNCHER;
   const command = macos
-    ? [resolve(process.env.GITHUB_WORKSPACE, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
+    ? [resolve(controlRoot, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
     : ['run', '--'];
   if (!launcher || (!macos && !isAbsolute(launcher)) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
     throw new Error('Configure the protected task launcher and source root on this Runner');
   }
   const source = realpathSync(process.env.GPLATFORM_CI_SOURCE_ROOT);
-  const workspace = realpathSync(process.env.GITHUB_WORKSPACE);
+  const workspace = realpathSync(controlRoot);
   if (inside(source, workspace) || inside(workspace, source)) {
     throw new Error('The Runner must keep control and product checkouts separate');
   }

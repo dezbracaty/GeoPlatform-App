@@ -15,6 +15,13 @@ include the Mac CI receipt and cleanup targets. Only the two Mac Release LFS
 slots are downloaded. Existing compatible CMake build trees and download
 caches are reused by the normal presets.
 
+The Mac control checkout and its pinned guard live only below
+`GITHUB_WORKSPACE/.mac-installer-control`. The Action's
+`GPLATFORM_CI_CONTROL_ROOT` points at that checkout for its Python scripts.
+Actions may clean this owned child directory; historical sibling checkouts,
+build caches and uncommitted files in the Runner root are outside that cleanup.
+The Windows control layout is unchanged.
+
 The Runner supplies `Qt6_DIR`, `GPLATFORM_MACHINE_BUILD_LOCK` and its normal
 Python/CMake/Ninja PATH. The workflow reads the existing `mac_lease` and
 `owned_popen` implementation from the pinned App guard revision used by SDK

@@ -49,18 +49,19 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+          path: .mac-installer-control
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: dezbracaty/GeoPlatform-App
           ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
           token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           persist-credentials: false
-          path: .mac-guard
+          path: .mac-installer-control/.mac-guard
           sparse-checkout: |
             scripts/ci/common.py
             scripts/ci/run_ownership.py
           sparse-checkout-cone-mode: false
-      - uses: ./.github/actions/run-cmake-task
+      - uses: ./.mac-installer-control/.github/actions/run-cmake-task
         with:
           task: installer
           preset: universal_release
@@ -68,7 +69,8 @@ jobs:
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
           GPLATFORM_CI_SOURCE_ROOT: ${{ vars.GPLATFORM_MAC_INSTALLER_SOURCE_ROOT }}
-          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-guard/scripts/ci
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-installer-control
+          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-installer-control/.mac-guard/scripts/ci
           GPLATFORM_PYTHON: python3
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
