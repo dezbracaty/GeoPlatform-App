@@ -87207,8 +87207,12 @@ async function runProtectedTask() {
 }
 
 function launchTask() {
-  const launcher = process.env.GPLATFORM_TASK_LAUNCHER;
-  if (!launcher || !(0,node_path__WEBPACK_IMPORTED_MODULE_3__.isAbsolute)(launcher) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
+  const macos = process.platform === 'darwin';
+  const launcher = macos ? (process.env.GPLATFORM_PYTHON || 'python3') : process.env.GPLATFORM_TASK_LAUNCHER;
+  const command = macos
+    ? [(0,node_path__WEBPACK_IMPORTED_MODULE_3__.resolve)(process.env.GITHUB_WORKSPACE, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
+    : ['run', '--'];
+  if (!launcher || (!macos && !(0,node_path__WEBPACK_IMPORTED_MODULE_3__.isAbsolute)(launcher)) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
     throw new Error('Configure the protected task launcher and source root on this Runner');
   }
   const source = (0,node_fs__WEBPACK_IMPORTED_MODULE_2__.realpathSync)(process.env.GPLATFORM_CI_SOURCE_ROOT);
@@ -87217,7 +87221,7 @@ function launchTask() {
     throw new Error('The Runner must keep control and product checkouts separate');
   }
   return new Promise((resolveExit, reject) => {
-    const child = (0,node_child_process__WEBPACK_IMPORTED_MODULE_1__.spawn)(launcher, ['run', '--', process.execPath, actionFile, '--inside-task'], {
+    const child = (0,node_child_process__WEBPACK_IMPORTED_MODULE_1__.spawn)(launcher, [...command, process.execPath, actionFile, '--inside-task'], {
       stdio: ['pipe', 'inherit', 'inherit'],
       windowsHide: true,
     });

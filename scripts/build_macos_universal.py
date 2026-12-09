@@ -93,7 +93,9 @@ def main(argv=None, default_source=None):
         selected_qt = None
         # Deploy a completed architecture while the other one compiles. The
         # thin build trees, staging bundles and logs are all independent.
-        with tempfile.TemporaryDirectory(prefix="assemble-", dir=work) as temporary, \
+        task_key = environment.get("GPLATFORM_CI_TASK_KEY", "")
+        assembly_prefix = f"assemble-{task_key}-" if task_key else "assemble-"
+        with tempfile.TemporaryDirectory(prefix=assembly_prefix, dir=work) as temporary, \
                 ThreadPoolExecutor(max_workers=2) as deploys:
             stage = Path(temporary)
             deployments = []

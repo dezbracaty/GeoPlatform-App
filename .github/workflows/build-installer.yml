@@ -1,8 +1,15 @@
 name: Build Installer
+run-name: Build ${{ inputs.platform || 'windows' }} Installer from ${{ inputs.app_ref }} with ${{ inputs.sdk_ref }}
 
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: Installer platform
+        required: true
+        default: windows
+        type: choice
+        options: [windows, macos]
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -17,7 +24,7 @@ permissions:
 
 jobs:
   installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF && inputs.platform != 'macos'
     runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -31,5 +38,37 @@ jobs:
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
+  macos-installer:
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-installer')
+    runs-on: [self-hosted, macOS, ARM64, gplatform-app-build]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dezbracaty/GeoPlatform-App
+          ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
+          token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: .mac-guard
+          sparse-checkout: |
+            scripts/ci/common.py
+            scripts/ci/run_ownership.py
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/run-cmake-task
+        with:
+          task: installer
+          preset: universal_release
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+        env:
+          GPLATFORM_CI_SOURCE_ROOT: ${{ vars.GPLATFORM_MAC_INSTALLER_SOURCE_ROOT }}
+          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-guard/scripts/ci
+          GPLATFORM_PYTHON: python3
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}

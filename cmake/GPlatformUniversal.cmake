@@ -49,9 +49,18 @@ add_custom_target(GPlatform ALL
 add_custom_target(gplatform_build DEPENDS GPlatform)
 if(_universal_target STREQUAL "GPlatform" AND CMAKE_BUILD_TYPE STREQUAL "Release")
     add_custom_target(GPlatform_installer
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+            -DMODE=prepare -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
         COMMAND ${_universal_command} --dmg
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+            -DMODE=record -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
         COMMENT "Build, deploy, verify and package macOS Universal installer"
         USES_TERMINAL VERBATIM)
+    add_custom_target(GPlatform_installer_cleanup
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+            -DMODE=cleanup -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
+        VERBATIM)
+    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
 endif()
 message(STATUS "Universal App: ${CMAKE_BINARY_DIR}/GPlatform.app")
 if(CMAKE_EXPORT_COMPILE_COMMANDS)
