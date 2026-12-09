@@ -182,6 +182,19 @@ const link = 'gplatform://open?file=' + encodeURIComponent(httpsDownloadUrl);
 
 ## 更新代码
 
+Mac CI 的 SDK Update、Installer 和 Regression 共用 Runner 服务配置的
+`GPLATFORM_CI_SOURCE_ROOT=S` 与 `GPLATFORM_MACHINE_BUILD_LOCK`。
+唯一产品源码为 `S`（宿主）和 `S/App`，SDK 消费检出固定为 `S/SDK`；
+宿主通过本地 `.git/info/exclude` 的 `/SDK/` 精确排除此生成目录。
+workflow 控制代码检出到 Runner `_work` 内专用子目录，与 `S` 分离，
+不能把 checkout 放在可清空共享源码的工作根。SDK 开始前只允许干净 App 的提交切换，
+先恢复宿主 App gitlink，再校验全部来源；真实修改与未跟踪源码均拒绝。
+
+Mac 回归继续执行 `cmake --workflow --preset regression`，默认全量。
+Run Regression 的可选 `macos_cases` 参数接受逗号分隔的已有 Journal ID，
+经现有工作台场景校验和回放执行；选定范围、原生测试和 Journal 计数写入摘要。
+Windows 的来源配置、构建、部署和回归范围保持既有行为。
+
 以下终端示例为 Windows/Linux；macOS 将 `release` 替换为对应架构的预设。
 在 VS Code 中也可通过 Git 界面更新，再对当前预设执行 Configure/Build。
 

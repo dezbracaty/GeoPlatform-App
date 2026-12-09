@@ -166,14 +166,15 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
 
 def prepare_app(root, args, env):
     app = checked_path(root, root / 'App')
-    if sys.platform == 'darwin' and git(app, env, 'status', '--porcelain', '--untracked-files=no'):
+    if sys.platform == 'darwin' and git(app, env, 'status', '--porcelain', '--untracked-files=all'):
         raise ValueError('Refusing to change modified Mac App sources')
     checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
     git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
         'submodule', 'update', '--init', '--recursive', '--checkout')
     prepare_orca_sources(root, app, env)
-    # Keep the Mac task's Git/LFS checkout separate from existing local SDK packages.
-    sdk = checked_path(root, root / ('SDK-macos-installer' if sys.platform == 'darwin' else 'SDK'), exists=False)
+    sdk = checked_path(root, root / 'SDK', exists=False)
+    if sys.platform == 'darwin' and (sdk / '.git').exists() and git(sdk, env, 'status', '--porcelain'):
+        raise ValueError('Refusing to change modified Mac SDK checkout')
     checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
              env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
     if sys.platform == 'darwin':
@@ -224,6 +225,11 @@ def run_regression(root, args, env):
             else 'other' for row in journal.get('cases', [])
         )),
     }
+    if sys.platform == 'darwin':
+        public.update(app_sha=git(app, env, 'rev-parse', 'HEAD'),
+                      sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'), test_assets_sha=assets_sha,
+                      planned_cases=journal.get('plannedCases', []),
+                      selection_scope=journal.get('selectionScope'))
     return result(args.task_key, receipt, execution, public)
 
 

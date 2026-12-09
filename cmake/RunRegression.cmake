@@ -27,7 +27,12 @@ if(task_key)
         "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
-execute_process(COMMAND "${CTEST_COMMAND}" --preset regression-native ${native_options}
+set(native_command "${CTEST_COMMAND}")
+if(CMAKE_HOST_APPLE)
+    # A Journal selection must not change native/unit-test fixture discovery.
+    set(native_command "${CMAKE_COMMAND}" -E env --unset=GPLATFORM_REGRESSION_CASES "${CTEST_COMMAND}")
+endif()
+execute_process(COMMAND ${native_command} --preset regression-native ${native_options}
     RESULT_VARIABLE native_result)
 execute_process(COMMAND ${journal_environment} "${CTEST_COMMAND}" --preset regression-journal ${journal_options}
     RESULT_VARIABLE journal_result)

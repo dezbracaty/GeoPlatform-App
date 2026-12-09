@@ -41,8 +41,8 @@ jobs:
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
   macos-installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-installer')
-    runs-on: [self-hosted, macOS, ARM64, gplatform-app-build]
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
+    runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -61,6 +61,9 @@ jobs:
             scripts/ci/common.py
             scripts/ci/run_ownership.py
           sparse-checkout-cone-mode: false
+      - name: Identify shared Mac source
+        run: |
+          python3 -c 'import os; print("GPlatform source root:", os.environ["GPLATFORM_CI_SOURCE_ROOT"])'
       - uses: ./.mac-installer-control/.github/actions/run-cmake-task
         with:
           task: installer
@@ -68,7 +71,6 @@ jobs:
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
-          GPLATFORM_CI_SOURCE_ROOT: ${{ vars.GPLATFORM_MAC_INSTALLER_SOURCE_ROOT }}
           GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-installer-control
           GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-installer-control/.mac-guard/scripts/ci
           GPLATFORM_PYTHON: python3

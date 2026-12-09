@@ -138,7 +138,8 @@
     },
     {
       "name": "regression",
-      "inherits": "release",
+      "inherits": "release-config",
+      "binaryDir": "${sourceDir}/build-Release",
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
