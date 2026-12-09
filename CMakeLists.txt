@@ -157,59 +157,6 @@ set(QML_SINGLETONS
 
 list(APPEND QML_FILES qml/dialogs/PrinterVideoPlayer.qml)
 
-option(GPLATFORM_PROTECT_QML_IN_RELEASE "Protect QML sources in non-debug builds" ON)
-
-set(PACKAGED_QML_FILES ${QML_FILES})
-set(PACKAGED_QML_SINGLETONS ${QML_SINGLETONS})
-
-if(GPLATFORM_PROTECT_QML_IN_RELEASE)
-    set(ENABLE_QML_PROTECTION OFF)
-
-    if(CMAKE_CONFIGURATION_TYPES)
-        # Multi-config generators (Xcode/Visual Studio): enable for all configs.
-        set(ENABLE_QML_PROTECTION ON)
-    elseif(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
-        set(ENABLE_QML_PROTECTION ON)
-    endif()
-
-    if(ENABLE_QML_PROTECTION)
-        set(QML_PROTECTED_DIR "${CMAKE_CURRENT_BINARY_DIR}/protected_qml")
-        set(QML_PROTECT_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/.cmake/protect_qml.cmake")
-        set(PACKAGED_QML_FILES)
-        set(PACKAGED_QML_SINGLETONS)
-
-        foreach(qml_file IN LISTS QML_FILES QML_SINGLETONS)
-            set(qml_input "${CMAKE_CURRENT_SOURCE_DIR}/${qml_file}")
-            set(qml_output "${QML_PROTECTED_DIR}/${qml_file}")
-
-            add_custom_command(
-                OUTPUT "${qml_output}"
-                COMMAND ${CMAKE_COMMAND}
-                    -DINPUT_FILE=${qml_input}
-                    -DOUTPUT_FILE=${qml_output}
-                    -P "${QML_PROTECT_SCRIPT}"
-                DEPENDS "${qml_input}" "${QML_PROTECT_SCRIPT}"
-                COMMENT "Protecting QML file ${qml_file}"
-                VERBATIM
-            )
-
-            set_source_files_properties("${qml_output}" PROPERTIES QT_RESOURCE_ALIAS "${qml_file}")
-            list(FIND QML_SINGLETONS "${qml_file}" singleton_index)
-            if(singleton_index GREATER -1)
-                list(APPEND PACKAGED_QML_SINGLETONS "${qml_output}")
-            else()
-                list(APPEND PACKAGED_QML_FILES "${qml_output}")
-            endif()
-        endforeach()
-
-        if(CMAKE_CONFIGURATION_TYPES)
-            message(STATUS "QML source protection enabled for multi-config generator")
-        else()
-            message(STATUS "QML source protection enabled for ${CMAKE_BUILD_TYPE} build")
-        endif()
-    endif()
-endif()
-
 set(RESOURCES_FILES
     qml/components/CalibrationLabels.js
     res/images/logo.png
@@ -276,7 +223,7 @@ set_property(SOURCE src/Application/src/main.cpp APPEND PROPERTY
 
 set_source_files_properties(qml/startup/StartupWindow.qml PROPERTIES QT_RESOURCE_ALIAS StartupWindow.qml)
 
-set_source_files_properties(${PACKAGED_QML_SINGLETONS} PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(${QML_SINGLETONS} PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 if (WIN32)
     configure_file(.cmake/win_app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
@@ -327,7 +274,7 @@ qt_add_qml_module(${PROJECT_NAME}
     URI "GPlatform"
     VERSION "1.0"
     IMPORT_PATH ${GPLATFORM_QML_IMPORT_ROOTS}
-    QML_FILES ${PACKAGED_QML_FILES} ${PACKAGED_QML_SINGLETONS}
+    QML_FILES ${QML_FILES} ${QML_SINGLETONS}
     RESOURCES ${RESOURCES_FILES}
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qt/qml/GPlatform
