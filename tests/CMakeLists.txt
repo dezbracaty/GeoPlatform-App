@@ -4,6 +4,22 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(MeshRayQueryDeviceCheck MeshRayQueryDeviceCheck.cpp)
+    target_compile_features(MeshRayQueryDeviceCheck PRIVATE cxx_std_17)
+    target_link_libraries(MeshRayQueryDeviceCheck PRIVATE BaseGeometry)
+    add_test(NAME MeshRayQueryDeviceCheck COMMAND MeshRayQueryDeviceCheck)
+    set_tests_properties(MeshRayQueryDeviceCheck PROPERTIES TIMEOUT 60)
+
+    add_executable(StepImportCheck StepImportCheck.cpp ${GENERATED_APPLICATION_MODULE_REGISTRATION})
+    target_compile_features(StepImportCheck PRIVATE cxx_std_17)
+    target_include_directories(StepImportCheck PRIVATE ${PROJECT_SOURCE_DIR}/src/Application/include)
+    gplatform_link_registered_modules(StepImportCheck)
+    target_link_libraries(StepImportCheck PRIVATE TKPrim TKDESTEP TKXCAF)
+    add_test(NAME StepImportCheck COMMAND StepImportCheck)
+    set_tests_properties(StepImportCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+endif()
+
 add_executable(TrackedImportCompletionCheck TrackedImportCompletionCheck.cpp)
 target_link_libraries(TrackedImportCompletionCheck PRIVATE BaseInteraction Qt6::Gui)
 add_test(NAME TrackedImportCompletionCheck COMMAND TrackedImportCompletionCheck)
@@ -81,6 +97,10 @@ add_test(NAME ProjectDocumentContractCheck COMMAND ProjectDocumentContractCheck)
 set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 
 if(WIN32)
+    if(TARGET StepImportCheck)
+        set_tests_properties(MeshRayQueryDeviceCheck StepImportCheck PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    endif()
     if(TARGET Model3MFIntegrationCheck)
         set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
             PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck Alpha500ToolAreaCheck PrinterPlateLayoutCheck PROPERTIES

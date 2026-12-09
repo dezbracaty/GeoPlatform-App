@@ -24,6 +24,10 @@ int main(int argc, char** argv) {
         auto parsed = parseStartupInputs({"app", "中文 model.stl", "project.3mf", "--restart"}, "/tmp");
         require(parsed.errors.isEmpty() && parsed.requests.size() == 2 && parsed.restartArguments == QStringList{"--restart"}, "one-shot inputs leaked to restart");
         require(parsed.requests[0].localPath == "/tmp/中文 model.stl", "relative path lost sender cwd");
+        const auto cad = parseStartupInputs({"app", "a.StEp", "b.STP"}, "/tmp");
+        require(cad.errors.isEmpty() && cad.requests.size() == 2 &&
+            cad.requests[0].inputError.isEmpty() && cad.requests[1].inputError.isEmpty(),
+            "normal STEP opening rejected mixed-case suffixes");
         const auto journal = parseStartupInputs({"app", "--", "中文 回放.GPJOURNAL"}, "/tmp");
         require(journal.requests.size() == 1 && journal.requests[0].inputError.isEmpty() &&
             journal.requests[0].localPath == "/tmp/中文 回放.GPJOURNAL" && journal.restartArguments.isEmpty(),

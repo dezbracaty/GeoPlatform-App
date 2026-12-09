@@ -4952,3 +4952,69 @@ msgstr "已跳过 %1 个空盘或无可打印模型的盘。"
 
 msgid "Slicing plate %1 (%2/%3)"
 msgstr "正在切片第 %1 盘（%2/%3）"
+
+msgid "Model exceeds the printable volume"
+msgstr "模型超出可打印范围"
+
+msgid "The STEP dimensions use the file's declared units, converted to millimeters. Choose how to import this instance."
+msgstr "STEP 尺寸依据文件声明的单位换算为毫米。请选择本次实例的导入方式。"
+
+msgid "Target platform: %1 (%2)"
+msgstr "目标平台：%1（%2）"
+
+msgid "Exceeded axes / outline: %1"
+msgstr "超出轴向／轮廓：%1"
+
+msgid "Size after fitting: %1 (%2)"
+msgstr "适配后尺寸：%1（%2）"
+
+msgid "A centered placement inside this printable outline cannot be guaranteed. Keep the original size or cancel."
+msgstr "无法保证模型居中后位于可打印轮廓内。请保留原尺寸或取消。"
+
+msgid "Keep original size (100%)"
+msgstr "保留原尺寸（100%）"
+
+msgid "Fit proportionally"
+msgstr "等比适配"
+
+msgid "The import request or target changed. Import again to recheck the printable volume."
+msgstr "导入请求或目标平台已变化。请重新导入以核对可打印范围。"
+
+msgid "The model exceeds the printable volume. Open the application to choose its import size."
+msgstr "模型超出可打印范围。请在应用窗口中选择导入尺寸。"
+
+msgid "Cannot open the import size confirmation dialog."
+msgstr "无法打开导入尺寸确认对话框。"
+
+msgid "STEP uses its declared units. Import at original size, then edit the instance."
+msgstr "STEP 使用文件声明的单位。请按原尺寸导入后编辑实例。"
+
+msgid "No usable print bed is available."
+msgstr "没有可用的打印平台。"
+
+msgid "Supported Files (*.stl *.step *.stp *.3mf *.gcode)"
+msgstr "支持的文件 (*.stl *.step *.stp *.3mf *.gcode)"
+
+msgid "STEP Files (*.step *.stp)"
+msgstr "STEP 文件 (*.step *.stp)"
+
+msgid "Unsupported file format: %1. Supported files: STL, STEP, 3MF and G-code."
+msgstr "不支持的文件格式：%1。支持 STL、STEP、3MF 和 G-code。"
+
+msgid "Unsupported file format: %1. Supported model files: STL and STEP (*.step, *.stp)."
+msgstr "不支持的文件格式：%1。支持 STL 和 STEP（*.step、*.stp）模型。"
+
+msgid "Model import accepts STL, STEP or 3MF files."
+msgstr "模型导入支持 STL、STEP 或 3MF 文件。"
+
+msgid "XY printable outline"
+msgstr "XY 可打印轮廓"
+
+msgid "Print bed %1"
+msgstr "打印平台 %1"
+
+msgid "STEP imported with diagnostics"
+msgstr "STEP 已导入，存在几何诊断"
+
+msgid "Imported the available mesh. %1 definition faces could not be triangulated and %2 part occurrences had no usable mesh. The CAD model remains non-printable."
+msgstr "已导入可用网格。%1 个定义面未能三角化，%2 个零件实例没有可用网格而被跳过。此 CAD 模型仍不可切片。"

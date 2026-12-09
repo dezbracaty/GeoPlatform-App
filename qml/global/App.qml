@@ -38,8 +38,8 @@ Starter {
         var filters = actionCode === "import_stl"
                 ? [qsTr("STL Files (*.stl)")]
                 : actionCode === "project.import" ? [qsTr("3MF Files (*.3mf)")]
-                : [qsTr("Supported Files (*.stl *.3mf *.gcode)"),
-                   qsTr("STL Files (*.stl)"), qsTr("3MF Files (*.3mf)"), qsTr("GCode Files (*.gcode)")]
+                : [qsTr("Supported Files (*.stl *.step *.stp *.3mf *.gcode)"),
+                   qsTr("STL Files (*.stl)"), qsTr("STEP Files (*.step *.stp)"), qsTr("3MF Files (*.3mf)"), qsTr("GCode Files (*.gcode)")]
         var requestId = FilePicker.openFile(Object.assign(SettingsHelper.getImportFileDialogState(), {
             title: actionCode === "import_stl" ? qsTr("Import STL") : actionCode === "project.import" ? qsTr("Open 3MF") : qsTr("Import File"),
             nameFilters: filters, parentWindow: parentWindow

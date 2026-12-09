@@ -52,7 +52,7 @@ bool parseExternalUrl(const QUrl& url, ExternalOpenRequest& request, QString& er
     const auto pathName = QFileInfo(download.path()).fileName();
     const auto pathFormat = classifyImportFile(pathName);
     if (name.isEmpty()) name = pathName;
-    if (!safeName(name)) return fail("Provide a plain STL, 3MF or G-code filename");
+    if (!safeName(name)) return fail("Provide a plain STL, STEP, 3MF or G-code filename");
     if (pathFormat != ImportFileFormat::Unsupported && classifyImportFile(name) != pathFormat)
         return fail("The download filename and URL have conflicting formats");
     // An opaque endpoint needs an explicit filename. Never infer a mesh format.
@@ -87,7 +87,7 @@ bool parseExternalFile(const QString& input, const QString& workingDirectory,
     }
     const QString absolute = QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(path));
     if (classifyImportFile(absolute) == ImportFileFormat::Unsupported) {
-        error = "Supported files: STL, 3MF, G-code and GPlatform Journal";
+        error = "Supported files: STL, STEP, 3MF, G-code and GPlatform Journal";
         return false;
     }
     request = {newId(), absolute, {}, {}};

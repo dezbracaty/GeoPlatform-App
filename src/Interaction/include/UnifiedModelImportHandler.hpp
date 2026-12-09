@@ -10,6 +10,8 @@
 #include <QObject>
 #include <memory>
 #include <atomic>
+#include "StepModelReader.hpp"
+#include "ModelCreationUtil.hpp"
 
 // 前置声明
 struct GeomTriangle;
@@ -60,9 +62,12 @@ protected:
 
 private slots:
     void resolveUnitChoice(int choice);
+    void resolveSizeChoice(int choice);
 
 private:
     bool showUnitDialog();
+    bool showSizeDialog();
+    bool isStepRequestCurrent() const;
     void closeUnitDialog();
     QPointer<QObject> m_unitDialog;
     DBInstanceID m_unitPrintBedId;
@@ -78,6 +83,14 @@ private:
     ModelLoaderUtil::LoadResult m_loadResult;
     GlbImportResult m_glbLoadResult;
     bool m_isGlbImport{false};
+    bool m_isStepImport{false};
+    StepModelReadResult m_stepResult;
+    ModelCreationUtil::ImportPlacement m_stepPlacement;
+    QVariantMap m_stepRequestParams;
+    QVariantList m_stepSourceSignature;
+    std::weak_ptr<PrintBedDB> m_stepRequestBed;
+    bool m_sizeResolved{false};
+    bool m_fitStep{false};
 
     // 创建的对象ID
     QString m_createdObjectId;

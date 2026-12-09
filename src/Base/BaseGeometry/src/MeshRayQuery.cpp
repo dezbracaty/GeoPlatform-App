@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <mutex>
 
 #if defined(GPLATFORM_HAS_EMBREE)
 #  if __has_include(<embree4/rtcore.h>)
@@ -15,6 +16,36 @@
 #endif
 
 namespace {
+
+#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+struct EmbreeDevice {
+    RTCDevice handle{rtcNewDevice(nullptr)};
+
+    ~EmbreeDevice() {
+        if (handle) rtcReleaseDevice(handle);
+    }
+};
+
+std::shared_ptr<EmbreeDevice> acquireEmbreeDevice() {
+    static std::mutex mutex;
+    static std::weak_ptr<EmbreeDevice> cached;
+    const std::lock_guard lock(mutex);
+    if (auto device = cached.lock()) return device;
+
+    auto device = std::make_shared<EmbreeDevice>();
+    if (!device->handle) {
+        const auto error = rtcGetDeviceError(nullptr);
+        const char* message = rtcGetDeviceLastErrorMessage(nullptr);
+        LOG_WARN("MeshRayQuery: failed to create Embree device ({}: {}), fallback to brute force",
+                 static_cast<int>(error), message ? message : "no error message");
+        return {};
+    }
+    // Only active queries keep the device alive. Scenes and their buffers remain
+    // private to each query; a failed creation is never cached.
+    cached = device;
+    return device;
+}
+#endif
 
 bool interpolate_triangle_z_at_xy(const QPointF& point,
                                   const QVector3D& a,
@@ -148,7 +179,7 @@ struct MeshRayQuery::Impl {
         unsigned int z;
     };
 
-    RTCDevice device{nullptr};
+    std::shared_ptr<EmbreeDevice> device;
     RTCScene scene{nullptr};
     std::vector<Float3> vertices;
     std::vector<UInt3> triangles;
@@ -158,10 +189,6 @@ struct MeshRayQuery::Impl {
         if (scene) {
             rtcReleaseScene(scene);
             scene = nullptr;
-        }
-        if (device) {
-            rtcReleaseDevice(device);
-            device = nullptr;
         }
     }
 #endif
@@ -196,15 +223,14 @@ bool MeshRayQuery::build(const std::vector<QVector3D>& vertices,
         return false;
     }
 
-    m_impl->device = rtcNewDevice(nullptr);
+    m_impl->device = acquireEmbreeDevice();
     if (!m_impl->device) {
-        LOG_WARN("MeshRayQuery: failed to create Embree device, fallback to brute force");
         m_fallbackVertices = vertices;
         m_fallbackTriangles = triangles;
         return false;
     }
 
-    m_impl->scene = rtcNewScene(m_impl->device);
+    m_impl->scene = rtcNewScene(m_impl->device->handle);
     if (!m_impl->scene) {
         LOG_WARN("MeshRayQuery: failed to create Embree scene, fallback to brute force");
         m_fallbackVertices = vertices;
@@ -241,7 +267,7 @@ bool MeshRayQuery::build(const std::vector<QVector3D>& vertices,
         return false;
     }
 
-    RTCGeometry geometry = rtcNewGeometry(m_impl->device, RTC_GEOMETRY_TYPE_TRIANGLE);
+    RTCGeometry geometry = rtcNewGeometry(m_impl->device->handle, RTC_GEOMETRY_TYPE_TRIANGLE);
     rtcSetSharedGeometryBuffer(
         geometry,
         RTC_BUFFER_TYPE_VERTEX,
