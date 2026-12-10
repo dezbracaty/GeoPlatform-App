@@ -42,6 +42,6 @@
 
 小型外观调整检查实际布局、交互和相关主题；不为了覆盖每个样式值新增镜像测试。
 复用或修改共享控件时检查与目标相关的 hover/pressed/disabled/focus、深浅主题、窗口缩放、长文案与直接使用处；只检查实际受影响项，不把每次 UI 修改变成完整组件库验收。
-需要组件或接线检查时，完整宿主可查询 `HOST_ROOT/Core/tests/CMakeLists.txt` 中的 `AppUiThemeIntegrationCheck`、`ThemeBackgroundSyncCheck`、`PrintCommandBarLayoutCheck`、`FloatingPrintConfigurationCheck`、`CalibrationWorkflowCheck` 等目标。这些测试有各自范围，不能把其中一个通过扩大为全部页面已验证。
+需要组件或接线检查时，完整宿主可查询 `HOST_ROOT/Core/tests/CMakeLists.txt` 中的 `ThemeBackgroundSyncCheck`、`PrintCommandBarLayoutCheck`、`FloatingPrintConfigurationCheck`、`CalibrationWorkflowCheck` 等目标。这些测试有各自范围，不能把其中一个通过扩大为全部页面已验证。
 纯 Qt/offscreen 检查不能替代 Dock、焦点、原生窗口和真实渲染。用户要求真实程序验收时选择最小 Journal 场景，断言业务结果并保留截图用于外观核查。
 独立 App 只运行当前源码和 SDK 能提供的检查，缺少宿主工具不生成假的通过结论。
