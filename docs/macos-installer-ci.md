@@ -1,4 +1,4 @@
-# macOS Installer in Build Installer
+# Installer and Regression workflows on macOS
 
 The existing manual `build-installer.yml` defaults to Windows. Select `macos`
 to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `universal_release` and
@@ -17,7 +17,8 @@ slots are downloaded. Existing compatible CMake build trees and download
 caches are reused by the normal presets.
 
 The Mac control checkout and its pinned guard live only below
-`GITHUB_WORKSPACE/.mac-installer-control`. The Action's
+`GITHUB_WORKSPACE/.mac-installer-control` (Installer) or
+`GITHUB_WORKSPACE/.mac-regression-control` (Regression). The Action's
 `GPLATFORM_CI_CONTROL_ROOT` points at that checkout for its Python scripts.
 Actions may clean this owned child directory; historical sibling checkouts,
 build caches and uncommitted files in the Runner root are outside that cleanup.
@@ -30,7 +31,17 @@ Update. The physical lease covers source selection, CMake, artifact upload and
 cleanup. Cancellation addresses only the owned task process; no desktop idle
 check or unrelated process cleanup is performed.
 
-Python selects the two source commits, calls CMake configure/build, validates
+The current [Installer](../.github/workflows/build-installer.yml) and
+[Regression](../.github/workflows/run-regression.yml) Actions require `app_ref`
+and `sdk_ref`; Regression also requires `test_assets_ref`. None has a default.
+Both default `platform` to `windows`; empty `macos_cases` means all Journal
+cases. `--ref` selects the workflow control revision, not the product App.
+[run_task.py](../scripts/ci/run_task.py) still checks out App and SDK from those
+parameters, restores OrcaSlicer from the App gitlink, and invokes CMake in
+`S/App`. These YAML files do not expose or wire `APP_REF`, `SDK_REF` or
+`LIBSLICER_REF` to the optional CMake source-selection mode below.
+
+Python selects the source commits, calls CMake configure/build, validates
 the current task receipt and Universal audit, then returns the existing Action
 artifact contract. CMake invalidates the previous DMG/audit before packaging.
 `ci-installer.json` records the task identity and new DMG SHA-256. The cleanup
@@ -54,6 +65,68 @@ its outcome and a redacted failure reason. Four failed calls leave delivery
 failed and still run the existing finish/cleanup path. Windows keeps one call.
 Run Regression accepts optional `macos_cases` IDs through the existing Journal
 workbench selection; an empty selection retains the default full regression.
+
+## Optional CMake source selection (Windows and Mac)
+
+The standalone App [CMake entry](../CMakeLists.txt) and
+[GPlatformBuildInputs.cmake](../cmake/GPlatformBuildInputs.cmake) support the
+same environment inputs on both platforms. At top-level configure, any nonempty
+ref below enables selection; with all three unset or empty, the existing local
+App configure path is unchanged. These are environment variables, not `-D` cache
+options, and do not select the host's SDK producer sources.
+
+| Environment input | Selection when this mode is enabled |
+| --- | --- |
+| `APP_REF` | Branch or full commit SHA for `S/App`; empty uses the configuring control checkout's **HEAD**, not the existing product checkout. |
+| `SDK_REF` | Branch or full commit SHA for `S/SDK`; empty uses CMake `GPLATFORM_SDK_ROOT`, then the same environment variable, and fails if neither is supplied. There is no platform-branch or same-name-branch fallback. |
+| `LIBSLICER_REF` | Branch or full commit SHA for `S/App/ThirdParty/OrcaSlicer`; empty uses the **selected App's** OrcaSlicer gitlink. SDK compatibility checks still apply to an override. |
+| `GPLATFORM_CI_SOURCE_ROOT` | Product root `S`; when not supplied, `S` defaults to `<control CMAKE_BINARY_DIR>/S`. This variable alone does not enable selection. |
+
+Run from a fixed App control checkout, separate from `S/App`; CMake never
+switches the control checkout. It checks existing App/Orca sources and the SDK
+checkout it will select for modifications before switching, then pins selected
+refs to detached commits. TestAssets remains separately managed. The selected
+App configures with its original preset, with the three refs removed from child
+commands to prevent recursive selection. Products stay in `S/App`'s preset
+directories, while the control build tree only relays existing targets.
+
+For example, replace the paths and full SHAs, provide the normal Qt/toolchain
+environment, and run from the fixed control App checkout on Mac:
+
+```sh
+export GPLATFORM_CI_SOURCE_ROOT='/absolute/product/S'
+export APP_REF='<full-app-sha>'
+export SDK_REF='<full-sdk-sha>'
+export LIBSLICER_REF='' # use the selected App gitlink
+cmake --preset universal_release
+cmake --build --preset universal_release --target GPlatform_installer
+# Or, for regression with the same selected inputs:
+cmake --workflow --preset regression
+```
+
+Windows uses the same variable names (set with `$env:NAME = 'value'` in an MSVC
+PowerShell session), explicit `Qt6_DIR`, and `release` for both Installer
+configure/build commands. Both platforms retain the `regression` workflow:
+configure `regression`, build `regression`, then build `regression-check`
+(`GPlatform_regression`, native CTest followed by Journal). Installer retains
+`GPlatform_installer` and `GPlatform_installer_cleanup`; Mac uses
+`build-universal-Release/GPlatform.dmg`, Windows uses
+`build-Release/installer-stage/package/`, and regression uses
+`build-Release/Testing/` and `output/regression/`, all below the selected App.
+
+Record `GPLATFORM_SELECTED_APP`, `GPLATFORM_SELECTED_LIBSLICER` and
+`GPLATFORM_SELECTED_SDK` from configure output, with their source paths; these
+are the actual resolved SHAs, not the requested branch names. An external SDK
+file package is reported as `package`, so retain its SDK manifest identity
+instead of inventing a Git SHA. Freeze full SHAs for repeatable acceptance.
+
+## Verification boundary
+
+Existing Mac compilation and DMG packaging evidence covers build/deployment
+and packaging only. The runtime gap with the old SDK remains unresolved;
+successful packaging does not establish App startup, business behavior or a
+passing full regression. Installer installation/upgrade/uninstall, Developer ID
+signing and notarization remain separate validation scopes.
 
 Run receipt/cleanup tests locally with:
 
