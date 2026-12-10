@@ -26,6 +26,10 @@ from output_scope import output_root as managed_output_root, project_root
 DEFAULT_PARALLELISM = run_acceptance.DEFAULT_PARALLELISM
 
 
+def is_diagnostic(summary):
+    return summary is None or summary.get('selectionScope') == 'explicit' or bool(summary.get('candidateCollection'))
+
+
 class WorkbenchError(ValueError):
     pass
 
@@ -162,10 +166,12 @@ class JournalWorkbench:
         for path in self.repository.result_directories():
             try:
                 summary_file = path / 'summary.json'
-                summary = json.loads((summary_file if summary_file.is_file() else path / 'execution_result.json').read_text(encoding='utf8'))
+                is_batch = summary_file.is_file()
+                report = summary_file if is_batch else path / 'execution_result.json'
+                summary = json.loads(report.read_text(encoding='utf8'))
                 if not self.application or Path(summary.get('applicationPath', '')).resolve() != Path(self.application):
                     continue
-                if summary_file.is_file():
+                if is_batch:
                     if Path(summary.get('assetsRoot', '')).resolve() != self.assets:
                         continue
                 else:
@@ -174,13 +180,13 @@ class JournalWorkbench:
                         continue
                 rows.append(dict(id=self._register_run(path), name=path.name,
                     status=summary.get('status', summary.get('acceptance', 'not_verified')),
-                    createdAt=(summary_file if summary_file.is_file() else path / 'execution_result.json').stat().st_mtime,
+                    createdAt=report.stat().st_mtime, diagnostic=is_diagnostic(summary if is_batch else None),
                     plannedCases=summary.get('plannedCases', []),
                     completedCaseCount=summary.get('completedCaseCount', 0),
                     plannedCaseCount=summary.get('plannedCaseCount', 1)))
             except (OSError, ValueError, TypeError):
                 continue
-        return sorted(rows, key=lambda r: r['createdAt'], reverse=True)[:100]
+        return sorted(rows, key=lambda r: r['createdAt'], reverse=True)
 
     def _records(self):
         rows, registry = [], {}
@@ -216,17 +222,17 @@ class JournalWorkbench:
         task['rows'] = []
         for name in planned:
             details = task.get('caseProgress', {}).get(name, {})
+            active = task['state'] in ('running', 'cancelling') and (
+                details.get('phase') == 'begin' or task.get('kind') == 'replay' and name == task.get('case'))
             status = by_id.get(name, {}).get('status')
             if status is None:
                 status = (details['status'] if details.get('phase') == 'end' else
-                    'running' if (details.get('phase') == 'begin' or name == task.get('case')) and task['state'] in ('running', 'cancelling') else
+                    'running' if active else
                     'not_run' if task['state'] in ('completed', 'cancelled', 'failed') else 'waiting')
-            if (details.get('phase') == 'begin' and details.get('stage') in run_acceptance.SERIAL_RECHECK_STAGES
-                    and task['state'] in ('running', 'cancelling')):
-                status = 'running'
-            row = dict(by_id.get(name, {}), id=name, status=status)
+            row = dict(by_id.get(name, {}), id=name, status=status, active=active)
             if details:
-                row.update(step=details.get('step', 0), totalSteps=details.get('totalSteps', 0))
+                row.update(step=details.get('step', 0), totalSteps=details.get('totalSteps', 0),
+                           stage=details.get('stage', 'initial'))
             task['rows'].append(row)
 
     def state(self):
@@ -235,18 +241,23 @@ class JournalWorkbench:
             task = copy.deepcopy(self.task)
             self._task_rows(task)
             cases = copy.deepcopy(self.cases)
-            # A displayed latest pass must belong to the current binary and case inputs.
+            # Project the latest full regression verdict for these exact inputs.
             for batch in history:
+                if batch['diagnostic']:
+                    continue
                 try:
                     directory = self.result_directory(batch['id'])
-                except FileNotFoundError:
+                    batch_summary = json.loads((directory / 'summary.json').read_text(encoding='utf8'))
+                    if batch_summary.get('cancelled'):
+                        continue
+                    entries = {entry['id']: entry for entry in batch_summary['cases']}
+                except (OSError, ValueError, KeyError):
                     continue
                 for case in cases:
-                    if case['latestStatus'] is not None:
+                    entry = entries.get(case['id'])
+                    if case['latestStatus'] is not None or entry is None:
                         continue
                     try:
-                        batch_summary = json.loads((directory / 'summary.json').read_text(encoding='utf8'))
-                        entry = next((c for c in batch_summary.get('cases', []) if c['id'] == case['id']), {})
                         result_path = (directory / entry.get('result', case['id'] + '/case_result.json')).resolve()
                         if not result_path.is_relative_to(directory):
                             continue
@@ -254,16 +265,14 @@ class JournalWorkbench:
                         provenance = result['provenance']
                         if (provenance.get('applicationSha256') == self.application_hash and
                                 provenance.get('inputs') == self.case_hashes.get(case['id'])):
-                            case['latestStatus'] = result['status']
-                            case['latestOutcome'] = entry.get('outcome', result['status'])
-                            if batch_summary.get('cleanupError'):
-                                case.update(latestStatus='failed', latestOutcome='failed', latestError=batch_summary['cleanupError'])
+                            case['latestStatus'] = entry['status']
+                            case['latestOutcome'] = entry.get('outcome', entry['status'])
                     except (OSError, ValueError, KeyError):
                         continue
             return dict(config=dict(application=self.application, exports=self.exports,
                 defaultExports=tempfile.gettempdir(), parallelism=self.parallelism,
                 assetsRoot=str(self.assets), machine=socket.gethostname(), recordPort=self.record_port),
-                cases=cases, task=task, records=records, history=history,
+                cases=cases, task=task, records=records, history=history[:100],
                 recording=dict(connected=bool(self.client and self.client.client),
                     active=bool(self.runner and self.runner.recording),
                     pendingSave=bool(self.runner and self.runner.has_pending_save),
@@ -275,8 +284,9 @@ class JournalWorkbench:
         def progress(index, total, entry):
             with self.lock:
                 self.task.update(step=index, totalSteps=total, stepKind=entry['kind'])
-                if case is not None:
-                    self.task.setdefault('caseProgress', {}).setdefault(case, {}).update(
+                name = case or self.task.get('case')
+                if name is not None:
+                    self.task.setdefault('caseProgress', {}).setdefault(name, {}).update(
                         step=index, totalSteps=total, stepKind=entry['kind'])
         return JournalExecutionSession(cancel_event=self.cancel_event, progress=progress, log=self.log)
 
@@ -353,7 +363,7 @@ class JournalWorkbench:
                 self.task['summary'] = summary
                 self.task['state'] = ('cancelled' if self.cancel_event.is_set() else 'completed' if code == 0 else 'failed')
                 self.task['error'] = summary.get('cleanupError') or summary.get('error')
-        self._submit('regression', operation, plannedCases=ids, total=len(ids),
+        self._submit('regression', operation, plannedCases=ids, total=len(ids), diagnostic=ids != list(known),
             resultId=identifier, output=str(output), pauseAfterEach=pause_each,
             parallelism=jobs, caseProgress={})
 
@@ -602,13 +612,12 @@ class JournalWorkbench:
         if is_current and task['state'] in ('running', 'paused', 'cancelling'):
             self._task_rows(task)
             live = {c['id']: c for c in task['rows']}
-            cases = [dict(c, status=live[c['id']]['status'])
-                if c.get('status') == 'not_run' and c['id'] in live else c for c in cases]
+            cases = [dict(c, **live[c['id']]) if c['id'] in live else c for c in cases]
         error = (summary or {}).get('cleanupError') or (summary or {}).get('error')
         if is_current:
             error = error or task.get('error')
         return dict(id=identifier, status=status, cases=cases, checkpoints=rows,
-            summary=summary, diagnostic=summary is None,
+            summary=summary, diagnostic=is_diagnostic(summary) if model or summary else task.get('diagnostic', False),
             error=error,
             logs=task.get('logs', []) if is_current else [], outputPath=str(root))
 

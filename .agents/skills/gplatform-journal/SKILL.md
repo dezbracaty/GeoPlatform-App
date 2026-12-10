@@ -11,7 +11,7 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 **Windows 本地全量回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，启动本机 Journal Server 并提交全部场景。单例失败后继续，最后汇总原生测试和 Journal 结果。其他平台的全量 Journal 回归由网页或工作台 `/api/run` 发起。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。已有回放或未保存录制时先处理当前任务。
 
-独立使用网页工作台时，提供当前可访问的地址和连接码，见 [网页工作台](../../../tools/journal/README.md)。CMake 会等待 Journal 的最终结论并输出报告位置，pending 仍不能算通过。
+独立使用网页工作台时，提供当前可访问的地址，见 [网页工作台](../../../tools/journal/README.md)。CMake 会等待 Journal 的最终结论并输出报告位置，pending 仍不能算通过。
 
 先确定用户要求验证的是输入控件、正式 Action、业务状态、输出文件还是视觉效果。菜单/键盘/拖拽需求必须经过相应真实输入；直接 Action 可以验证业务入口，但不能声称覆盖了文件选择或 UI 输入。
 

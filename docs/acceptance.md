@@ -11,7 +11,7 @@ App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/accep
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
 执行报告的唯一实现，相关 Python 测试位于 `tests/journal/`，与 App 提交一起版本化。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
-Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server，自动提交全部场景。Server 使用自动分配的本机端口，CMake 输出访问地址和连接码。回放结束时关闭本次 Server，报告保存在 `output/regression/`。两个测试阶段都通过时 CMake 返回 0，任一阶段失败时在汇总后返回非零。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server，自动提交全部场景。Server 使用自动分配的本机端口，CMake 输出访问地址。回放结束时关闭本次 Server，报告保存在 `output/regression/`。两个测试阶段都通过时 CMake 返回 0，任一阶段失败时在汇总后返回非零。
 
 回归与普通 Release 构建共用所选源码根目录下的 `build-Release/`。同一工作区内顺序执行，回到普通构建前重新运行 `cmake --preset release` 恢复测试开关。
 App 的浮动参数面板、参数拒绝、底部任务栏布局，以及本批迁移的四项模型关系和
@@ -188,7 +188,7 @@ python -m pip install -r App/tools/requirements.txt
 python App/tools/journal/journal_server.py --application /path/to/GPlatform
 ```
 
-服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机；局域网启动可加 `--listen 0.0.0.0`，使用服务启动时显示的6位数字连接码登录。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
+服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机。可信局域网访问可通过 `--listen` 指定服务电脑的局域网 IPv4 地址，浏览器直接进入工作台。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
 
 CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 记录位置；该文件只用于定位，结论仍读取原始结果。最近结果包含单场景、整批和直接回放。网页支持截图原尺寸同步缩放拖动、原始差异、DB完整字节及文件证据；缺图、比较中、未运行和清理失败保留真实状态。严格结果不能人工改通过。候选人工意见另存 `review-decisions.json`，绑定原始图像哈希。
 

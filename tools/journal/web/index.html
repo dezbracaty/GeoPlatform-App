@@ -9,19 +9,7 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-<section id="login-page" class="login-screen" aria-labelledby="login-title">
-  <form id="login-form" class="login-card">
-    <div class="brand"><span class="brand-mark">J</span>Journal</div>
-    <h1 id="login-title">连接回归工作台</h1>
-    <p>输入运行机器提供的6位数字连接码。</p>
-    <label for="access-token">连接码</label>
-    <input id="access-token" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" placeholder="6位数字" title="请输入6位数字连接码" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required>
-    <p id="login-error" class="form-error" role="alert" hidden></p>
-    <button id="login-submit" class="primary" type="submit">进入工作台 <span aria-hidden="true">↗</span></button>
-    <small>连接成功后保持登录。连接码不写入网址或浏览器本地存储。</small>
-  </form>
-</section>
-<div id="application" hidden>
+<div id="application">
 <header class="topbar">
   <div class="top-left"><div class="brand"><span class="brand-mark">J</span>Journal</div><nav class="nav" aria-label="主要导航"><button id="library-nav" class="active">场景库</button><button id="runs-nav">回放记录</button><button id="record-nav">录制</button></nav></div>
   <div class="top-right"><button id="active-task-nav" class="record-live-nav" hidden><span class="dot" aria-hidden="true"></span><span id="active-task-caption">运行中</span></button><button id="record-live-nav" class="record-live-nav" hidden><span class="dot" aria-hidden="true"></span><span class="record-live-caption">录制中</span><span id="record-live-duration">00:00</span></button><span id="machine-name" class="machine-name">运行机器</span><button id="open-config" class="secondary compact">设置</button></div>

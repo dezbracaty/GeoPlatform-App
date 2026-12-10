@@ -1,4 +1,4 @@
-"""Task ownership, saved evidence, and authenticated browser transport."""
+"""Task ownership, saved evidence, and local browser transport."""
 import hashlib
 import http.client
 import io
@@ -16,10 +16,10 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/journal'))
 from journal_workbench import JournalWorkbench, WorkbenchError
-from journal_server import WorkbenchServer, connection_code, main as server_main, run_regression
+from journal_server import WorkbenchServer, main as server_main, run_regression
 
 
-class ConnectionCodeTests(unittest.TestCase):
+class ServerEntryTests(unittest.TestCase):
     def test_optional_mac_regression_selection_keeps_default_and_windows_full(self):
         for platform, selected, expected in [('darwin', '', None), ('darwin', 'model_color_paint', ['model_color_paint']),
                                               ('win32', 'model_color_paint', None)]:
@@ -37,30 +37,11 @@ class ConnectionCodeTests(unittest.TestCase):
                 workbench.run.assert_called_once_with(request, full_regression=expected is None)
                 workbench.close.assert_called_once_with()
 
-    def test_generated_codes_keep_leading_zeroes_and_six_digits(self):
-        with patch('journal_server.secrets.randbelow', side_effect=[0, 42, 999999]) as random:
-            self.assertEqual([connection_code() for _ in range(3)], ['000000', '000042', '999999'])
-            self.assertEqual(random.call_count, 3)
-            random.assert_called_with(1_000_000)
-
-    def test_configured_code_requires_exact_ascii_digits(self):
-        self.assertEqual(connection_code('012345'), '012345')
-        for value in ('', '12345', '1234567', '１２３４５６', '12345a', ' 012345', 123456, True):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                connection_code(value)
-
-    def test_invalid_cli_code_is_rejected_before_loading_workbench(self):
-        with patch('journal_server.JournalWorkbench') as create, patch('sys.stderr', new_callable=io.StringIO):
-            with self.assertRaises(SystemExit) as error:
-                server_main(['--token', 'old-long-access-code', '--no-browser'])
-        self.assertEqual(error.exception.code, 2)
-        create.assert_not_called()
-
-    def test_cli_passes_explicit_assets_to_workbench(self):
+    def test_cli_passes_explicit_assets_and_ignores_legacy_token(self):
         with patch('journal_server.JournalWorkbench', side_effect=WorkbenchError('stop before serving')) as create, \
                 patch('sys.stderr', new_callable=io.StringIO):
             with self.assertRaises(SystemExit) as error:
-                server_main(['--assets', 'platform-assets', '--no-browser'])
+                server_main(['--assets', 'platform-assets', '--token', 'old-long-access-code', '--no-browser'])
         self.assertEqual(error.exception.code, 2)
         self.assertEqual(create.call_args.kwargs['assets'], Path('platform-assets'))
 
@@ -130,13 +111,7 @@ class WorkbenchTests(unittest.TestCase):
             self.assertEqual(args[args.index('--cases') + 1], 'all')
             conn = http.client.HTTPConnection(*servers[0].server_address, timeout=3)
             try:
-                conn.request('POST', '/api/login', json.dumps({'token': '012345'}),
-                             {'Content-Type': 'application/json'})
-                login = conn.getresponse()
-                self.assertEqual(login.status, 200)
-                cookie = login.getheader('Set-Cookie').split(';')[0]
-                login.read()
-                conn.request('GET', '/api/state', headers={'Cookie': cookie})
+                conn.request('GET', '/api/state')
                 response = conn.getresponse()
                 self.assertEqual(response.status, 200)
                 self.assertEqual(json.load(response)['task']['plannedCases'], ['a', 'b', 'c'])
@@ -153,6 +128,7 @@ class WorkbenchTests(unittest.TestCase):
                     self.w.run(dict(cases=['b', 'a', 'c']))
             self.assertEqual(server_main(['--regression', '--port', '0', '--token', '012345']), 1)
             self.assertIn('Journal report:', console.getvalue())
+            self.assertNotIn('Connection code:', console.getvalue())
         self.assertEqual(servers[0].fileno(), -1)
         self.assertEqual(self.w.task['plannedCases'], ['a', 'b', 'c'])
         self.assertEqual(self.w.task['state'], 'failed')
@@ -225,6 +201,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_parallel_batch_tracks_both_sessions_and_shares_cancellation(self):
         entered, release = threading.Event(), threading.Event()
         instances = []
+        self.w.cases.append(dict(id='d', name='d', error=None, needsExports=False, latestStatus=None))
         def main(args, *, session, session_factory, progress, between_cases, pause_requested):
             self.assertEqual(args[args.index('--jobs') + 1], '2')
             for index, name in enumerate(('a', 'b'), 1):
@@ -232,22 +209,53 @@ class WorkbenchTests(unittest.TestCase):
                 instance = session_factory(name)
                 instance.progress(index, 5, dict(kind='input.mouse'))
                 instances.append(instance)
+            instances[0].progress(3, 5, dict(kind='input.mouse'))
             entered.set()
             release.wait(2)
             self.assertTrue(all(s.cancel_event.is_set() for s in instances))
             self.summary(Path(args[args.index('--output') + 1]), status='failed')
             return 1
         with patch('journal_workbench.run_acceptance.main', side_effect=main):
-            self.w.run(dict(cases=['a', 'b'], parallelism=2))
+            self.w.run(dict(cases=['a', 'b', 'c'], parallelism=2))
             self.assertTrue(entered.wait(2))
-            rows = self.w.state()['task']['rows']
-            self.assertEqual([r['status'] for r in rows], ['running', 'running'])
-            self.assertEqual([r['step'] for r in rows], [1, 2])
+            task = self.w.state()['task']
+            self.assertEqual(task['case'], 'b')
+            self.assertEqual(task['plannedCases'], ['a', 'b', 'c'])
+            for rows in (task['rows'], self.w.result(task['resultId'])['cases']):
+                self.assertEqual([r['status'] for r in rows], ['running', 'running', 'waiting'])
+                self.assertEqual([r['active'] for r in rows], [True, True, False])
+                self.assertEqual([r.get('step', 0) for r in rows], [3, 2, 0])
             self.assertIsNot(instances[0], instances[1])
             self.w.cancel()
             release.set()
             self.wait()
         self.assertEqual(self.w.state()['task']['state'], 'cancelled')
+
+    def test_serial_recheck_exposes_progress_and_keeps_previous_verdict_until_end(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def main(args, *, session, progress, **kwargs):
+            output = Path(args[args.index('--output') + 1])
+            self.summary(output, status='failed', planned=['a', 'b'], cases=[dict(id='a', status='failed')])
+            progress(dict(case='a', index=1, total=2, phase='begin', stage='serial-recheck'))
+            session.progress(4, 9, dict(kind='input.mouse'))
+            entered.set()
+            release.wait(2)
+            self.summary(output, status='passed', planned=['a', 'b'], cases=[dict(id='a', status='passed')])
+            return 0
+
+        with patch('journal_workbench.run_acceptance.main', side_effect=main):
+            self.w.run(dict(cases=['a', 'b'], parallelism=1))
+            self.assertTrue(entered.wait(2))
+            task = self.w.state()['task']
+            for rows in (task['rows'], self.w.result(task['resultId'])['cases']):
+                row = rows[0]
+                self.assertEqual((row['status'], row['active'], row['stage'], row['step'], row['totalSteps']),
+                                 ('failed', True, 'serial-recheck', 4, 9))
+            release.set()
+            self.wait()
+        self.assertFalse(self.w.state()['task']['rows'][0]['active'])
+        self.assertEqual(self.w.state()['task']['rows'][0]['status'], 'passed')
 
     def test_parallelism_validation_does_not_start_invalid_tasks(self):
         for value in (0, -1, True, '2'):
@@ -474,7 +482,7 @@ class WorkbenchTests(unittest.TestCase):
         case_file.write_text(json.dumps(case))
         self.assertIsNone(self.w.state()['cases'][0]['latestStatus'])
 
-    def test_latest_cleanup_failure_overrides_pass_and_recheck_labels(self):
+    def test_batch_cleanup_failure_preserves_case_verdict_and_recheck_label(self):
         for outcome in ('passed', 'passed_after_recheck'):
             with self.subTest(outcome=outcome):
                 output = self.w.repository.playbacks / ('session_' + outcome)
@@ -485,9 +493,8 @@ class WorkbenchTests(unittest.TestCase):
                 (output / 'a/case_result.json').write_text(json.dumps(dict(status='passed', provenance=dict(
                     applicationSha256=self.w.application_hash, inputs=self.w.case_hashes['a']))))
                 case = self.w.state()['cases'][0]
-                self.assertEqual(case['latestStatus'], 'failed')
-                self.assertEqual(case['latestOutcome'], 'failed')
-                self.assertEqual(case['latestError'], summary['cleanupError'])
+                self.assertEqual(case['latestStatus'], 'passed')
+                self.assertEqual(case['latestOutcome'], outcome)
 
     def test_active_batch_keeps_upcoming_cases_waiting_in_result_view(self):
         output = self.root / 'run'
@@ -519,17 +526,15 @@ class WorkbenchTests(unittest.TestCase):
 class TransportTests(unittest.TestCase):
     def setUp(self):
         WorkbenchTests.setUp(self)
-        self.server = WorkbenchServer(('127.0.0.1', 0), self.w, '012345')
+        self.server = WorkbenchServer(('127.0.0.1', 0), self.w)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, method, path, data=None, *, auth=False, headers=None):
+    def request(self, method, path, data=None, *, headers=None):
         connection = http.client.HTTPConnection(*self.server.server_address, timeout=3)
         values = {'Content-Type': 'application/json'}
-        if auth:
-            values['Authorization'] = 'Bearer ' + self.server.session_token
         values.update(headers or {})
         connection.request(method, path, json.dumps(data) if data is not None else None, values)
         response = connection.getresponse()
@@ -537,17 +542,19 @@ class TransportTests(unittest.TestCase):
         connection.close()
         return result
 
-    def test_login_cookie_and_cross_origin_commands(self):
-        self.assertEqual(self.request('GET', '/api/state')[0], 401)
-        self.assertEqual(self.request('POST', '/api/login', dict(token='错误'))[0], 401)
-        code, headers, body = self.request('POST', '/api/login', dict(token='012345'))
+    def test_page_state_and_commands_without_login(self):
+        code, _, body = self.request('GET', '/')
         self.assertEqual(code, 200)
-        self.assertIn('HttpOnly', headers['Set-Cookie'])
-        self.assertEqual(self.request('GET', '/api/state', headers={'Cookie': headers['Set-Cookie']})[0], 200)
-        self.assertEqual(self.request('POST', '/api/config', dict(commandId='one'), auth=True,
+        self.assertNotIn(b'login-form', body)
+        self.assertEqual(self.request('GET', '/api/state')[0], 200)
+        origin = 'http://127.0.0.1:' + str(self.server.server_port)
+        self.assertEqual(self.request('POST', '/api/config', dict(commandId='one', application=str(self.program)),
+            headers={'Origin': origin})[0], 202)
+        self.assertEqual(self.request('POST', '/api/config', dict(commandId='two'),
             headers={'Origin': 'http://unrelated.example'})[0], 403)
+        self.assertEqual(self.request('GET', '/api/state', headers={'Host': 'unrelated.example'})[0], 403)
 
-    def test_record_export_preserves_json_and_requires_login(self):
+    def test_record_export_preserves_json_without_login(self):
         session = self.w.repository.recordings / 'session_export'
         journal = session / 'events/Journal.json'
         journal.parent.mkdir(parents=True)
@@ -556,64 +563,104 @@ class TransportTests(unittest.TestCase):
         journal.write_bytes(source)
         (session / 'metadata.json').write_text('{"name":"回放 样本"}', encoding='utf-8')
         endpoint = '/api/record/export?id=' + self.w.identity(session)
-        self.assertEqual(self.request('GET', endpoint)[0], 401)
-        code, headers, body = self.request('GET', endpoint, auth=True)
+        code, headers, body = self.request('GET', endpoint)
         self.assertEqual(code, 200)
         self.assertIn("filename*=UTF-8''%E5%9B%9E%E6%94%BE%20%E6%A0%B7%E6%9C%AC.gpjournal",
                       headers['Content-Disposition'])
         self.assertEqual(body, source)
         self.assertEqual(journal.read_bytes(), source)
 
-    def test_short_code_cannot_authorize_api_without_login_and_cookie_survives_reload(self):
-        self.assertEqual(self.request('GET', '/api/state', headers={'Authorization': 'Bearer 012345'})[0], 401)
-        code, headers, _ = self.request('POST', '/api/login', dict(token='012345'))
+    def test_legacy_login_callers_can_still_read_state(self):
+        code, headers, _ = self.request('POST', '/api/login', dict(token='old-code'))
         self.assertEqual(code, 200)
         cookie = headers['Set-Cookie']
         self.assertIn('HttpOnly', cookie)
         self.assertIn('SameSite=Strict', cookie)
-        self.assertNotIn('012345', cookie)
-        self.assertGreater(len(self.server.session_token), 30)
+        self.assertNotIn('old-code', cookie)
         for _ in range(2):
             self.assertEqual(self.request('GET', '/api/state', headers={'Cookie': cookie})[0], 200)
 
-    def test_fifth_wrong_code_blocks_login_for_sixty_seconds_without_invalidating_session(self):
-        _, headers, _ = self.request('POST', '/api/login', dict(token='012345'))
-        cookie = headers['Set-Cookie']
-        with patch('journal_server.time.monotonic', return_value=100) as clock:
-            for _ in range(4):
-                self.assertEqual(self.request('POST', '/api/login', dict(token='999999'))[0], 401)
-            code, headers, _ = self.request('POST', '/api/login', dict(token='999999'))
-            self.assertEqual(code, 429)
-            self.assertEqual(headers['Retry-After'], '60')
-            clock.return_value = 101
-            code, headers, _ = self.request('POST', '/api/login', dict(token='012345'),
-                headers={'X-Forwarded-For': '192.0.2.1'})
-            self.assertEqual(code, 429)
-            self.assertEqual(headers['Retry-After'], '59')
-            self.assertEqual(self.request('GET', '/api/state', headers={'Cookie': cookie})[0], 200)
-            self.assertEqual(self.server.login('012345', '192.0.2.1'), (True, 0))
-            clock.return_value = 160
-            self.assertEqual(self.request('POST', '/api/login', dict(token='012345'))[0], 200)
+    def test_diagnostic_runs_preserve_regression_verdicts_and_attempts(self):
+        read = lambda path: json.loads(self.request('GET', path)[2])
 
-    def test_successful_login_resets_consecutive_failures(self):
-        for _ in range(2):
-            for _ in range(4):
-                self.assertEqual(self.request('POST', '/api/login', dict(token='999999'))[0], 401)
-            self.assertEqual(self.request('POST', '/api/login', dict(token='012345'))[0], 200)
+        def save_batch(output, names, verdicts, scope, *, repeat_failure=False):
+            cases = []
+            for name, status in zip(names, verdicts):
+                stages = ('initial', 'serial-recheck', 'serial-recheck-2') if repeat_failure and status == 'failed' else ('initial',)
+                attempts = []
+                for stage in stages:
+                    relative = (Path(name) if stage == 'initial' else Path(stage) / name) / 'case_result.json'
+                    case_file = output / relative
+                    case_file.parent.mkdir(parents=True)
+                    case_file.write_text(json.dumps(dict(status=status, provenance=dict(
+                        applicationSha256=self.w.application_hash, inputs=self.w.case_hashes[name]))))
+                    attempts.append(dict(stage=stage, status=status, result=relative.as_posix()))
+                cases.append(dict(id=name, status=status, outcome=status, result=attempts[-1]['result'], attempts=attempts))
+            summary = WorkbenchTests.summary(self, output, 'failed' if 'failed' in verdicts else 'passed', names, cases)
+            summary['selectionScope'] = scope
+            (output / 'summary.json').write_text(json.dumps(summary))
+            (output / 'screenshot_review.json').write_text(json.dumps(dict(schemaVersion=1,
+                scope='batch-screenshot-review', runId='test-run', status=summary['status'], cases=cases, checkpoints=[])))
+
+        full = self.w.repository.playbacks / 'session_full'
+        save_batch(full, ['a', 'b', 'c'], ['failed', 'passed', 'passed'], 'all', repeat_failure=True)
+        full_id = self.w.identity(full)
+        endpoint = '/api/result?id=' + full_id
+        original = (full / 'summary.json').read_bytes()
+
+        def verify_regression():
+            result = read(endpoint)
+            self.assertFalse(result['diagnostic'])
+            self.assertEqual([c['id'] for c in result['cases'] if c['status'] == 'failed'], ['a'])
+            self.assertEqual([a['status'] for a in result['cases'][0]['attempts']], ['failed'] * 3)
+            self.assertEqual([(c['id'], c['latestStatus']) for c in read('/api/state')['cases']],
+                             [('a', 'failed'), ('b', 'passed'), ('c', 'passed')])
+            self.assertEqual((full / 'summary.json').read_bytes(), original)
+
+        verify_regression()
+        for index, name in enumerate(('a', 'a', 'b', 'a')):
+            with self.subTest(replay=index, case=name):
+                def main(args, **kwargs):
+                    self.assertEqual(args[args.index('--cases') + 1], name)
+                    path = Path(args[args.index('--output') + 1])
+                    save_batch(path, [name], ['failed'], 'explicit')
+                    return 1
+
+                with patch('journal_workbench.run_acceptance.main', side_effect=main):
+                    status, _, _ = self.request('POST', '/api/run', dict(commandId=f'replay-{index}', cases=[name]))
+                    self.assertEqual(status, 202)
+                    WorkbenchTests.wait(self)
+                state = read('/api/state')
+                replay_id = state['task']['resultId']
+                self.assertNotEqual(replay_id, full_id)
+                self.assertTrue(next(run for run in state['history'] if run['id'] == replay_id)['diagnostic'])
+                diagnostic = read('/api/result?id=' + replay_id)
+                self.assertTrue(diagnostic['diagnostic'])
+                self.assertEqual([(c['id'], c['status']) for c in diagnostic['cases']], [(name, 'failed')])
+                verify_regression()
+
+        # Resolve both verdicts from persisted files after a service restart.
+        with patch.object(JournalWorkbench, 'load_cases'):
+            restarted = JournalWorkbench(self.program, self.root / 'App', output_root=self.w.output_root)
+        restarted.repository.recordings = self.w.repository.recordings
+        restarted.cases, restarted.case_hashes = self.w.cases, self.w.case_hashes
+        restarted.application_hash = self.w.application_hash
+        self.server.workbench = restarted
+        verify_regression()
 
     def test_duplicate_commands_are_not_executed_twice_and_mismatch_rejected(self):
         body = dict(commandId='same', application=str(self.program))
         with patch.object(self.w, 'configure') as configure:
-            self.assertEqual(self.request('POST', '/api/config', body, auth=True)[0], 202)
-            self.assertEqual(self.request('POST', '/api/config', body, auth=True)[0], 202)
+            self.assertEqual(self.request('POST', '/api/config', body)[0], 202)
+            self.assertEqual(self.request('POST', '/api/config', body)[0], 202)
             configure.assert_called_once()
             body['exports'] = 'different'
-            self.assertEqual(self.request('POST', '/api/config', body, auth=True)[0], 409)
+            self.assertEqual(self.request('POST', '/api/config', body)[0], 409)
 
     def test_static_paths_and_artifact_registration(self):
         self.assertEqual(self.request('GET', '/../../requirements.txt')[0], 404)
-        self.assertEqual(self.request('GET', '/api/artifact?run=bad&path=private.txt', auth=True)[0], 404)
-        self.assertEqual(self.request('POST', '/api/config', {}, auth=True)[0], 400)
+        self.assertEqual(self.request('GET', '/api/artifact?run=bad&path=private.txt')[0], 404)
+        self.assertEqual(self.request('POST', '/api/config', {})[0], 400)
 
 
 if __name__ == '__main__':

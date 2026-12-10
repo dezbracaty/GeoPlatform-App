@@ -13,13 +13,13 @@ python3 -m pip install -r tools/requirements.txt
 python3 tools/journal/journal_server.py --application /path/to/GPlatform
 ```
 
-启动后显示本机地址与随机6位数字连接码，并打开浏览器。Python 无需 Tk。局域网使用：
+启动后显示本机地址并打开浏览器。Python 无需 Tk。局域网访问时指定受信任网络中的本机 IPv4 地址：
 
 ```bash
-python3 tools/journal/journal_server.py --application /path/to/GPlatform --listen 0.0.0.0
+python3 tools/journal/journal_server.py --application /path/to/GPlatform --listen 192.168.1.10
 ```
 
-B 打开 `http://A的局域网IP:8765` 并输入 A 终端显示的连接码。服务端口默认8765，应用 Journal 端口默认9999，两者独立。所有页面使用同一个 A 端工作台。只在可信局域网使用 HTTP；跨不可信网络时通过 SSH 隧道或受保护的 HTTPS 入口访问，不直接公开端口。连接码不写入 URL 或网页本地存储。登录后使用独立的长随机会话凭证，刷新网页保持登录；同一IP连续输错5次暂停登录60秒，已登录会话不受影响。短连接码只用于登录，不作为Bearer凭证。默认每次启动重新生成，也可通过 `GPLATFORM_WORKBENCH_TOKEN` 指定6位数字连接码（保留前导零）。
+B 直接打开 A 的局域网地址即可进入工作台。服务端口默认8765，应用 Journal 端口默认9999，两者独立。具备该地址访问权限的设备可以查看证据并控制本机回放，请只在本机或受信任的局域网内提供服务。旧脚本的 `--token` 参数和 `/api/login` 请求仍可使用，参数值已无实际作用。
 
 工作台提供“场景库”“回放记录”“录制”。设置中的程序与导出目录均为 A 上的路径。场景默认来源为服务启动指定的 App `tests/TestAssets`；需要使用独立平台资产时，通过 `--assets <目录>` 显式指定，实际目录显示在服务状态并写入正式报告的 `assetsRoot`。网页不编辑标准。勾选决定本次批次，搜索只筛选显示，启动后队列固定。
 
@@ -31,7 +31,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 单个场景失败后记录结果并继续下一项。清理失败记到对应场景，并保留涉及的暂存数据。首轮结算后，对符合条件的失败场景最多串行复测两轮。准备阻塞、pending、取消和清理失败的场景跳过复测。共享程序或部署依赖变化时停止复测。首轮保留原场景目录，两轮复测分别写入 `serial-recheck/<场景>` 和 `serial-recheck-2/<场景>`。`attempts` 保留各轮结果路径，串行通过另标“复测通过”。录制、待重试保存、回放和配置修改互斥。
 
-回放记录统一展示截图、完整原始 DB 字节比较和产物证据；图片支持并排、本次、原始差异及原尺寸同步缩放拖动。自动结论直接读取正式报告，人工备注单独保存为 `review-decisions.json`，不能改写自动通过或失败。历史记录按当前程序路径与资产目录筛选；场景列表中的最近结果还核对实际程序哈希及场景输入哈希。
+回放记录统一展示截图、完整原始 DB 字节比较和产物证据；图片支持并排、本次、原始差异及原尺寸同步缩放拖动。自动结论直接读取正式报告，人工备注单独保存为 `review-decisions.json`，不能改写自动通过或失败。历史记录按当前程序路径与资产目录筛选。场景库的最近回归结果按实际程序及场景输入哈希匹配全量批次。手工选择部分场景或点击“重跑失败项”会生成独立的排查批次，原批次仍显示原结论。正式批次按每个场景的最新已完成尝试计数，各轮证据均可查看。
 
 回放记录页的“打开已有结果”接受 A 上的结果目录，读取原始报告且不移动或重写它。
 已有结果位于默认回放目录或 `--output-root`。CLI 的显式输出通过 `latest-result.json` 登记后同样可以查看。单次回放使用 `execution_result.json`，批次使用 `summary.json` 与 `screenshot_review.json`，不生成替代判定。
@@ -40,7 +40,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址和连接码。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
 批量验收的单例回放上限为录制时长加 120 秒。到时取消当前用例，记录仍在等待的事件组，并继续其它用例。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
@@ -187,10 +187,10 @@ CLI 连接已有实例回放时，仍使用 `journal.replay.begin` 及 replayId 
 历史 v2 文件继续使用原结构。含 Journal 标记的录制使用 v3，标记是直接放在数组中的
 JSON 字符串，例如 `"#gplatform.main.ready"`。标记不含时间，操作仍按自身 `atMs` 执行。
 v3 拒绝对象式标记，旧工具也会拒绝含字符串标记的文件。
-C++ 把首操作前、各操作之间与末操作后的标记分组，等待全部名称及次数吻合。脚本中的标记只表达期望。
-信号组提前到齐时仍保留脚本写明的操作间隔。信号晚到时顺延该步，后续间隔从实际执行时刻计算。
-多发立刻失败。缺项会阻止下一步并持续等待，`journal.script.status` 的 `waitingSignalGroup` 会列出当前等待组。
-取消回放时，报告的 `signalGroups` 保留该等待组。尾组还需连续安静 100 毫秒才封存。
+C++ 把首操作前、各操作之间与末操作后的标记分组。当前组所需的名称及次数到齐、达到脚本规定的时间后，回放消费这些事件并派发下一步。同名信号按到达顺序消费，剩余信号可以留给后面的组。
+信号晚到时顺延该步，后续间隔从实际派发时刻计算。缺项会阻止下一步，`journal.script.status` 的 `waitingSignalGroup` 同时列出缺项和暂未匹配的信号。
+`signalGroups` 的 `observed` 保留各组实际收到的名称，`consumed` 记录本组消费的名称、到达组和经过时间，`pendingCounts` 列出本组匹配后剩余的次数。取消回放时，报告保留当时的等待组。
+尾组同样等待缺项。尾组到齐后连续安静 100 毫秒才结束，最终剩余的次数作为多发报告并判定失败。
 
 自动和手动回放都先一次提交完整文档，再读取原生进度。手动单步的继续请求只授权执行下一项。
 独立截图或 DB 的比较仍由 Python 工具完成，原生回放收到该检查的判定后才推进。
@@ -206,7 +206,7 @@ UI 操作不使用业务属性断言或查询接口；默认命名目标找不�
 切片通知层由 SmoothUI 记录 `#gplatform.notificationOverlay.opened` 和 `#gplatform.notificationOverlay.closed`。退出事件以通知淡出后的实际可见状态为准。
 顶部成功提示通过 `#gplatform.infoBarOverlay.success.opened` 和 `#gplatform.infoBarOverlay.success.closed` 记录，关闭事件在退出动画完成、提示移除时上报。
 
-生命周期和业务事件使用同一套 v3 信号组。回放按组等待名称及次数一致，再执行后续输入、截图或 DB 比较。场景应把等待同一组异步事件的标记连续放置，避免在这一组中插入无关操作。
+生命周期和业务事件使用同一套 v3 信号组。场景应把同一组依赖的异步事件标记连续放在依赖它们的输入、截图或 DB 比较之前。
 
 窗口和弹窗的 `objectName` 是标记来源。App 使用 SmoothUI 的窗口、弹窗和 Qt 对话框组件，事件由库统一上报。窗口在首帧和隐藏时上报，弹窗在打开和退出过渡完成时上报，Qt 对话框按平台对话框的可见状态上报。工具在有效录制或回放会话里接收事件。截图和 DB 继续沿用原有比较规则。旧场景迁移时，从实际录制补齐事件再复跑。
 SmoothUI 取色控件的内嵌弹窗使用控件名加 `.dialog`，区分打开取色和取色完成后退出弹窗。
@@ -295,7 +295,7 @@ App 正式场景还在执行结果外生成 `case_result.json`、`case_report.ht
 --assets DIR         显式测试资产目录，默认使用 App 的 tests/TestAssets
 --exports DIR        A 电脑上 App 实际导出目录
 --output-root DIR    回放结果保存目录，默认沿用应用目录
---listen ADDRESS     网页监听地址，默认127.0.0.1；局域网用0.0.0.0
+--listen ADDRESS     网页监听地址，默认127.0.0.1；局域网指定受信任网卡的 IPv4 地址
 --port PORT          网页端口，默认8765；录制连接端口在网页中设置
 --no-browser         启动后不自动打开本机浏览器
 ```
