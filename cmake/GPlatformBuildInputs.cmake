@@ -1,5 +1,213 @@
 include_guard(GLOBAL)
 
+# Ref selection belongs to the configure entry, before either native or
+# universal configuration reads product files. Never check out the controller.
+function(_gplatform_git directory output)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}"
+        -c submodule.recurse=false ${ARGN}
+        RESULT_VARIABLE result OUTPUT_VARIABLE value ERROR_VARIABLE error
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Git failed in ${directory}: ${error}")
+    endif()
+    set(${output} "${value}" PARENT_SCOPE)
+endfunction()
+
+function(_gplatform_check_clean directory app)
+    set(exclusions)
+    if(app)
+        # TestAssets has its own lifecycle; it is not one of the source refs.
+        set(exclusions -- . ":(exclude)tests/TestAssets")
+    endif()
+    _gplatform_git("${directory}" dirty status --porcelain
+        --untracked-files=all --ignore-submodules=all ${exclusions})
+    if(dirty)
+        message(FATAL_ERROR "Refusing to change modified sources in ${directory}:\n${dirty}")
+    endif()
+endfunction()
+
+function(_gplatform_checkout directory url ref output)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" check-ref-format --allow-onelevel "${ref}"
+        RESULT_VARIABLE invalid OUTPUT_QUIET ERROR_QUIET)
+    if(invalid OR ref MATCHES "^-")
+        message(FATAL_ERROR "Invalid source ref: ${ref}")
+    endif()
+    if(NOT EXISTS "${directory}/.git")
+        if(EXISTS "${directory}")
+            file(GLOB contents "${directory}/*" "${directory}/.[!.]*")
+            if(contents)
+                message(FATAL_ERROR "Refusing to initialize nonempty checkout: ${directory}")
+            endif()
+        endif()
+        execute_process(COMMAND "${GIT_EXECUTABLE}" clone --no-checkout "${url}" "${directory}"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    _gplatform_git("${directory}" top rev-parse --show-toplevel)
+    file(REAL_PATH "${directory}" expected)
+    if(NOT top STREQUAL expected)
+        message(FATAL_ERROR "Not a source checkout root: ${directory}")
+    endif()
+    _gplatform_git("${directory}" origin remote get-url origin)
+    string(REGEX REPLACE "\\.git$" "" origin "${origin}")
+    string(REGEX REPLACE "\\.git$" "" expected_url "${url}")
+    if(NOT origin STREQUAL expected_url)
+        message(FATAL_ERROR "Unexpected source remote in ${directory}: ${origin}")
+    endif()
+    string(LENGTH "${ref}" ref_length)
+    if(ref MATCHES "^[0-9a-fA-F]+$" AND ref_length EQUAL 40)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}"
+            rev-parse --verify "${ref}^{commit}" RESULT_VARIABLE missing
+            OUTPUT_VARIABLE commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    else()
+        set(missing 1)
+    endif()
+    if(missing)
+        _gplatform_git("${directory}" ignored fetch --no-tags origin "${ref}")
+        _gplatform_git("${directory}" commit rev-parse --verify "FETCH_HEAD^{commit}")
+    endif()
+    _gplatform_git("${directory}" ignored checkout --detach "${commit}")
+    set(${output} "${commit}" PARENT_SCOPE)
+endfunction()
+
+function(gplatform_initialize_sources)
+    if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR OR
+       ("$ENV{APP_REF}" STREQUAL "" AND "$ENV{SDK_REF}" STREQUAL "" AND
+        "$ENV{LIBSLICER_REF}" STREQUAL ""))
+        return()
+    endif()
+    find_package(Git REQUIRED)
+    set(root "$ENV{GPLATFORM_CI_SOURCE_ROOT}")
+    if(NOT root)
+        set(root "${CMAKE_BINARY_DIR}/S")
+    endif()
+    get_filename_component(root "${root}" ABSOLUTE)
+    file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" controller)
+    file(REAL_PATH "${root}/App" app)
+    if(app STREQUAL controller)
+        message(FATAL_ERROR "Selected App must be separate from the configuring control checkout: ${app}")
+    endif()
+    # Check all existing source checkouts before changing any of them. A
+    # different clean Orca HEAD is a dependency selection, not an App edit.
+    set(sources "${app}" "${app}/ThirdParty/OrcaSlicer")
+    if(NOT "$ENV{SDK_REF}" STREQUAL "")
+        list(APPEND sources "${root}/SDK")
+    endif()
+    foreach(source IN LISTS sources)
+        if(EXISTS "${source}/.git")
+            if(source STREQUAL app)
+                _gplatform_check_clean("${source}" TRUE)
+            else()
+                _gplatform_check_clean("${source}" FALSE)
+            endif()
+        endif()
+    endforeach()
+    set(app_ref "$ENV{APP_REF}")
+    if(NOT app_ref)
+        _gplatform_git("${controller}" app_ref rev-parse HEAD)
+    endif()
+    _gplatform_checkout("${app}" "https://github.com/dezbracaty/GeoPlatform-App.git"
+        "${app_ref}" app_sha)
+    set(orca "${app}/ThirdParty/OrcaSlicer")
+    set(orca_ref "$ENV{LIBSLICER_REF}")
+    if(NOT orca_ref)
+        _gplatform_git("${app}" gitlink ls-tree HEAD ThirdParty/OrcaSlicer)
+        if(NOT gitlink MATCHES "^160000 commit ([0-9a-f]+)")
+            message(FATAL_ERROR "Selected App has no OrcaSlicer gitlink")
+        endif()
+        set(orca_ref "${CMAKE_MATCH_1}")
+    endif()
+    _gplatform_checkout("${orca}" "https://github.com/dezbracaty/OrcaSlicer.git"
+        "${orca_ref}" orca_sha)
+    _gplatform_git("${orca}" ignored submodule update --init --recursive)
+
+    set(sdk_ref "$ENV{SDK_REF}")
+    if(sdk_ref)
+        set(sdk "${root}/SDK")
+        # Materialize only after the checkout has been pinned.
+        set(skip_smudge "$ENV{GIT_LFS_SKIP_SMUDGE}")
+        set(ENV{GIT_LFS_SKIP_SMUDGE} 1)
+        _gplatform_checkout("${sdk}" "https://github.com/dezbracaty/GeoPlatform-SDK.git"
+            "${sdk_ref}" sdk_sha)
+        set(ENV{GIT_LFS_SKIP_SMUDGE} "${skip_smudge}")
+        if(CMAKE_HOST_APPLE)
+            _gplatform_git("${sdk}" ignored lfs pull
+                "--include=arm64/${CMAKE_BUILD_TYPE}/**,x86_64/${CMAKE_BUILD_TYPE}/**" --exclude=)
+        else()
+            _gplatform_git("${sdk}" ignored lfs pull)
+        endif()
+    else()
+        set(sdk "${GPLATFORM_SDK_ROOT}")
+        if(NOT sdk)
+            set(sdk "$ENV{GPLATFORM_SDK_ROOT}")
+        endif()
+        if(NOT sdk)
+            message(FATAL_ERROR "Set GPLATFORM_SDK_ROOT or SDK_REF for the selected App")
+        endif()
+        get_filename_component(sdk "${sdk}" ABSOLUTE)
+        if(EXISTS "${sdk}/.git")
+            _gplatform_git("${sdk}" sdk_sha rev-parse HEAD)
+        else()
+            set(sdk_sha "package")
+        endif()
+    endif()
+    message(STATUS "GPLATFORM_SELECTED_APP=${app_sha} SOURCE=${app}")
+    message(STATUS "GPLATFORM_SELECTED_LIBSLICER=${orca_sha} SOURCE=${orca}")
+    message(STATUS "GPLATFORM_SELECTED_SDK=${sdk_sha} SOURCE=${sdk}")
+    set(_gplatform_selected_app "${app}" PARENT_SCOPE)
+    set(GPLATFORM_SDK_ROOT "${sdk}" PARENT_SCOPE)
+endfunction()
+
+# A selected App configures itself with its original preset and product paths.
+# Only the public build targets are relayed through the fixed control checkout.
+function(gplatform_configure_selected_app)
+    string(TOLOWER "${CMAKE_BUILD_TYPE}" configuration)
+    if(GPLATFORM_LOCAL_REGRESSION)
+        set(preset regression)
+    elseif(GPLATFORM_UNIVERSAL_BUILD)
+        set(preset "universal_${configuration}")
+    elseif(CMAKE_HOST_APPLE AND GPLATFORM_TARGET_ARCH)
+        if(GPLATFORM_TARGET_ARCH STREQUAL "arm64")
+            set(preset "arm_${configuration}")
+        else()
+            set(preset "x86_${configuration}")
+        endif()
+    else()
+        set(preset "${configuration}")
+    endif()
+    set(command "${CMAKE_COMMAND}" -E env --unset=APP_REF --unset=SDK_REF --unset=LIBSLICER_REF
+        "${CMAKE_COMMAND}")
+    set(inputs "-DGPLATFORM_SDK_ROOT=${GPLATFORM_SDK_ROOT}")
+    foreach(input CMAKE_FETCH_CACHE CMAKE_MAKE_PROGRAM Qt6_DIR CMAKE_PREFIX_PATH
+            CMAKE_TOOLCHAIN_FILE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
+            CMAKE_OSX_DEPLOYMENT_TARGET GPLATFORM_TEST_ASSETS_SHA
+            Python3_EXECUTABLE GIT_EXECUTABLE PERL_EXECUTABLE)
+        if(DEFINED ${input} AND NOT "${${input}}" STREQUAL "")
+            string(REPLACE ";" "\\;" value "${${input}}")
+            list(APPEND inputs "-D${input}=${value}")
+        endif()
+    endforeach()
+    execute_process(COMMAND ${command} --preset "${preset}" ${inputs}
+        WORKING_DIRECTORY "${_gplatform_selected_app}" COMMAND_ERROR_IS_FATAL ANY)
+    add_custom_target(GPlatform ALL
+        COMMAND ${command} --build --preset "${preset}"
+        WORKING_DIRECTORY "${_gplatform_selected_app}" USES_TERMINAL VERBATIM)
+    if(GPLATFORM_UNIVERSAL_BUILD)
+        add_custom_target(gplatform_build DEPENDS GPlatform)
+    endif()
+    if(GPLATFORM_LOCAL_REGRESSION)
+        add_custom_target(GPlatform_regression
+            COMMAND ${command} --build --preset regression-check
+            WORKING_DIRECTORY "${_gplatform_selected_app}" USES_TERMINAL VERBATIM)
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Release" AND
+           (GPLATFORM_UNIVERSAL_BUILD OR NOT CMAKE_HOST_APPLE))
+        foreach(target GPlatform_installer GPlatform_installer_cleanup)
+            add_custom_target(${target}
+                COMMAND ${command} --build --preset "${preset}" --target "${target}"
+                WORKING_DIRECTORY "${_gplatform_selected_app}" USES_TERMINAL VERBATIM)
+        endforeach()
+    endif()
+endfunction()
+
 option(GPLATFORM_BUILD_TESTS "Build GPlatform tests" OFF)
 option(GPLATFORM_LOCAL_REGRESSION "Register the local regression workflow targets" OFF)
 
