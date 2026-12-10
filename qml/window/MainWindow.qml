@@ -191,13 +191,19 @@ FramelessWindow {
 
     Connections {
         target: window.journalService
+        readonly property string replayNoticeKey: "journalReplayStarted"
         function onRecordingChanged() {
             infobar_manager.showInfo(window.journalService.recording
                 ? qsTr("Journal recording started") : qsTr("Journal recording stopped"), 3000)
         }
         function onReplayingChanged() {
-            infobar_manager.showInfo(window.journalService.replaying
-                ? qsTr("Journal replay started") : qsTr("Journal replay ended"), 3000)
+            if (!window.journalService.replaying) {
+                infobar_manager.dismiss(replayNoticeKey)
+                infobar_manager.showInfo(qsTr("Journal replay ended"), 3000)
+            }
+        }
+        function onReplayScriptStarted() {
+            infobar_manager.showInfo(qsTr("Journal replay started"), 3000, "", null, replayNoticeKey)
         }
     }
 

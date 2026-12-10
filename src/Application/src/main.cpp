@@ -274,7 +274,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #ifdef JOURNALSYSTEM_ENABLED
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         QObject* source, const QString& event) {
-        if (journal && source) journal->reportEvent(source->objectName(), event);
+        if (journal && source) {
+            const auto name = source->objectName();
+            const bool requireScriptDeclaration = name == u"gplatform.infoBarOverlay.journalReplayStarted"_s;
+            journal->reportEvent(name, event, requireScriptDeclaration);
+        }
     };
     SmoothUI::setComponentEventReporter(reportComponent);
     const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
