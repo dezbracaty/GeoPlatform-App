@@ -36,12 +36,13 @@ The current [Installer](../.github/workflows/build-installer.yml) and
 and `sdk_ref`; Regression also requires `test_assets_ref`. None has a default.
 Both default `platform` to `windows`; empty `macos_cases` means all Journal
 cases. `--ref` selects the workflow control revision, not the product App.
-[run_task.py](../scripts/ci/run_task.py) still checks out App and SDK from those
-parameters, restores OrcaSlicer from the App gitlink, and invokes CMake in
-`S/App`. These YAML files do not expose or wire `APP_REF`, `SDK_REF` or
-`LIBSLICER_REF` to the optional CMake source-selection mode below.
+[run_task.py](../scripts/ci/run_task.py) forwards these fields to the shared
+CMake initializer as `APP_REF`, `SDK_REF` and, only for Regression,
+`TEST_ASSETS_REF`. Both workflows accept optional `libslicer_ref`, forwarded as
+`LIBSLICER_REF`; empty uses the selected App gitlink. CMake starts in the fixed
+control checkout and configures/builds the selected product in `S/App`.
 
-Python selects the source commits, calls CMake configure/build, validates
+Python calls CMake configure/build, validates
 the current task receipt and Universal audit, then returns the existing Action
 artifact contract. CMake invalidates the previous DMG/audit before packaging.
 `ci-installer.json` records the task identity and new DMG SHA-256. The cleanup
@@ -71,7 +72,7 @@ workbench selection; an empty selection retains the default full regression.
 The standalone App [CMake entry](../CMakeLists.txt) and
 [GPlatformBuildInputs.cmake](../cmake/GPlatformBuildInputs.cmake) support the
 same environment inputs on both platforms. At top-level configure, any nonempty
-ref below enables selection; with all three unset or empty, the existing local
+ref below enables selection; with all four unset or empty, the existing local
 App configure path is unchanged. These are environment variables, not `-D` cache
 options, and do not select the host's SDK producer sources.
 
@@ -80,13 +81,19 @@ options, and do not select the host's SDK producer sources.
 | `APP_REF` | Branch or full commit SHA for `S/App`; empty uses the configuring control checkout's **HEAD**, not the existing product checkout. |
 | `SDK_REF` | Branch or full commit SHA for `S/SDK`; empty uses CMake `GPLATFORM_SDK_ROOT`, then the same environment variable, and fails if neither is supplied. There is no platform-branch or same-name-branch fallback. |
 | `LIBSLICER_REF` | Branch or full commit SHA for `S/App/ThirdParty/OrcaSlicer`; empty uses the **selected App's** OrcaSlicer gitlink. SDK compatibility checks still apply to an override. |
+| `TEST_ASSETS_REF` | Explicit branch or full commit SHA for `S/App/tests/TestAssets`; unset or empty leaves assets untouched, with no download or platform fallback. Regression workflow input is required and rejects blank values. |
 | `GPLATFORM_CI_SOURCE_ROOT` | Product root `S`; when not supplied, `S` defaults to `<control CMAKE_BINARY_DIR>/S`. This variable alone does not enable selection. |
 
 Run from a fixed App control checkout, separate from `S/App`; CMake never
 switches the control checkout. It checks existing App/Orca sources and the SDK
 checkout it will select for modifications before switching, then pins selected
-refs to detached commits. TestAssets remains separately managed. The selected
-App configures with its original preset, with the three refs removed from child
+refs to detached commits. Explicit TestAssets selection validates the trusted
+checkout, refuses local changes, materializes Git LFS and passes the resolved
+`GPLATFORM_TEST_ASSETS_SHA` to the selected App and regression report. Historical
+App TestAssets gitlinks do not override this selection. Without an explicit ref,
+`TestAssetsReady` only validates existing assets and fails clearly if missing;
+an old SHA environment value never authorizes preparation. The selected
+App configures with its original preset, with the four refs removed from child
 commands to prevent recursive selection. Products stay in `S/App`'s preset
 directories, while the control build tree only relays existing targets.
 
@@ -101,6 +108,7 @@ export LIBSLICER_REF='' # use the selected App gitlink
 cmake --preset universal_release
 cmake --build --preset universal_release --target GPlatform_installer
 # Or, for regression with the same selected inputs:
+export TEST_ASSETS_REF='<full-test-assets-sha>'
 cmake --workflow --preset regression
 ```
 

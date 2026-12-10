@@ -15,7 +15,6 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
-ORGANIZATION = 'https://github.com/dezbracaty/'
 RESULT_PREFIX = 'GPLATFORM_TASK_RESULT='
 BUILD_DIRECTORY_PREFIX = 'GPLATFORM_TASK_BUILD_DIRECTORY='
 TASKS = ('regression', 'installer')
@@ -34,13 +33,12 @@ def git_environment():
     return env
 
 
-def git(path, env, *arguments, input_data=None, allow_missing=False):
+def git(path, env, *arguments):
     process = subprocess.run(
         ['git', '-C', str(path), '-c', 'submodule.recurse=false', *arguments],
         env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
-        input=input_data,
     )
-    if process.returncode and not (allow_missing and process.returncode == 1):
+    if process.returncode:
         raise RuntimeError(f'Git step failed: {arguments[0]}')
     return process.stdout.strip()
 
@@ -65,64 +63,12 @@ def checked_path(root, path, *, exists=True):
     return path
 
 
-def checkout(root, path, repository, ref, env, *, initialize=False):
-    checked_path(root, path, exists=not initialize)
-    url = ORGANIZATION + repository
-    if initialize and not (path / '.git').exists():
-        path.mkdir(parents=True, exist_ok=True)
-        if any(path.iterdir()):
-            raise ValueError('Refusing to initialize a nonempty checkout')
-        git(path, env, 'init')
-        git(path, env, 'remote', 'add', 'origin', url + '.git')
-    if (Path(git(path, env, 'rev-parse', '--show-toplevel')).resolve() != path
-            or git(path, env, 'remote', 'get-url', 'origin').removesuffix('.git') != url):
-        raise ValueError('Unexpected checkout root or remote')
-    git(path, env, 'fetch', '--no-tags', 'origin', git_ref(ref))
-    commit = git(path, env, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
-    options = ['--detach']
-    if initialize and not git(path, env, 'rev-parse', '--verify', '--quiet', 'HEAD', allow_missing=True):
-        # A cancelled first checkout can leave files before it installs its index.
-        options.append('--force')
-    git(path, env, 'checkout', *options, commit)
-    return commit
-
-
-def prepare_orca_sources(root, app, env):
-    fork = checked_path(root, app / 'ThirdParty' / 'OrcaSlicer')
-    policy = git(fork, env, 'config', '--local', '--get-regexp',
-                 r'^core\.(autocrlf|eol)$', allow_missing=True)
-    if (set(policy.splitlines()) == {'core.autocrlf false', 'core.eol lf'}
-            and not git(fork, env, 'status', '--porcelain', '--untracked-files=no')):
-        return
-    # The SDK records the bytes of its checked-out files, including line endings.
-    crlf_files = []
-    for entry in git(fork, env, 'ls-files', '--eol', '-z').split('\0'):
-        flags, separator, name = entry.partition('\t')
-        if separator and flags.startswith('i/lf ') and 'w/crlf ' in flags and 'eol=crlf' not in flags:
-            crlf_files.append(name)
-    if git(fork, env, '-c', 'core.autocrlf=true', 'diff', '--name-only', 'HEAD'):
-        raise ValueError('Refusing to replace modified OrcaSlicer sources')
-    git_dir = checked_path(root, Path(git(fork, env, 'rev-parse', '--absolute-git-dir')))
-    flags = ('-c', 'core.autocrlf=false', '-c', 'core.eol=lf')
-    # Build a clean index from HEAD so no cached CRLF file size survives the conversion.
-    with tempfile.TemporaryDirectory(prefix='ci-index-', dir=git_dir) as directory:
-        temporary_index = Path(directory) / 'index'
-        index = env | {'GIT_INDEX_FILE': str(temporary_index)}
-        git(fork, index, 'read-tree', 'HEAD')
-        if crlf_files:
-            git(fork, index, *flags, 'checkout-index', '--force', '--index', '--stdin', '-z',
-                input_data='\0'.join(crlf_files) + '\0')
-        git(fork, index, *flags, 'update-index', '--refresh')
-        temporary_index.replace(checked_path(git_dir, git_dir / 'index'))
-    git(fork, env, 'config', '--local', 'core.autocrlf', 'false')
-    git(fork, env, 'config', '--local', 'core.eol', 'lf')
-
-
-def cmake(path, task_key, *arguments, variables=None, keep_log=True):
+def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root=None):
     env = os.environ.copy()
     env.pop('GPLATFORM_SOURCE_TOKEN', None)
     env['GPLATFORM_CI_TASK_KEY'] = task_key
     env.update(variables or {})
+    result_root = result_root or path
     executable = env.get('GPLATFORM_CMAKE', 'cmake')
     with tempfile.TemporaryFile() as output:
         process = subprocess.run([executable, *arguments], cwd=path, env=env,
@@ -133,9 +79,9 @@ def cmake(path, task_key, *arguments, variables=None, keep_log=True):
         for line in output:
             message = line.decode('utf-8', errors='replace').strip().removeprefix('-- ')
             if message.startswith(RESULT_PREFIX):
-                receipt = checked_path(path, Path(message.removeprefix(RESULT_PREFIX)))
+                receipt = checked_path(result_root, Path(message.removeprefix(RESULT_PREFIX)))
             if message.startswith(BUILD_DIRECTORY_PREFIX):
-                build_directory = checked_path(path, Path(message.removeprefix(BUILD_DIRECTORY_PREFIX)))
+                build_directory = checked_path(result_root, Path(message.removeprefix(BUILD_DIRECTORY_PREFIX)))
         log_directory = receipt.parent if receipt else build_directory
         if log_directory and keep_log:
             log_name = 'ci-configure.log' if arguments[0] == '--preset' else 'ci-command.log'
@@ -164,36 +110,29 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
     return dict(response, artifact_root=str(receipt.parent), artifacts=artifacts)
 
 
-def prepare_app(root, args, env):
-    app = checked_path(root, root / 'App')
-    if sys.platform == 'darwin' and git(app, env, 'status', '--porcelain', '--untracked-files=all'):
-        raise ValueError('Refusing to change modified Mac App sources')
-    checkout(root, app, 'GeoPlatform-App', args.source_ref, env)
-    git(app, env, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf',
-        'submodule', 'update', '--init', '--recursive', '--checkout')
-    prepare_orca_sources(root, app, env)
+def source_inputs(root, args, env):
+    # Validate required workflow inputs before CMake can change any checkout.
+    refs = {'APP_REF': git_ref(args.source_ref), 'SDK_REF': git_ref(args.dependency_ref),
+            'TEST_ASSETS_REF': '', 'GPLATFORM_TEST_ASSETS_SHA': ''}
+    if args.task == 'regression':
+        refs['TEST_ASSETS_REF'] = git_ref(args.test_assets_ref)
+    if os.environ.get('LIBSLICER_REF'):
+        refs['LIBSLICER_REF'] = git_ref(os.environ['LIBSLICER_REF'])
+    control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+    checked_path(control, control)
+    app = checked_path(root, root / 'App', exists=False)
     sdk = checked_path(root, root / 'SDK', exists=False)
-    if sys.platform == 'darwin' and (sdk / '.git').exists() and git(sdk, env, 'status', '--porcelain'):
-        raise ValueError('Refusing to change modified Mac SDK checkout')
-    checkout(root, sdk, 'GeoPlatform-SDK', args.dependency_ref,
-             env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
-    if sys.platform == 'darwin':
-        git(sdk, env, 'lfs', 'pull', '--include=arm64/Release/**,x86_64/Release/**', '--exclude=')
-    else:
-        git(sdk, env, 'lfs', 'pull')
-    return app, sdk
+    # Pass the read credential only to the fixed controller's Git initializer.
+    # CMake removes it before configuring the selected product.
+    refs['GPLATFORM_SOURCE_GIT_AUTH'] = env.get('GIT_CONFIG_VALUE_0', '')
+    return control, app, sdk, refs
 
 
 def run_regression(root, args, env):
-    git_ref(args.test_assets_ref)
-    app, sdk = prepare_app(root, args, env)
+    control, app, sdk, refs = source_inputs(root, args, env)
     assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
-    assets_sha = checkout(app, assets, 'GeoPlatform-TestAssets', args.test_assets_ref,
-                          env | {'GIT_LFS_SKIP_SMUDGE': '1'}, initialize=True)
-    git(assets, env, 'lfs', 'pull')
-    status, receipt = cmake(app, args.task_key, '--workflow', '--preset', args.preset,
-                            variables={'GPLATFORM_SDK_ROOT': sdk.as_posix(),
-                                       'GPLATFORM_TEST_ASSETS_SHA': assets_sha})
+    status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
+                            variables=refs, result_root=app)
     if receipt is None:
         return result(args.task_key, None, 'failed', {})
     summary = read_json(receipt)
@@ -224,26 +163,25 @@ def run_regression(root, args, env):
             row['status'] if row.get('status') in ('passed', 'failed', 'blocked', 'not_verified')
             else 'other' for row in journal.get('cases', [])
         )),
+        'app_sha': git(app, env, 'rev-parse', 'HEAD'),
+        'sdk_sha': git(sdk, env, 'rev-parse', 'HEAD'),
+        'test_assets_sha': git(assets, env, 'rev-parse', 'HEAD'),
     }
     if sys.platform == 'darwin':
-        public.update(app_sha=git(app, env, 'rev-parse', 'HEAD'),
-                      sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'), test_assets_sha=assets_sha,
-                      planned_cases=journal.get('plannedCases', []),
+        public.update(planned_cases=journal.get('plannedCases', []),
                       selection_scope=journal.get('selectionScope'))
     return result(args.task_key, receipt, execution, public)
 
 
 def run_installer(root, args, env):
-    app, sdk = prepare_app(root, args, env)
-    if not (app / 'cmake' / 'InstallerTask.cmake').is_file():
-        raise ValueError('The selected App does not provide CI installer results')
-    status, _ = cmake(app, args.task_key, '--preset', args.preset,
-                      f'-DGPLATFORM_SDK_ROOT:PATH={sdk.as_posix()}')
+    control, app, sdk, refs = source_inputs(root, args, env)
+    status, _ = cmake(control, args.task_key, '--preset', args.preset,
+                      variables=refs, result_root=app)
     if status:
         return result(args.task_key, None, 'failed', {})
     try:
-        status, receipt = cmake(app, args.task_key, '--build', '--preset', args.preset,
-                                '--target', 'GPlatform_installer')
+        status, receipt = cmake(control, args.task_key, '--build', '--preset', args.preset,
+                                '--target', 'GPlatform_installer', result_root=app)
         if receipt is None:
             return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
         installer_result = read_json(receipt)
@@ -276,9 +214,11 @@ def finish(root, args):
     cleanup = 'skipped'
     if args.task == 'installer':
         app = checked_path(root, root / 'App')
+        control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+        checked_path(control, control)
         if (app / 'cmake' / 'InstallerTask.cmake').is_file():
-            status, _ = cmake(app, args.task_key, '--build', '--preset', args.preset,
-                              '--target', 'GPlatform_installer_cleanup', keep_log=False)
+            status, _ = cmake(control, args.task_key, '--build', '--preset', args.preset,
+                              '--target', 'GPlatform_installer_cleanup', keep_log=False, result_root=app)
             cleanup = 'failed' if status else 'success'
     return {'task_key': args.task_key, 'cleanup': cleanup}
 

@@ -158,7 +158,7 @@ Journal `acceptance` 原样保留。只有对应的正式 DB 或截图检查完�
 ## 使用与扩展
 
 ```powershell
-cmake -P App/cmake/thirdparty/fetch_test_assets.cmake
+cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P App/cmake/thirdparty/fetch_test_assets.cmake
 python App/tools/run_acceptance.py --list
 python App/tools/run_acceptance.py --list-methods
 python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases p3_height_color_export --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run

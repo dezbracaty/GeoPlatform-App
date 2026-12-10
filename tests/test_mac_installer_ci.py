@@ -90,7 +90,7 @@ class MacInstallerCI(unittest.TestCase):
         (self.build / 'report.json').write_text(json.dumps(dict(status='passed', configuration='Release',
             architectures=['arm64', 'x86_64'], sourceCommit=source, binaries=[{}])))
         args = argparse.Namespace(task_key=KEY, preset='universal_release')
-        with patch.object(ci, 'prepare_app', return_value=(ROOT, self.build)), \
+        with patch.object(ci, 'source_inputs', return_value=(ROOT, ROOT, self.build, {})), \
                 patch.object(ci, 'cmake', side_effect=[(0, None), (0, receipt)]), \
                 patch.object(ci, 'git', side_effect=['a' * 40, 'b' * 40]), \
                 patch.object(ci.sys, 'platform', 'darwin'):
@@ -117,7 +117,7 @@ class MacInstallerCI(unittest.TestCase):
         digest = hashlib.sha256(payload).hexdigest()
         receipt.write_text(json.dumps(dict(task_key=KEY, installer='GPlatform.exe', sha256=digest)))
         args = argparse.Namespace(task_key=KEY, preset='release')
-        with patch.object(ci, 'prepare_app', return_value=(ROOT, self.build)), \
+        with patch.object(ci, 'source_inputs', return_value=(ROOT, ROOT, self.build, {})), \
                 patch.object(ci, 'cmake', side_effect=[(0, None), (0, receipt)]), \
                 patch.object(ci.sys, 'platform', 'win32'):
             result = ci.run_installer(self.build, args, {})

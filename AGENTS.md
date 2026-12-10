@@ -33,9 +33,9 @@
 
 ## 源码与依赖
 
-独立 App 必须通过 GPLATFORM_SDK_ROOT 显式选择 SDK。完整宿主提供源码构建与 SDK 导出。TestAssets 默认使用 macOS 的 macmini 或 Windows 的 windows。
+独立 App 必须通过 GPLATFORM_SDK_ROOT 显式选择 SDK。完整宿主提供源码构建与 SDK 导出。TestAssets 仅在显式传入 TEST_ASSETS_REF 时初始化；未传 ref 时只读取已就绪目录，不自动下载或选择平台分支。
 
-- 所有本次改动先进入功能分支；涉及修改的 App、源码库使用同名功能分支；SDK 由各入口选择，测试资产默认 macmini/windows，实际依赖以完整 SHA 固定。完整宿主的[统一提交与合并流程](https://github.com/dezbracaty/GPlatform/blob/feature/gplatform-ui/docs/Development/Task_Execution_Workflow.md)规定：功能分支提交推送后，应固定候选并在 Mac mini 和 Windows 执行全量回归，审查及当前候选强制检查全部通过才允许合并；新候选不能沿用旧通过记录。独立 App 无宿主权限时仍遵循上述约束，并明确跨仓库证据缺口。
+- 所有本次改动先进入功能分支；涉及修改的 App、源码库使用同名功能分支；SDK 由各入口选择，测试资产显式选择平台适用分支或 SHA，实际依赖以完整 SHA 固定。完整宿主的[统一提交与合并流程](https://github.com/dezbracaty/GPlatform/blob/feature/gplatform-ui/docs/Development/Task_Execution_Workflow.md)规定：功能分支提交推送后，应固定候选并在 Mac mini 和 Windows 执行全量回归，审查及当前候选强制检查全部通过才允许合并；新候选不能沿用旧通过记录。独立 App 无宿主权限时仍遵循上述约束，并明确跨仓库证据缺口。
 - 分别记录实际 App、宿主、SDK 和测试资产 SHA。SDK 保留真实生产来源，源码与依赖分别校验。
 - App、Orca 和 SDK 是不同提交边界；检查实际工作区和目标提交，未经任务授权不升级依赖指针。
 - 已授权的跨仓库提交/交付，子仓库目标提交推送成功后，及时同步本次任务涉及的父仓库 gitlink 并提交推送。正式合并和发布遵守对应验收要求。独立 App 无可访问宿主时说明该边界。

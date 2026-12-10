@@ -18,6 +18,10 @@ on:
         description: GeoPlatform-SDK branch or full commit SHA
         required: true
         type: string
+      libslicer_ref:
+        description: Optional OrcaSlicer ref; empty uses the selected App gitlink
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -38,6 +42,8 @@ jobs:
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
   macos-installer:
@@ -72,6 +78,7 @@ jobs:
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
           GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-installer-control
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-installer-control/.mac-guard/scripts/ci
           GPLATFORM_PYTHON: python3
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

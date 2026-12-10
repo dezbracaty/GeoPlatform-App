@@ -244,17 +244,17 @@ $env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
 cmake --workflow --preset regression
 ```
 
-回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前准备 Git/LFS 资产 `tests/TestAssets` 并显示路径和 SHA。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 可指定完整提交。普通构建和安装包不要求该目录。
+回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
 
 同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
 
 仅运行 Journal 时，可从 App 根目录显式准备：
 
 ```sh
-cmake -P cmake/thirdparty/fetch_test_assets.cmake
+cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-脚本模式沿用平台默认分支。可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 固定版本。CMake 使用本机 Git 凭据，并输出实际路径和 SHA。若已有检出的版本不匹配，先保存改动，再用 Git 手动选定版本。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产，没有平台默认分支；未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝脏文件或未知目录，并输出固定后的实际路径和 SHA。工作流的 `test_assets_ref` 必填，通过共用 CMake 初始化转发，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。
 共享执行业务验收的是 `tools/run_acceptance.py`。网页工作台 `tools/journal/journal_server.py` 仍提供录制、结果查看和定点排障。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。

@@ -22,6 +22,10 @@ on:
         description: GeoPlatform-SDK branch or full commit SHA
         required: true
         type: string
+      libslicer_ref:
+        description: Optional OrcaSlicer ref; empty uses the selected App gitlink
+        required: false
+        type: string
       test_assets_ref:
         description: TestAssets branch or full commit SHA
         required: true
@@ -47,6 +51,8 @@ jobs:
           dependency-ref: ${{ inputs.sdk_ref }}
           test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
   macos-regression:
     if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
@@ -81,6 +87,7 @@ jobs:
           test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
           GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-regression-control
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-regression-control/.mac-guard/scripts/ci
           GPLATFORM_REGRESSION_CASES: ${{ inputs.macos_cases }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

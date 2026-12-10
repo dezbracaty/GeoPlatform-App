@@ -3,7 +3,8 @@ include_guard(GLOBAL)
 # Ref selection belongs to the configure entry, before either native or
 # universal configuration reads product files. Never check out the controller.
 function(_gplatform_git directory output)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}"
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${_gplatform_git_environment}
+        "${GIT_EXECUTABLE}" -C "${directory}"
         -c submodule.recurse=false ${ARGN}
         RESULT_VARIABLE result OUTPUT_VARIABLE value ERROR_VARIABLE error
         OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -16,7 +17,7 @@ endfunction()
 function(_gplatform_check_clean directory app)
     set(exclusions)
     if(app)
-        # TestAssets has its own lifecycle; it is not one of the source refs.
+        # TestAssets is checked separately by its preparation helper.
         set(exclusions -- . ":(exclude)tests/TestAssets")
     endif()
     _gplatform_git("${directory}" dirty status --porcelain
@@ -39,8 +40,7 @@ function(_gplatform_checkout directory url ref output)
                 message(FATAL_ERROR "Refusing to initialize nonempty checkout: ${directory}")
             endif()
         endif()
-        execute_process(COMMAND "${GIT_EXECUTABLE}" clone --no-checkout "${url}" "${directory}"
-            COMMAND_ERROR_IS_FATAL ANY)
+        _gplatform_git("${CMAKE_CURRENT_SOURCE_DIR}" ignored clone --no-checkout "${url}" "${directory}")
     endif()
     _gplatform_git("${directory}" top rev-parse --show-toplevel)
     file(REAL_PATH "${directory}" expected)
@@ -69,10 +69,44 @@ function(_gplatform_checkout directory url ref output)
     set(${output} "${commit}" PARENT_SCOPE)
 endfunction()
 
+# Preserve the CI source-byte contract formerly applied by the Python checkout
+# path. SDK provenance hashes the working files, including their line endings.
+function(_gplatform_prepare_orca directory)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${directory}"
+        config --local --get-regexp "^core\\.(autocrlf|eol)$"
+        OUTPUT_VARIABLE policy OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(policy MATCHES "core.autocrlf false" AND policy MATCHES "core.eol lf")
+        return()
+    endif()
+    _gplatform_git("${directory}" git_dir rev-parse --absolute-git-dir)
+    string(RANDOM LENGTH 16 ALPHABET "0123456789abcdef" nonce)
+    set(index "${git_dir}/gplatform-index-${nonce}")
+    list(APPEND _gplatform_git_environment "GIT_INDEX_FILE=${index}")
+    _gplatform_git("${directory}" ignored read-tree HEAD)
+    _gplatform_git("${directory}" ignored -c core.autocrlf=false -c core.eol=lf
+        checkout-index --all --force --index)
+    _gplatform_git("${directory}" ignored -c core.autocrlf=false -c core.eol=lf
+        update-index --refresh)
+    file(RENAME "${index}" "${git_dir}/index")
+    _gplatform_git("${directory}" ignored config --local core.autocrlf false)
+    _gplatform_git("${directory}" ignored config --local core.eol lf)
+endfunction()
+
 function(gplatform_initialize_sources)
+    # Only source preparation receives the read credential. Never inherit it in
+    # the selected App's configure/build commands or persist it in a cache.
+    set(_gplatform_git_environment GIT_TERMINAL_PROMPT=0)
+    if(NOT "$ENV{GPLATFORM_SOURCE_GIT_AUTH}" STREQUAL "")
+        list(APPEND _gplatform_git_environment "GIT_CONFIG_COUNT=2"
+            "GIT_CONFIG_KEY_0=http.https://github.com/.extraheader"
+            "GIT_CONFIG_VALUE_0=$ENV{GPLATFORM_SOURCE_GIT_AUTH}"
+            "GIT_CONFIG_KEY_1=credential.helper" "GIT_CONFIG_VALUE_1=")
+    endif()
+    unset(ENV{GPLATFORM_SOURCE_GIT_AUTH})
+    unset(ENV{GPLATFORM_SOURCE_TOKEN})
     if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR OR
        ("$ENV{APP_REF}" STREQUAL "" AND "$ENV{SDK_REF}" STREQUAL "" AND
-        "$ENV{LIBSLICER_REF}" STREQUAL ""))
+        "$ENV{LIBSLICER_REF}" STREQUAL "" AND "$ENV{TEST_ASSETS_REF}" STREQUAL ""))
         return()
     endif()
     find_package(Git REQUIRED)
@@ -119,6 +153,7 @@ function(gplatform_initialize_sources)
     _gplatform_checkout("${orca}" "https://github.com/dezbracaty/OrcaSlicer.git"
         "${orca_ref}" orca_sha)
     _gplatform_git("${orca}" ignored submodule update --init --recursive)
+    _gplatform_prepare_orca("${orca}")
 
     set(sdk_ref "$ENV{SDK_REF}")
     if(sdk_ref)
@@ -150,6 +185,13 @@ function(gplatform_initialize_sources)
             set(sdk_sha "package")
         endif()
     endif()
+    set(TEST_ASSETS_REF "$ENV{TEST_ASSETS_REF}")
+    if(NOT TEST_ASSETS_REF STREQUAL "")
+        include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/thirdparty/fetch_test_assets.cmake")
+        _test_assets_prepare("${app}")
+        set(GPLATFORM_TEST_ASSETS_SHA "${GPLATFORM_TEST_ASSETS_SHA}" PARENT_SCOPE)
+        message(STATUS "GPLATFORM_SELECTED_TEST_ASSETS=${GPLATFORM_TEST_ASSETS_SHA} SOURCE=${app}/tests/TestAssets")
+    endif()
     message(STATUS "GPLATFORM_SELECTED_APP=${app_sha} SOURCE=${app}")
     message(STATUS "GPLATFORM_SELECTED_LIBSLICER=${orca_sha} SOURCE=${orca}")
     message(STATUS "GPLATFORM_SELECTED_SDK=${sdk_sha} SOURCE=${sdk}")
@@ -175,6 +217,7 @@ function(gplatform_configure_selected_app)
         set(preset "${configuration}")
     endif()
     set(command "${CMAKE_COMMAND}" -E env --unset=APP_REF --unset=SDK_REF --unset=LIBSLICER_REF
+        --unset=TEST_ASSETS_REF --unset=GPLATFORM_SOURCE_GIT_AUTH --unset=GPLATFORM_SOURCE_TOKEN
         "${CMAKE_COMMAND}")
     set(inputs "-DGPLATFORM_SDK_ROOT=${GPLATFORM_SDK_ROOT}")
     foreach(input CMAKE_FETCH_CACHE CMAKE_MAKE_PROGRAM Qt6_DIR CMAKE_PREFIX_PATH
@@ -196,6 +239,11 @@ function(gplatform_configure_selected_app)
     endif()
     if(GPLATFORM_LOCAL_REGRESSION)
         add_custom_target(GPlatform_regression
+            # Older selected Apps may still have a downloading fixture. Check
+            # readiness with the fixed controller before entering that runner.
+            COMMAND ${command} "-DAPP_DIRECTORY=${_gplatform_selected_app}"
+                "-DGPLATFORM_TEST_ASSETS_SHA=${GPLATFORM_TEST_ASSETS_SHA}" -DTEST_ASSETS_REF=
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/thirdparty/fetch_test_assets.cmake"
             COMMAND ${command} --build --preset regression-check
             WORKING_DIRECTORY "${_gplatform_selected_app}" USES_TERMINAL VERBATIM)
     elseif(CMAKE_BUILD_TYPE STREQUAL "Release" AND
