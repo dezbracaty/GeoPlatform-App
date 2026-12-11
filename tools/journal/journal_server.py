@@ -204,7 +204,9 @@ def run_regression(workbench):
     print('Journal report: ' + task['output'], flush=True)
     if task.get('error'):
         print(task['error'], flush=True)
-    return 0 if task['state'] == 'completed' else 1
+    summary = task.get('summary', {})
+    return 0 if (task['state'] == 'completed' and summary.get('status') == 'passed'
+                 and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
 
 
 def main(argv=None):

@@ -381,8 +381,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                     png = BytesIO()
                     image.save(png, format="PNG")
                     client = RunnerClient(root)
-                    final = (script_reply("passed", native_result(index=2)) if variant == "equal"
-                             else script_reply("failed", error="Journal checkpoint 1 failed independent verification"))
+                    final = script_reply("passed", native_result(index=2))
                     client.request.side_effect = [
                         script_reply("running"), script_reply("verifying", screenshot_result(png.getvalue())),
                         script_reply("running"), final]
@@ -391,10 +390,11 @@ class JournalPythonClientCheck(unittest.TestCase):
                             region=[0, 0, 2, 2], maxChannelDifference=255, blurRadius=2)),
                         client.entry("action", dict(code="following.input"), sequence=1)])
                     result = JournalRunner(client).play(journal, restart=False, output_dir=root / variant)
-                    self.assertEqual(result["acceptance"], "passed" if variant == "equal" else "failed")
-                    self.assertEqual(result["completedEntries"], 2 if variant == "equal" else 1)
+                    self.assertEqual(result["acceptance"], "passed" if variant == "equal" else "needs_review")
+                    self.assertEqual(result["completedEntries"], 2)
                     self.assertEqual(client.request.call_args_list[2].args,
-                                     ("journal.script.continue", {"after": 1, "index": 1, "verified": variant == "equal"}))
+                                     ("journal.script.continue", {"after": 1, "index": 1, "verified": variant == "equal",
+                                         **({"verdict": "mismatch"} if variant != "equal" else {})}))
                     comparison = result["results"][0]["comparison"]
                     self.assertEqual(comparison["mode"], "exact")
                     if variant != "size":

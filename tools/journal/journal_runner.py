@@ -369,7 +369,8 @@ class ScreenshotComparisons:
             message = f"Full-image exact comparison: {reason}; differentPixels={comparison['differentPixels']}"
         except Exception as exc:
             message = f"Screenshot comparison failed: {exc}"
-        return dict(status=comparison['status'], comparison=comparison, message=message, evidence=evidence)
+        return dict(status=comparison['status'], comparison=comparison, message=message, evidence=evidence,
+                    reviewRequired=comparison['status'] == 'failed' and 'similarity' in comparison)
 
     def prepare(self, journal_path, output, payload, index, actual):
         expected = output / "screenshots" / f"screenshot_{index:03d}_expected.png"
@@ -509,7 +510,8 @@ td,th{{border:1px solid #bbb;padding:6px;text-align:left}}.failed{{color:#b00020
 <tbody>{}</tbody></table>""".format(
         "passed" if summary.get("success") else "failed",
         html.escape(summary.get("acceptance", "not_verified")),
-        html.escape("; ".join([summary.get("error", "")] + summary.get("cleanupErrors", []))),
+        html.escape("; ".join([summary.get("error", "")] + summary.get("cleanupErrors", [])) +
+                    (" Review: " + json.dumps(summary["reviewIssues"], ensure_ascii=False) if summary.get("reviewIssues") else "")),
         html.escape(str(journal_path)), passed, failed, skipped, checked, captures, "".join(rows))
     path.write_text(content, encoding="utf-8")
     return path
@@ -520,15 +522,20 @@ def finish_result(summary):
     output = Path(summary["outputPath"])
     results = summary["results"]
     success = (bool(results) and not summary.get("error") and
+               summary.get("nativeStatus") not in ("failed", "cancelled") and
                not summary.get("cleanupErrors") and
                len(results) == summary.get("totalEntries", len(results)) and
-               not any(item["status"] in ("failed", "not_run") for item in results))
+               not any(item["status"] == "not_run" or
+                       (item["status"] == "failed" and not item.get("reviewRequired")) for item in results))
     validations = [item for item in results if item["kind"].startswith("verify.") or
                    item.get("comparison", {}).get("status") in ("pending", "passed", "failed")]
     pending = any(item["status"] == "pending" for item in results)
     disabled = any(item.get("comparison", {}).get("status") == "skipped" for item in results)
     summary["success"] = bool(success)
-    summary["acceptance"] = ("failed" if not success else "pending" if pending else "passed"
+    summary["executionStatus"] = "completed" if success else "failed"
+    summary["reviewRequired"] = bool(summary.get("reviewIssues") or any(item.get("reviewRequired") for item in results))
+    summary["acceptance"] = ("failed" if not success else "pending" if pending else
+                             "needs_review" if summary["reviewRequired"] else "passed"
                              if not disabled and validations and all(item["status"] == "passed" for item in validations)
                              else "not_verified")
     summary["completedEntries"] = len(results)
@@ -729,8 +736,11 @@ class JournalRunner:
                     continue
                 self.client.request("journal.script.continue", {
                     "after": len(results), "index": check["index"], "verified": check["status"] == "passed",
+                    **({"verdict": "mismatch"} if check.get("reviewRequired") else {}),
                 }, timeout=10)
             elif phase in {"passed", "failed", "cancelled", "paused"}:
+                summary["nativeStatus"] = phase
+                summary["reviewIssues"] = status.get("reviewIssues", [])
                 if "error" in status:
                     summary["error"] = status["error"]
                 if "signalGroups" in status:
@@ -919,7 +929,7 @@ def main():
             if receipt['phase'] != 'reclaimed':
                 raise RuntimeError(receipt['cleanup_blocked']['reason'])
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-        return 0 if result["acceptance"] == "passed" else (1 if not result["success"] else 2)
+        return 0 if result["acceptance"] in ("passed", "needs_review") else (1 if not result["success"] else 2)
     except Exception as exc:
         print(json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False))
         return 1

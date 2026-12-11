@@ -20,13 +20,23 @@ from journal_server import WorkbenchServer, main as server_main, run_regression
 
 
 class ServerEntryTests(unittest.TestCase):
+    def test_formal_gate_rejects_completed_review_and_empty_runs(self):
+        for summary in (dict(status='needs_review', runComplete=True, plannedCaseCount=1),
+                        dict(status='passed', runComplete=True, plannedCaseCount=0),
+                        dict(status='passed', runComplete=False, plannedCaseCount=1)):
+            workbench = MagicMock()
+            workbench.worker.is_alive.return_value = False
+            workbench.task = dict(state='completed', output='fixture', summary=summary)
+            with patch.dict(os.environ, {}, clear=True), patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(run_regression(workbench), 1)
+
     def test_optional_mac_regression_selection_keeps_default_and_windows_full(self):
         for platform, selected, expected in [('darwin', '', None), ('darwin', 'model_color_paint', ['model_color_paint']),
                                               ('win32', 'model_color_paint', None)]:
             with self.subTest(platform=platform, selected=selected):
                 workbench = MagicMock()
                 workbench.worker.is_alive.return_value = False
-                workbench.task = dict(state='completed', output='fixture')
+                workbench.task = dict(state='completed', output='fixture', summary=dict(status='passed', runComplete=True, plannedCaseCount=1))
                 with patch('journal_server.sys.platform', platform), \
                         patch.dict(os.environ, {'GPLATFORM_REGRESSION_CASES': selected}, clear=True), \
                         patch('sys.stdout', new_callable=io.StringIO):

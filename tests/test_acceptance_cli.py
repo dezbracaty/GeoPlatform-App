@@ -4,10 +4,42 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from run_acceptance import select_cases, update_run_summary, regression_environment
+from run_acceptance import select_cases, update_run_summary, regression_environment, recheck_cases, write_junit
 
 
 class SelectionTests(unittest.TestCase):
+    def test_review_queue_two_rounds_and_separate_execution_counts(self):
+        def case(name, initial, current=None, stage='initial', cleanup=False):
+            attempts = [dict(stage='initial', status=initial)]
+            if stage != 'initial':
+                attempts.append(dict(stage=stage, status=current, cleanupError='unsafe' if cleanup else ''))
+            return dict(id=name, status=current or initial, attempts=attempts, result=name + '/case_result.json')
+        rows = [case('review', 'needs_review'), case('hard', 'failed'), case('pass', 'passed')]
+        summary = dict(plannedCases=['review', 'hard', 'pass', 'missing'], cases=rows)
+        update_run_summary(summary)
+        self.assertEqual(summary['initialExecutionPassedCount'], 2)
+        self.assertEqual(summary['initialHardFailedCount'], 1)
+        self.assertEqual(summary['initialNotRunCount'], 1)
+        self.assertEqual(summary['finalNotFullyPassedCount'], 3)
+        self.assertEqual(recheck_cases(summary, 'initial'), ['review'])
+        for status, cleanup, expected in [('needs_review', False, ['review']), ('failed', False, ['review']),
+                                           ('passed', False, []), ('failed', True, [])]:
+            summary['cases'][0] = case('review', 'needs_review', status, 'serial-recheck', cleanup)
+            self.assertEqual(recheck_cases(summary, 'serial-recheck'), expected)
+        summary['cases'][0] = case('review', 'needs_review', 'needs_review', 'serial-recheck-2')
+        self.assertEqual(recheck_cases(summary, 'serial-recheck'), [])
+
+    def test_review_execution_pass_still_fails_junit_validation(self):
+        import tempfile
+        from xml.etree import ElementTree
+        summary = dict(plannedCases=['review'], cases=[dict(id='review', status='needs_review', result='evidence')])
+        update_run_summary(summary)
+        self.assertEqual(summary['status'], 'needs_review')
+        self.assertEqual(summary['executionStatus'], 'passed')
+        with tempfile.TemporaryDirectory() as directory:
+            write_junit(Path(directory), summary)
+            self.assertEqual(ElementTree.parse(Path(directory) / 'junit.xml').getroot().get('failures'), '1')
+
     def test_windows_regression_policy_is_owned_by_app_and_other_platforms_keep_defaults(self):
         from unittest.mock import patch
         with patch('run_acceptance.sys.platform', 'win32'):

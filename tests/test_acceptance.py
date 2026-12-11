@@ -259,7 +259,7 @@ class AcceptanceCheck(unittest.TestCase):
         for name in ('job', 'job2'):
             self.assertEqual(read_json(output / name / 'case_result.json')['reviewStatus'], 'not_applicable')
 
-    def test_pixel_comparison_does_not_block_inputs_or_next_case_and_updates_final_results(self):
+    def test_background_pixel_collection_updates_next_case_and_final_results(self):
         import run_acceptance
         import shutil
         import threading
@@ -302,34 +302,42 @@ class AcceptanceCheck(unittest.TestCase):
                     release.set()
                 (output_dir / 'screenshots').mkdir(parents=True)
                 (output_dir / 'reports').mkdir()
-                client = Mock()
                 image = Image.new('RGBA', (8, 8), 'white')
                 if output_dir.name == 'job':
                     image.putpixel((7, 7), (254, 255, 255, 255))
                 png = BytesIO()
                 image.save(png, format='PNG')
-                client.capture_screenshot.return_value = dict(png=png.getvalue())
-                execution = JournalRunner(client, comparisons=comparisons).run(formal_loader(journal), output_dir)
-                self.assertEqual(client.execute_entry.call_count, 1)
-                return finish_result(dict(execution, applicationPid=123, applicationExitCode=-15,
-                                          applicationKeptOpen=False))
+                steps = []
+                for index, entry in enumerate(formal_loader(journal)['entries'], 1):
+                    step = dict(index=index, kind=entry['kind'], atMs=0, status='passed')
+                    if entry['kind'] == 'verify.screenshot':
+                        actual = output_dir / 'screenshots' / f'screenshot_{index:03d}_actual.png'
+                        actual.write_bytes(png.getvalue())
+                        prepared = comparisons.prepare(Path(journal), output_dir, entry['payload'], index, actual)
+                        comparisons.submit(output_dir, prepared, actual, step)
+                    steps.append(step)
+                execution = dict(outputPath=str(output_dir), journalPath=str(journal), journalSha256=digest(journal),
+                    results=steps, totalEntries=3, applicationPid=123, applicationExitCode=-15,
+                    applicationKeptOpen=False)
+                comparisons.track(execution)
+                return finish_result(execution)
 
         with patch.object(ScreenshotComparisons, '_compare', side_effect=compare), \
                 patch('run_acceptance.collect_screenshots', return_value=dict(pendingCount=0)), patch('builtins.print'):
             code = run_acceptance.main(['--assets', str(self.assets), '--journal-tools', str(tools),
                 '--application', str(self.application), '--cases', 'all', '--output', str(output)], session=SessionFixture(), session_factory=lambda _: ReplaySession())
         self.assertEqual(observations, [(True, 'pending')])
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         summary = read_json(output / 'summary.json')
-        self.assertEqual([case['status'] for case in summary['cases']], ['failed', 'passed'])
-        for name, status, differences in [('job', 'failed', 1), ('job2', 'passed', 0)]:
+        self.assertEqual([case['status'] for case in summary['cases']], ['needs_review', 'passed'])
+        for name, status, differences in [('job', 'needs_review', 1), ('job2', 'passed', 0)]:
             case = read_json(output / name / 'case_result.json')
             self.assertEqual(case['status'], status)
             execution = read_json(output / name / 'execution_result.json')
             self.assertEqual(execution['completedEntries'], 3)
             for index in (0, 2):
                 self.assertEqual(execution['results'][index]['comparison']['differentPixels'], differences)
-                self.assertEqual(execution['results'][index]['status'], status)
+                self.assertEqual(execution['results'][index]['status'], 'failed' if status == 'needs_review' else status)
 
     def test_cancelled_batch_drains_review_and_keeps_background_errors(self):
         import run_acceptance
@@ -431,7 +439,7 @@ class AcceptanceCheck(unittest.TestCase):
                     stream.write('\n[GeneralMutation]\napplicationChanged=1\n')
                 if not retry:
                     ready.wait()
-            failure = dict(success=False, acceptance='failed', error='controlled retry trigger')
+            failure = dict(success=True, acceptance='needs_review', reviewIssues=[dict(kind='unexpected_tail_signals')])
             instance = SessionFixture(writer, overrides=failure if not retry and name == 'job' else {})
             return instance
 
@@ -532,7 +540,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         instances = []
         def factory(name):
-            instance = SessionFixture(overrides=dict(success=False, acceptance='failed') if not instances else {})
+            instance = SessionFixture(overrides=dict(success=True, acceptance='needs_review') if not instances else {})
             instances.append(instance)
             return instance
         output = self.root / 'return-links'
@@ -771,11 +779,10 @@ class AcceptanceCheck(unittest.TestCase):
             counts[name] += 1
             if counts[name] > 1:
                 self.assertEqual(counts['job3'], 1, 'Recheck started before initial replay drained')
-                self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'failed')
+                self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'needs_review')
             failed = (name == 'job4' or (name == 'job2' and counts[name] < 3) or
                       (name == 'job' and counts[name] == 1))
-            instance = SessionFixture(overrides=dict(success=not failed, acceptance='failed' if failed else 'passed',
-                error='controlled failure') if failed else {})
+            instance = SessionFixture(overrides=dict(success=True, acceptance='needs_review' if failed else 'passed') if failed else {})
             instances.append((counts[name], instance))
             return instance
         events = []
@@ -788,18 +795,18 @@ class AcceptanceCheck(unittest.TestCase):
                              '1' if attempt == 1 else '0')
         self.assertEqual(len({id(instance.environments[0]) for _, instance in instances}), 9)
         summary = read_json(output / 'summary.json')
-        self.assertEqual(code, 1, summary)
+        self.assertEqual(code, 0, summary)
         self.assertEqual(dict(counts), dict(job=2, job2=3, job3=1, job4=3))
-        self.assertEqual(summary['initialFailedCases'], ['job', 'job2', 'job4'])
+        self.assertEqual(summary['initialNeedsReviewCases'], ['job', 'job2', 'job4'])
         self.assertEqual(summary['recheckPassedCount'], 2)
         self.assertEqual(summary['completedCaseCount'], 4)
         self.assertTrue(summary['runComplete'])
         recovered = summary['cases'][0]
         self.assertEqual(recovered['status'], 'passed')
         self.assertEqual(recovered['outcome'], 'passed_after_recheck')
-        self.assertEqual([a['status'] for a in recovered['attempts']], ['failed', 'passed'])
+        self.assertEqual([a['status'] for a in recovered['attempts']], ['needs_review', 'passed'])
         self.assertEqual([a['parallelism'] for a in recovered['attempts']], [3, 1])
-        self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'failed')
+        self.assertEqual(read_json(output / 'job/case_result.json')['status'], 'needs_review')
         self.assertEqual(read_json(output / recovered['result'])['status'], 'passed')
         self.assertEqual([(e['stage'], e['case']) for e in events
                           if e['stage'] != 'initial' and e['phase'] == 'begin'],
@@ -807,8 +814,8 @@ class AcceptanceCheck(unittest.TestCase):
                           ('serial-recheck-2', 'job2'), ('serial-recheck-2', 'job4')])
         second, persistent = summary['cases'][1], summary['cases'][3]
         self.assertEqual(second['result'], 'serial-recheck-2/job2/case_result.json')
-        self.assertEqual([a['status'] for a in second['attempts']], ['failed', 'failed', 'passed'])
-        self.assertEqual([a['status'] for a in persistent['attempts']], ['failed', 'failed', 'failed'])
+        self.assertEqual([a['status'] for a in second['attempts']], ['needs_review', 'needs_review', 'passed'])
+        self.assertEqual([a['status'] for a in persistent['attempts']], ['needs_review', 'needs_review', 'needs_review'])
         for relative in ('job2', 'serial-recheck/job2', 'serial-recheck-2/job2'):
             self.assertTrue((exports / output.name / relative).is_dir())
         from review_model import ReviewBatch
@@ -844,18 +851,24 @@ class AcceptanceCheck(unittest.TestCase):
             def run(inner, journal, *, output_dir, comparisons, **kwargs):
                 relative = output_dir.relative_to(output)
                 if attempts:
-                    self.assertEqual(read_json(output / attempts[-1] / 'case_result.json')['status'], 'failed')
+                    self.assertEqual(read_json(output / attempts[-1] / 'case_result.json')['status'], 'needs_review')
                 attempts.append(relative)
                 (output_dir / 'screenshots').mkdir(parents=True)
                 (output_dir / 'reports').mkdir()
                 image = Image.new('RGBA', (8, 8), 'white' if relative.parts[0] == 'serial-recheck-2' else 'black')
                 png = BytesIO()
                 image.save(png, format='PNG')
-                client = Mock()
-                client.capture_screenshot.return_value = dict(png=png.getvalue())
-                execution = JournalRunner(client, comparisons=comparisons).run(formal_loader(journal), output_dir)
-                return finish_result(dict(execution, applicationPid=123, applicationExitCode=-15,
-                                          applicationKeptOpen=False))
+                actual = output_dir / 'screenshots/screenshot_001_actual.png'
+                actual.write_bytes(png.getvalue())
+                entry = formal_loader(journal)['entries'][0]
+                prepared = comparisons.prepare(Path(journal), output_dir, entry['payload'], 1, actual)
+                step = dict(index=1, kind='verify.screenshot', atMs=0)
+                comparisons.submit(output_dir, prepared, actual, step)
+                execution = dict(outputPath=str(output_dir), journalPath=str(journal), journalSha256=digest(journal),
+                    results=[step], totalEntries=1, applicationPid=123, applicationExitCode=-15,
+                    applicationKeptOpen=False)
+                comparisons.track(execution)
+                return finish_result(execution)
         def progress(event):
             if event['phase'] == 'end':
                 relative = attempts[-1]
@@ -885,7 +898,7 @@ class AcceptanceCheck(unittest.TestCase):
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
-        instance = SessionFixture(overrides=dict(success=False, acceptance='failed'))
+        instance = SessionFixture(overrides=dict(success=True, acceptance='needs_review'))
         def progress(event):
             if event['phase'] == 'end':
                 self.application.write_bytes(b'changed program')
@@ -906,7 +919,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         library = self.application.parent / 'liblibslicer.dylib'
         library.write_bytes(b'original runtime library')
-        instance = SessionFixture(overrides=dict(success=False, acceptance='failed'))
+        instance = SessionFixture(overrides=dict(success=True, acceptance='needs_review'))
         def progress(event):
             if event['phase'] == 'end' and event['stage'] == 'serial-recheck':
                 library.write_bytes(b'changed runtime library')
@@ -995,7 +1008,7 @@ class AcceptanceCheck(unittest.TestCase):
                 control.cancel_event = threading.Event()
                 instances = []
                 def factory(name):
-                    overrides = dict(success=False, acceptance='failed')
+                    overrides = dict(success=True, acceptance='needs_review')
                     if mode == 'cleanup' and len(instances) + 1 == stop_attempt:
                         overrides['cleanupErrors'] = ['owned process did not exit']
                     instance = SessionFixture(overrides=overrides)

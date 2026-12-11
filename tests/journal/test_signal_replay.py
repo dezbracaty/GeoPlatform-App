@@ -12,6 +12,33 @@ from journalsystem import JournalSystem
 
 
 class DocumentReplayTransportCheck(unittest.TestCase):
+    def test_db_mismatch_continues_but_later_native_error_wins(self):
+        import base64
+        from journal_runner import DB_SERIALIZATION_FORMAT, finish_result
+        for hard_failure in (False, True):
+            with self.subTest(hard_failure=hard_failure), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary)
+                (output / 'reports').mkdir()
+                path = write_journal(output / 'Journal.json', [
+                    JournalSystem.entry('verify.db', dict(dbInstanceId='42', serializationFormat=DB_SERIALIZATION_FORMAT,
+                        expectedSerialized=base64.b64encode(b'expected').decode()), sequence=1),
+                    JournalSystem.entry('action', dict(code='following.input'), sequence=2)])
+                client = Mock()
+                client.request.side_effect = [dict(status='running'),
+                    dict(status='verifying', results=[dict(index=1, kind='verify.db', atMs=0, status='passed',
+                        data=dict(serializationFormat=DB_SERIALIZATION_FORMAT, serialized=base64.b64encode(b'actual').decode()))]),
+                    dict(status='running'),
+                    dict(status='failed' if hard_failure else 'passed',
+                        **(dict(error='input cannot execute') if hard_failure else {}),
+                        results=[dict(index=2, kind='action', atMs=0, status='failed' if hard_failure else 'passed')])]
+                result = JournalRunner(client).run(load_journal(path), output)
+                finish_result(result)
+                self.assertEqual(client.request.call_args_list[2].args[1]['verdict'], 'mismatch')
+                self.assertEqual(result['completedEntries'], 2)
+                self.assertEqual(result['acceptance'], 'failed' if hard_failure else 'needs_review')
+                self.assertEqual((output / 'reports/db_001_actual.bin').read_bytes(), b'actual')
+                self.assertEqual((output / 'reports/db_001_expected.bin').read_bytes(), b'expected')
+
     def test_complete_v2_and_v3_documents_are_submitted_once(self):
         for version in (2, 3):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:

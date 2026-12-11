@@ -343,12 +343,14 @@ def final_status(execution, checks, methods):
     if not execution.get('success') or execution.get('acceptance') == 'failed':
         return 'failed'
     required = [check for check in checks if check['required']]
-    if any(check['status'] == 'failed' for check in required):
+    if any(check['status'] == 'failed' and not check.get('reviewRequired') for check in required):
         return 'failed'
     if execution.get('acceptance') == 'pending' or any(check['status'] == 'pending' for check in required):
         return 'pending'
-    if any(check['status'] != 'passed' for check in required):
+    if any(check['status'] != 'passed' and not check.get('reviewRequired') for check in required):
         return 'not_verified'
+    if execution.get('acceptance') == 'needs_review' or any(check.get('reviewRequired') for check in required):
+        return 'needs_review'
     if any(method['status'] == 'failed' for method in methods):
         return 'failed'
     return 'passed' if methods and all(method['status'] == 'passed' for method in methods) else 'not_verified'

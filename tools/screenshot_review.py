@@ -248,6 +248,8 @@ def write_batch_report(output, summary):
     manifest = dict(schemaVersion=1, scope='batch-screenshot-review', runId=summary['reviewRunId'],
                     status=summary['status'], error=summary.get('error') or summary.get('cleanupError'),
                     cases=cases, checkpoints=rows, pendingCount=pending)
+    manifest['summary'] = {key: value for key, value in summary.items()
+                           if key.endswith('Count') or key == 'recheckRounds'}
     (output / 'screenshot_review.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf8')
     # Keep the existing portable HTML summary as an evidence index, not another reviewer UI.
     escape = html.escape
@@ -267,4 +269,9 @@ def write_batch_report(output, summary):
             '<p><a href="summary.json">执行汇总</a> · <a href="screenshot_review.json">截图对照清单</a></p>'
             '<h2>场景执行结果</h2><table>{}</table><h2>截图检查点</h2><table>{}</table>').format(
                 escape(summary['status']), pending, links, images)
-    (output / 'report.html').write_text(body, encoding='utf8')
+    counts = ('<p>首轮实际执行通过：{}（完全通过 {} + 待复查 {}）；硬失败 {}；未运行 {}。'
+              '最终完全通过 {}；待复查未清 {}；最终执行失败 {}；最终未完全通过 {}。</p>').format(
+        *(summary.get(key, 0) for key in ('initialExecutionPassedCount', 'initialFullyPassedCount',
+          'initialNeedsReviewCount', 'initialHardFailedCount', 'initialNotRunCount', 'finalFullyPassedCount',
+          'finalNeedsReviewCount', 'finalExecutionFailedCount', 'finalNotFullyPassedCount')))
+    (output / 'report.html').write_text(body + counts, encoding='utf8')

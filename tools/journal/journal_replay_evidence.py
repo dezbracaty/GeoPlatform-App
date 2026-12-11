@@ -95,7 +95,7 @@ class ReplayEvidence:
         if isinstance(prepared, Exception):
             raise prepared
         # Native pauses while this independent check owns the captured bytes.
-        # A failed comparison never releases the next native operation.
+        # Only a completed comparison mismatch releases the next operation for review.
         result.update(self.comparisons.compare_checkpoint(prepared, actual))
 
     def process_db(self, entry, actual, result):
@@ -125,9 +125,10 @@ class ReplayEvidence:
         actual_path.write_bytes(raw)
         comparison_path.write_text(json.dumps(comparison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         result["evidence"] = [expected_path, actual_path, comparison_path]
+        result["comparison"] = comparison
         if comparison["equal"]:
             result["message"] = "complete TransDB state matches"
         else:
-            result.update(status="failed", message=(
+            result.update(status="failed", reviewRequired=True, message=(
                 "DB serialized data mismatch: first byte difference at "
                 f"offset {comparison['firstDifferenceOffset']}"))

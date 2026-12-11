@@ -65,7 +65,30 @@ def update_run_summary(summary):
     statuses = [case['status'] for case in cases]
     summary['status'] = ('failed' if 'failed' in statuses else 'blocked' if 'blocked' in statuses else
                          'pending' if 'pending' in statuses else
-                         'not_verified' if not summary['runComplete'] or 'not_verified' in statuses else 'passed')
+                         'not_verified' if not summary['runComplete'] or 'not_verified' in statuses else
+                         'needs_review' if 'needs_review' in statuses else 'passed')
+    initial = [(c['id'], c.get('attempts', [c])[0]['status']) for c in cases]
+    summary['initialFullyPassedCases'] = [name for name, status in initial if status == 'passed']
+    summary['initialNeedsReviewCases'] = [name for name, status in initial if status == 'needs_review']
+    summary['initialExecutionPassedCases'] = [name for name, status in initial if status in ('passed', 'needs_review')]
+    summary['initialHardFailedCases'] = [name for name, status in initial if status in ('failed', 'blocked')]
+    summary['initialNotRunCases'] = summary['notRunCases']
+    summary['finalFullyPassedCases'] = [c['id'] for c in cases if c['status'] == 'passed']
+    summary['finalNeedsReviewCases'] = [c['id'] for c in cases if c['status'] == 'needs_review']
+    summary['finalExecutionFailedCases'] = [c['id'] for c in cases if c['status'] in ('failed', 'blocked')]
+    summary['finalNotFullyPassedCases'] = [name for name in planned if name not in summary['finalFullyPassedCases']]
+    for field in ('initialFullyPassed', 'initialNeedsReview', 'initialExecutionPassed', 'initialHardFailed',
+                  'initialNotRun', 'finalFullyPassed', 'finalNeedsReview', 'finalExecutionFailed', 'finalNotFullyPassed'):
+        summary[field + 'Count'] = len(summary[field + 'Cases'])
+    summary['executionStatus'] = ('passed' if summary['status'] in ('passed', 'needs_review') else summary['status'])
+
+
+def recheck_cases(summary, previous_stage):
+    return [c['id'] for c in summary['cases']
+            if c['attempts'][0]['status'] == 'needs_review'
+            and c['attempts'][-1]['stage'] == previous_stage
+            and c['status'] in ('needs_review', 'failed', 'blocked')
+            and not c['attempts'][-1].get('cleanupError')]
 
 
 def write_junit(output, summary):
@@ -75,7 +98,7 @@ def write_junit(output, summary):
     for name in summary['plannedCases']:
         row = cases.get(name, {})
         case = ElementTree.SubElement(suite, 'testcase', name=name, classname='Journal')
-        if row.get('status') in ('failed', 'blocked'):
+        if row.get('status') in ('failed', 'blocked', 'needs_review'):
             failed += 1
             ElementTree.SubElement(case, 'failure', message=row['status']).text = row['result']
         elif row.get('status') != 'passed':
@@ -102,7 +125,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     parser.add_argument('--jobs', type=int, default=1,
                         help='Maximum simultaneous independent App instances')
     parser.add_argument('--recheck-failed-serial', action='store_true',
-                        help='Re-run remaining failed scenarios serially in up to two rounds')
+                        help='Re-run completed scenarios needing review serially in up to two rounds')
     parser.add_argument('--capture-candidates', action='store_true',
                         help='Capture DB/screenshots at existing checkpoints for review; never adopts standards or passes formal acceptance')
     parser.add_argument('--output', type=Path)
@@ -527,16 +550,21 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         if args.recheck_failed_serial and not args.capture_candidates:
             previous_stage = 'initial'
             for stage in SERIAL_RECHECK_STAGES:
-                failed = [c['id'] for c in summary['cases'] if c['status'] == 'failed'
-                          and c['attempts'][-1]['stage'] == previous_stage
-                          and not c['attempts'][-1].get('cleanupError')]
+                failed = recheck_cases(summary, previous_stage)
                 if not failed:
                     break
                 if between_cases is not None:
                     between_cases(refresh_pending)
                 check_cancelled()
                 comparisons = ScreenshotComparisons()
+                round_result = dict(stage=stage, plannedCases=failed[:], plannedCount=len(failed))
+                summary.setdefault('recheckRounds', []).append(round_result)
                 run_stage(failed, 1, stage)
+                attempts = [c for c in summary['cases'] if c['id'] in failed and c['attempts'][-1]['stage'] == stage]
+                round_result.update(completedCount=len(attempts),
+                    fixedCount=sum(c['status'] == 'passed' for c in attempts),
+                    needsReviewCount=sum(c['status'] == 'needs_review' for c in attempts),
+                    executionFailedCount=sum(c['status'] in ('failed', 'blocked') for c in attempts))
                 previous_stage = stage
         summary['stage'] = 'finished'
     except Exception as exc:
@@ -580,7 +608,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             JournalSessionRepository(playbacks=output.parent).remember_result(output)
         except OSError as exc:
             print(f'无法记录最近结果入口：{exc}', file=sys.stderr)
-    return 0 if summary['status'] == 'passed' else 1 if summary['status'] in {'failed', 'blocked'} else 2
+    return 0 if summary['status'] in {'passed', 'needs_review'} else 1 if summary['status'] in {'failed', 'blocked'} else 2
 
 
 if __name__ == '__main__':

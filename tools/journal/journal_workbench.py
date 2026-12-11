@@ -574,6 +574,12 @@ class JournalWorkbench:
             label_prefix = attempt_stage_label(stage) + ' · ' if stage else ''
             try:
                 execution = json.loads((directory / 'execution_result.json').read_text(encoding='utf8'))
+                for index, issue in enumerate(execution.get('reviewIssues', [])):
+                    if issue.get('kind') == 'unexpected_tail_signals':
+                        rows.append(dict(id=identity + ':signals:' + str(index), case=case_name,
+                            label=label_prefix + '尾信号待复查', kind='signals', automaticStatus='needs_review',
+                            comparisonStatus='needs_review', details=issue, canReview=False,
+                            message=json.dumps(issue.get('counts', {}), ensure_ascii=False)))
                 for step in execution['results']:
                     if step.get('kind') != 'verify.db':
                         continue

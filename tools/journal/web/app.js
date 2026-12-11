@@ -4,7 +4,9 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const labels = {idle: '未开始', waiting: '待回放', queued: '待回放', running: '回放中', replaying: '回放中', comparing: '比较中', processing: '处理中', pending: '比较未完成', identical: '一致', different: '不同', unavailable: '证据不可用', passed_after_recheck: '复测通过', passed: '通过', failed: '失败', error: '错误', not_verified: '未验证', not_run: '未运行', blocked: '准备阻塞', incomplete: '不完整', cancelling: '正在停止', cancelled: '已中止', canceled: '已中止', skipped: '未运行', paused: '已暂停', completed: '执行完成', accepted: '已接受候选', defect: '已确认缺陷'};
-  const symbols = {passed_after_recheck: '✓', running: '◌', replaying: '◌', comparing: '◌', processing: '◌', pending: '◌', passed: '✓', failed: '!', error: '!', blocked: '!', cancelled: '−', canceled: '−', incomplete: '−'};
+  labels.needs_review = '待复查未清';
+  labels.passed_after_recheck = '复查通过';
+  const symbols = {needs_review: '△', passed_after_recheck: '✓', running: '◌', replaying: '◌', comparing: '◌', processing: '◌', pending: '◌', passed: '✓', failed: '!', error: '!', blocked: '!', cancelled: '−', canceled: '−', incomplete: '−'};
   const recheckRounds = {'serial-recheck': 1, 'serial-recheck-2': 2};
   let state = {config: {}, cases: [], task: {}, recording: {}, records: [], history: []};
   let page = 'library', online = false, booted = false;
@@ -195,8 +197,8 @@
     const running = isCurrent && taskBusy(), total = rows.length;
     const active = running ? rows.filter(row => row.active) : [];
     const current = active.find(row => row.id === task.case) || active[0];
-    const checked = rows.filter(r => passed(r) || failed(r)).length;
-    const replayed = rows.filter(r => ['passed', 'failed', 'error', 'completed', 'pending', 'comparing', 'not_verified'].includes(statusOf(r))).length;
+    const checked = rows.filter(r => passed(r) || failed(r) || statusOf(r) === 'needs_review').length;
+    const replayed = rows.filter(r => ['passed', 'needs_review', 'failed', 'error', 'completed', 'pending', 'comparing', 'not_verified'].includes(statusOf(r))).length;
     const nPassed = rows.filter(passed).length, nFailed = rows.filter(failed).length;
     const stateStatus = result ? statusOf(result) : isCurrent ? statusOf(task.state) : 'pending';
     const stopped = !!(result && result.summary && result.summary.cancelled) || (isCurrent && task.state === 'cancelled');
@@ -221,6 +223,8 @@
     if (isCurrent && task.kind === 'replay') subtitle += ' 录制诊断不等于正式场景验收。';
     const rechecked = rows.filter(r => r.outcome === 'passed_after_recheck').length;
     if (!running && rechecked) subtitle += ' 其中 ' + rechecked + ' 项复测通过，首轮失败证据已保留。';
+    const counts = result && result.summary;
+    if (counts && counts.initialExecutionPassedCount != null) subtitle += ' 首轮执行通过 ' + counts.initialExecutionPassedCount + '（完全通过 ' + counts.initialFullyPassedCount + '，待复查 ' + counts.initialNeedsReviewCount + '），硬失败 ' + counts.initialHardFailedCount + '，未运行 ' + counts.initialNotRunCount + '。最终完全通过 ' + counts.finalFullyPassedCount + '，待复查未清 ' + counts.finalNeedsReviewCount + '，执行失败 ' + counts.finalExecutionFailedCount + '，最终未完全通过 ' + counts.finalNotFullyPassedCount + '。';
     $('live-title').textContent = headline; $('live-subtitle').textContent = subtitle;
     $('live-symbol').textContent = running ? task.state === 'paused' ? 'Ⅱ' : '◌' : stopped ? '−' : symbols[stateStatus] || '○';
     $('pause-run').hidden = !running || task.kind === 'replay' || task.state === 'cancelling'; $('pause-run').textContent = task.state === 'paused' ? '继续回放' : task.pauseAfterEach ? '逐项暂停已开启' : '本项后暂停';
