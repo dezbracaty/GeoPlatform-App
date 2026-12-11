@@ -16,3 +16,4 @@ __pycache__/
 /ThirdParty/libs/GPlatformSDK/
 
 /output/
+/tests/TestAssets/
