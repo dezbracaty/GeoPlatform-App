@@ -284,7 +284,9 @@ PanelSurface {
                     const choice = root.machineChoices[index];
                     Qt.callLater(function () {
                         if (root.editingEnabled)
-                            SliceSettingsBridge.selectMachine(choice.modelId, choice.variantId, "", choice.presetId);
+                            ActionManager.triggerAction("printer.switch", {
+                                modelId: choice.modelId, variantId: choice.variantId, printerPresetId: choice.presetId
+                            });
                     });
                 }
             }

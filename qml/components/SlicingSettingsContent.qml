@@ -402,7 +402,9 @@ Item {
         if (index < 0 || index >= machineVariantOptions.length)
             return
         var option = machineVariantOptions[index]
-        SliceSettingsBridge.selectMachine(option.modelId, option.variantId, "", option.presetId)
+        ActionManager.triggerAction("printer.switch", {
+            modelId: option.modelId, variantId: option.variantId, printerPresetId: option.presetId
+        })
         Qt.callLater(function() {
             root.syncPresetComboSelection()
         })

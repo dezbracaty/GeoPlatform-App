@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <QFuture>
 #include <cstdint>
@@ -93,6 +94,10 @@ public:
     Q_INVOKABLE QVariantList buildPlateOptions() const;
     Q_INVOKABLE bool selectMachine(const QString& modelId, const QString& variantId, const QString& bedType = {},
                                    const QString& printerPresetId = {});
+    enum class PrinterSwitchStatus { Pending, Committed, Unchanged, Failed, Cancelled };
+    using PrinterSwitchCompletion = std::function<void(PrinterSwitchStatus, const QString&)>;
+    PrinterSwitchStatus requestPrinterSwitch(const QString& modelId, const QString& variantId,
+        const QString& bedType, const QString& printerPresetId, PrinterSwitchCompletion completion);
     Q_INVOKABLE void resolvePrinterSwitch(const QString& action, const QString& saveName = {});
     Q_INVOKABLE QVariantMap printerSwitchPresetNameStatus(const QString& name);
     Q_INVOKABLE QVariantMap savePreset(const QString& type, int filamentSlot, const QString& revision,
@@ -196,6 +201,7 @@ private:
         // Complete GUI projection retained only while review occupies the
         // worker, so synchronous popup-close refreshes cannot wait behind IO.
         QVariantList printerCatalog;
+        PrinterSwitchCompletion completion;
     };
     void showPrinterSwitchDecision();
     bool applyPrinterSwitch(PendingPrinterSwitch&&);

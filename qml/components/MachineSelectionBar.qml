@@ -202,8 +202,10 @@ Button {
         var machineChanged = draftMachineChanged
         var requestedBedType = plate.value
         if (machineChanged
-                && !SliceSettingsBridge.selectMachine(machine.id, variant.id,
-                    draftBedTypeChanged ? requestedBedType : "", variant.printerPresetId)) {
+                && !ActionManager.triggerAction("printer.switch", {
+                    modelId: machine.id, variantId: variant.id, printerPresetId: variant.printerPresetId,
+                    bedType: draftBedTypeChanged ? requestedBedType : ""
+                })) {
             applyError = qsTr("Failed to apply machine configuration. Check the application log.")
             return false
         }
