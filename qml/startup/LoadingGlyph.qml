@@ -1,4 +1,5 @@
 import QtQuick
+import SmoothUI.Controls as SmoothAnimations
 
 Item {
     id: glyph
@@ -42,7 +43,7 @@ Item {
     Fold { id: middleFold; y: 6; strokeColor: glyph.accentColor; opacity: 0 }
     Fold { id: bottomFold; y: 12; strokeColor: glyph.accentColor; opacity: 1 }
 
-    SequentialAnimation {
+    SmoothAnimations.SequentialAnimation {
         id: pulse
         running: glyph.visible && glyph.animating
         loops: Animation.Infinite

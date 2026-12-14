@@ -1,5 +1,6 @@
 import QtQuick
 import GPlatform 1.0
+import SmoothUI.Controls as SmoothAnimations
 
 // The view navigator drives the camera-property animation path.
 Item {
@@ -29,7 +30,7 @@ Item {
     onActiveChanged: if (!active) animation.stop()
     Component.onDestruction: animation.stop()
 
-    ParallelAnimation {
+    SmoothAnimations.ParallelAnimation {
         id: animation
         NumberAnimation { target: CameraBridge; property: "cameraX"; to: root.targetPosition.x; duration: root.duration; easing.type: Easing.InOutCubic }
         NumberAnimation { target: CameraBridge; property: "cameraY"; to: root.targetPosition.y; duration: root.duration; easing.type: Easing.InOutCubic }
