@@ -17,7 +17,7 @@ import webbrowser
 
 from journal_workbench import JournalWorkbench, WorkbenchError, DEFAULT_PARALLELISM
 from run_acceptance import update_run_summary, write_json
-from session_repository import discover_scenarios
+from session_repository import JOURNAL_FILENAME, discover_scenarios
 
 WEB = Path(__file__).resolve().parent / 'web'
 LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
@@ -202,7 +202,7 @@ def skip_empty_regression(workbench):
     assets = workbench.assets
     if not (assets / '.git').exists() or subprocess.run([
             'git', '-C', str(assets), 'diff', '--quiet', 'HEAD', '--',
-            ':(glob)scenarios/**/Journal.json', ':(glob)scenarios/*/metadata.json',
+            f':(glob)scenarios/**/{JOURNAL_FILENAME}', ':(glob)scenarios/*/metadata.json',
     ]).returncode:
         raise WorkbenchError('Cannot verify empty regression selection against the TestAssets checkout')
     _, output = workbench._allocate_result()

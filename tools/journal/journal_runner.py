@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
-from session_repository import JournalSessionRepository
+from session_repository import JOURNAL_PATH, JournalSessionRepository
 from journal_display_profile import WINDOW_PROFILE, wait_for_window
 from journal_replay_evidence import ReplayEvidence, runtime_document
 
@@ -638,7 +638,7 @@ class JournalRunner:
     def _save_pending_recording(self):
         pending = self._pending_recording
         journal_path = write_journal(
-            pending["path"] / "events" / "Journal.json",
+            pending["path"] / JOURNAL_PATH,
             pending["entries"])
         JournalSessionRepository().save_metadata(pending["path"], pending["metadata"])
         # Clear only after both the Journal and its session metadata were saved.
@@ -870,13 +870,17 @@ def main():
     from acceptance_configuration import configuration_environment
     from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
     parser = argparse.ArgumentParser(description="Run a Journal through the shared execution session")
-    parser.add_argument("--run", required=True, type=Path, help="Journal JSON file")
+    parser.add_argument("--run", required=True, type=Path, help="Replay a .gpjournal file")
     parser.add_argument("--app", type=Path, help="Launch this executable as a dedicated test instance")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, help="Default: available port with --app, otherwise 9999")
     parser.add_argument("--output", type=Path, help="New result directory (must not exist)")
     parser.add_argument("--keep-app", action="store_true", help="Keep this session's app open after testing")
     args = parser.parse_args()
+    if args.run.suffix.lower() != '.gpjournal':
+        parser.error('--run requires a .gpjournal file')
+    scenario_directory = (args.run.parent.parent
+                          if args.run.parts[-2:] == Path(JOURNAL_PATH).parts else None)
     scope = None
     try:
         root = output_root(project_root(Path(__file__).resolve().parents[2]))
@@ -893,7 +897,8 @@ def main():
         result = JournalExecutionSession().run(
             args.run, application=args.app, host=args.host,
             port=args.port if args.port is not None else (0 if args.app else 9999),
-            output_dir=output, keep_app=args.keep_app, environment_overrides=overrides)
+            output_dir=output, keep_app=args.keep_app, environment_overrides=overrides,
+            scenario_directory=scenario_directory)
         if scope and not result.get('applicationKeptOpen') and not result.get('cleanupErrors'):
             scope.transfer('executing', 'finished', released=True, result=str(output))
             receipt = scope.reclaim()

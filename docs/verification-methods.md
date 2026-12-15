@@ -16,7 +16,7 @@ DB 和截图检查共同决定结果，DB 通过不能抵消截图失败或缺�
 ## 场景定义
 
 metadata v3 的 `verification.requiredMethods` 只允许单项 `db` 或 `screenshot`。
-`acceptanceTarget` 写明具体检查对象和目标，`Journal.json` 保留正式输入及检查点。
+`acceptanceTarget` 写明具体检查对象和目标，`Journal.gpjournal` 保留正式输入及检查点。
 每个场景保存自己的标准数据，共用 Journal 的获取和比较代码，不配置脚本路径或自定义命令。
 
 录制标准前先审核目的、实际步骤和观测能力；默认业务范围和检查点见
@@ -43,7 +43,7 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 
 ## 共用 Journal 的基准解析
 
-- `scenarios/<case>/events/Journal.json` 是该场景唯一的共用源 Journal。它保存操作、等待信号和检查点，
+- `scenarios/<case>/events/Journal.gpjournal` 是该场景唯一的共用源 Journal。它保存操作、等待信号和检查点，
   截图及 DB 检查点在 `payload.baselineId` 中保存带扩展名的稳定标识。截图基准位于 `baselines/screenshots/<case>/<platform-or-common>/`，
   DB 基准位于 `baselines/db/<case>/<platform-or-common>/`。已有且适用的 Mac 基准初始放入 `common/`。
   `macos/`、`windows/`、`linux/` 仅保存各自经核实有差异的覆盖文件。

@@ -91,11 +91,13 @@ class SessionFixture:
                     applicationPid=123, applicationExitCode=-15, applicationKeptOpen=False)
 
     def run(self, journal, *, application, output_dir, startup_timeout, environment_overrides=None,
-            comparisons=None, validate=True, replay_timeout=None):
+            comparisons=None, validate=True, replay_timeout=None, scenario_directory=None):
         output_dir.mkdir(parents=True)
         if journal == INITIALIZATION_JOURNAL:
             self.initialization_environment = environment_overrides
             return self.initialize(journal, output_dir, Path(environment_overrides['GPLATFORM_CONFIG_ROOT']))
+        if scenario_directory != journal.parent.parent:
+            raise AssertionError('Acceptance must pass the materialized scenario directory')
         self.calls += 1
         self.environments.append(environment_overrides)
         if self.writer:
@@ -149,7 +151,7 @@ class AcceptanceCheck(unittest.TestCase):
         db = self.root / 'state.bin'
         db.write_bytes(PORTABLE_DB_FIXTURE)
         register_test_baseline(self.assets, 'job', 'db', db)
-        write_json(self.scenario / 'events/Journal.json', dict(formatVersion=2,
+        write_json(self.scenario / 'events/Journal.gpjournal', dict(formatVersion=2,
                    entries=[dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={})),
                             dict(atMs=1, kind='verify.db', payload=dict(dbInstanceId='42',
                                  serializationFormat='transdb.cereal-portable-binary.v1', baselineId='state.bin'))]))
@@ -213,7 +215,7 @@ class AcceptanceCheck(unittest.TestCase):
     def test_batch_preflight_rejects_unregistered_replay_even_with_explicit_selection(self):
         import run_acceptance
         from unittest.mock import patch
-        journal = self.assets / 'scenarios/handoff/replay/omitted/Journal.json'
+        journal = self.assets / 'scenarios/handoff/replay/omitted/Journal.gpjournal'
         journal.parent.mkdir(parents=True)
         write_json(journal, dict(formatVersion=2, entries=[]))
         for selected in ('all', 'job'):
@@ -310,7 +312,7 @@ class AcceptanceCheck(unittest.TestCase):
             dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png')),
             dict(atMs=0, kind='action', payload=dict(code='following.input')),
             dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png'))])
-        write_json(self.scenario / 'events/Journal.json', document)
+        write_json(self.scenario / 'events/Journal.gpjournal', document)
         self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         started = [threading.Event(), threading.Event()]
@@ -710,7 +712,7 @@ class AcceptanceCheck(unittest.TestCase):
             (output / 'screenshots').mkdir(parents=True)
             actual = output / 'screenshots/actual.png'
             Image.new('RGBA', (8, 8), 'white').save(actual)
-            prepared = comparisons.prepare(self.root / 'Journal.json', output, dict(baseline='approved.png'), 1, actual)
+            prepared = comparisons.prepare(self.root / 'Journal.gpjournal', output, dict(baseline='approved.png'), 1, actual)
             step = {}
             comparisons.submit(output, prepared, actual, step)
             steps.append(step)
@@ -762,7 +764,7 @@ class AcceptanceCheck(unittest.TestCase):
         clone = self.assets / 'scenarios/job2'
         self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2'))
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         document = read_json(journal)
         document['entries'].insert(0, dict(atMs=0, kind='input.mouse', payload=dict(
             window=dict(objectName='smoothui.fileBrowser'), event='press', button=1, buttons=1)))
@@ -865,7 +867,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         Image.new('RGBA', (8, 8), 'white').save(self.assets / 'approved.png')
         register_test_baseline(self.assets, 'job', 'screenshots', self.assets / 'approved.png')
-        write_json(self.scenario / 'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario / 'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png'))]))
         released = {directory: threading.Event() for directory in ('job', 'serial-recheck')}
         original_compare = ScreenshotComparisons._compare
@@ -1085,10 +1087,10 @@ class AcceptanceCheck(unittest.TestCase):
     def test_batch_exports_with_identical_names_are_isolated_and_archived(self):
         import run_acceptance
         from unittest.mock import patch
-        document = read_json(self.scenario / 'events/Journal.json')
+        document = read_json(self.scenario / 'events/Journal.gpjournal')
         document['entries'].insert(0, dict(atMs=0, kind='input.key', payload=dict(
             event='press', key=0, target='fileBrowserLocation', text='${exports}')))
-        write_json(self.scenario / 'events/Journal.json', document)
+        write_json(self.scenario / 'events/Journal.gpjournal', document)
         clone = self.assets / 'scenarios/job2'
         self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', name='Second case'))
@@ -1149,7 +1151,7 @@ class AcceptanceCheck(unittest.TestCase):
         baseline = self.assets / 'approved.png'
         Image.new('RGBA', (8, 8), 'white').save(baseline)
         register_test_baseline(self.assets, 'job', 'screenshots', baseline)
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         document = read_json(journal)
         document['entries'].append(dict(atMs=2, kind='verify.screenshot',
             payload=dict(baselineId='approved.png')))
@@ -1266,7 +1268,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertIn('did not complete every step', result['error'])
 
     def test_no_checks_is_unverified(self):
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={}))]))
         for field in ['checks', 'artifacts', 'expected']:
             self.metadata.pop(field)
@@ -1288,7 +1290,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(session.calls, 0)
 
     def test_special_file_checks_cannot_replace_db_acceptance(self):
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={}))]))
         result = self.run_job(SessionFixture(self.writer))
         self.assertEqual(result['status'], 'not_verified')
@@ -1307,7 +1309,7 @@ class AcceptanceCheck(unittest.TestCase):
             self.metadata.pop(field)
         self.metadata['verification']['requiredMethods'] = ['db']
         self.save_metadata()
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='verify.db', payload=dict(dbInstanceId='42',
                  serializationFormat='transdb.cereal-portable-binary.v1', baselineId='state.bin'))]))
 
@@ -1344,7 +1346,7 @@ class AcceptanceCheck(unittest.TestCase):
             self.metadata.pop(field)
         self.metadata['verification']['requiredMethods'] = ['screenshot']
         self.save_metadata()
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='action', payload=dict(code='screenshot.capture', params={}))]))
         result = self.run_job(SessionFixture())
         self.assertEqual(result['status'], 'not_verified')
@@ -1360,7 +1362,7 @@ class AcceptanceCheck(unittest.TestCase):
         baseline = self.root / 'approved.png'
         Image.new('RGBA', (8, 8), 'white').save(baseline)
         baseline = register_test_baseline(self.assets, 'job', 'screenshots', baseline)
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png', tolerance=.99))]))
         result = self.run_job(SessionFixture(overrides=dict(acceptance='passed', results=[
             dict(index=1, kind='verify.screenshot', status='passed', comparison=dict(status='passed'))
@@ -1385,7 +1387,7 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_capture_only_does_not_fulfil_state_method(self):
         self.state_case()
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='capture.db', payload=dict(dbInstanceId='42'))]))
         result = self.run_job(SessionFixture())
         self.assertEqual(result['status'], 'not_verified')
@@ -1397,7 +1399,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         outside = self.root/'outside.png'
         outside.write_bytes(b'Not an asset')
-        write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
+        write_json(self.scenario/'events/Journal.gpjournal', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='../../../../outside.png'))]))
         session = SessionFixture()
         result = self.run_job(session)
@@ -1410,7 +1412,7 @@ class AcceptanceCheck(unittest.TestCase):
             self.run_job(SessionFixture())
 
     def test_file_browser_location_binding_keeps_filename_separate(self):
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         write_json(journal, dict(formatVersion=2, entries=[dict(atMs=n, kind='input.key', payload=dict(
             event='press', key=0, target=target, text=text)) for n, (target, text) in enumerate([
                 ('fileBrowserLocation', '${exports}'), ('fileBrowserFileName', 'snapshot.json')])]))
@@ -1418,12 +1420,12 @@ class AcceptanceCheck(unittest.TestCase):
         self.metadata.pop('checks'); self.metadata.pop('expected'); self.save_metadata()
         result = self.run_job(SessionFixture(lambda: write_json(self.exports / 'snapshot.json', {})))
         self.assertEqual(result['status'], 'not_verified')
-        entries = read_json(self.root / 'result/inputs/executed-Journal.json')['entries']
+        entries = read_json(self.root / 'result/inputs/executed-Journal.gpjournal')['entries']
         self.assertEqual(entries[0]['payload']['text'], str(self.exports.resolve()))
         self.assertEqual(entries[1]['payload']['text'], 'snapshot.json')
 
     def test_picker_and_qt_drop_only_bind_declared_input_files(self):
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         encoded = base64.b64encode(b'${inputUri:fixture}\r\n').decode()
         write_json(journal, dict(formatVersion=2, entries=[
             dict(atMs=0, kind='input.key', payload=dict(target='fileBrowserLocation', text='${inputDirectory:fixture}')),
@@ -1439,7 +1441,7 @@ class AcceptanceCheck(unittest.TestCase):
             materialize_journal(case, self.root / 'bad-binding-result', self.exports)
 
     def test_materialized_picker_keeps_source_baseline_and_session_setup(self):
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         reference = self.assets / 'baselines/screenshots/imported.png'
         reference.parent.mkdir(parents=True)
         reference.write_bytes(b'independently-reviewed-reference')
@@ -1463,7 +1465,7 @@ class AcceptanceCheck(unittest.TestCase):
         from PIL import Image
 
         self.state_case()
-        journal = self.scenario / 'events/Journal.json'
+        journal = self.scenario / 'events/Journal.gpjournal'
         write_json(journal, dict(formatVersion=3, entries=[
             '#ready',
             dict(atMs=0, kind='verify.db', payload=dict(dbInstanceId='42',

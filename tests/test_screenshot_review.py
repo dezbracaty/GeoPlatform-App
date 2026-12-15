@@ -26,7 +26,7 @@ class CaptureSession:
         self.baseline, self.fail_input, self.mutate_standard = baseline, fail_input, mutate_standard
         self.mismatch = mismatch
 
-    def run(self, journal, *, application, output_dir, startup_timeout, replay_timeout=None):
+    def run(self, journal, *, application, output_dir, startup_timeout, replay_timeout=None, scenario_directory=None):
         original = self.baseline.read_bytes()
         if self.mutate_standard:
             Image.new('RGBA', (1382, 954), 'blue').save(self.baseline)
@@ -77,7 +77,7 @@ class ScreenshotReviewCheck(unittest.TestCase):
             dict(atMs=0, kind='verify.screenshot', payload=dict(label='<script>unsafe</script>', baselineId='standard.png', tolerance=1)),
             dict(atMs=1, kind='input.mouse', payload=dict(event='press', target='actual.button', button=1, buttons=1)),
             dict(atMs=2, kind='verify.screenshot', payload=dict(label='later', baselineId='standard.png', tolerance=1))])
-        write_json(self.scenario / 'events' / 'Journal.json', self.document)
+        write_json(self.scenario / 'events' / 'Journal.gpjournal', self.document)
         write_json(self.scenario / 'metadata.json', dict(schemaVersion=3, id='visual', name='Visual',
             testPurpose='Review screenshots', acceptanceTarget='Review the actual appearance', scope='ui',
             verification=dict(requiredMethods=['screenshot']), inputs=[], unverifiedScopes=['physical-printing'], checks=[]))

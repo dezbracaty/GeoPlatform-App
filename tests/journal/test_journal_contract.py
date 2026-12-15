@@ -56,7 +56,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
             with self.subTest(hard_failure=hard_failure), tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary)
                 (output / 'reports').mkdir()
-                path = write_journal(output / 'Journal.json', [
+                path = write_journal(output / 'Journal.gpjournal', [
                     JournalSystem.entry('verify.db', dict(dbInstanceId='42', serializationFormat=DB_SERIALIZATION_FORMAT,
                         expectedSerialized=base64.b64encode(b'expected').decode()), sequence=1),
                     JournalSystem.entry('action', dict(code='following.input'), sequence=2)])
@@ -83,7 +83,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
                 inputs = [JournalSystem.entry("action", {"code": "pilot.operation"}, sequence=2)]
                 if version == 3:
                     inputs.append({"atMs": 0, "sequence": 1, "marker": "#pilot.expected"})
-                path = write_journal(output / "Journal.json", inputs)
+                path = write_journal(output / "Journal.gpjournal", inputs)
                 client = Mock()
                 native = {"status": "passed", "results": [
                     {"index": 1, "kind": "action", "atMs": 0, "status": "passed"}]}
@@ -103,7 +103,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
     def test_native_failure_and_groups_are_preserved_without_any_dispatch(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
-            path = write_journal(output / "Journal.json", [
+            path = write_journal(output / "Journal.gpjournal", [
                 {"atMs": 0, "sequence": 1, "marker": "#fixture.whatever"},
                 JournalSystem.entry("action", {"code": "must.not.run"}, sequence=2)])
             observation = [{"unexpected": {"#fixture.extra": 1}, "observed": ["#fixture.extra"]}]
@@ -121,7 +121,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
 
     def test_only_valid_string_marks_are_accepted_in_v3(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "Journal.json"
+            path = Path(temporary) / "Journal.gpjournal"
             action = {"kind": "action", "atMs": 0, "payload": {"code": "expected.operation"}}
             wrapped = {"kind": "signal", "atMs": 0, "payload": {"name": "#fixture"}}
             for version, marker, error in [
@@ -141,7 +141,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
         from acceptance import materialize_journal
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            authored = root / "Journal.json"
+            authored = root / "Journal.gpjournal"
             operations = [
                 "#fixture.ready",
                 {"kind": "action", "atMs": 100, "payload": {"code": "example"}},
@@ -164,7 +164,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
 class AuthoredJournalCheck(unittest.TestCase):
     def test_equal_times_keep_array_order_and_backward_time_fails(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'Journal.json'
+            path = Path(directory) / 'Journal.gpjournal'
             first = {'atMs': 20, 'kind': 'action', 'payload': {'code': 'first'}}
             second = {'atMs': 20, 'kind': 'action', 'payload': {'code': 'second'}}
             authored = {'formatVersion': 3, 'entries': [first, '#ready', second]}
@@ -190,7 +190,7 @@ class AuthoredJournalCheck(unittest.TestCase):
             (["#main.ready"], [], ["#popup.opened"], ["#popup.closed"]))]
         expected = ["#main.ready", operations[0], operations[1], "#popup.opened", operations[2], "#popup.closed"]
         with tempfile.TemporaryDirectory() as temporary:
-            candidate = Path(temporary) / "Journal.json"
+            candidate = Path(temporary) / "Journal.gpjournal"
             for version in (2, 3):
                 with self.subTest(version=version):
                     capture = capture_document(json.dumps({"formatVersion": version, "entries": old_entries}))
@@ -203,7 +203,7 @@ class AuthoredJournalCheck(unittest.TestCase):
 
     def test_checkpoints_use_lifecycle_signals(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / 'Journal.json'
+            path = Path(temporary) / 'Journal.gpjournal'
             checkpoint = {'atMs': 0, 'kind': 'verify.screenshot', 'payload': {'baseline': 'baseline.png'}}
             document = {'formatVersion': 3, 'entries': ['#example.notification.closed', checkpoint]}
             path.write_text(json.dumps(document))
@@ -243,7 +243,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                         actual.putpixel((1260 * dpr - 1, 90 * dpr), (254, 255, 255, 255))
                     data = BytesIO(); actual.save(data, format='PNG'); png = data.getvalue()
 
-                    journal = root / 'Journal.json'
+                    journal = root / 'Journal.gpjournal'
                     journal.write_text(json.dumps(dict(formatVersion=2, entries=[
                         dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='expected.png')),
                         dict(atMs=0, kind='action', payload=dict(code='screenshot.capture',
@@ -325,7 +325,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                     baseline.write_bytes(changed.getvalue())
                     yield from frames[1:]
 
-                journal = root / "Journal.json"
+                journal = root / "Journal.gpjournal"
                 journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
                     atMs=0, kind="verify.screenshot",
                     payload=dict(baseline="baseline.png", tolerance=1.0,
@@ -386,7 +386,7 @@ class ScreenshotRegionTest(unittest.TestCase):
 
     def test_invalid_regions_fail_before_application_launch(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "Journal.json"
+            path = Path(directory) / "Journal.gpjournal"
             for region in [[], [0, 0, 1], [-1, 0, 1, 1], [0, 0, 0, 1],
                            [0, 0, 1.0, 1], [False, 0, 1, 1], "0,0,1,1"]:
                 with self.subTest(region=region):
@@ -409,7 +409,7 @@ class ScreenshotRegionTest(unittest.TestCase):
             data = BytesIO(); actual.save(data, format="PNG")
             client = Mock()
             client.request.side_effect = checkpoint_replies(data.getvalue(), passes=False)
-            journal = root / "Journal.json"
+            journal = root / "Journal.gpjournal"
             journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
                 atMs=0, kind="verify.screenshot", payload=dict(
                     baseline="expected.png", tolerance=1.0,
@@ -440,7 +440,7 @@ class ScreenshotRegionTest(unittest.TestCase):
 
     def test_invalid_region_unions_and_channel_limits_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)/'Journal.json'
+            path = Path(directory)/'Journal.gpjournal'
             invalid = [dict(regions=[]), dict(regions=[None]), dict(regions='all'),
                        dict(region=[0,0,2,2], regions=[[0,0,2,2]]),
                        *[dict(maxChannelDifference=v) for v in [-1,256,True,1.0,'2']],
@@ -476,7 +476,7 @@ class ScreenshotRegionTest(unittest.TestCase):
             self.assertFalse(compare_screenshots(
                 baseline, png, 1.0, root/'strict.png', region=[8, 8, 48, 48])[0])
 
-            journal = root/'Journal.json'
+            journal = root/'Journal.gpjournal'
             journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
                 atMs=0, kind='verify.screenshot', payload=dict(
                     baseline='expected.png', region=[8, 8, 48, 48],
@@ -543,13 +543,13 @@ class FormalGateCheck(unittest.TestCase):
                     if problem == 'bad executable':
                         application.write_bytes(b'invalid executable')
                 if problem == 'Journal without catalog':
-                    journal = assets / 'scenarios/example/events/Journal.json'
+                    journal = assets / 'scenarios/example/events/Journal.gpjournal'
                     journal.parent.mkdir(parents=True)
                     journal.write_text('invalid JSON', encoding='utf8')
                 receipt = root / 'ci-journal.json'
                 workbench = JournalWorkbench(application, assets=assets, output_root=root / 'runs')
                 if problem == 'misplaced Journal':
-                    journal = assets / 'scenarios/example/replay/Journal.json'
+                    journal = assets / 'scenarios/example/replay/Journal.gpjournal'
                     journal.parent.mkdir(parents=True)
                     journal.write_text('{}', encoding='utf8')
                 selected = 'missing' if problem == 'unknown explicit ID' else ''

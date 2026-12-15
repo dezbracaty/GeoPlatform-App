@@ -22,7 +22,7 @@ class CandidateChecks(unittest.TestCase):
         self.assets = self.root / 'assets'
         self.events = self.assets / 'scenarios/model/events'
         self.events.mkdir(parents=True)
-        self.journal = self.events / 'Journal.json'
+        self.journal = self.events / 'Journal.gpjournal'
         self.app = self.root / 'GPlatform.exe'
         self.app.write_bytes(b'app fixture')
         write_json(self.assets / 'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[]))

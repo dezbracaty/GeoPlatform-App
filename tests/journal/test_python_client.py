@@ -277,30 +277,32 @@ class JournalPythonClientCheck(unittest.TestCase):
     def test_scene_discovery_rejects_nested_journals_instead_of_omitting_them(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            canonical = root / 'valid/events/Journal.json'
+            canonical = root / 'valid/events/Journal.gpjournal'
             canonical.parent.mkdir(parents=True)
             canonical.write_text('{}')
             self.assertEqual(discover_scenarios(root), [root / 'valid'])
-            nested = root / 'handoff/replay/missed/Journal.json'
+            nested = root / 'handoff/replay/missed/Journal.gpjournal'
             nested.parent.mkdir(parents=True)
             nested.write_text('{}')
-            with self.assertRaisesRegex(ValueError, 'handoff/replay/missed/Journal.json'):
+            with self.assertRaisesRegex(ValueError, 'handoff/replay/missed/Journal.gpjournal'):
                 discover_scenarios(root)
             with self.assertRaisesRegex(ValueError, 'Unregistered Journal'):
                 JournalSessionRepository(scenarios=root).list_sessions()
             nested.unlink()
-            retired = root / 'valid/windows/events/Journal.json'
+            retired = root / 'valid/windows/events/Journal.gpjournal'
             retired.parent.mkdir(parents=True)
             retired.write_text('{}')
-            with self.assertRaisesRegex(ValueError, 'valid/windows/events/Journal.json'):
+            with self.assertRaisesRegex(ValueError, 'valid/windows/events/Journal.gpjournal'):
                 discover_scenarios(root)
 
     def test_scene_metadata_without_its_journal_is_not_silently_omitted(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / 'missing').mkdir()
+            (root / 'missing/events').mkdir(parents=True)
+            (root / 'missing/events/Journal.json').write_text('{}')
+            self.assertEqual(discover_scenarios(root), [])
             (root / 'missing/metadata.json').write_text('{}')
-            with self.assertRaisesRegex(ValueError, 'missing events/Journal.json'):
+            with self.assertRaisesRegex(ValueError, 'missing events/Journal.gpjournal'):
                 discover_scenarios(root)
 
     def test_replay_compares_full_image_exactly_despite_legacy_options(self):
@@ -751,10 +753,10 @@ class JournalPythonClientCheck(unittest.TestCase):
             root = Path(temporary).resolve()
             repository = JournalSessionRepository(root / "recordings", root / "playbacks", root / "cases")
             old = root / "recordings/session_old"
-            write_journal(old / "Journal.json", [JournalSystem.entry("action", {"code": "x"})])
+            write_journal(old / "Journal.gpjournal", [JournalSystem.entry("action", {"code": "x"})])
             self.assertIsNone(repository.describe_session(old, "录制")["journal_file"])
             regular = root / "recordings/session_current"
-            write_journal(regular / "events/Journal.json", [JournalSystem.entry("action", {"code": "x"})])
+            write_journal(regular / "events/Journal.gpjournal", [JournalSystem.entry("action", {"code": "x"})])
             repository.save_metadata(regular, {"name": "case", "description": "same metadata"})
             listed = next(item for item in repository.list_sessions() if item["path"] == regular)
             external = repository.describe_session(regular, "外部")
@@ -806,7 +808,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             fixture.parent.mkdir(parents=True)
             fixture.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
             client = RunnerClient(temporary)
-            journal = write_journal(events / "Journal.json", [client.entry(
+            journal = write_journal(events / "Journal.gpjournal", [client.entry(
                 "action", {"code": "file.import",
                            "params": {"filePath": "../assets/cube.stl"}})])
             client.request.side_effect = [script_reply("running"), script_reply("passed", native_result())]
@@ -824,7 +826,7 @@ class JournalPythonClientCheck(unittest.TestCase):
     def test_file_import_reports_native_rejection_of_missing_relative_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
-            journal = write_journal(Path(temporary) / "events" / "Journal.json", [
+            journal = write_journal(Path(temporary) / "events" / "Journal.gpjournal", [
                 client.entry("action", {"code": "file.import",
                              "params": {"filePath": "../assets/missing.stl"}})])
             missing = (Path(temporary) / "assets/missing.stl").resolve()
@@ -903,7 +905,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             self.assertTrue((Path(failed["outputPath"]) / "execution_result.json").exists())
             for summary in (result, failed):
                 output = Path(summary["outputPath"])
-                self.assertFalse((output / "Journal.json").exists())
+                self.assertFalse((output / "Journal.gpjournal").exists())
                 saved = json.loads((output / "execution_result.json").read_text(encoding="utf-8"))
                 self.assertEqual(saved["outputPath"], ".")
                 self.assertEqual(saved["reportPath"], "verification_report.html")
@@ -955,7 +957,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 "verification_report.html", "execution_result.json")}
 
             def check(directory):
-                self.assertFalse((directory / "Journal.json").exists())
+                self.assertFalse((directory / "Journal.gpjournal").exists())
                 self.assertFalse((directory / baseline.name).exists())
                 for filename, original in original_files.items():
                     self.assertEqual((directory / filename).read_bytes(), original)
@@ -1023,39 +1025,35 @@ class JournalPythonClientCheck(unittest.TestCase):
             scenario = root / "printer_case"
             events = scenario / "events"
             events.mkdir(parents=True)
-            journal = write_journal(events / "Journal.json", [
+            journal = write_journal(events / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             (scenario / "metadata.json").write_text(json.dumps({
                 "applicationEnvironment": {
                     "GPLATFORM_JOURNAL_PRINTER_FIXTURE": "connected",
                 }
             }), encoding="utf-8")
-            self.assertEqual(load_application_environment(journal), {
+            self.assertEqual(load_application_environment(scenario), {
                 "GPLATFORM_JOURNAL_PRINTER_FIXTURE": "connected",
             })
 
-            standalone = write_journal(root / "Journal.json", [
-                JournalSystem.entry("action", {"code": "existing.action"})])
-            self.assertEqual(load_application_environment(standalone), {})
+            self.assertEqual(load_application_environment(None), {})
 
             (scenario / "metadata.json").write_text(json.dumps({
                 "applicationEnvironment": ["not", "an", "object"]
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "must be an object"):
-                load_application_environment(journal)
+                load_application_environment(scenario)
 
             from journal_execution_session import JournalExecutionSession
-            desktop = events / "桌面 回放.gpjournal"
-            desktop.write_bytes(journal.read_bytes())
-            result = JournalExecutionSession().run(desktop, output_dir=root / "result")
+            result = JournalExecutionSession().run(journal, output_dir=root / "result")
             self.assertEqual(result["error"], "Attaching to an existing app requires --port")
 
     def test_attached_session_enters_and_leaves_application_replay(self):
         from journal_execution_session import JournalExecutionSession
-        for suffix in (".json", ".gpjournal"):
-            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temporary:
+        for explicit_output in (False, True):
+            with self.subTest(explicit_output=explicit_output), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
-                journal = write_journal(root / ("case" + suffix), [
+                journal = write_journal(root / "case.gpjournal", [
                     JournalSystem.entry("action", {"code": "existing.action"})])
                 playbacks = root / "application" / "playbacks"
                 output = root / "user" / "run"
@@ -1066,20 +1064,21 @@ class JournalPythonClientCheck(unittest.TestCase):
                 with patch("journal_execution_session.JournalSystem", return_value=client), \
                         patch("journal_execution_session.subprocess.Popen") as launch, \
                         patch("journal_execution_session.JournalRunner") as runner:
-                    runner.return_value.run.return_value = {
-                        "journalPath": str(journal), "journalSha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
-                        "totalEntries": 1, "outputPath": str(output),
-                        "results": [{"index": 1, "atMs": 0, "kind": "action", "status": "passed"}]}
+                    def replay(_document, *, output_dir, **_):
+                        return {
+                            "journalPath": str(journal), "journalSha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
+                            "totalEntries": 1, "outputPath": str(output_dir),
+                            "results": [{"index": 1, "atMs": 0, "kind": "action", "status": "passed"}]}
+                    runner.return_value.run.side_effect = replay
                     result = JournalExecutionSession().run(journal, port=9999,
-                        startup_timeout=45, output_dir=output)
+                        startup_timeout=45, output_dir=output if explicit_output else None)
                     self.assertTrue(result["success"])
                     client.begin_replay.assert_called_once_with(timeout=45, window_profile=WINDOW_PROFILE)
                     client.end_replay.assert_called_once()
                     launch.assert_not_called()
-                index = output.parent if suffix == ".gpjournal" else playbacks
-                self.assertEqual(json.loads((index / "latest-result.json").read_text())["outputPath"], str(output))
-                if suffix == ".gpjournal":
-                    self.assertFalse(playbacks.exists())
+                indexed = json.loads((playbacks / "latest-result.json").read_text())["outputPath"]
+                self.assertEqual(indexed, result["outputPath"])
+                self.assertEqual(Path(indexed).parent, output.parent if explicit_output else playbacks)
 
     def test_session_uses_existing_identity_handshake_and_only_owns_its_child(self):
         from journal_execution_session import JournalExecutionSession
@@ -1133,18 +1132,18 @@ class JournalPythonClientCheck(unittest.TestCase):
         from journal_execution_session import JournalExecutionSession
         marker = "GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG"
         override = "GPLATFORM_CONFIG_ROOT"
-        for suffix in (".gpjournal", ".json"):
-            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temporary:
+        for scenario in (False, True):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 events = root / "events"
                 events.mkdir()
-                journal = write_journal(events / ("Journal" + suffix), [
+                journal = write_journal(events / "Journal.gpjournal", [
                     JournalSystem.entry("action", {"code": "existing.action"})])
                 (root / "metadata.json").write_text(json.dumps({"applicationEnvironment": {marker: "1"}}))
                 with patch.dict(os.environ, {marker: "1", override: str(root / "explicit")}), \
                         patch("journal_execution_session.subprocess.Popen", side_effect=OSError("test launch")) as launch:
                     JournalExecutionSession().run(journal, application=sys.executable,
-                        output_dir=root / "result")
+                        output_dir=root / "result", scenario_directory=root if scenario else None)
                 environment = launch.call_args.kwargs["env"]
                 self.assertNotIn(marker, environment)
                 self.assertEqual(environment[override], str(root / "explicit"))
@@ -1185,7 +1184,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             scenario = Path(temporary) / "printer_case"
             events = scenario / "events"
             events.mkdir(parents=True)
-            journal = write_journal(events / "Journal.json", [
+            journal = write_journal(events / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             (scenario / "metadata.json").write_text(json.dumps({
                 "applicationEnvironment": {
@@ -1214,7 +1213,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 }
                 result = JournalExecutionSession().run(
                     journal, application=sys.executable,
-                    output_dir=Path(temporary) / "run")
+                    output_dir=Path(temporary) / "run", scenario_directory=scenario)
             self.assertTrue(result["success"])
             environment = launch.call_args.kwargs["env"]
             self.assertEqual(environment["GPLATFORM_JOURNAL_PRINTER_FIXTURE"],
@@ -1242,7 +1241,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             self.assertTrue((output / "execution_result.json").exists())
             self.assertFalse((output / "session_result.json").exists())
             self.assertFalse((output / "journal").exists())
-            self.assertFalse((output / "Journal.json").exists())
+            self.assertFalse((output / "Journal.gpjournal").exists())
             repository = JournalSessionRepository(**result["journalPaths"])
             sessions = repository.list_sessions()
             self.assertEqual(len(sessions), 1)
@@ -1511,7 +1510,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                     client.connect("127.0.0.1", first["port"])
                     response = client.begin_replay(timeout=8)
                     self.assertEqual(response["status"], "ready")
-                    journal = Path(temporary) / "Journal.json"
+                    journal = Path(temporary) / "Journal.gpjournal"
                     write_journal(journal, [
                         client.entry("action", {"code": "ui.ai.close", "params": {}}, 0, 1),
                     ])
@@ -1603,7 +1602,7 @@ class JournalPythonClientCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
             runner = JournalRunner(client)
-            journal = Path(temporary) / "Journal.json"
+            journal = Path(temporary) / "Journal.gpjournal"
             write_journal(journal, [
                 client.entry("action", {"code": "existing.action"}, 100, 1),
                 client.entry("action", {"code": "existing.action"}, 200, 2)])
@@ -1636,7 +1635,7 @@ class JournalPythonClientCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
             runner = JournalRunner(client)
-            journal = Path(temporary) / "Journal.json"
+            journal = Path(temporary) / "Journal.gpjournal"
             write_journal(journal, [client.entry("action", {"code": "existing.action"})])
             with patch.object(client, "begin_replay", side_effect=TimeoutError("startup")):
                 summary = runner.play(journal)
@@ -1734,7 +1733,7 @@ class JournalPythonClientCheck(unittest.TestCase):
 
     def test_journal_file_uses_array_order_and_recording_merge_keeps_ties(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "events/Journal.json"
+            path = Path(temporary) / "events/Journal.gpjournal"
             # Input and checkpoints arrive in separate collections, even when
             # they share the same millisecond. Keep the app's order when saving.
             action = JournalSystem.entry("action", {"code": "first"}, 10, 4)
@@ -1832,7 +1831,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             recordings = root / "recordings"
             playbacks = root / "playbacks"
             session = recordings / "session_20260904_120000_123"
-            journal = session / "events" / "Journal.json"
+            journal = session / "events" / "Journal.gpjournal"
             write_journal(journal, [{
                 "atMs": 0, "sequence": 1, "kind": "action",
                 "payload": {"code": "existing.action", "params": {}},

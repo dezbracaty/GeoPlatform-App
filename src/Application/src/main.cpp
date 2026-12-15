@@ -403,8 +403,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         AppInfo::getInstance()->setJournalService(journal);
                         // AI TESTING POLICY: AI agents MUST NOT directly call
                         // journal.entry.execute / JournalSystem.execute_entry to test the app.
-                        // Author complete events/Journal.json files and use the shared
-                        // journal_runner.py --run JSON-file interface instead.
+                        // Author complete events/Journal.gpjournal files and use the shared
+                        // journal_runner.py --run .gpjournal interface instead.
                         // Test replay submits complete files to the native script service.
                         // Single-entry dispatch is retained for recording and non-replay diagnostics.
                         ActionManager::getInstance()->setActionEventFactory(

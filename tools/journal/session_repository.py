@@ -8,6 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 
+JOURNAL_FILENAME = 'Journal.gpjournal'
+JOURNAL_PATH = f'events/{JOURNAL_FILENAME}'
+
+
 def discover_scenarios(directory):
     """Return every canonical scene and reject Journals the batch would omit."""
     root = Path(directory)
@@ -24,19 +28,20 @@ def discover_scenarios(directory):
         parts = path.relative_to(root).parts
         entries = files + folders
         for name in entries:
-            if os.path.normcase(name) != os.path.normcase('Journal.json'):
+            if os.path.normcase(name) != os.path.normcase(JOURNAL_FILENAME):
                 continue
             journal = path / name
-            if (name == 'Journal.json' and len(parts) == 2 and parts[1] == 'events' and
+            if (name == JOURNAL_FILENAME and len(parts) == 2 and parts[1] == 'events' and
                     re.fullmatch('[a-z0-9][a-z0-9_-]*', parts[0]) and journal.is_file()):
                 cases.append(path.parent)
             else:
                 misplaced.append(journal.relative_to(root).as_posix())
         if len(parts) == 1 and any(os.path.normcase(name) == os.path.normcase('metadata.json') for name in entries):
-            if not (path / 'events/Journal.json').is_file():
-                misplaced.append((path / 'metadata.json').relative_to(root).as_posix() + ' (missing events/Journal.json)')
+            if not (path / JOURNAL_PATH).is_file():
+                misplaced.append((path / 'metadata.json').relative_to(root).as_posix() +
+                                 f' (missing {JOURNAL_PATH})')
     if misplaced:
-        raise ValueError('Unregistered Journal scenarios; use scenarios/<id>/events/Journal.json: ' +
+        raise ValueError(f'Unregistered Journal scenarios; use scenarios/<id>/{JOURNAL_PATH}: ' +
                          ', '.join(sorted(misplaced)))
     return sorted(cases)
 
@@ -115,7 +120,7 @@ class JournalSessionRepository:
 
     def describe_session(self, path, session_type):
         path = Path(path).resolve()
-        journal = path / "events" / "Journal.json"
+        journal = path / JOURNAL_PATH
         journal = journal if journal.is_file() else None
         modified = (journal or path).stat().st_mtime
         metadata, error = {}, ""

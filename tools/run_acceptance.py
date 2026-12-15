@@ -14,7 +14,7 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 from xml.etree import ElementTree
 
-from acceptance import (application_dependencies, digest, load_case, read_json, run_case,
+from acceptance import (JOURNAL_PATH, application_dependencies, digest, load_case, read_json, run_case,
                         refresh_case_comparisons, write_case_result, write_json, write_summary)
 from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configuration,
                                       configuration_environment, configuration_files,
@@ -161,7 +161,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         except ValueError as exc:
             parser.error(str(exc))
         for name in listed:
-            row = dict(case=name, journal=str((args.assets / 'scenarios' / name / 'events/Journal.json').resolve()), missingFixtures=[])
+            row = dict(case=name, journal=str((args.assets / 'scenarios' / name / JOURNAL_PATH).resolve()), missingFixtures=[])
             try:
                 case = load_case(args.assets, name, load_journal)
                 row.update(entries=len(case['document']['entries']), durationMs=case['document']['entries'][-1]['atMs'],
@@ -200,7 +200,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     summary['screenshotCheckpoints'] = {}
     for name in selected:
         try:
-            document = read_json(args.assets / 'scenarios' / name / 'events/Journal.json')
+            document = read_json(args.assets / 'scenarios' / name / JOURNAL_PATH)
             summary['screenshotCheckpoints'][name] = checkpoint_declarations(document)
         except Exception:
             pass  # run_case records the declaration/preflight failure.

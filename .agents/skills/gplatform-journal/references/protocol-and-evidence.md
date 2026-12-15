@@ -25,7 +25,7 @@
 
 ```text
 <scenario>/
-├── events/Journal.json
+├── events/Journal.gpjournal
 ├── metadata.json
 └── <必要输入资源>
 ```

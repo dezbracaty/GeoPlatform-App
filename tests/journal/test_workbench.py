@@ -140,7 +140,7 @@ class WorkbenchTests(unittest.TestCase):
         (scenario / 'events').mkdir(parents=True)
         (assets / 'catalog.json').write_text('{}')
         (scenario / 'metadata.json').write_text(json.dumps(dict(name='Windows A', acceptanceTarget='platform fixture')))
-        (scenario / 'events/Journal.json').write_text('{"formatVersion":2,"entries":[]}')
+        (scenario / 'events/Journal.gpjournal').write_text('{"formatVersion":2,"entries":[]}')
         case = dict(metadata=dict(verification=dict(requiredMethods=['db'])), verificationPlan=dict(checks=[]), hashes={})
         with patch('journal_workbench.run_acceptance.load_case', return_value=case) as load:
             self.w = JournalWorkbench(self.program, self.root / 'App', assets=assets,
@@ -371,7 +371,7 @@ class WorkbenchTests(unittest.TestCase):
         def save(metadata):
             called.set()
             self.w.runner.has_pending_save = False
-            return self.root / 'Journal.json'
+            return self.root / 'Journal.gpjournal'
         self.w.runner = SimpleNamespace(recording=False, has_pending_save=True,
             session_path=self.root / 'active', stop_recording=save)
         self.w.record_stop({})
@@ -391,7 +391,7 @@ class WorkbenchTests(unittest.TestCase):
                 return dict(atMs=123, sequence=1)
             def stop_recording(s, metadata):
                 s.recording = False
-                return s.session_path / 'events/Journal.json'
+                return s.session_path / 'events/Journal.gpjournal'
         self.w.client = SimpleNamespace(client=True)
         self.w.runner = Runner()
         self.w.record_start(dict(name='name'))
@@ -561,7 +561,7 @@ class TransportTests(unittest.TestCase):
 
     def test_record_export_preserves_json_without_login(self):
         session = self.w.repository.recordings / 'session_export'
-        journal = session / 'events/Journal.json'
+        journal = session / 'events/Journal.gpjournal'
         journal.parent.mkdir(parents=True)
         source = b'{"formatVersion":2,"entries":[{"atMs":0,"kind":"verify.screenshot",' \
                  b'"payload":{"baseline":"../screenshots/baseline.png","tolerance":1}}]}\n'

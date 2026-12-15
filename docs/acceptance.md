@@ -37,11 +37,12 @@ CTest、Python、Journal 是执行入口；资产预检与操作回放成功不�
 
 `catalog.json` 引用模型清单；模型清单记录稳定 ID、来源、单位、字节数、SHA-256 和独立预期。
 迁移保留原始模型字节；大型导入 STL 使用 LFS，检查时必须是真实文件。
-每个场景固定为 `scenarios/<id>/events/Journal.json` 及 `scenarios/<id>/metadata.json`。
+每个场景固定为 `scenarios/<id>/events/Journal.gpjournal` 及 `scenarios/<id>/metadata.json`。
+CTest 按这个文件名发现场景。`.gpjournal` 的内容沿用 Journal JSON 格式。
 共用源 Journal 保留平台无关的操作、等待信号和检查点，以基准标识引用截图和 DB 标准。
 正式验收入口在运行前解析这些引用并生成现有格式的运行时 Journal，保留等待信号所需的 `formatVersion: 3`，
 沿用现有 RPC、输入调度和业务检查。共用源 Journal 属于场景资产声明。应用原生打开的 `.gpjournal` 属于可直接
-回放的运行时格式，继续由原生入口处理。
+回放的运行时格式，继续由原生入口处理。正式回归从场景 `metadata.json` 读取进程设置，并从批次初始化配置复制独立的配置根。
 
 metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verification.requiredMethods/acceptanceTarget`；
 有自动产物检查的场景还声明 `artifacts/checks/expected`，字段由验收执行器校验。
@@ -120,7 +121,7 @@ DB 与截图验收分别复用正式 `verify.db` 与 `verify.screenshot`，入�
 
 ## 结果目录与判定
 
-所有活动场景统一放在 `scenarios/<id>/events/Journal.json`，旁边必须有正式 metadata。
+所有活动场景统一放在 `scenarios/<id>/events/Journal.gpjournal`，旁边必须有正式 metadata。
 CLI 和工作台共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
 Journal 的顶层 metadata 时直接报错，不能静默漏项。
 共用场景只登记一份源 Journal。输入文件放入模型目录并登记目录清单。
@@ -246,7 +247,7 @@ Journal 默认录制和回放使用 1382×954 逻辑窗口，保留系统原生 
 `GPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。
 该覆盖不写入渲染设置，也不改变真实首帧要求。macOS 正式回归各阶段统一使用非激活窗口，
 不按并行度切换焦点策略；手动回放和重录不受此策略影响。
-每次批次使用候选 App 在全新的临时配置根回放一次 `tools/acceptance_initialization.json`。
+每次批次使用候选 App 在全新的临时配置根回放一次 `tools/acceptance_initialization.gpjournal`。
 应用退出后，执行器检查实际保存的 App INI、渲染设置和 Flashforge AD5X／0.4 mm
 的 `0.16mm Standard @FF AD5X` 工艺，再封存该起始状态。初始化失败或取消时没有场景启动，
 诊断与未运行清单保留在批次报告中。

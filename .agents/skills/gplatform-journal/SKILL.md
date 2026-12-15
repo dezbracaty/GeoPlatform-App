@@ -5,7 +5,7 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 # Journal 应用验收
 
-本技能随 App 保存，正式 Python 工具唯一实现位于 `APP_ROOT/tools/journal/`，随 App 一起交付；相关测试位于 `APP_ROOT/tests/journal/`。从 App 根目录运行 `cmake -DTEST_ASSETS_REF='<明确选择的分支或完整 SHA>' -P cmake/thirdparty/fetch_test_assets.cmake`，将独立仓库的模型和场景准备到 `tests/TestAssets`；未传 ref 时该脚本只读预检，目录缺失会明确失败，不自动下载。场景入口为 `scenarios/<id>/events/Journal.json`。通过 `tools/run_acceptance.py` 统一执行及业务验收，规则见 `docs/acceptance.md`。先确认实际工具、场景、被测可执行文件和验证资产；独立 App 默认使用随仓库提供的工具，`--journal-tools` 仅用于显式开发覆盖，不能改用自造私有 RPC 冒充同一验收。
+本技能随 App 保存，正式 Python 工具唯一实现位于 `APP_ROOT/tools/journal/`，随 App 一起交付；相关测试位于 `APP_ROOT/tests/journal/`。从 App 根目录运行 `cmake -DTEST_ASSETS_REF='<明确选择的分支或完整 SHA>' -P cmake/thirdparty/fetch_test_assets.cmake`，将独立仓库的模型和场景准备到 `tests/TestAssets`；未传 ref 时该脚本只读预检，目录缺失会明确失败，不自动下载。场景入口为 `scenarios/<id>/events/Journal.gpjournal`。通过 `tools/run_acceptance.py` 统一执行及业务验收，规则见 `docs/acceptance.md`。先确认实际工具、场景、被测可执行文件和验证资产；独立 App 默认使用随仓库提供的工具，`--journal-tools` 仅用于显式开发覆盖，不能改用自造私有 RPC 冒充同一验收。
 
 ## 明确验收入口
 
@@ -22,7 +22,7 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 查最接近场景的 Journal、metadata、输入资产、预期来源和当前页面/Action；不能只复制旧坐标、DB ID、延迟或截图路径。确定本次需要触发什么、观察什么，以及哪些现有断言已能覆盖。
 优先使用可复用的受控模型、独立参考和现有 JSON/runner/session/repository。增加普通场景只写声明式场景与必要资产，不为每个用例创建专属 Python 执行器、私有 RPC 或另一套报告。
-活动回放必须统一登记为 `scenarios/<id>/events/Journal.json`；禁止在 `replay/` 等嵌套目录留下第二套入口。使用共享 `discover_scenarios()` 检查整库，不以扫描出的数量代替完整性检查；未登记 Journal 必须阻断回归。
+活动回放必须统一登记为 `scenarios/<id>/events/Journal.gpjournal`；禁止在 `replay/` 等嵌套目录留下第二套入口。使用共享 `discover_scenarios()` 检查整库，不以扫描出的数量代替完整性检查；未登记 Journal 必须阻断回归。
 场景 metadata v3 只选择 DB 验收（db）或标准截图验收（screenshot），并用 acceptanceTarget 写清目标，遵循 docs/verification-methods.md。每个截图步骤都必须绑定标准并在后台按原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域，数据场景也不例外；未完成为 pending，缺标准或不一致不能通过。先补标准 DB/标准截图并核对，再用共享执行器重放。每个场景不单独配置验证脚本，不扩展宽泛的规则体系。
 已有协议能表达时直接使用；确需新观测能力时先检查现有业务/测试入口，再区分应补原生检查还是扩展正式协议。新 kind/字段必须有明确需求、实现和验证，不在场景里先编一个工具不支持的入口。
 

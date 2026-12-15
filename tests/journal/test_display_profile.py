@@ -35,7 +35,7 @@ class DisplayProfileCheck(unittest.TestCase):
 
     def test_explicit_environment_requires_an_owned_application(self):
         with tempfile.TemporaryDirectory() as temporary:
-            journal = write_journal(Path(temporary) / "Journal.json", [
+            journal = write_journal(Path(temporary) / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             with self.assertRaisesRegex(ValueError, "requires launching"):
                 JournalExecutionSession().run(journal, port=9999, environment_overrides={"EXAMPLE": "1"})
@@ -88,7 +88,7 @@ class DisplayProfileCheck(unittest.TestCase):
     def test_owned_instance_preserves_native_dpr_without_scaling_or_restart(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            journal = write_journal(root / "Journal.json", [
+            journal = write_journal(root / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             client = Mock()
             client.window_info.return_value = window(2)
@@ -127,7 +127,7 @@ class DisplayProfileCheck(unittest.TestCase):
     def test_existing_native_dpr_is_admitted_without_launch_or_scaling(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            journal = write_journal(root / "Journal.json", [
+            journal = write_journal(root / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             client = Mock()
             client.window_info.return_value = window(2)

@@ -15,6 +15,7 @@ from output_scope import WorkScope, absolute_directory, output_root, project_roo
 from run_acceptance import regression_environment
 from journal_execution_session import JournalExecutionSession
 from journal_runner import SIGNAL_NAME, load_journal, write_journal
+from session_repository import JOURNAL_PATH
 
 
 def capture_document(source):
@@ -73,6 +74,8 @@ def write_candidate(path, document):
 
 
 def rerecord(source, application, output, assets, timeout):
+    if source.suffix.lower() != '.gpjournal':
+        raise ValueError('--run requires a .gpjournal file')
     source = source.resolve(strict=True)
     application = application.resolve(strict=True)
     original = source.read_bytes()
@@ -84,7 +87,7 @@ def rerecord(source, application, output, assets, timeout):
     if assets is not None:
         assets = assets.resolve(strict=True)
         name = source.parent.parent.name
-        if source != assets / "scenarios" / name / "events" / "Journal.json":
+        if source != assets / "scenarios" / name / JOURNAL_PATH:
             raise ValueError("With --assets, --run must name that repository's scenario Journal")
         case = load_case(assets, name, lambda path: load_journal(
             path, source=authored_source, validate_checkpoints=False), verify=False)
@@ -111,7 +114,7 @@ def rerecord(source, application, output, assets, timeout):
         captured = JournalExecutionSession().run(
             journal, application=application, output_dir=report_dir, environment_overrides=environment,
             startup_timeout=120, replay_timeout=timeout, capture_signals=True, validate=False,
-            journal_source=runtime_source)
+            journal_source=runtime_source, scenario_directory=journal.parent.parent if case else None)
         safe_to_reclaim = not captured.get("cleanupErrors") and (
             "applicationPid" not in captured or owned_application_exited(captured))
         if not safe_to_reclaim or not captured["success"]:
@@ -120,7 +123,7 @@ def rerecord(source, application, output, assets, timeout):
 
         operations = authored["entries"]
         groups = captured.get("capturedSignalGroups", [])
-        candidate = write_candidate(output / "Journal.json", with_signals(operations, groups))
+        candidate = write_candidate(output / JOURNAL_PATH, with_signals(operations, groups))
         load_journal(candidate, validate_checkpoints=False)
         return {"candidate": str(candidate), "operations": len(operations),
                 "signals": sum(len(group["observed"]) for group in groups),

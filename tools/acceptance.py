@@ -26,6 +26,9 @@ from screenshot_review import (attempt_stage_label, checkpoint_declarations, sna
                                collect_screenshots, write_batch_report)
 
 
+JOURNAL_PATH = 'events/Journal.gpjournal'
+
+
 class ContractError(ValueError):
     pass
 
@@ -182,7 +185,7 @@ def load_case(root, name, journal_loader, *, verify=True):
     require(isinstance(metadata.get('inputs'), list), 'inputs must be an array')
     require(isinstance(metadata.get('unverifiedScopes'), list) and all(isinstance(s, str) for s in metadata['unverifiedScopes']),
             'unverifiedScopes must be a string array')
-    journal = directory / 'events/Journal.json'
+    journal = directory / JOURNAL_PATH
     source = journal.read_bytes()
     authored = json.loads(source)
     runtime_source, selected_baselines = None, []
@@ -530,7 +533,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             path = params.get('filePath')
             if isinstance(path, str) and path and '://' not in path and not Path(path).is_absolute():
                 params['filePath'] = str((case['journal'].parent / path).resolve())
-    path = (declarations or output.parent / '.declarations' / output.name) / 'events/Journal.json'
+    path = (declarations or output.parent / '.declarations' / output.name) / JOURNAL_PATH
     path.parent.mkdir(parents=True, exist_ok=False)
     write_json(path, document)
     # The shared Session reads process/display setup beside the runtime Journal.
@@ -611,7 +614,7 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         if review_screenshots:
             if not checkpoints:
                 try:
-                    journal = inside(root, f'scenarios/{name}/events/Journal.json')
+                    journal = inside(root, f'scenarios/{name}/{JOURNAL_PATH}')
                     checkpoints = checkpoint_declarations(read_json(journal))
                 except Exception:
                     pass  # Invalid/unreadable declarations remain explicit preflight failures.
@@ -633,7 +636,8 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             setup['validate'] = False
         replay_timeout = 120 + case['document']['entries'][-1]['atMs'] / 1000
         execution = session.run(runtime_journal, application=application, output_dir=output,
-                                startup_timeout=120, replay_timeout=replay_timeout, **setup)
+                                startup_timeout=120, replay_timeout=replay_timeout,
+                                scenario_directory=runtime_journal.parent.parent, **setup)
         result['executionResultPath'] = 'execution_result.json'
         result['journalAcceptance'] = execution.get('acceptance')
         result['completedEntries'] = execution.get('completedEntries', 0)
@@ -667,8 +671,8 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             inputs = output / 'inputs'
             inputs.mkdir()
             for source, filename, expected_hash in [
-                    (case['journal'], 'authored-Journal.json', case['hashes']['journal']),
-                    (runtime_journal, 'executed-Journal.json', runtime_hash),
+                    (case['journal'], 'authored-Journal.gpjournal', case['hashes']['journal']),
+                    (runtime_journal, 'executed-Journal.gpjournal', runtime_hash),
                     (case['journal'].parent.parent / 'metadata.json', 'metadata.json', case['hashes']['metadata'])]:
                 target = inputs / filename
                 shutil.copy2(source, target)

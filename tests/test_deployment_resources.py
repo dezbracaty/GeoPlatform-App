@@ -33,7 +33,7 @@ class DeploymentResources(unittest.TestCase):
         self.metadata = dict(preconditions=dict(applicationDirectory=str(self.captured)),
             deploymentResources={self.relative: hashlib.sha256(self.resource.read_bytes()).hexdigest()})
         self.raw = b'\x01SBDT' + b'other fields' + string_token(self.captured / self.relative) + b'untouched fields'
-        self.journal = self.root / 'events/Journal.json'
+        self.journal = self.root / 'events/Journal.gpjournal'
         self.journal.parent.mkdir()
         self.save(self.raw)
 

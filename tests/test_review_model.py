@@ -75,7 +75,7 @@ class ReviewModelTests(unittest.TestCase):
 
     def test_single_replay_opens_without_generating_or_changing_reports(self):
         (self.root / 'screenshot_review.json').unlink()
-        execution = dict(acceptance='failed', journalPath='/scenarios/model/events/Journal.json', results=[
+        execution = dict(acceptance='failed', journalPath='/scenarios/model/events/Journal.gpjournal', results=[
             dict(index=7, kind='verify.screenshot', status='failed',
                  evidence=['expected', 'actual', 'diff'], message='one pixel differs',
                  comparison=dict(mode='exact', status='failed', differentPixels=1,

@@ -11,7 +11,7 @@ import tempfile
 def execution_document(directory):
     """Adapt a saved single replay for the existing viewer without changing it."""
     execution = json.loads((directory / 'execution_result.json').read_text(encoding='utf8'))
-    journal = Path(execution.get('journalPath', 'Journal.json'))
+    journal = Path(execution.get('journalPath', 'Journal.gpjournal'))
     name = journal.parent.parent.name if journal.parent.name == 'events' else journal.stem
     case_path = directory / 'case_result.json'
     case = json.loads(case_path.read_text(encoding='utf8')) if case_path.is_file() else dict(

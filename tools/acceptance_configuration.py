@@ -10,7 +10,7 @@ import sys
 from acceptance import digest
 
 
-INITIALIZATION_JOURNAL = Path(__file__).with_name('acceptance_initialization.json')
+INITIALIZATION_JOURNAL = Path(__file__).with_name('acceptance_initialization.gpjournal')
 INITIAL_MACHINE = ('Flashforge AD5X', '0.4', 'Flashforge AD5X 0.4 nozzle')
 INITIAL_PROCESS = '0.16mm Standard @FF AD5X'
 

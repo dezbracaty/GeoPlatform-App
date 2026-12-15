@@ -56,7 +56,7 @@ python3 tools/run_acceptance.py \
   --output /tmp/gcode-acceptance-result
 ```
 
-迁移旧脚本时，`tools/journal/journal_rerecord.py --run <旧Journal> --app <可执行文件> --output <新目录>` 启动独立 App 实例，按原 `atMs` 和同刻顺序执行一遍。旧顶层 `#` 标记和 `payload.uiReady` 在翻录时丢弃。App 在同一遍回放中采集真实信号，输出 v3 `Journal.json` 和 `capture/` 下的排程、实际派发时间及运行日志。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>` 以应用主题和输入输出绑定。检查点声明随候选保留，截图、DB 和严格信号验收由正式回归执行。`--capture-only` 现为默认行为，旧 `--observation-ms` 和 `--observe-before` 参数继续接受且不影响时序。
+翻录时，`tools/journal/journal_rerecord.py --run <源.gpjournal> --app <可执行文件> --output <新目录>` 启动独立 App 实例，按原 `atMs` 和同刻顺序执行一遍。旧顶层 `#` 标记和 `payload.uiReady` 在翻录时丢弃。App 在同一遍回放中采集真实信号，输出 v3 `events/Journal.gpjournal` 和 `capture/` 下的排程、实际派发时间及运行日志。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>` 以应用主题和输入输出绑定。检查点声明随候选保留，截图、DB 和严格信号验收由正式回归执行。`--capture-only` 现为默认行为，旧 `--observation-ms` 和 `--observe-before` 参数继续接受且不影响时序。
 批量迁移可加 `--capture-only`，这一遍只执行和采集操作并生成待验收的 v3，统一由正式 CMake 回归严格回放和比较。
 
 诊断录制文件或已有的运行时 Journal 时，可直接调用同一回放 Session。
@@ -64,7 +64,7 @@ python3 tools/run_acceptance.py \
 ```bash
 python3 tools/journal/journal_runner.py \
   --app /path/to/GPlatform.app/Contents/MacOS/GPlatform \
-  --run /path/to/recording/events/Journal.json \
+  --run /path/to/recording/events/Journal.gpjournal \
   --output /tmp/gcode-journal-result
 ```
 
@@ -269,7 +269,7 @@ image = client.capture_screenshot()
 Journal/
 ├── recordings/
 │   └── session_YYYYMMDD_HHMMSS_mmm/
-│       ├── events/Journal.json
+│       ├── events/Journal.gpjournal
 │       ├── screenshots/baseline_*.png
 │       └── metadata.json
 └── playbacks/
@@ -286,8 +286,8 @@ App 正式场景还在执行结果外生成 `case_result.json`、`case_report.ht
 本轮开始时读取并计算源文件哈希。路径物化使用这份输入，执行中修改源文件不改变本轮文档。
 中间层先完成连接清理、进程处理及日志收集，再调用公共结果函数生成 JSON/HTML；步骤通过但清理失败，最终结果仍失败。
 结果目录命名和创建、普通与外部会话的信息读取均由现有 SessionRepository 统一负责。
-只识别会话目录中的 `events/Journal.json`，不回退读取根目录 Journal；回放结果无需包含 Journal。
-录制产生的 `events/Journal.json` 和截图基线保留在录制会话中。
+只识别会话目录中的 `events/Journal.gpjournal`，不回退读取根目录 Journal；回放结果无需包含 Journal。
+录制产生的 `events/Journal.gpjournal` 和截图基线保留在录制会话中。
 
 ## 工作台命令行参数
 

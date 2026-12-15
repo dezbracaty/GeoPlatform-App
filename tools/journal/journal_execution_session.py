@@ -92,12 +92,11 @@ def _identify_owned_macos_application(process, executable, deadline, *, activate
             "bundlePath": str(bundle)}
 
 
-def load_application_environment(journal_path):
-    """Load optional process setup from the scenario sidecar, not Journal v2."""
-    journal_path = Path(journal_path).resolve()
-    if journal_path.parent.name != "events":
+def load_application_environment(scenario_directory):
+    """Load optional process setup for the scenario supplied by the caller."""
+    if scenario_directory is None:
         return {}
-    metadata_path = journal_path.parent.parent / "metadata.json"
+    metadata_path = Path(scenario_directory) / "metadata.json"
     if not metadata_path.is_file():
         return {}
     with metadata_path.open("r", encoding="utf-8") as stream:
@@ -188,19 +187,16 @@ class JournalExecutionSession:
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False, replay_timeout=None, journal_source=None):
+            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
-        # Desktop documents have no scenario sidecar. Decide before resolving
-        # symlinks so a document cannot opt in to process environment setup.
-        desktop_document = Path(journal_path).suffix.lower() == ".gpjournal"
         journal_path = Path(journal_path).resolve()
         # Freeze input before launching. Signal capture only executes business operations.
         document = load_journal(journal_path, source=journal_source,
                                 **({"validate_checkpoints": False} if capture_signals else {}))
-        application_environment = {} if desktop_document else load_application_environment(journal_path)
+        application_environment = load_application_environment(scenario_directory)
         if environment_overrides is not None and not application:
             raise ValueError("environment_overrides requires launching a new test application")
         if application_environment and not application:
@@ -406,13 +402,12 @@ class JournalExecutionSession:
                 result["journalPaths"] = paths
             result["port"] = port
             finish_result(result)
-            if paths is not None and (not desktop_document or output_ready):
+            if paths is not None:
                 try:
-                    # Desktop documents and explicitly scoped owned runs index their
-                    # own results. Legacy JSON attachment discovers results through
-                    # the application's default playback index.
+                    # An attached replay is discoverable through the application's index.
+                    # An owned run with a result scope indexes that scope.
                     owned_output = process is not None and output_dir is not None
-                    playbacks = output.parent if desktop_document or owned_output else paths["playbacks"]
+                    playbacks = output.parent if owned_output else paths["playbacks"]
                     JournalSessionRepository(playbacks=playbacks).remember_result(output)
                 except OSError as exc:
                     emit(f'无法记录最近结果入口：{exc}')
