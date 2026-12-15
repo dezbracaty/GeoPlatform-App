@@ -271,7 +271,8 @@ cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_as
 只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，正式回归将 Journal 记录为 `skipped`，计划和执行均为 0。资产缺失或无效时回归失败，显式选择只接受有效且存在的场景 ID。
 共享执行业务验收的是 `tools/run_acceptance.py`。从 App 根目录运行 `bash tools/journal/run_gui.sh` 启动网页工作台，即使场景库为空也可录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
-目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。
+目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)；
+默认业务场景的操作和检查点见 [Journal 业务回归场景](docs/regression-scenarios.md)。
 
 Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build 任务直接运行 CMake。
 将两个任务中的预设占位符设为本机的 `release`、`arm_release` 或 `x86_release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。

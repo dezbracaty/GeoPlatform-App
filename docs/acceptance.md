@@ -26,6 +26,13 @@ TestAssets `main` 当前提供原始模型和测试夹具。用于正式验收�
 [验证方式与复用契约](verification-methods.md)。注册表由 App `tools/verification_methods.py` 唯一维护。
 CTest、Python、Journal 是执行入口；资产预检与操作回放成功不单独构成业务正确性证明。
 
+## 默认业务回归范围
+
+[Journal 业务回归场景](regression-scenarios.md) 是默认场景的设计清单，集中维护用户操作和可观察的业务检查点。
+一条场景围绕一项可独立执行的用户任务组织，可包含多个检查点；互斥结果分别运行。
+文档规划不等于场景已入库或验收通过：实际范围由所选 TestAssets 提交中的活动场景决定，
+正式通过以对应候选的报告为准。Journal 跳过零场景时，应报告计划与执行均为 0，不能称业务回放通过。
+
 ## 输入与场景契约
 
 `catalog.json` 引用模型清单；模型清单记录稳定 ID、来源、单位、字节数、SHA-256 和独立预期。

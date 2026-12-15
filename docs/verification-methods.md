@@ -19,8 +19,8 @@ metadata v3 的 `verification.requiredMethods` 只允许单项 `db` 或 `screens
 `acceptanceTarget` 写明具体检查对象和目标，`Journal.json` 保留正式输入及检查点。
 每个场景保存自己的标准数据，共用 Journal 的获取和比较代码，不配置脚本路径或自定义命令。
 
-录制标准前先审核目的、实际步骤和观测能力，逐项结论见
-[Journal 自动比较清单](../tests/TestAssets/docs/scenario-acceptance.md)。
+录制标准前先审核目的、实际步骤和观测能力；默认业务范围和检查点见
+[Journal 业务回归场景](regression-scenarios.md)，已落地用例的实际检查点以选定资产中的 Journal 和 metadata 为准。
 资产预检通过只证明格式和引用可用，不证明选用的 DB 或截图能验证业务目标。
 先确定具体的独立预期、必要的中间状态和错误对照，再采集标准；不按场景数量机械补基线。
 
@@ -105,7 +105,7 @@ DB、图片的 expected/actual/diff 和原始 Journal 报告保存在统一运�
 DB 同样保存每个检查点的 expected/actual 原始字节及比较哈希。
 P3 的原有文件检查标为 supplementalResults，不能让缺少 DB 比较的场景变成 passed。
 
-场景逐项分类、目标与现有检查点见资产仓库 `docs/scenario-acceptance.md`。
+业务目标及计划检查点与已运行结果分别维护；不能用清单条目数代替固定候选的计划、执行和通过数。
 
 ## 批次截图对照：辅助查看
 
