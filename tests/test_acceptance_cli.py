@@ -47,8 +47,8 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(regression_environment(), dict(common,
                 QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96'))
         with patch('run_acceptance.sys.platform', 'darwin'):
-            self.assertEqual(regression_environment(), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='0'))
-            self.assertEqual(regression_environment(background=True), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1'))
+            self.assertEqual(regression_environment(background=False), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='0'))
+            self.assertEqual(regression_environment(), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1'))
         with patch('run_acceptance.sys.platform', 'linux'):
             self.assertEqual(regression_environment(), common)
 

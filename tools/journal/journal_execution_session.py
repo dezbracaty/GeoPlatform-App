@@ -59,7 +59,7 @@ def _macos_bundle_instance(bundle, deadline, expected_pid):
 
 
 def _identify_owned_macos_application(process, executable, deadline, *, activate=False):
-    """Verify the owned child; only serial replay may activate its exact PID."""
+    """Verify the owned child; foreground replay may activate only its exact PID."""
     if (sys.platform != "darwin" or executable.parent.name != "MacOS" or
             executable.parent.parent.name != "Contents" or
             executable.parent.parent.parent.suffix != ".app"):

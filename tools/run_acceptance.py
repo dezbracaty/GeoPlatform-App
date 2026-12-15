@@ -39,8 +39,8 @@ def validate_parallelism(value):
     return value
 
 
-def regression_environment(*, background=False):
-    """All children render while inactive. Only parallel Mac children avoid focus."""
+def regression_environment(*, background=True):
+    """Formal regression renders while inactive and never activates its Mac children."""
     environment = dict(GPLATFORM_BACKGROUND_RENDERING='1')
     if sys.platform == 'win32':
         environment.update(QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96')
@@ -193,7 +193,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     if args.capture_candidates:
         summary['candidateCollection'] = True
     compact = compact_evidence and not args.capture_candidates
-    summary['environmentOverrides'] = regression_environment(background=args.jobs > 1)
+    summary['environmentOverrides'] = regression_environment()
     update_run_summary(summary)
     summary.update(parallelism=args.jobs, stage='initial', serialRecheck=args.recheck_failed_serial,
                    applicationSha256=None)
@@ -305,7 +305,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         instance = session
         if instance is None:
             instance = session_factory(None) if session_factory else JournalExecutionSession(cancel_event=cancel_event)
-        overrides = configuration_environment(seed, regression_environment())
+        overrides = configuration_environment(seed, summary['environmentOverrides'])
         check_cancelled()
         seed_safe_to_remove = False
         result_dir = output / '.initialization'
@@ -338,7 +338,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             raise RuntimeError('Application or deployed dependencies changed during initialization')
         initialization.update(seal_configuration(seed), status='ready')
 
-    def execute_case(case_index, name, stage, jobs, expected_inputs):
+    def execute_case(case_index, name, stage, expected_inputs):
         check_cancelled()
         if progress:
             progress(dict(case=name, index=case_index, total=len(selected), phase='begin', stage=stage))
@@ -367,7 +367,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     raise RuntimeError('Attempt configuration differs from the sealed state')
                 prepare_theme(root / 'GPlatform.ini', case_theme(name))
                 config['initialFiles'] = configuration_files(root)
-                overrides = configuration_environment(root, regression_environment(background=jobs > 1))
+                overrides = configuration_environment(root, summary['environmentOverrides'])
             except Exception as exc:
                 case_output.mkdir(parents=True)
                 result = dict(schemaVersion=3, id=name, status='blocked', executionStatus='not_started',
@@ -482,7 +482,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                                 sorted(original['provenance']['deployedDependencies'], key=lambda d: d['path'])):
                             raise RuntimeError('Program or deployed dependencies changed before serial recheck: ' + name)
                         expected_inputs = original['provenance']['inputs']
-                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage, jobs,
+                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage,
                                            expected_inputs)] = name
                     index += 1
                 if not futures:

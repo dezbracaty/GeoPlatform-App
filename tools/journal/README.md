@@ -72,7 +72,9 @@ python3 tools/journal/journal_runner.py \
 录制导出的 `.gpjournal` 是应用原生打开的回放文件，使用现有运行时格式。场景资产的共用源 Journal
 须经正式验收入口物化，平台基准解析属于该入口的资产加载过程。
 macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServices 注册，核对本会话
-子 PID、bundle 和可执行路径，从同 bundle 的注册实例中精确识别本会话 PID；仅核对身份，不调用 `setfront` 改变前台。它不会用 `open -a` 启动替代实例；身份不符、子进程退出或注册超时按普通启动失败保存诊断。
+子 PID、bundle 和可执行路径，从同 bundle 的注册实例中精确识别本会话 PID。正式回归仅核对身份，
+不调用 `setfront`；手动启动回放保留原有激活行为，只激活已验证的子 PID。它不会用 `open -a` 启动替代实例；
+身份不符、子进程退出或注册超时按普通启动失败保存诊断。
 实例仍须通过应用原有 Ready 和 replayId 握手；连接已有应用及 Windows/Linux 启动流程保持不变。
 省略 `--output` 时，从应用的 `journal.paths` 读取 `playbacks`，保存到该目录下的
 `session_<时间>_<唯一标识>/`，不依赖运行脚本时的工作目录，也不写入源码目录。

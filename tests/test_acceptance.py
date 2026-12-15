@@ -810,14 +810,17 @@ class AcceptanceCheck(unittest.TestCase):
             instances.append((counts[name], instance))
             return instance
         events = []
+        initialization = SessionFixture()
         with patch('builtins.print'), patch('run_acceptance.sys.platform', 'darwin'):
             code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
                 '--cases', 'all', '--jobs', '3', '--recheck-failed-serial', '--output', str(output),
-                '--exports', str(exports)], session=SessionFixture(), session_factory=factory, progress=events.append)
-        for attempt, instance in instances:
-            self.assertEqual(instance.environments[0]['GPLATFORM_BACKGROUND_RENDERING'], '1')
-            self.assertEqual(instance.environments[0]['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'],
-                             '1' if attempt == 1 else '0')
+                '--exports', str(exports)], session=initialization, session_factory=factory, progress=events.append)
+        self.assertEqual(initialization.initializations, 1)
+        for environment in [initialization.initialization_environment,
+                            *(instance.environments[0] for _, instance in instances)]:
+            self.assertEqual(environment['GPLATFORM_BACKGROUND_RENDERING'], '1')
+            self.assertEqual(environment['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'],
+                             '1')
         self.assertEqual(len({id(instance.environments[0]) for _, instance in instances}), 9)
         summary = read_json(output / 'summary.json')
         self.assertEqual(code, 0, summary)

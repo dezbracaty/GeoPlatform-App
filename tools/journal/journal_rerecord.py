@@ -106,7 +106,7 @@ def rerecord(source, application, output, assets, timeout):
             journal, _ = materialize_journal(dict(case, runtimeSource=authored_source),
                 report_dir, exports, declarations=output / "runtime", bind_baselines=False)
             runtime_source = None
-        environment = configuration_environment(configuration, regression_environment())
+        environment = configuration_environment(configuration, regression_environment(background=False))
         safe_to_reclaim = False
         captured = JournalExecutionSession().run(
             journal, application=application, output_dir=report_dir, environment_overrides=environment,
