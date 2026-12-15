@@ -40,6 +40,7 @@ set(APPDB_HEADERS
     include/GlbDBImporter.hpp
     include/PrintBedPlacementUtil.hpp
     include/PrintBedDB.hpp
+    include/PrintBedDefinition.hpp
     include/PrintBedTemplateDB.hpp
     include/WidgetDB.hpp
     include/ModelOrientationWidgetDB.hpp
@@ -49,6 +50,7 @@ set(APPDB_HEADERS
     include/CutPreviewDB.hpp
     include/SelectionBoxWidgetDB.hpp
     include/WindowDB.hpp
+    include/PlatePreviewView.hpp
     include/WindowDBManager.hpp
     include/ToolpathPreviewTypes.hpp
     include/ToolpathPreviewUtils.hpp
@@ -86,6 +88,7 @@ set(APPDB_SOURCES
     src/GlbDB.cpp
     src/GlbDBImporter.cpp
     src/PrintBedDB.cpp
+    src/PrintBedDefinition.cpp
     src/PrintBedTemplateDB.cpp
     src/WidgetDB.cpp
     src/ModelOrientationWidgetDB.cpp

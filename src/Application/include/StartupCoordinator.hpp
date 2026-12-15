@@ -27,6 +27,7 @@ class StartupCoordinator final : public QObject {
     Q_PROPERTY(bool replayMode READ replayMode CONSTANT)
     Q_PROPERTY(bool backgroundReplay READ backgroundReplay CONSTANT)
     Q_PROPERTY(bool loadingDark READ loadingDark CONSTANT)
+    Q_PROPERTY(bool precomposeMainWindow READ precomposeMainWindow CONSTANT)
     Q_PROPERTY(bool mainWindowAttached READ mainWindowAttached NOTIFY changed)
     Q_PROPERTY(bool mainLoadingPresented READ mainLoadingPresented NOTIFY changed)
     Q_PROPERTY(QRect splashWorkArea READ splashWorkArea NOTIFY splashWorkAreaChanged)
@@ -44,6 +45,7 @@ public:
     bool replayMode() const { return m_replayMode; }
     bool backgroundReplay() const;
     bool loadingDark() const { return m_loadingDark; }
+    bool precomposeMainWindow() const;
     bool mainWindowAttached() const { return !m_main.isNull(); }
     bool mainLoadingPresented() const { return m_mainLoadingPresented; }
     QRect splashWorkArea() const;

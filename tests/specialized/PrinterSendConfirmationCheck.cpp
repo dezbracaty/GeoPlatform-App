@@ -97,8 +97,9 @@ int main(int argc, char** argv) {
     try {
         const auto page = read("pages/3DPrintPage.qml");
         auto dialog = between(page, "    // Capture an immutable send intent.",
-                              "    Connections {\n        target: SliceSettingsBridge");
-        dialog += between(page, "    ContentDialog {\n        id: sendConfirmation",
+                              "    ContentDialog {\n        id: renamePlateDialog");
+        dialog += qmlBlock(page, "id: sendConfirmation", "ContentDialog") + '\n';
+        dialog += between(page, "    Connections {\n        target: SlicingPreviewBridge",
                           "    // Historical custom DockTab implementation");
         dialog += between(page,
             "    Connections {\n        target: PrinterService\n\n        function onConnectionChanged()",
@@ -222,6 +223,7 @@ ApplicationWindow {
  QtObject {
   id: preview
   property bool printOutputReady: true
+  property bool nativePlateOutput: false
   property bool isLoading: false
   property bool geometryAvailable: true
   property string printOutputPath: "/mock/job.gcode"
@@ -231,6 +233,8 @@ ApplicationWindow {
   function canExportPrintOutput(format) { return printOutputReady && (format === "gcode" || format === "gcode-3mf") }
   function defaultPrintOutputFileName(format) { return format === "gcode" ? "job.gcode" : "job.gcode.3mf" }
   function submitConfirmedPrint(format, path, deviceId, name, printNow, leveling) {
+   if (deviceId !== printer.selectedDeviceId || !canExportPrintOutput(format)
+       || path !== (format === "gcode" ? printOutputPath : printPackagePath)) return false
    submissions = submissions.concat([{format: format, path: path, deviceId: deviceId,
                                       name: name, printNow: printNow, leveling: leveling}])
    return true
@@ -337,6 +341,17 @@ ApplicationWindow {
         }
         evaluate(r, "printer.supportedPrintFormats = ['unsupported']; root.openPrintConfirmation()");
         expect(r, "!sendConfirmation.visible && preview.submissions.length === 3");
+
+        // A current native plate result owns its export readiness, unlike a
+        // legacy output blocked by the global pending-reslice flag.
+        evaluate(r, "printer.supportedPrintFormats = ['gcode']; settings.hasPendingReslice = true;"
+                    " root.openPrintConfirmation()");
+        expect(r, "!sendConfirmation.visible && preview.submissions.length === 3");
+        evaluate(r, "preview.nativePlateOutput = true");
+        open(r);
+        expect(r, "uploadOnlyButton.enabled && preview.submissions.length === 3");
+        close(r);
+        evaluate(r, "preview.nativePlateOutput = false; settings.hasPendingReslice = false");
 
         // Upload and start are separate capabilities, including changes while a dialog is open.
         evaluate(r, "preview.submissions = []; printer.supportsStart = false");

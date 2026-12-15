@@ -15,6 +15,7 @@ GPLATFORM_ADD_MODULE_REGISTRATION(
 #include <TransactionManager.hpp>
 #include <SkyboxDB.hpp>
 #include <PrintBedDB.hpp>
+#include <PrintBedDefinition.hpp>
 #include <PrintBedPlacementUtil.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
@@ -107,124 +108,6 @@ struct SkyboxConfig {
 
 } // namespace SceneDefaults
 
-namespace {
-Polygon2 printableAreaFromParams(const QVariantMap& params,
-                                 float x, float y, float width, float height) {
-    Polygon2 area;
-    const QVariantList points = params.value("printableArea").toList();
-    area.reserve(static_cast<std::size_t>(points.size()));
-    for (const QVariant& pointValue : points) {
-        const QVariantMap point = pointValue.toMap();
-        if (!point.contains("x") || !point.contains("y")) {
-            continue;
-        }
-        area.emplace_back(point.value("x").toFloat(), point.value("y").toFloat());
-    }
-    if (area.size() < 3) {
-        area = {Vector2(x, y), Vector2(x + width, y),
-                Vector2(x + width, y + height), Vector2(x, y + height)};
-    }
-    return area;
-}
-
-bool sameFloat(float left, float right) {
-    return std::abs(left - right) <= 0.001f;
-}
-
-PrintBedToolRegions toolOnlyRegionsFromParams(const QVariantMap& params) {
-    PrintBedToolRegions regions;
-    const auto tools = params.value("toolOnlyRegions").toList();
-    if (tools.size() != qsizetype(regions.size())) return regions;
-
-    const auto readRing = [](const QVariant& value) {
-        Polygon2 ring;
-        const auto points = value.toList();
-        if (points.size() < 3) return ring;
-        ring.reserve(static_cast<std::size_t>(points.size()));
-        for (const auto& value : points) {
-            const auto point = value.toMap();
-            bool xOk = false, yOk = false;
-            const auto x = point.value("x").toFloat(&xOk);
-            const auto y = point.value("y").toFloat(&yOk);
-            if (!xOk || !yOk || !std::isfinite(x) || !std::isfinite(y))
-                return Polygon2{};
-            ring.emplace_back(x, y);
-        }
-        return ring;
-    };
-    for (std::size_t tool = 0; tool < regions.size(); ++tool) {
-        for (const auto& value : tools[tool].toList()) {
-            const auto fields = value.toMap();
-            auto outline = readRing(fields.value("outline"));
-            if (outline.empty()) return {};
-            auto& region = regions[tool].emplace_back();
-            region.push_back(std::move(outline));
-            for (const auto& hole : fields.value("holes").toList()) {
-                auto ring = readRing(hole);
-                if (ring.empty()) return {};
-                region.push_back(std::move(ring));
-            }
-        }
-    }
-    return regions;
-}
-
-std::shared_ptr<PrintBedTemplateDB> findPrintBedTemplate(
-    DocumentManager* document,
-    const std::string& modelId,
-    const std::string& variantId) {
-    if (!document || (modelId.empty() && variantId.empty())) {
-        return {};
-    }
-    for (const auto& object :
-         document->getDBInstancesByType(TypeID::PRINT_BED_TEMPLATE_DB)) {
-        const auto candidate =
-            std::dynamic_pointer_cast<PrintBedTemplateDB>(object);
-        if (candidate && candidate->getModelId() == modelId &&
-            candidate->getVariantId() == variantId) {
-            return candidate;
-        }
-    }
-    return {};
-}
-
-void configurePrintBedTemplate(
-    const std::shared_ptr<PrintBedTemplateDB>& definition,
-    const QVariantMap& params,
-    const PrintBedToolRegions& toolOnlyRegions,
-    const Vector3& origin,
-    float width,
-    float height,
-    float thickness,
-    float printHeight) {
-    if (!definition) return;
-
-    definition->setModelId(
-        params.value("modelId").toString().toStdString());
-    definition->setVariantId(
-        params.value("variantId").toString().toStdString());
-    definition->setVendor(
-        params.value("bedVendor").toString().toStdString());
-    definition->setPrinterModel(
-        params.value("printerModel").toString().toStdString());
-    definition->setWidth(width);
-    definition->setHeight(height);
-    definition->setThickness(thickness);
-    definition->setPrintHeight(printHeight);
-    definition->setOrigin(origin);
-    definition->setPrintableArea(
-        printableAreaFromParams(params, origin.x, origin.y, width, height));
-    definition->setToolOnlyRegions(toolOnlyRegions);
-    definition->setBedModelPath(
-        params.value("bedModelPath").toString().toStdString());
-    definition->setBedTexturePath(
-        params.value("bedTexturePath").toString().toStdString());
-    definition->setMaxTemperature(
-        params.value("maxTemperature", 100.0).toFloat());
-    definition->setHeated(params.value("heated", true).toBool());
-}
-} // namespace
-
 SceneHandler::SceneHandler(QObject* parent, HandlerType handlerType)
     : StandardActionHandler(parent), m_handlerType(handlerType) {
     QObject::connect(SliceSettingsBridge::instance(),
@@ -283,7 +166,10 @@ void SceneHandler::setTheme(const QVariantMap& params) {
 // === 场景初始化 ===
 
 void SceneHandler::initScene(const QVariantMap& params) {
-    const QVariantMap bedParams = params.value("printBed").toMap();
+    QVariantMap bedParams = params.value("printBed").toMap();
+    for (const auto* key : {"width", "height", "printHeight"}) {
+        if (!bedParams.contains(key)) bedParams.insert(key, 200.0);
+    }
     const auto positive = [&bedParams](const char* key, double fallback) {
         bool ok = false;
         const double value = bedParams.value(key, fallback).toDouble(&ok);
@@ -345,18 +231,8 @@ void SceneHandler::initScene(const QVariantMap& params) {
         const auto beds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
         const auto bed = beds.size() == 1 ? std::dynamic_pointer_cast<PrintBedDB>(beds.front()) : nullptr;
         const auto definition = bed ? bed->getTemplateDB() : nullptr;
-        const bool matches = definition &&
-            definition->getModelId() == bedParams.value("modelId").toString().toStdString() &&
-            definition->getVariantId() == bedParams.value("variantId").toString().toStdString() &&
-            sameFloat(bed->getWidth(), bedParams.value("width", 200).toFloat()) &&
-            sameFloat(bed->getHeight(), bedParams.value("height", 200).toFloat()) &&
-            sameFloat(bed->getPrintHeight(), bedParams.value("printHeight", 200).toFloat()) &&
-            sameFloat(definition->getThickness(), bedParams.value("thickness", .08).toFloat()) &&
-            bed->getOrigin() == Vector3(bedParams.value("x", 0).toFloat(),
-                bedParams.value("y", 0).toFloat(), bedParams.value("z", 0).toFloat()) &&
-            bed->getPrintableArea() == printableAreaFromParams(bedParams,
-                bedParams.value("x", 0).toFloat(), bedParams.value("y", 0).toFloat(),
-                bedParams.value("width", 200).toFloat(), bedParams.value("height", 200).toFloat());
+        const auto expected = PrintBedDefinition::fromMachine(bedParams);
+        const bool matches = definition && PrintBedDefinition::read(*definition) == expected;
         const bool cameraReady = !document->getDBInstancesByType(TypeID::CAMERA_DB).empty();
         if (!skyReady || !bedReady || !lightsReady || !matches || !cameraReady) {
             transaction.rollback();
@@ -469,53 +345,23 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
     }
 
 
-    const std::string modelId =
-        params.value("modelId").toString().toStdString();
-    const std::string variantId =
-        params.value("variantId").toString().toStdString();
-    auto printBedTemplate = findPrintBedTemplate(
-        DocumentManager::instance(), modelId, variantId);
-    if (!printBedTemplate) {
-        printBedTemplate = trans::TransDB::create<PrintBedTemplateDB>();
-    }
-    if (!printBedTemplate) {
-        LOG_ERROR("SceneHandler::createPrintBed - Failed to create PrintBedTemplateDB");
+    auto* document = DocumentManager::instance();
+    const auto definition = PrintBedDefinition::fromMachine(params);
+    if (!document || !definition.valid()) {
+        LOG_ERROR("SceneHandler::createPrintBed - Invalid printable volume");
         return false;
     }
-
+    auto printBedTemplate = PrintBedDefinition::findTemplate(*document, definition.modelId, definition.variantId);
+    if (!printBedTemplate) printBedTemplate = trans::TransDB::create<PrintBedTemplateDB>();
     auto printBed = trans::TransDB::create<PrintBedDB>();
-    if (!printBed) {
-        LOG_ERROR("SceneHandler::createPrintBed - Failed to create PrintBedDB");
+    if (!printBed || !printBedTemplate) {
+        LOG_ERROR("SceneHandler::createPrintBed - Failed to create print bed or template");
         return false;
     }
+    definition.apply(*printBedTemplate);
     printBed->setTemplateDBId(printBedTemplate->getDBInstanceID());
-
-    // libslicer exposes x/y as the printable area's lower-left origin.
-    float x = params.value("x", 0.0).toFloat();
-    float y = params.value("y", 0.0).toFloat();
-    float z = params.value("z", 0.0).toFloat();
-    Vector3 origin(x, y, z);
-    // PrintBed geometry is authored in the machine coordinate system. Keep the
-    // generic Actor transform at identity or a non-zero printable-area origin
-    // would be applied twice by ActorDBSync.
+    // Machine-space geometry already includes the printable-area origin.
     printBed->setPosition(Vector3(0.0f, 0.0f, 0.0f));
-
-    const QString printerModel = params.value("printerModel").toString();
-
-    // 这些值由 libslicer 对当前机型 preset 解析后传入。200 mm 仅用于库初始化失败时
-    // 保持场景仍可操作，不代表任何具体打印机配置。
-    float width = params.value("width", 200.0).toFloat();
-    float height = params.value("height", 200.0).toFloat();
-    float thickness = params.value("thickness", 0.08).toFloat();
-    if (width <= 0.0f || height <= 0.0f) {
-        LOG_ERROR("SceneHandler::createPrintBed - Invalid printable area {}x{} from machine selection",
-                  width, height);
-        return false;
-    }
-
-    const float printHeight = params.value("printHeight", 200.0).toFloat();
-    configurePrintBedTemplate(printBedTemplate, params, toolOnlyRegionsFromParams(params),
-                              origin, width, height, thickness, printHeight);
 
     // 设置显示属性
     bool showGrid = params.value("showGrid", true).toBool();
@@ -538,8 +384,8 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
     }
 
     LOG_INFO("SceneHandler::createPrintBed - Created PrintBedDB {}x{}x{}mm at ({},{},{}), printer='{}', profileSource='libslicer'",
-             width, height, thickness, origin.x, origin.y, origin.z,
-             printerModel.toStdString());
+             definition.width, definition.height, definition.thickness, definition.origin.x,
+             definition.origin.y, definition.origin.z, definition.printerModel);
     establishActiveBed();
     return true;
 }
@@ -563,87 +409,36 @@ bool SceneHandler::syncPrintBed(const QVariantMap& params, bool fitCamera) {
     if (printBeds.empty()) {
         return createPrintBed(params);
     }
-    // All real plates share the selected machine definition. Preserve each
-    // plate's display transform and project-local printing semantics.
-    const auto toolOnlyRegions = toolOnlyRegionsFromParams(params);
-    const auto syncOne = [&](const std::shared_ptr<AutoRegisterDB>& bedObject) -> bool {
-        auto printBed = std::dynamic_pointer_cast<PrintBedDB>(bedObject);
-        if (!printBed) {
-            LOG_ERROR("SceneHandler::syncPrintBed - Existing print bed has an invalid type");
+    // Startup and configuration restoration still project the machine onto
+    // the existing beds. The printer-switch commit already applies this data.
+    bool geometryChanged = false;
+    for (const auto& object : printBeds) {
+        const auto bed = std::dynamic_pointer_cast<PrintBedDB>(object);
+        if (!bed) return false;
+        const auto desired = PrintBedDefinition::fromMachine(params, bed->getThickness());
+        if (!desired.valid()) {
+            LOG_ERROR("SceneHandler::syncPrintBed - Invalid machine volume");
             return false;
         }
+        const auto current = bed->getTemplateDB();
+        if (current && PrintBedDefinition::read(*current) == desired) continue;
+        geometryChanged |= !current || !PrintBedDefinition::read(*current).sameGeometry(desired);
 
-        const float x = params.value("x", 0.0).toFloat();
-        const float y = params.value("y", 0.0).toFloat();
-        const float z = params.value("z", 0.0).toFloat();
-        const float width = params.value("width").toFloat();
-        const float height = params.value("height").toFloat();
-        const float printHeight = params.value("printHeight").toFloat();
-        const float thickness = params.value("thickness", printBed->getThickness()).toFloat();
-        if (width <= 0.0f || height <= 0.0f || printHeight <= 0.0f) {
-            LOG_ERROR("SceneHandler::syncPrintBed - Invalid machine volume {}x{}x{}",
-                      width, height, printHeight);
-            return false;
-        }
-
-        const Vector3 origin(x, y, z);
-        const Polygon2 printableArea = printableAreaFromParams(params, x, y, width, height);
-        const std::string bedVendor = params.value("bedVendor").toString().toStdString();
-        const std::string printerModel = params.value("printerModel").toString().toStdString();
-        const std::string bedModelPath = params.value("bedModelPath").toString().toStdString();
-        const std::string bedTexturePath = params.value("bedTexturePath").toString().toStdString();
-        const std::string modelId = params.value("modelId").toString().toStdString();
-        const std::string variantId = params.value("variantId").toString().toStdString();
-        const auto currentTemplate = printBed->getTemplateDB();
-        const bool identityChanged = !currentTemplate ||
-            currentTemplate->getModelId() != modelId ||
-            currentTemplate->getVariantId() != variantId;
-
-        const bool geometryChanged = !sameFloat(printBed->getWidth(), width) ||
-            !sameFloat(printBed->getHeight(), height) ||
-            !sameFloat(printBed->getThickness(), thickness) ||
-            !sameFloat(printBed->getPrintHeight(), printHeight) ||
-            printBed->getOrigin() != origin || printBed->getPrintableArea() != printableArea;
-        const bool visualChanged = printBed->getBedVendor() != bedVendor ||
-            printBed->getBedPrinterModel() != printerModel ||
-            printBed->getBedModelPath() != bedModelPath ||
-            printBed->getBedTexturePath() != bedTexturePath ||
-            (currentTemplate && !(currentTemplate->getToolOnlyRegions() == toolOnlyRegions));
-
-        if (!identityChanged && !geometryChanged && !visualChanged) {
-            return true;
-        }
-
-        // The platform is a projection of the active slicing configuration, not
-        // an independently undoable document edit.
         DerivedUpdateGuard derivedUpdate;
-        auto printBedTemplate = currentTemplate;
-        if (identityChanged) {
-            printBedTemplate = findPrintBedTemplate(document, modelId, variantId);
-        }
-        if (!printBedTemplate) {
-            printBedTemplate = trans::TransDB::create<PrintBedTemplateDB>();
-            if (!printBedTemplate) {
-                LOG_ERROR("SceneHandler::syncPrintBed - Failed to create PrintBedTemplateDB");
-                return false;
-            }
-        }
-        configurePrintBedTemplate(printBedTemplate, params, toolOnlyRegions,
-                                  origin, width, height, thickness, printHeight);
-        if (printBed->getTemplateDBId() != printBedTemplate->getDBInstanceID()) {
-            printBed->setTemplateDBId(printBedTemplate->getDBInstanceID());
-        }
-        if (geometryChanged && fitCamera) {
-            if (auto cameraDB = CameraNavigationController::currentCamera()) {
-                CameraNavigationController::fitScene(cameraDB);
-            }
-        }
-
-        LOG_INFO("SceneHandler::syncPrintBed - Synced machine '{}' platform {}x{}x{} at origin ({},{},{}) resourcesChanged={}",
-                 printerModel, width, height, printHeight, x, y, z, visualChanged);
-        return true;
-    };
-    for (const auto& bed : printBeds) if (!syncOne(bed)) return false;
+        auto definition = current;
+        if (!definition || definition->getModelId() != desired.modelId ||
+            definition->getVariantId() != desired.variantId)
+            definition = PrintBedDefinition::findTemplate(*document, desired.modelId, desired.variantId);
+        if (!definition) definition = trans::TransDB::create<PrintBedTemplateDB>();
+        if (!definition) return false;
+        desired.apply(*definition);
+        if (bed->getTemplateDBId() != definition->getDBInstanceID())
+            bed->setTemplateDBId(definition->getDBInstanceID());
+    }
+    if (geometryChanged && fitCamera) {
+        if (auto camera = CameraNavigationController::currentCamera())
+            CameraNavigationController::fitScene(camera);
+    }
     return true;
 }
 

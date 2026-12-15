@@ -5,6 +5,7 @@
 #include <QPointF>
 #include <QString>
 #include <qqmlregistration.h>
+#include <optional>
 #include "stdafx.h"
 
 class KeyboardShortcutManager;
@@ -54,13 +55,13 @@ public:
         bool inverted,
         Qt::MouseEventSource source = Qt::MouseEventNotSynthesized);
 
-    Q_INVOKABLE void pushPointerExited(qulonglong viewId) { emit pointerExited(viewId); }
+    Q_INVOKABLE void pushPointerExited(qulonglong viewId);
 
 signals:
     void pointerExited(qulonglong viewId);
 
 public:
-    QPointF pointerPosition(std::uint64_t viewId) const;
+    std::optional<QPointF> pointerPosition(std::uint64_t viewId) const;
     std::uint64_t lastInputViewId() const noexcept;
 
 private:

@@ -8,14 +8,13 @@ is excluded using its first recorded JavaScript invocation as the cutoff.
 import argparse
 from collections import defaultdict
 import csv
-from difflib import SequenceMatcher
 from functools import lru_cache
 import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def analyze(trace, app_root, build_root):
+def analyze(trace, app_root):
     tree = ET.parse(trace).getroot()
     metadata = {int(event.attrib["index"]): {child.tag: child.text or "" for child in event}
                 for event in tree.find("eventData")}
@@ -48,12 +47,11 @@ def analyze(trace, app_root, build_root):
 
     @lru_cache(None)
     def source_map(url):
-        source, generated = None, None
+        source = None
         prefix = "qrc:/qt/qml/GPlatform/"
         if url.startswith(prefix):
             relative = url[len(prefix):]
             source = app_root / relative
-            generated = build_root / "GPlatform/protected_qml" / relative
         elif url.startswith("qrc:/gplatform/startup/"):
             source = app_root / "qml/startup" / url.rsplit("/", 1)[-1]
         else:
@@ -63,16 +61,8 @@ def analyze(trace, app_root, build_root):
                     source = app_root.parent / "ThirdParty" / module / url[len(prefix):]
                     break
         if source is None or not source.is_file():
-            return None, {}
-        if generated is None or not generated.is_file():
-            return str(source), None
-        original = [line.strip() for line in source.read_text().splitlines()]
-        protected = [line.strip() for line in generated.read_text().splitlines()]
-        mapping = {}
-        for block in SequenceMatcher(None, protected, original, autojunk=False).get_matching_blocks():
-            for offset in range(block.size):
-                mapping[block.a + offset + 1] = block.b + offset + 1
-        return str(source), mapping
+            return None
+        return str(source)
 
     grouped = defaultdict(lambda: [0, 0, 0])
     for start, end, index, self_ns in spans:
@@ -85,8 +75,8 @@ def analyze(trace, app_root, build_root):
         event = metadata[index]
         url = event.get("filename", "")
         line = int(event.get("line", "0"))
-        source, mapping = source_map(url)
-        source_line = line if mapping is None else mapping.get(line)
+        source = source_map(url)
+        source_line = line if source is not None else None
         rows.append({"eventIndex": index, "type": event.get("type", ""),
                      "file": url, "traceLine": line, "source": source,
                      "sourceLine": source_line, "details": event.get("details", ""),
@@ -119,9 +109,8 @@ def main():
     parser.add_argument("--trace", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--app-root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--build-root", type=Path, required=True)
     args = parser.parse_args()
-    result = analyze(args.trace.resolve(), args.app_root.resolve(), args.build_root.resolve())
+    result = analyze(args.trace.resolve(), args.app_root.resolve())
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "analysis.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     with (args.output / "events.csv").open("w", newline="") as stream:

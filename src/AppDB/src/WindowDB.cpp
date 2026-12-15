@@ -103,6 +103,20 @@ DBInstanceID WindowDB::getCameraId() const noexcept {
     return m_cameraId;
 }
 
+WindowDB::PlatePreview WindowDB::platePreview() const {
+    const std::lock_guard lock(m_platePreviewMutex);
+    return m_platePreview;
+}
+
+void WindowDB::setPlatePreview(const PlatePreview& preview) {
+    {
+        const std::lock_guard lock(m_platePreviewMutex);
+        if (m_platePreview == preview) return;
+        m_platePreview = preview;
+    }
+    notifyChange(ChangeType::PROPERTY_CHANGED, PlatePreviewChanged);
+}
+
 std::shared_ptr<CameraDB> WindowDB::getCamera() const {
     if (m_cameraId == INVALID_DB_ID) {
         return nullptr;

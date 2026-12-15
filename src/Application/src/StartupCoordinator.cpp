@@ -64,6 +64,14 @@ bool StartupCoordinator::backgroundReplay() const {
         qEnvironmentVariableIntValue("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == 1;
 }
 
+bool StartupCoordinator::precomposeMainWindow() const {
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    return QGuiApplication::platformName() == QStringLiteral("cocoa");
+#else
+    return false;
+#endif
+}
+
 QString StartupCoordinator::version() const { return QCoreApplication::applicationVersion(); }
 
 QRect StartupCoordinator::splashWorkArea() const {
@@ -198,6 +206,16 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
     if (!m_main && SettingsHelper::getInstance()->displaySyncCompatibilityAvailable())
         configureMacMainWindowSwapInterval(window, m_displaySyncCompatibility);
 #endif
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    if (!m_main && precomposeMainWindow()) {
+        // Cocoa applies opacity to the native window. The Qt Quick scene graph
+        // can still render and swap on the same surface that will be revealed.
+        window->setOpacity(0.0);
+        // Preserve the frameless window's full-size content area when restoring input.
+        window->setFlags(window->flags() | Qt::WindowTransparentForInput |
+                         Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+    }
+#endif
     m_main = window;
 #ifdef Q_OS_WIN
     // FramelessWindow has already added its app bar by this point. Use the
@@ -309,11 +327,11 @@ void StartupCoordinator::initializeScene() {
     }
     m_sceneInitialized = true;
     setStage("FirstFrame", tr("Preparing 3D view…"));
-    if (m_main) {
+    enablePrepareRenderer();
+    if (m_main && !stopped()) {
         if (!m_main->isVisible()) m_main->show();
         m_main->update();
     }
-    enablePrepareRenderer();
 }
 
 void StartupCoordinator::mainLoadingFramePresented() {
@@ -325,7 +343,8 @@ void StartupCoordinator::mainLoadingFramePresented() {
 }
 
 void StartupCoordinator::enablePrepareRenderer() {
-    if (!m_sceneInitialized || !m_mainLoadingPresented || m_sceneReady) return;
+    if (!m_sceneInitialized || m_sceneReady ||
+        (!precomposeMainWindow() && !m_mainLoadingPresented)) return;
     m_sceneReady = true;
     emit changed();
     if (m_main) m_main->update();
@@ -337,6 +356,10 @@ QQuickWindow* StartupCoordinator::mainWindow() const { return m_main.data(); }
 void StartupCoordinator::activateMainWindow() {
     if (!ready() || !m_main) return;
     if (m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus)) return;
+    if (precomposeMainWindow() && m_main->isVisible() &&
+        m_main->windowState() != Qt::WindowMinimized &&
+        qGuiApp->applicationState() == Qt::ApplicationActive && qGuiApp->focusWindow() == m_main)
+        return;
     m_main->setWindowStates(m_main->windowStates() & ~Qt::WindowMinimized);
     m_main->show(); m_main->raise(); m_main->requestActivate();
 }
@@ -346,15 +369,28 @@ void StartupCoordinator::checkFrame() {
     const QString error = m_renderer->property("renderingError").toString();
     if (!error.isEmpty()) { fail(error); return; }
     if (!m_main || !m_main->isVisible() ||
-        m_main->windowState() == Qt::WindowMinimized || !m_renderer->isVisible() ||
+        m_main->windowState() == Qt::WindowMinimized ||
+        m_renderer->window() != m_main.data() || !m_renderer->isVisible() ||
         m_renderer->width() <= 0 || m_renderer->height() <= 0 ||
         m_renderer->property("viewId").toULongLong() != m_viewId ||
         !m_renderer->property("renderActive").toBool() ||
         !m_renderer->property("hasPresentedFrame").toBool()) return;
+    if (precomposeMainWindow()) {
+        if (!m_main->isExposed()) return;
+        // hasPresentedFrame comes from the current TextureNode generation
+        // after Qt submits the frame that sampled the completed VTK texture.
+        m_main->setFlag(Qt::WindowTransparentForInput, false);
+        m_main->setOpacity(1.0);
+    }
     setStage("Ready", tr("Ready"));
     m_timer.stop();
     qGuiApp->setQuitOnLastWindowClosed(true);
-    if (!m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus)) {
+    if (precomposeMainWindow()) {
+        // Cocoa can transfer key-window status when the startup window is hidden.
+        // Avoid forcing a second transfer if the revealed workspace has focus.
+        if (m_splash) m_splash->hide();
+        activateMainWindow();
+    } else if (!m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus)) {
         m_main->raise();
         m_main->requestActivate();
     }
@@ -369,7 +405,7 @@ void StartupCoordinator::tick() {
     if (m_stage == "FirstFrame") checkFrame();
     if (ready() || stopped()) return;
     const bool waitingForShell = m_stage == "UiShell";
-    auto* window = m_stage == "Bootstrap" || (waitingForShell && !m_main)
+    auto* window = precomposeMainWindow() || m_stage == "Bootstrap" || (waitingForShell && !m_main)
         ? m_splash.data() : m_main.data();
     if ((m_stage == "Bootstrap" || m_stage == "FirstFrame" || waitingForShell) && window &&
         window->isExposed() && window->windowState() != Qt::WindowMinimized &&

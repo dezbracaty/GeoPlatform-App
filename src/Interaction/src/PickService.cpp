@@ -9,6 +9,7 @@
 #include <PrintBedDB.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
+#include <PlatePreviewView.hpp>
 
 #include <QMetaObject>
 #include <QMutexLocker>
@@ -281,11 +282,15 @@ RenderPickResult PickService::pickCpuForView(
     }
 
     auto* document = DocumentManager::instance();
+    const auto window = document->getDB<WindowDB>(viewId);
+    const auto scope = window && roleForView(viewId) == RendererRole::Preview
+        ? window->platePreview() : WindowDB::PlatePreview{};
     float nearest = std::numeric_limits<float>::infinity();
     const auto ids = candidates ? *candidates : document->getAllDBInstanceIds();
     for (const auto id : ids) {
         const auto actor = document->getDB<ActorDB>(id);
-        if (!actor || !actor->isVisible() || !actor->isPickable() || !actor->isValid()) continue;
+        if (!actor || !actor->isVisible() || !actor->isPickable() || !actor->isValid() ||
+            !includesPlatePreviewObject(scope, *actor)) continue;
         const auto hit = actor->intersectPickRay(ray->origin, ray->direction, nearest);
         if (!hit || hit->worldDistance >= nearest) continue;
         // Object-only actors must not replace a triangle/surface target for richer queries.
@@ -314,17 +319,23 @@ bool PickService::containsViewportPosition(DBInstanceID viewId, const QPoint& po
 }
 
 DBInstanceID PickService::pickPrintBedForView(DBInstanceID viewId, const QPoint& position) const {
-    if (roleForView(viewId) != RendererRole::Prepare || !containsViewportPosition(viewId, position))
+    const auto role = roleForView(viewId);
+    if ((role != RendererRole::Prepare && role != RendererRole::Preview) ||
+        !containsViewportPosition(viewId, position))
         return INVALID_DB_ID;
     const auto ray = cpuRayForView(viewId, QPointF(position));
     if (!ray) return INVALID_DB_ID;
 
     auto* document = DocumentManager::instance();
+    const auto window = document->getDB<WindowDB>(viewId);
+    const auto scope = window && role == RendererRole::Preview ? window->platePreview() : WindowDB::PlatePreview{};
+    if (role == RendererRole::Preview && scope.scope != WindowDB::PlatePreviewScope::All) return INVALID_DB_ID;
     float nearest = std::numeric_limits<float>::infinity();
     DBInstanceID hit;
     for (const auto& entry : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
         const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
-        if (!bed || !bed->isVisible() || !bed->getTemplateDBId().isValid()) continue;
+        if (!bed || !bed->isVisible() || !bed->getTemplateDBId().isValid() ||
+            !includesPlatePreviewObject(scope, *bed)) continue;
         // Plate display transforms are translations. Intersect the print surface
         // in its local coordinates and use the configured bed outline.
         const auto transform = bed->getTransformMatrix();

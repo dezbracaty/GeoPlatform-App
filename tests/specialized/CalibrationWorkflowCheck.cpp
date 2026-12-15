@@ -7,6 +7,7 @@
 #include <InteractionRegistration.hpp>
 #include "PrinterSwitchTestSupport.hpp"
 #include <PrintBedDB.hpp>
+#include <PrintBedTemplateDB.hpp>
 #include <DocumentManager.hpp>
 #include <TaskStateNotifier.hpp>
 #include <QGuiApplication>
@@ -231,7 +232,11 @@ void fiberTurnWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
         "radius form accepted negative spacing or a zero radius");
     prepare({{"mode",14},{"start","1"},{"end","2"},{"step","1"}}, 2);
     prepare({{"mode",15},{"start","245"},{"end","240"},{"step","5"}}, 2);
-    require(bool(backend.applyConfigPatch({{"enable_arc_fitting","0"}})), "use the production linearized arc output");
+    // Seed the active process explicitly: the selected production preset may
+    // inherit the turn multiplier rather than carry a concrete override.
+    require(bool(backend.applyConfigPatch({{"enable_arc_fitting","0"},
+        {"fiber_infill_turn_feed_multiplier","1"}})), "set the linearized arc and active process fixture");
+    require(currentMultiplier() == "1", "active process fixture did not retain its initial turn multiplier");
     const QVariantMap radius{{"mode",16},{"start","0.8"},{"end","0.6"},{"step","0.2"}};
     prepare(radius, 2);
     const QString defaultRadiusPath = dir.filePath("fiber-turn-radius-default.gcode");
@@ -298,9 +303,17 @@ void fiberTurnWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
         "result choices do not match the printed markers");
     auto chosen = choices[1].toMap();
     chosen["observed"] = true;
-    require(bridge->acceptResult(chosen) && currentMultiplier() == "1",
+    const auto beforeObservation = backend.activeProfileSnapshot();
+    require(bool(beforeObservation), "turn flow needs an active profile");
+    require(bridge->acceptResult(chosen), bridge->error());
+    const auto afterObservation = backend.activeProfileSnapshot();
+    require(afterObservation && afterObservation->revision == beforeObservation->revision &&
+        currentMultiplier() == "1" && preview->canExportPrintOutput("gcode"),
         "saving the observation changed the active process");
     const auto record = bridge->recordPath();
+    const auto observed = QJsonDocument::fromJson(read(record)).object();
+    require(observed.value("applied").isBool() && !observed.value("applied").toBool() &&
+        observed.value("processValue").toDouble() == 1.1, "turn observation record is missing or already applied");
     chosen["applyToProcess"] = true;
     require(bridge->acceptResult(chosen), bridge->error());
     const auto saved = QJsonDocument::fromJson(read(record)).object();
@@ -540,8 +553,10 @@ int main(int argc,char** argv) {
         qputenv("GPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
         DBRelations::registerModule();
         GPlatform::Interaction::registerModule();
+        auto definition=trans::TransDB::create<PrintBedTemplateDB>();
         auto bed=trans::TransDB::create<PrintBedDB>();
-        require(bool(bed),"print bed");
+        require(bool(bed) && bool(definition),"print bed");
+        bed->setTemplateDBId(definition->getDBInstanceID());
         auto* settings=SliceSettingsBridge::instance();
         require(PrinterSwitchTestSupport::selectMachine("Flashforge AD5X","0.4"),"test machine configuration");
         auto* bridge=CalibrationBridge::instance();

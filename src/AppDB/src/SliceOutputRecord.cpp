@@ -85,6 +85,7 @@ bool SliceOutputRecord::matchesSourceTransforms() const {
     for (const auto& source : *sourceTransforms) {
         const auto model = document->getDB<ModelInstanceDB>(source.modelId);
         if (!model || model->getParentPrintBedDBId() != printBedId) return false;
+        if (source.geometryRevision && model->geometryRevision() != source.geometryRevision) return false;
         try {
             const auto live = PrintBedPlacementUtil::instancePlateMatrix(*model);
             if (!live.allFinite()) return false;

@@ -159,8 +159,6 @@ ToolbarSurface {
             HoverExpandableButton {
                 id: transformGroupButton
                 objectName: "print.toolbar.transform"
-                // Match Orca's approximate visible glyph size in the transform menu.
-                readonly property int toolIconSize: 32
                 icon.name: FluentIcons.graph_Move
                 checked: SelectionBridge.hasTranslateWidget
                          || SelectionBridge.hasOrientationWidget
@@ -171,8 +169,6 @@ ToolbarSurface {
                         icon: FluentIcons.graph_Move,
                         text: qsTr("Move"),
                         targetName: "print.toolbar.transform.move",
-                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
-                        iconSize: transformGroupButton.toolIconSize,
                         active: SelectionBridge.hasTranslateWidget,
                         tooltip: qsTr("Move selected model (Alt+M)"),
                         enabled: SelectionBridge.hasSelection,
@@ -190,8 +186,6 @@ ToolbarSurface {
                         icon: FluentIcons.graph_Rotate,
                         text: qsTr("Rotate"),
                         targetName: "print.toolbar.transform.rotate",
-                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
-                        iconSize: transformGroupButton.toolIconSize,
                         active: SelectionBridge.hasOrientationWidget,
                         tooltip: qsTr("Rotate selected model (Alt+R)"),
                         enabled: SelectionBridge.hasSelection,
@@ -209,8 +203,6 @@ ToolbarSurface {
                         icon: FluentIcons.graph_ZoomIn,
                         text: qsTr("Scale"),
                         targetName: "print.toolbar.transform.scale",
-                        rowHeight: PrintWorkspaceStyle.toolbarButtonSize,
-                        iconSize: transformGroupButton.toolIconSize,
                         active: SelectionBridge.hasScaleWidget,
                         tooltip: qsTr("Scale selected model (Alt+S)"),
                         enabled: SelectionBridge.hasSelection,
@@ -437,7 +429,7 @@ ToolbarSurface {
                 readonly property string sliceSelectedText: qsTr("Slice Selected")
                 readonly property string sliceSelectedTooltip: qsTr("Slice selected models")
                 readonly property string sliceAllText: qsTr("Slice All")
-                readonly property string sliceAllTooltip: qsTr("All models on the build plate")
+                readonly property string sliceAllTooltip: qsTr("All printable models on all plates")
 
                 icon.name: FluentIcons.graph_MapLayers
                 enabled: true  // 始终可用（包含切片所有按钮）
@@ -461,9 +453,10 @@ ToolbarSurface {
                         icon: FluentIcons.graph_MapLayers,
                         text: sliceGroupButton.sliceAllText,
                         tooltip: sliceGroupButton.sliceAllTooltip,
-                        enabled: true,  // 始终可用
+                        targetName: "print.toolbar.slice.all",
+                        enabled: !TaskStateNotifier.isBusy,
                         action: function() {
-                            ActionManager.triggerAction("model.sliceAll", {});
+                            ActionManager.triggerAction("model.sliceAllPlates", {});
                         }
                     },
                     {

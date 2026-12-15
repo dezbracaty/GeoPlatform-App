@@ -282,7 +282,7 @@ DB 使用已有 capture.db，截图使用已有 screenshot.capture，并进入�
 逐检查点核对业务目标。对于迁移后的场景，确需 Windows 覆盖的经审核原始文件放入
 `baselines/db/<case>/windows/` 或 `baselines/screenshots/<case>/windows/`，记录基准标识、来源、哈希及审核依据，
 再用原有 `verify.db`、`verify.screenshot` 完整回放。既有 `windows/` 场景子目录是保留原字节的历史资产。
-候选目录仅用于审查，报告标为 `candidateCollection`。
+候选目录仅用于审查，报告标为 `candidateCollection`，不能作为回归通过结果。
 
 包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA-256 的映射），
 并在 `preconditions.applicationDirectory` 保留采集目录。共用场景从选中的 `.bin` 装载预期字节。物化时先验证

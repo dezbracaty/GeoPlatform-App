@@ -96,7 +96,7 @@ gplatform_add_basic_test(App.plate-relations AppCheck 30 plate-relations)
 gplatform_add_basic_test(App.plate-lock-property AppCheck 30 --plate-lock-only)
 gplatform_add_basic_test(App.plate-name-property AppCheck 30 --plate-name-only)
 foreach(case IN ITEMS modifier-interaction selection-single selection-additive selection-invalid
-        copy-empty copy-single copy-transformed copy-multiple copy-shared copy-shared-subset
+        copy-empty copy-single copy-transformed copy-multiple copy-cross-plate copy-shared copy-shared-subset
         copy-stale copy-mixed-stale delete-single delete-multiple delete-empty delete-shared
         delete-last-shared clear-models clear-empty history-sequence history-branch)
     gplatform_add_basic_test("App.${case}" AppCheck 30 editing "${case}")
@@ -126,8 +126,17 @@ if(WIN32)
     set_tests_properties(Basic.App.configuration Basic.App.preset-markers Basic.App.setting-rejection
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
 endif()
+foreach(case IN ITEMS printer-plate-layout alpha500-tool-area)
+    gplatform_add_basic_test("App.${case}" AppCheck 90 configuration "--${case}")
+    set_tests_properties("Basic.App.${case}" PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    if(WIN32)
+        set_tests_properties("Basic.App.${case}" PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
+    endif()
+endforeach()
 foreach(case IN ITEMS plate-lock-only plate-rename-only plate-move-front-only plate-delete-compact-only
-        support-plate-replay-only support-plate-replay-high plate-output orientation-only)
+        support-plate-replay-only support-plate-replay-high plate-output preview-plates-only orientation-only)
     gplatform_add_basic_test("App.${case}" AppCheck 90 plate "--${case}")
     set_tests_properties("Basic.App.${case}" PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

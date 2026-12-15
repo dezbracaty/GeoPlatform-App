@@ -27,10 +27,7 @@ protected:
 private:
     // 核心操作方法
     void copySelectedModels();
-    void pasteModels();
-
-    // 辅助方法
-    Vector3 getMouseWorldPosition() const;
+    void pasteModels(ActionContext& context);
 
     // 超简单的内部剪贴板 - 只存储对象ID
     static std::vector<DBInstanceID> s_copiedObjectIds;

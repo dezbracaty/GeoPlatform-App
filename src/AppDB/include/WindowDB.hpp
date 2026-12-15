@@ -4,6 +4,7 @@
 #include <ChangeTypes.hpp>
 #include <SystemTypes.hpp>
 #include <memory>
+#include <mutex>
 
 // 前向声明
 class QSize;
@@ -142,6 +143,19 @@ public:
     DBInstanceID getCameraId() const noexcept;
     std::shared_ptr<CameraDB> getCamera() const;
 
+    enum class PlatePreviewScope { Unrestricted, Single, All, Dedicated };
+    struct PlatePreview {
+        PlatePreviewScope scope = PlatePreviewScope::Unrestricted;
+        DBInstanceID bedId{INVALID_DB_ID};
+        DBInstanceID toolpathId{INVALID_DB_ID};
+        bool operator==(const PlatePreview& other) const {
+            return scope == other.scope && bedId == other.bedId && toolpathId == other.toolpathId;
+        }
+    };
+    static constexpr const char* PlatePreviewChanged = "PlatePreview";
+    PlatePreview platePreview() const;
+    void setPlatePreview(const PlatePreview& preview);
+
     /**
      * @brief 更新坐标系统的活动相机
      *
@@ -208,6 +222,8 @@ private:
     // 坐标系统管理器（每个窗口独立）
     std::shared_ptr<ViewportCoordinateSystem> m_coordinateSystem;
     DBInstanceID m_cameraId{INVALID_DB_ID};
+    mutable std::mutex m_platePreviewMutex;
+    PlatePreview m_platePreview;
 };
 
 /**

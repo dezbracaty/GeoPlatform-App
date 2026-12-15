@@ -1318,6 +1318,10 @@ int run(int argc, char** argv) {
     if (!mount(0, RendererRole::Prepare) || !mount(1, RendererRole::Preview)) return 6;
     QTest::qWait(200);
     const auto original = std::array{views[0].pixels, views[1].pixels};
+    const auto frameIds = [&] { return std::array{views[0].frameId, views[1].frameId}; };
+    const auto advanced = [&](const auto& previous) {
+        return views[0].frameId > previous[0] && views[1].frameId > previous[1];
+    };
     const auto requestFrames = [&] {
         document->flushPendingChanges();
         for (auto& view : views) view.session->requestRender();
@@ -1339,19 +1343,30 @@ int run(int argc, char** argv) {
                 changed += colorDistance(baseline.pixel(x, y), frame.pixel(x, y)) > 18;
         return changed;
     };
+    const auto beforeChange = frameIds();
     requestFrames();
     if (!QTest::qWaitFor([&] {
-        return changedPixels(original[0], views[0].pixels) >= 4 &&
-               changedPixels(original[1], views[1].pixels) >= 4;
+        return advanced(beforeChange) && changedPixels(original[0], views[0].pixels) >= 4 &&
+               (!names || changedPixels(original[1], views[1].pixels) >= 4);
     }, 5000)) {
-        std::cerr << "Plate edit produced no visible update in both views\n";
+        std::cerr << "Plate edit produced no visible update in a view that presents it\n";
+        return 7;
+    }
+    if (!names && changedPixels(original[1], views[1].pixels) != 0) {
+        std::cerr << "Preview displayed a visual change for the Prepare-only Lock control\n";
         return 7;
     }
     const auto changed = std::array{views[0].pixels, views[1].pixels};
     const auto matches = [&](const auto& expected, const auto& other) {
+        const auto before = frameIds();
         requestFrames();
         return QTest::qWaitFor([&] {
+            if (!advanced(before)) return false;
             for (std::size_t i = 0; i < views.size(); ++i) {
+                if (!names && i == 1) {
+                    if (changedPixels(original[i], views[i].pixels) != 0) return false;
+                    continue;
+                }
                 int matching = 0, distinguishing = 0;
                 for (int y = 0; y < expected[i].height(); ++y) {
                     for (int x = 0; x < expected[i].width(); ++x) {
@@ -1363,7 +1378,7 @@ int run(int argc, char** argv) {
                         matching += colorDistance(live, target) < colorDistance(live, alternate);
                     }
                 }
-                if (matching * 5 < distinguishing * 4) return false;
+                if (distinguishing < 4 || matching * 5 < distinguishing * 4) return false;
             }
             return true;
         }, 5000);
@@ -1399,7 +1414,8 @@ int run(int argc, char** argv) {
         view.session->requestRender();
     }
     if (!matches(original, changed) || observed < 4) return 9;
-    std::cout << "Prepare and Preview frames followed the App plate property and its history\n";
+    std::cout << (names ? "Both views refreshed the plate name through edit and history\n"
+                        : "Prepare refreshed Lock through edit and history; Preview stayed unchanged\n");
     return 0;
 }
 } // namespace platePresentation

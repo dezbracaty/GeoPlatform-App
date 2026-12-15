@@ -28,8 +28,15 @@ void ViewportInputRouter::rememberPointer(
     m_lastInputViewId = viewId;
 }
 
-QPointF ViewportInputRouter::pointerPosition(std::uint64_t viewId) const {
-    return m_pointerPositions.value(static_cast<qulonglong>(viewId));
+std::optional<QPointF> ViewportInputRouter::pointerPosition(std::uint64_t viewId) const {
+    const auto entry = m_pointerPositions.constFind(static_cast<qulonglong>(viewId));
+    if (entry == m_pointerPositions.cend()) return std::nullopt;
+    return *entry;
+}
+
+void ViewportInputRouter::pushPointerExited(qulonglong viewId) {
+    m_pointerPositions.remove(viewId);
+    emit pointerExited(viewId);
 }
 
 std::uint64_t ViewportInputRouter::lastInputViewId() const noexcept {

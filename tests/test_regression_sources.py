@@ -36,6 +36,11 @@ class RegressionSources(unittest.TestCase):
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
+    def test_workflow_defaults_to_main_for_both_platforms(self):
+        workflow = (ROOT / '.github/workflows/run-regression.yml').read_text(encoding='utf-8')
+        self.assertRegex(workflow, r'(?m)^      test_assets_ref:\n(?:^        .*\n)*?^        default: main$')
+        self.assertEqual(workflow.count('test-assets-ref: ${{ inputs.test_assets_ref }}'), 2)
+
     def test_required_assets_ref_rejected_before_cmake_or_git_mutation(self):
         for value in (None, '', ' ', '\t\n', '--invalid', 'branch~1', 'bad..ref'):
             with self.subTest(value=value), patch.object(ci, 'cmake') as cmake:
@@ -109,18 +114,20 @@ class RegressionSources(unittest.TestCase):
         self.assertEqual(git('status', '--porcelain'), '')
 
     def test_regression_executes_fixed_control_and_forwards_only_source_inputs(self):
-        with patch.dict(os.environ, LIBSLICER_REF='feature/slicer'), \
-                patch.object(ci, 'cmake', return_value=(1, None)) as cmake, \
-                patch.object(ci, 'git') as git:
-            response = ci.run_regression(self.source, self.args,
-                {'GIT_CONFIG_VALUE_0': 'private-header'})
-        self.assertEqual(response['execution'], 'failed')
-        git.assert_not_called()
-        cmake.assert_called_once_with(self.control, KEY, '--workflow', '--preset', 'regression',
-            result_root=self.app, variables=dict(APP_REF='refs/heads/feature/candidate',
-                SDK_REF='b' * 40, TEST_ASSETS_REF='refs/heads/macmini',
-                LIBSLICER_REF='refs/heads/feature/slicer', GPLATFORM_TEST_ASSETS_SHA='',
-                GPLATFORM_SOURCE_GIT_AUTH='private-header'))
+        for asset_ref in ('main', 'candidate-assets'):
+            with self.subTest(asset_ref=asset_ref), patch.dict(os.environ, LIBSLICER_REF='feature/slicer'), \
+                    patch.object(ci, 'cmake', return_value=(1, None)) as cmake, \
+                    patch.object(ci, 'git') as git:
+                self.args.test_assets_ref = asset_ref
+                response = ci.run_regression(self.source, self.args,
+                    {'GIT_CONFIG_VALUE_0': 'private-header'})
+                self.assertEqual(response['execution'], 'failed')
+                git.assert_not_called()
+                cmake.assert_called_once_with(self.control, KEY, '--workflow', '--preset', 'regression',
+                    result_root=self.app, variables=dict(APP_REF='refs/heads/feature/candidate',
+                        SDK_REF='b' * 40, TEST_ASSETS_REF=f'refs/heads/{asset_ref}',
+                        LIBSLICER_REF='refs/heads/feature/slicer', GPLATFORM_TEST_ASSETS_SHA='',
+                        GPLATFORM_SOURCE_GIT_AUTH='private-header'))
 
     def test_cmake_receipts_belong_to_product_not_controller_or_sibling(self):
         self.app.mkdir()

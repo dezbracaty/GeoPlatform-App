@@ -16,6 +16,7 @@ PanelSurface {
     readonly property bool codeTab: SlicingPreviewBridge.previewInspectorTab === "gcode"
     property var panelData: ({})
     property real maximumExpandedHeight: 560
+    property int plateNumber: 0
     readonly property int totalPreviewSteps: Math.max(0, SlicingPreviewBridge.totalSteps)
     readonly property int maxPreviewStep: Math.max(
                                                 0,
@@ -112,6 +113,12 @@ PanelSurface {
                 onClicked: SlicingPreviewBridge.previewInspectorTab = "gcode"
             }
             Item { Layout.fillWidth: true }
+            Label {
+                visible: root.plateNumber > 0
+                text: qsTr("Plate %1").arg(root.plateNumber)
+                font: Typography.caption
+                color: Theme.res.textFillColorSecondary
+            }
             PrintPopoverHeader.PanelFoldButton {
                 objectName: "slicing.preview.foldInspector"
                 folded: SlicingPreviewBridge.previewPanelFolded
@@ -133,11 +140,17 @@ PanelSurface {
                 model: root.localizedViewTypes
                 textRole: "label"
                 valueRole: "id"
-                currentIndex: {
-                    for (var i = 0; i < model.length; ++i) {
-                        if (model[i].id === root.viewType) return i
+                // Keep the Bridge projection alive when the ComboBox delegate
+                // assigns currentIndex during user activation.
+                Binding {
+                    target: viewSelector
+                    property: "currentIndex"
+                    value: {
+                        for (var i = 0; i < viewSelector.model.length; ++i) {
+                            if (viewSelector.model[i].id === root.viewType) return i
+                        }
+                        return -1
                     }
-                    return -1
                 }
                 onActivated: function(index) {
                     if (index >= 0) {

@@ -19,6 +19,9 @@ PanelSurface {
     property string selectedFileName: ""
     property bool hasSelection: false
     property bool printerControlOpen: false
+    property int previewPlateNumber: 0
+    property string previewPlateState: ""
+    property bool canSlicePreviewPlate: false
 
     property alias printerAnchor: deviceStatus
 
@@ -58,7 +61,8 @@ PanelSurface {
     readonly property string prepareActionText: addModelMode ? qsTr("Add Model") : qsTr("Slice Current Plate")
     readonly property bool previewReady: SlicingPreviewBridge.printOutputReady
     readonly property bool previewDirty:
-        previewReady && SliceSettingsBridge.hasPendingReslice
+        previewPlateState === "expired"
+        || (previewReady && !SlicingPreviewBridge.nativePlateOutput && SliceSettingsBridge.hasPendingReslice)
     readonly property bool previewSendReady:
         previewReady && !previewDirty
         && !PrinterService.transferBusy && !PrinterService.printing
@@ -76,7 +80,7 @@ PanelSurface {
         }
         return ""
     }
-    readonly property bool canReslice: SlicingPreviewBridge.resliceAvailable
+    readonly property bool canReslice: !taskBusy && (SlicingPreviewBridge.resliceAvailable || canSlicePreviewPlate)
     readonly property string configurationError: SliceSettingsBridge.configurationError
     readonly property bool configurationInvalid: configurationError.length > 0
     readonly property bool taskBusy: TaskStateNotifier.isBusy
@@ -465,8 +469,10 @@ PanelSurface {
                         text: root.previewDirty
                               ? (root.narrow ? qsTr("Reslice required") : qsTr("Settings changed · Reslice required"))
                               : (root.previewReady
-                                 ? qsTr("G-code is ready")
-                                 : qsTr("No G-code generated"))
+                                 ? (root.previewPlateNumber > 0 ? qsTr("Plate %1 · G-code is ready").arg(root.previewPlateNumber)
+                                                                : qsTr("G-code is ready"))
+                                 : (root.previewPlateState === "failed" ? qsTr("Slice failed")
+                                                                       : qsTr("No G-code generated")))
                         elide: Text.ElideRight
                         color: root.SmoothUI.theme.res.textFillColorPrimary
                         font: Typography.bodyStrong
