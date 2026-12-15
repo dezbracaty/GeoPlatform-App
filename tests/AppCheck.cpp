@@ -1,6 +1,7 @@
 #include "AppDBRegistration.hpp"
 #include "BaseID.hpp"
 #include "SlicingConfigDB.hpp"
+#include "ModelCreationUtil.hpp"
 #include "ToolpathPreviewTypes.hpp"
 #include "Transform.hpp"
 #include <Geometry.hpp>
@@ -5486,11 +5487,38 @@ void copyAcrossPlates(Fixture& fixture) {
         target = trans::TransDB::create<PrintBedDB>();
         target->setTemplateDBId(definition->getDBInstanceID());
         target->setPosition(bOffset);
-        auto config = GPlatform::SlicingConfigDB::createDefault();
-        config->setActivePrintBedDBId(target->getDBInstanceID());
+        if (document()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB).empty())
+            GPlatform::SlicingConfigDB::createDefault();
         setup.commit();
     }
+    const auto targetId = target->getDBInstanceID();
+    const auto activation = ActionManager::getInstance()->invokeActionWithReceipt(
+        "plate.activate", {{"printBedId", targetId.toQString()}});
+    require(activation.value("success").toBool(), "Fixture could not activate plate B: " +
+        activation.value("error").toString().toStdString());
+    const auto configId = ModelCreationUtil::activeSlicingConfigId();
+    const auto config = document()->getDB<GPlatform::SlicingConfigDB>(configId);
+    require(config && config->getActivePrintBedDBId() == targetId,
+            "Fixture did not activate plate B in the slicing configuration used by paste");
     const auto targetVolume = PrintBedCollisionDetector::buildVolume(*target);
+    const auto sourceBed = document()->getDB<PrintBedDB>(source->getParentPrintBedDBId());
+    require(bool(sourceBed), "Fixture plate A is missing");
+    auto* router = ViewportInputRouter::getInstance();
+    const auto viewId = fixture.view->getDBInstanceID().getValue();
+    const auto pointer = router->pointerPosition(viewId);
+    require(pointer && router->lastInputViewId() == viewId,
+            "Fixture lost the pointer in the source viewport after plate activation");
+    const auto ray = fixture.view->getCoordinateSystem()->rayFromScreen(*pointer);
+    const auto volumeA = PrintBedCollisionDetector::buildVolume(*sourceBed);
+    require(std::abs(ray.direction.z) > 1e-5, "Fixture pointer ray is parallel to the plates");
+    const auto hitA = ray.origin + ray.direction * ((volumeA.minZ - ray.origin.z) / ray.direction.z);
+    const auto hitB = ray.origin + ray.direction * ((targetVolume.minZ - ray.origin.z) / ray.direction.z);
+    const auto inside = [](const Vector3& hit, const auto& volume) {
+        return hit.x >= volume.minX && hit.x <= volume.maxX &&
+               hit.y >= volume.minY && hit.y <= volume.maxY;
+    };
+    require(inside(hitA, volumeA) && !inside(hitB, targetVolume),
+            "Fixture pointer must be over plate A and outside plate B at paste time");
     const auto addedModels = [](const auto& previousIds) {
         std::vector<std::shared_ptr<ModelInstanceDB>> added;
         for (auto id : ids(TypeID::MODEL_INSTANCE_DB))
@@ -5507,8 +5535,11 @@ void copyAcrossPlates(Fixture& fixture) {
     const auto originalIds = ids(TypeID::MODEL_INSTANCE_DB);
     action("edit.paste");
     const auto pasted = addedModels(originalIds);
-    require(pasted.size() == 1 && pasted.front()->getParentPrintBedDBId() == target->getDBInstanceID(),
+    require(pasted.size() == 1, "Paste added " + std::to_string(pasted.size()) + " models, expected one");
+    require(pasted.front()->getParentPrintBedDBId() == targetId,
             "Pasting with the pointer over plate A did not use active plate B");
+    std::cout << "plate.activate set plate B " << targetId.toString()
+              << "; the pointer stayed over A and paste added one model on B.\n";
     const auto bounds = pasted.front()->worldBounds();
     require(std::abs(bounds.min.z - 7) < 1e-4 &&
             PrintBedCollisionDetector::detect(bounds, targetVolume) == PrintBedDB::CollisionNone,

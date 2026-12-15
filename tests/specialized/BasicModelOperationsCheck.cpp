@@ -15,17 +15,15 @@
 #include "TransDBSerialization.hpp"
 
 #include <QDir>
-#include <QFile>
 #include <QGuiApplication>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
-#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QUuid>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -54,46 +52,6 @@ void traceStage(const char* stage) {
 
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
-}
-
-QByteArray readFile(const QString& path) {
-    QFile file(path);
-    require(file.open(QIODevice::ReadOnly), "Cannot open fixture: " + path.toStdString());
-    return file.readAll();
-}
-
-QJsonObject readJson(const QString& path) {
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(readFile(path), &error);
-    require(error.error == QJsonParseError::NoError && document.isObject(), "Invalid fixture JSON");
-    return document.object();
-}
-
-Eigen::Vector3d vector(const QJsonValue& value) {
-    const auto array = value.toArray();
-    require(array.size() == 3, "Expected three coordinates");
-    return {array[0].toDouble(), array[1].toDouble(), array[2].toDouble()};
-}
-
-// Read these repository-owned ASCII fixtures in their source coordinates.
-// This prepares the oracle's identity-transform precondition; it does not test
-// file.import, whose centering and bed placement have separate acceptance.
-std::vector<GeomTriangle> sourceTriangles(const QString& path) {
-    const QString text = QString::fromUtf8(readFile(path));
-    QRegularExpression pattern(R"(\bvertex\s+(\S+)\s+(\S+)\s+(\S+))");
-    auto matches = pattern.globalMatch(text);
-    std::vector<Vector3> vertices;
-    while (matches.hasNext()) {
-        const auto match = matches.next();
-        vertices.emplace_back(match.captured(1).toFloat(), match.captured(2).toFloat(),
-                              match.captured(3).toFloat());
-    }
-    require(!vertices.empty() && vertices.size() % 3 == 0, "Invalid ASCII mesh fixture");
-    std::vector<GeomTriangle> triangles;
-    for (std::size_t i = 0; i < vertices.size(); i += 3) {
-        triangles.emplace_back(vertices[i], vertices[i + 1], vertices[i + 2]);
-    }
-    return triangles;
 }
 
 Mesh worldMesh(DBInstanceID id) {
@@ -154,10 +112,24 @@ State graphState(const TestModelGraphFixture& graph) {
     return result;
 }
 
+enum class Shape { Box, OffsetBox, Wedge };
+
+TestModelGraphFixture createFixtureModel(Shape shape) {
+    if (shape == Shape::Wedge) {
+        const Vector3 a{0, 0, 0}, b{30, 0, 0}, c{0, 0, 10};
+        const Vector3 d{0, 20, 0}, e{30, 20, 0}, f{0, 20, 10};
+        return createTestModelGraph({
+            {a, b, c}, {d, f, e}, {a, d, e}, {a, e, b},
+            {a, c, f}, {a, f, d}, {b, e, f}, {b, f, c}}, "wedge");
+    }
+    const auto center = shape == Shape::OffsetBox ? Vector3(-5, 20, 27) : Vector3(10, 15, 20);
+    return createTestBoxModel(center, {20, 30, 40});
+}
+
 struct Fixture {
     TestModelGraphFixture subject, control;
-    std::vector<GeomTriangle> source;
-    explicit Fixture(const QString& path, bool group = false) : source(sourceTriangles(path)) {
+    Mesh source;
+    explicit Fixture(Shape shape, bool group) {
         TransactionGuard setup("Basic operation fixture");
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(200);
@@ -165,16 +137,70 @@ struct Fixture {
         definition->setPrintableArea({{0, 0}, {200, 0}, {200, 200}, {0, 200}});
         auto bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
-        subject = createTestModelGraph(source, "subject");
-        control = createTestModelGraph(group ? source : testModelTriangle(), "control");
+        subject = createFixtureModel(shape);
+        control = group ? createFixtureModel(shape) : createTestModelGraph(testModelTriangle(), "control");
         require(subject && control, "Cannot prepare model graphs");
         subject.instance->setParentPrintBedDBId(bed->getDBInstanceID());
         control.instance->setPosition(group ? Vector3(50, 0, 15) : Vector3(400, 400, 0));
         if (group) control.instance->setParentPrintBedDBId(bed->getDBInstanceID());
         setup.commit();
         TransactionManager::instance().clear();
+        require(subject.instance->getTransformMatrix().isIdentity() &&
+                subject.part->getLocalTransform().getMatrix().isIdentity(),
+                "Fixture is not in source coordinates");
+        source = worldMesh(subject.instance->getDBInstanceID());
     }
 };
+
+struct NumericReference {
+    const char* id;
+    Shape shape;
+    std::array<double, 12> affine;
+    Eigen::Vector3d minimum;
+    Eigen::Vector3d maximum;
+    Eigen::Vector3d dimensions;
+    double volume;
+};
+
+// Analytic transforms and measurements for the generated solids in source coordinates.
+const std::array<NumericReference, 12> numericReferences{{
+    {"translate", Shape::Box,
+     {1, 0, 0, 10, 0, 1, 0, -5, 0, 0, 1, 7},
+     {10, -5, 7}, {30, 25, 47}, {20, 30, 40}, 24000},
+    {"rotate-x-90", Shape::Box,
+     {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0},
+     {0, -40, 0}, {20, 0, 30}, {20, 40, 30}, 24000},
+    {"rotate-y-90", Shape::Box,
+     {0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0},
+     {0, 0, -20}, {40, 30, 0}, {40, 30, 20}, 24000},
+    {"rotate-z-90", Shape::Box,
+     {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0},
+     {-30, 0, 0}, {0, 20, 40}, {30, 20, 40}, 24000},
+    {"scale-uniform-2", Shape::Box,
+     {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0},
+     {0, 0, 0}, {40, 60, 80}, {40, 60, 80}, 192000},
+    {"scale-axis", Shape::Box,
+     {2, 0, 0, 0, 0, 1, 0, 0, 0, 0, .5, 0},
+     {0, 0, 0}, {40, 30, 20}, {40, 30, 20}, 24000},
+    {"mirror-x", Shape::Wedge,
+     {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0},
+     {-30, 0, 0}, {0, 20, 10}, {30, 20, 10}, 3000},
+    {"mirror-y", Shape::Wedge,
+     {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0},
+     {0, -20, 0}, {30, 0, 10}, {30, 20, 10}, 3000},
+    {"mirror-z", Shape::Wedge,
+     {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0},
+     {0, 0, -10}, {30, 20, 0}, {30, 20, 10}, 3000},
+    {"align-to-bed", Shape::OffsetBox,
+     {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -7},
+     {-15, 5, 0}, {5, 35, 40}, {20, 30, 40}, 24000},
+    {"center-xy", Shape::OffsetBox,
+     {1, 0, 0, 105, 0, 1, 0, 80, 0, 0, 1, 0},
+     {90, 85, 7}, {110, 115, 47}, {20, 30, 40}, 24000},
+    {"smart-place", Shape::OffsetBox,
+     {1, 0, 0, 105, 0, 1, 0, 80, 0, 0, 1, -7},
+     {90, 85, 0}, {110, 115, 40}, {20, 30, 40}, 24000},
+}};
 
 std::pair<QString, QVariantMap> operation(const QString& id) {
     if (id == "translate") return {"model.translate", {{"dx", 10}, {"dy", -5}, {"dz", 7}}};
@@ -188,7 +214,7 @@ std::pair<QString, QVariantMap> operation(const QString& id) {
     throw std::runtime_error("Unknown operation oracle");
 }
 
-void checkOracle(const Fixture& fixture, const QJsonObject& oracle) {
+void checkOracle(const Fixture& fixture, const NumericReference& reference) {
     const auto actual = worldMesh(fixture.subject.instance->getDBInstanceID());
     Eigen::Vector3d minimum = actual.front()[0], maximum = minimum;
     double volume = 0;
@@ -199,54 +225,45 @@ void checkOracle(const Fixture& fixture, const QJsonObject& oracle) {
         }
         volume += triangle[0].dot(triangle[1].cross(triangle[2])) / 6.0;
     }
-    const auto bounds = oracle["expectedBoundsMm"].toObject();
-    require((minimum - vector(bounds["min"])).cwiseAbs().maxCoeff() <= coordinateTolerance,
-            "World minimum differs from independent JSON oracle");
-    require((maximum - vector(bounds["max"])).cwiseAbs().maxCoeff() <= coordinateTolerance,
-            "World maximum differs from independent JSON oracle");
-    require((maximum - minimum - vector(oracle["expectedDimensionsMm"])).cwiseAbs().maxCoeff() <= coordinateTolerance,
-            "Dimensions differ from independent JSON oracle");
-    const double expectedVolume = oracle["expectedVolumeMm3"].toDouble();
+    require((minimum - reference.minimum).cwiseAbs().maxCoeff() <= coordinateTolerance,
+            "World minimum differs from independent reference");
+    require((maximum - reference.maximum).cwiseAbs().maxCoeff() <= coordinateTolerance,
+            "World maximum differs from independent reference");
+    require((maximum - minimum - reference.dimensions).cwiseAbs().maxCoeff() <= coordinateTolerance,
+            "Dimensions differ from independent reference");
     // Stored transforms use float; allow a small relative roundoff as well as
     // the reference's absolute volume tolerance. Signed volume checks winding.
-    require(std::abs(volume - expectedVolume) <= std::max(0.001, expectedVolume * 1e-6),
-            "Signed volume or winding differs from independent JSON oracle");
+    require(std::abs(volume - reference.volume) <= std::max(0.001, reference.volume * 1e-6),
+            "Signed volume or winding differs from independent reference");
     const auto worldBounds = fixture.subject.instance->worldBounds();
     require(worldBounds.valid &&
             (minimum - Eigen::Vector3d(worldBounds.min.x, worldBounds.min.y, worldBounds.min.z)).norm() < coordinateTolerance &&
             (maximum - Eigen::Vector3d(worldBounds.max.x, worldBounds.max.y, worldBounds.max.z)).norm() < coordinateTolerance,
             "DB bounds differ from actual world geometry");
-    const auto values = oracle["matrixRowMajor"].toArray();
-    require(values.size() == 16, "Missing oracle matrix");
-    Eigen::Matrix4d matrix;
-    for (int row = 0; row < 4; ++row) for (int col = 0; col < 4; ++col) matrix(row, col) = values[row * 4 + col].toDouble();
+    const Eigen::Map<const Eigen::Matrix<double, 3, 4, Eigen::RowMajor>> matrix(reference.affine.data());
     Mesh expected;
     for (const auto& triangle : fixture.source) {
         Triangle transformed;
-        const Vector3 vertices[]{triangle.vertex1, triangle.vertex2, triangle.vertex3};
-        for (int i = 0; i < 3; ++i) transformed[i] =
-            (matrix * Eigen::Vector4d(vertices[i].x, vertices[i].y, vertices[i].z, 1)).head<3>();
+        for (int i = 0; i < 3; ++i) transformed[i] = matrix * triangle[i].homogeneous();
         expected.push_back(transformed);
     }
     require(points(actual) == points(expected), "World vertices differ from independent reference transform");
 }
 
-void numericCase(const QJsonObject& oracle, const QString& path) {
-    traceStage("numeric-fixture.begin");
-    Fixture fixture(path);
-    traceStage("numeric-fixture.end");
+void numericCase(const Fixture& fixture, const NumericReference& reference) {
     const auto id = fixture.subject.instance->getDBInstanceID();
     const auto original = trans::serializeState(*fixture.subject.instance);
     const auto originalMesh = points(worldMesh(id));
     const auto control = graphState(fixture.control);
     const auto controlMesh = points(worldMesh(fixture.control.instance->getDBInstanceID()));
-    auto [action, params] = operation(oracle["id"].toString());
+    const QString operationId = QString::fromLatin1(reference.id);
+    auto [action, params] = operation(operationId);
     params.insert("modelId", id.getValue());
     traceStage("numeric-action.begin");
     invoke(action, params);
     traceStage("numeric-action.end");
     traceStage("numeric-oracle.begin");
-    checkOracle(fixture, oracle);
+    checkOracle(fixture, reference);
     traceStage("numeric-oracle.end");
     const auto edited = trans::serializeState(*fixture.subject.instance);
     auto& history = TransactionManager::instance();
@@ -266,7 +283,7 @@ void numericCase(const QJsonObject& oracle, const QString& path) {
             history.getUndoStackSize() == 1 && history.getRedoStackSize() == 0,
             "Redo did not restore edited model state");
     traceStage("numeric-redo-oracle.begin");
-    checkOracle(fixture, oracle);
+    checkOracle(fixture, reference);
     traceStage("numeric-redo-oracle.end");
     traceStage("numeric-redo.end");
     traceStage("numeric-control-check.begin");
@@ -274,7 +291,7 @@ void numericCase(const QJsonObject& oracle, const QString& path) {
             "Operation or history modified the unselected control graph");
     require(DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == 2,
             "Operation unexpectedly changed instance count");
-    if (oracle["id"].toString().startsWith("mirror-")) {
+    if (operationId.startsWith("mirror-")) {
         traceStage("numeric-second-mirror.begin");
         invoke(action, params);
         require(points(worldMesh(id)) == originalMesh, "Mirroring twice did not restore the original shape");
@@ -283,8 +300,7 @@ void numericCase(const QJsonObject& oracle, const QString& path) {
     traceStage("numeric-control-check.end");
 }
 
-void smartPlaceGroup(const QString& path) {
-    Fixture fixture(path, true);
+void smartPlaceGroup(const Fixture& fixture) {
     const auto first = fixture.subject.instance->getDBInstanceID();
     const auto second = fixture.control.instance->getDBInstanceID();
     const auto initialFirst = trans::serializeState(*fixture.subject.instance);
@@ -317,8 +333,7 @@ void smartPlaceGroup(const QString& path) {
     check();
 }
 
-void compoundTransforms(const QString& path) {
-    Fixture fixture(path);
+void compoundTransforms(const Fixture& fixture) {
     const auto id = fixture.subject.instance->getDBInstanceID();
     const auto control = graphState(fixture.control);
     const auto controlMesh = points(worldMesh(fixture.control.instance->getDBInstanceID()));
@@ -331,8 +346,8 @@ void compoundTransforms(const QString& path) {
         Eigen::Vector3d low = Eigen::Vector3d::Constant(std::numeric_limits<double>::max());
         Eigen::Vector3d high = -low;
         for (const auto& triangle : fixture.source)
-            for (const auto& vertex : {triangle.vertex1, triangle.vertex2, triangle.vertex3}) {
-                const Eigen::Vector3d point = (expected * Eigen::Vector4d(vertex.x,vertex.y,vertex.z,1)).head<3>();
+            for (const auto& vertex : triangle) {
+                const Eigen::Vector3d point = (expected * vertex.homogeneous()).head<3>();
                 low = low.cwiseMin(point); high = high.cwiseMax(point);
             }
         const auto bounds = fixture.subject.instance->worldBounds();
@@ -388,8 +403,7 @@ void compoundTransforms(const QString& path) {
             "Multi-target undo failed to restore both instance graphs");
 }
 
-void toolLifecycle(const QString& path) {
-    Fixture fixture(path);
+void toolLifecycle(const Fixture& fixture) {
     const auto id=fixture.subject.instance->getDBInstanceID();
     const auto original=graphState(fixture.subject);
     auto* actions=ActionManager::getInstance();
@@ -445,8 +459,7 @@ public:
     void cancelPick(std::uint64_t) override {}
 };
 
-void worldScaleFrame(const QString& path) {
-    Fixture fixture(path);
+void worldScaleFrame(const Fixture& fixture) {
     const auto actor = fixture.subject.instance;
     const auto control = graphState(fixture.control);
     const auto sourceMesh = trans::serializeState(*fixture.subject.geometry);
@@ -587,8 +600,7 @@ void worldScaleFrame(const QString& path) {
     }
 }
 
-void smartPlaceRejection(const QString& path) {
-    Fixture fixture(path);
+void smartPlaceRejection(const Fixture& fixture) {
     {
         TransactionGuard setup("Oversized Smart Place fixture");
         fixture.subject.instance->setScale({13, 1, 1});
@@ -630,36 +642,29 @@ static int runCheck(int argc, char** argv) {
     int result = 0;
     try {
         const auto args = app.arguments();
-        require(args.size() >= 2, "Supply an operation oracle ID");
-        const QString root = QStringLiteral(BASIC_OPERATION_FIXTURES);
-        const QString oracles = args.size() > 2 ? args[2] : root + "/operations.json";
-        const auto cases = readJson(oracles)["cases"].toArray();
-        QJsonObject oracle;
-        const QString oracleId = args[1].startsWith("smart-place-") ? "smart-place" :
-            args[1].startsWith("transform-") ? "translate" : args[1];
-        for (const auto& entry : cases) if (entry.toObject()["id"] == oracleId) oracle = entry.toObject();
-        require(!oracle.isEmpty(), "Operation oracle not found");
-        QString path;
-        for (const auto& entry : readJson(root + "/manifest.json")["fixtures"].toArray()) {
-            const auto fixture = entry.toObject();
-            if (fixture["id"] == oracle["fixture"]) path = QDir(root).filePath(fixture["path"].toString());
-        }
-        require(!path.isEmpty(), "Fixture ID not found");
-        const auto source = readFile(path);
-        traceStage("fixtures-read.end");
+        require(args.size() == 2, "Supply one operation check ID");
+        const QString id = args[1];
+        const auto reference = std::find_if(numericReferences.begin(), numericReferences.end(),
+            [&](const NumericReference& candidate) { return id == QLatin1String(candidate.id); });
+        const bool hasReference = reference != numericReferences.end();
+        const bool group = id == "smart-place-group";
+        const bool rejection = id == "smart-place-rejection";
+        auto shape = group || rejection ? Shape::OffsetBox : Shape::Box;
+        if (hasReference) shape = reference->shape;
         traceStage("module-registration.begin");
         registerApplicationModules();
         traceStage("module-registration.end");
         traceStage("case-execution.begin");
-        if (args[1] == "smart-place-group") smartPlaceGroup(path);
-        else if (args[1] == "smart-place-rejection") smartPlaceRejection(path);
-        else if (args[1] == "transform-compound") compoundTransforms(path);
-        else if (args[1] == "transform-tool-lifecycle") toolLifecycle(path);
-        else if (args[1] == "transform-world-scale-frame") worldScaleFrame(path);
-        else numericCase(oracle, path);
+        const Fixture fixture(shape, group);
+        if (hasReference) numericCase(fixture, *reference);
+        else if (group) smartPlaceGroup(fixture);
+        else if (rejection) smartPlaceRejection(fixture);
+        else if (id == "transform-compound") compoundTransforms(fixture);
+        else if (id == "transform-tool-lifecycle") toolLifecycle(fixture);
+        else if (id == "transform-world-scale-frame") worldScaleFrame(fixture);
+        else throw std::runtime_error("Unknown operation check: " + id.toStdString());
         traceStage("case-execution.end");
-        require(readFile(path) == source, "Operation modified its source fixture");
-        std::cout << args[1].toStdString() << ": geometry, DB, history and control graph checks passed" << std::endl;
+        std::cout << id.toStdString() << ": geometry, DB, history and control graph checks passed" << std::endl;
     } catch (const std::exception& error) {
         traceStage("case-execution.exception");
         std::cerr << error.what() << '\n';

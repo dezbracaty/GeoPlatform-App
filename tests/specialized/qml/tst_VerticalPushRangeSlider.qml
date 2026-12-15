@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../../App/qml/components" as Components
+import "../../../qml/components" as Components
 
 Item {
     width: 76

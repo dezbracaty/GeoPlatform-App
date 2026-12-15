@@ -1,5 +1,5 @@
 #include "OffscreenRendererFixture.hpp"
-#include <TransientPolyDataActorDBSync.hpp>
+#include <VtkDBSyncFactory.hpp>
 #include <vtkRenderer.h>
 #include <AppRenderingRegistration.hpp>
 #include <InteractionRegistration.hpp>
@@ -10,10 +10,8 @@
 #include <AppDBRegistration.hpp>
 #include <DBRelationsRegistration.hpp>
 #include <CameraDB.hpp>
-#include <DocumentManagerReadView.hpp>
 #include <FiberMaskDB.hpp>
 #include <FiberMaskGeometryUtils.hpp>
-#include <FPSMonitor.hpp>
 #include <TransientPolyDataActorDB.hpp>
 #include <TempDBScope.hpp>
 #include <ImmediateNotifyGuard.hpp>
@@ -39,6 +37,84 @@
 #include <cmath>
 #include <iostream>
 
+namespace {
+
+struct ActorSample {
+    int state;
+    bool found;
+    double opacity;
+    bool depthBias;
+};
+
+// The probe gets its render-thread access through the SDK's normal extension
+// point. The actor under test still uses AppRendering's registered DBSync.
+class ActorProbeDB final : public AutoRegisterDB {
+public:
+    static constexpr auto type = static_cast<TypeID>(0xffff0001);
+    TypeID getTypeID() const override { return type; }
+
+    void sampleAfterUpdate(int state) {
+        notifyChange(ChangeType::PROPERTY_CHANGED, "Sample." + std::to_string(state));
+    }
+};
+
+class ActorProbeSync final : public IDBSync {
+public:
+    ActorProbeSync(DBInstanceID subject, std::function<void(ActorSample)> report)
+        : m_subject(subject), m_report(std::move(report)) {}
+
+    void initialize(const DBInstanceID&, vtkSmartPointer<vtkRenderer>,
+                    std::shared_ptr<RenderThread> thread) override {
+        m_renderThread = std::move(thread);
+    }
+    void cleanup(const DBInstanceID&) override { m_renderThread.reset(); }
+    void setVisible(bool) override {}
+    vtkSmartPointer<vtkObject> getPrimaryVTKObject() const override { return nullptr; }
+    bool needsRenderingContext() const override { return false; }
+
+    void update(const DBInstanceID&, ChangeType type, const std::string& property) override {
+        if (type != ChangeType::PROPERTY_CHANGED || !property.starts_with("Sample.")) return;
+        const int state = std::stoi(property.substr(7));
+        if (state == 3 || state == 4) {
+            if (const auto sync = findDBSync(m_subject)) {
+                auto context = sync->getRenderingContext();
+                context.getMaterialOverride().opacity = state == 3 ? .35f : 1.f;
+                sync->setRenderingContext(context);
+            }
+        }
+        m_pendingState = state;
+    }
+    void update(const DBInstanceID& id, ChangeType type, const trans::Prop& prop) override {
+        update(id, type, prop.name());
+    }
+
+    void synchronizeView() override {
+        if (!m_pendingState) return;
+        ActorSample sample{*m_pendingState, false, 0., false};
+        m_pendingState.reset();
+        if (const auto sync = findDBSync(m_subject)) {
+            const auto object = sync->getPrimaryVTKObject();
+            if (auto* actor = vtkActor::SafeDownCast(object)) {
+                sample.found = true;
+                sample.opacity = actor->GetProperty()->GetOpacity();
+                auto* shader = actor->GetShaderProperty();
+                for (vtkIdType i = 0; i < shader->GetNumberOfShaderReplacements(); ++i) {
+                    std::string name, replacement;
+                    bool first = false, all = false;
+                    shader->GetNthShaderReplacement(i, name, first, replacement, all);
+                    sample.depthBias |= replacement.find("gl_Position.z -=") != std::string::npos;
+                }
+            }
+        }
+        m_report(sample);
+    }
+
+private:
+    DBInstanceID m_subject;
+    std::function<void(ActorSample)> m_report;
+    std::optional<int> m_pendingState;
+};
+
 class ReadbackCompleted final : public GPlatform::Rendering::IFrameCompletion {
 public:
     GPlatform::Rendering::CompletionStatus poll() noexcept override {
@@ -46,6 +122,8 @@ public:
     }
     bool wait() noexcept override { return true; }
 };
+
+} // namespace
 
 int main(int argc, char** argv) {
     GPlatform::Rendering::registerAppRendering();
@@ -107,10 +185,10 @@ int main(int argc, char** argv) {
     const std::array<Vector3, 7> positions{{{0, 0, 70}, {1.5f, 0, 70}, {-1.5f, 0, 70},
         {25, -11, 65}, {-25, 11, 65}, {0, 1.5f, 70}, {0, -1.5f, 70}}};
     camera->setPosition(positions.front());
-    // Keep state probes out of the pixel image; inspect the actual adapter's
-    // actor only on its render thread after each asynchronous update settles.
+    // The state actor is invisible so that the tool's pixels stay independent.
     TempDBScope stateScope;
     std::shared_ptr<TransientPolyDataActorDB> stateActor;
+    std::shared_ptr<ActorProbeDB> probe;
     {
         TransientUpdateGuard transient;
         ImmediateNotifyGuard immediate;
@@ -119,7 +197,17 @@ int main(int argc, char** argv) {
         stateActor->setPickable(false);
         stateActor->setGeometry(mesh);
         stateActor->getMaterial()->setOpacity(1);
+        probe = stateScope.create<ActorProbeDB>();
     }
+    const auto stateId = stateActor->getDBInstanceID();
+    std::optional<ActorSample> sample;
+    const auto reportSample = [&](ActorSample observed) {
+        QMetaObject::invokeMethod(&app, [&, observed] { sample = observed; }, Qt::QueuedConnection);
+    };
+    if (!VtkDBSyncFactory::getInstance().registerDBSync(
+            trans::TypeID(static_cast<uint32_t>(ActorProbeDB::type)),
+            [stateId, reportSample] { return std::make_shared<ActorProbeSync>(stateId, reportSample); },
+            GPlatform::Rendering::RendererRoleSets::Prepare)) return 13;
     const auto rgbaGeometry = [&](unsigned char alpha) {
         auto geometry = vtkSmartPointer<vtkPolyData>::New();
         geometry->DeepCopy(mesh);
@@ -153,11 +241,6 @@ int main(int argc, char** argv) {
     int result = 5, frames = 0, phase = 0;
     std::size_t view = 0;
     bool finished = false;
-    const auto stateRenderer = vtkSmartPointer<vtkRenderer>::New();
-    const std::shared_ptr<IDBSync> stateSync = std::make_shared<TransientPolyDataActorDBSync>();
-    const auto stateId = stateActor->getDBInstanceID();
-    stateSync->setDocumentReadView(std::make_shared<DocumentManagerReadView>(*doc));
-    stateSync->initialize(stateId, stateRenderer, {});
     const std::array<std::pair<double, bool>, 11> expectedStates{{
         {1, false}, {.4, true}, {1, false}, {.35, true}, {1, false},
         {1, false}, {1, true}, {1, false}, {1, true}, {1, false}, {1, false}}};
@@ -178,14 +261,6 @@ int main(int argc, char** argv) {
         switch (state) {
         case 1: stateActor->getMaterial()->setOpacity(.4f); break;
         case 2: stateActor->getMaterial()->setOpacity(1); break;
-        case 3:
-        case 4:
-            {
-                auto context = stateSync->getRenderingContext();
-                context.getMaterialOverride().opacity = state == 3 ? .35f : 1.f;
-                stateSync->setRenderingContext(context);
-            }
-            break;
         case 5: stateActor->setOpacity(.25f); break; // Final context opacity remains one.
         case 6: stateActor->setGeometry(rgbaGeometry(128)); stateActor->setUseCellColors(true); break;
         case 7: stateActor->setUseCellColors(false); break;
@@ -193,12 +268,9 @@ int main(int argc, char** argv) {
         case 9: stateActor->setGeometry(nullptr); break;
         case 10: stateActor->setGeometry(rgbaGeometry(255)); break;
         }
-        if (state == 1 || state == 2)
-            stateSync->update(stateId, ChangeType::PROPERTY_CHANGED, "Material.Opacity");
-        else if (state == 5)
-            stateSync->update(stateId, ChangeType::PROPERTY_CHANGED, "Opacity");
-        else if (state >= 6)
-            stateSync->update(stateId, ChangeType::PROPERTY_CHANGED, "Geometry");
+        // Queue the probe after the DB writes. synchronizeView runs after the
+        // session drains the DB and VTK command queues for the rendered frame.
+        probe->sampleAfterUpdate(state);
     };
     QObject::connect(thread.get(), &GPlatform::Rendering::IRendererSession::frameReady, &app,
         [&] {
@@ -210,28 +282,23 @@ int main(int argc, char** argv) {
 
             };
             if (!acquired->hasTexture()) { discard(); finish(6); return; }
-            if (++frames < 4) { discard(); return; }
             if (phase >= 2 && phase < 2 + int(expectedStates.size())) {
                 discard();
+                if (!sample) return;
                 const int state = phase - 2;
                 const auto expected = expectedStates[state];
-                const auto actor = vtkActor::SafeDownCast(stateSync->getPrimaryVTKObject());
-                bool depthBias = false;
-                if (actor) {
-                    auto* shader = actor->GetShaderProperty();
-                    for (vtkIdType i = 0; i < shader->GetNumberOfShaderReplacements(); ++i) {
-                        std::string name, replacement;
-                        bool first = false, all = false;
-                        shader->GetNthShaderReplacement(i, name, first, replacement, all);
-                        depthBias |= replacement.find("gl_Position.z -=") != std::string::npos;
-                    }
-                }
-                if (!actor || std::abs(actor->GetProperty()->GetOpacity() - expected.first) >= 1.e-5 ||
-                    depthBias != expected.second) {
-                    std::cerr << "Unexpected depth bias or opacity from App DBSync at state " << state << '\n';
+                if (sample->state != state || !sample->found ||
+                    std::abs(sample->opacity - expected.first) >= 1.e-5 || sample->depthBias != expected.second) {
+                    std::cerr << "App DBSync state " << state << ": sampled=" << sample->state
+                              << " found=" << sample->found << " opacity=" << sample->opacity
+                              << " depth bias=" << sample->depthBias << "; expected opacity=" << expected.first
+                              << " depth bias=" << expected.second << '\n';
                     finish(13);
                     return;
                 }
+                std::cout << "App DBSync state " << state << ": opacity=" << sample->opacity
+                          << " depth bias=" << sample->depthBias << '\n';
+                sample.reset();
                 ++phase;
                 frames = 0;
                 if (state + 1 == int(expectedStates.size())) {
@@ -243,6 +310,7 @@ int main(int argc, char** argv) {
                 }
                 return;
             }
+            if (++frames < 4) { discard(); return; }
             if (!root.makeCurrent(&surface)) { discard(); finish(6); return; }
             const auto texture = static_cast<GLuint>(acquired->nativeTexture);
             const auto size = acquired->pixelSize;
@@ -280,7 +348,10 @@ int main(int argc, char** argv) {
                     camera->setPosition({0, 0, 1010}); // near=1, far=5000, foreground depth=1000.
                     camera->setNearClippingPlane(1.f);
                     camera->setFarClippingPlane(5000.f);
-                } else finish(0);
+                } else {
+                    std::cout << "Opaque model hid the preview in both 81-pixel occlusion patches\n";
+                    finish(0);
+                }
                 return;
             }
             // Probe face interiors: asymmetric oblique views keep the opaque rear
@@ -318,6 +389,7 @@ int main(int argc, char** argv) {
             } else {
                 phase = 2;
                 frames = 0;
+                applyState(0);
             }
         }, Qt::QueuedConnection);
     QTimer::singleShot(25000, &app, [&] {

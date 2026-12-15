@@ -72,7 +72,8 @@ if(TARGET Qt6::qmltestrunner)
             QT_QPA_PLATFORM=offscreen
             $<TARGET_FILE:Qt6::qmltestrunner>
             -input ${CMAKE_CURRENT_SOURCE_DIR}/qml
-            -o -,txt)
+            -o -,txt
+            -o "${CMAKE_CURRENT_BINARY_DIR}/VerticalPushRangeSliderCheck.txt,txt")
 endif()
 
 add_executable(PrintBedViewPolicyCheck PrintBedViewPolicyCheck.cpp)
@@ -143,8 +144,6 @@ add_executable(BasicModelOperationsCheck
 target_compile_features(BasicModelOperationsCheck PRIVATE cxx_std_17)
 target_include_directories(BasicModelOperationsCheck PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Application/include)
-target_compile_definitions(BasicModelOperationsCheck PRIVATE
-    BASIC_OPERATION_FIXTURES="${GPLATFORM_TEST_ASSETS_DIR}/models/basic")
 gplatform_link_registered_modules(BasicModelOperationsCheck)
 foreach(operation IN ITEMS translate rotate-x-90 rotate-y-90 rotate-z-90
         scale-uniform-2 scale-axis mirror-x mirror-y mirror-z
@@ -153,7 +152,7 @@ foreach(operation IN ITEMS translate rotate-x-90 rotate-y-90 rotate-z-90
     add_test(NAME BasicModelOperationCheck_${operation}
         COMMAND BasicModelOperationsCheck ${operation})
     set_tests_properties(BasicModelOperationCheck_${operation} PROPERTIES
-        TIMEOUT 30 FIXTURES_REQUIRED TestAssets)
+        TIMEOUT 30)
     if(WIN32)
         set_tests_properties(BasicModelOperationCheck_${operation}
             PROPERTIES ENVIRONMENT_MODIFICATION
@@ -464,6 +463,7 @@ target_compile_definitions(ToolbarLocaleCheck PRIVATE
 target_link_libraries(ToolbarLocaleCheck PRIVATE
     GPlatform::Core GPlatform::Tr Bridge Interaction Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
+gplatform_link_registered_modules(ToolbarLocaleCheck BaseUI)
 set(_toolbar_locale_catalogs
     "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo"
     "${PROJECT_BINARY_DIR}/i18n/zh_CN/libslicer.mo")
