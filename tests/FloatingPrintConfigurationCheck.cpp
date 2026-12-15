@@ -1,3 +1,4 @@
+#include "PrinterSwitchTestSupport.hpp"
 #include "ApplicationModuleRegistration.hpp"
 #include "SliceSettingsBridge.hpp"
 #ifdef GPLATFORM_TEST_RENDER_HOST_COMPONENTS
@@ -386,6 +387,7 @@ int main(int argc, char** argv) {
             require(static_cast<bool>(model), "Cannot create real model graph");
         }
         QQmlEngine engine;
+        auto switchWindow = PrinterSwitchTestSupport::ensureWindow(engine);
         engine.addImportPath(QStringLiteral(POPUP_IMPORTS));
         QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/FloatingPrintConfiguration.qml")));
         require(component.isReady(), qPrintable(component.errorString()));
@@ -593,12 +595,12 @@ int main(int argc, char** argv) {
             std::cout << "Preset heading and field markers passed\n";
             return 0;
         }
-        QObject::connect(settings, &SliceSettingsBridge::printerSwitchDecisionRequested, &window,
-            [settings](const QVariantMap&) { settings->resolvePrinterSwitch(QStringLiteral("discard")); });
+        PrinterSwitchTestSupport::observeDecisions(&window,
+            [settings](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch(QStringLiteral("discard")); });
         const auto verifyRejectedSetting = [&] {
             // Use the production full editor: a genuinely invalid switch edit must
             // restore its checked state without a revision change or a schema reload.
-            require(settings->selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate rejection fixture");
+            require(PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate rejection fixture");
             waitForMachine(settings, "CFSYS Alpha500 Printer");
             settings->setSetting("toolchange_z_lift", 10.0);
             settings->markCurrentAsSliced();
@@ -780,7 +782,7 @@ int main(int argc, char** argv) {
         require(panel->isVisible(), "Clicking outside dismissed the nonmodal popup");
         require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == beforeDrag->values(),
                 "Dragging or outside click changed slicing configuration");
-        require(settings->selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate actual continuous-fiber machine");
+        require(PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate actual continuous-fiber machine");
         waitForMachine(settings, "CFSYS Alpha500 Printer");
         require(panel->property("fiberCapable").toBool(), "Fiber machine did not expose its process category");
         const QString addSlot = QStringLiteral("print.configuration.filaments.add");
@@ -841,8 +843,15 @@ int main(int argc, char** argv) {
         verifyCompleteProcessParameters(settings, editor, true);
         require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == fiberBefore->values(),
                 "Browsing complete fiber parameter categories changed the slicing configuration");
-        require(settings->selectMachine("P3", "0.4"), "Cannot activate P3");
+        require(PrinterSwitchTestSupport::selectMachine("P3", "0.4"), "Cannot activate P3");
         waitForMachine(settings, "P3");
+        const auto repeatRevision = GPlatform::SlicingBackend::instance().configurationRevision();
+        const auto repeat = ActionManager::getInstance()->invokeActionWithReceipt("printer.switch",
+            {{"modelId", "P3"}, {"variantId", "0.4"}});
+        require(repeat.value("success").toBool() && !repeat.value("pending").toBool() &&
+                    !repeat.value("result").toMap().value("changed").toBool() &&
+                    GPlatform::SlicingBackend::instance().configurationRevision() == repeatRevision,
+                "Repeated machine selection changed the committed configuration or stayed pending");
         require(panel->property("fiberCapable").toBool(), "Mixed-capability P3 tools hid the fiber settings");
         for (int tool = 0; tool < 6; ++tool) {
             require(settings->selectFilamentPresetForSlot(tool, "CFSYS CCF"),

@@ -53,6 +53,7 @@ public:
                                     const QVariantMap& metadata = {},
                                     const std::shared_ptr<ActionContext>& completionOwner = {});
 
+
     // AI-facing APIs
     Q_INVOKABLE QVariantList listActionsForAI();
     Q_INVOKABLE QVariantList listActionSummariesForAI(); // lightweight: actionCode + title only
@@ -100,6 +101,7 @@ public:
 signals:
     void actionTriggered(const QString& actionCode);
     void actionCompleted(const QString& actionCode, bool success);
+    void invocationStateChanged(const QString& invocationId, const QVariantMap& state);
     void invocationCompleted(const QString& invocationId, const QVariantMap& outcome);
 
 private slots:

@@ -61,8 +61,12 @@ public:
 
         onCleanup(); // 子类清理
         setActive(false);
-        if (m_context && m_context->getInvocationId().isEmpty())
-            m_context->reportCompletion(false, !m_context->hasError());
+        if (m_context && !m_context->invocationFinished()) {
+            auto result = m_context->getResult().toMap();
+            result.insert("cancelled", !m_context->hasError());
+            m_context->setResult(result);
+            completeInvocation(m_context);
+        }
         m_context.reset();
 
         LOG_INFO("Background Handler deactivated: {}", metaObject()->className());

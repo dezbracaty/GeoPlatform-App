@@ -404,3 +404,11 @@ if(WIN32)
         endif()
     endforeach()
 endif()
+
+foreach(_switch_test FloatingPrintConfigurationCheck Model3MFIntegrationCheck)
+    if(TARGET ${_switch_test})
+        qt_add_resources(${_switch_test} "printer_switch_dialog"
+            PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+            FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
+    endif()
+endforeach()

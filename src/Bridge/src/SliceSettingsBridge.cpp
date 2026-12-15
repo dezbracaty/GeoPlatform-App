@@ -472,8 +472,6 @@ void SliceSettingsBridge::supplyStartupConfiguration(GPlatform::SlicingConfigAct
 
 SliceSettingsBridge::SliceSettingsBridge(QObject* parent)
     : bridge::BridgeBase(parent) {
-    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
-            this, &SliceSettingsBridge::stopMachinePreparation);
     auto result = startupConfiguration ? std::move(*startupConfiguration) : loadStartupConfiguration();
     startupConfiguration.reset();
     if (!replaceConfig(std::move(result), false))
@@ -498,7 +496,7 @@ SliceSettingsBridge::SliceSettingsBridge(QObject* parent)
 }
 
 SliceSettingsBridge::~SliceSettingsBridge() {
-    stopMachinePreparation();
+    m_stopping = true;
     if (m_documentListenerId)
         DocumentManager::instance()->removeChangeListener(m_documentListenerId);
 }
@@ -508,26 +506,6 @@ bool SliceSettingsBridge::configurationMutationBlocked(const char* operation) co
         GPlatform::SlicingBackend::instance().configurationChangesAllowed()) return false;
     LOG_WARN("SliceSettingsBridge: rejected {} while the slicing backend is busy", operation);
     return true;
-}
-
-void SliceSettingsBridge::finishMachinePreparation() {
-    const auto task = std::exchange(m_switchReviewTask, {});
-    if (task.isEmpty()) return;
-    // This is called only after the worker has finished. Clear the temporary
-    // projection before notifying: all reentrant reads can now use the source.
-    if (m_printerSwitch) m_printerSwitch->printerCatalog.clear();
-    m_switchReview = {};
-    TaskStateNotifier::instance()->endTask(task);
-    emit machinePreparationChanged();
-}
-
-void SliceSettingsBridge::stopMachinePreparation() {
-    m_stopping = true;
-    if (m_switchReview.isRunning()) m_switchReview.waitForFinished();
-    auto completion = m_printerSwitch ? std::move(m_printerSwitch->completion) : PrinterSwitchCompletion{};
-    m_printerSwitch.reset();
-    finishMachinePreparation();
-    if (completion) completion(PrinterSwitchStatus::Cancelled, {});
 }
 
 SliceSettingsBridge* SliceSettingsBridge::instance() {
@@ -790,8 +768,8 @@ void SliceSettingsBridge::restoreCurrentPreset(const QString& tab, int filamentS
 }
 
 QVariantList SliceSettingsBridge::machineModels() const {
-    if (machinePreparationPending() && m_printerSwitch)
-        return m_printerSwitch->printerCatalog;
+    if (machinePreparationPending())
+        return m_printerCatalog;
     QVariantList models;
     auto& backend = GPlatform::SlicingBackend::instance();
     auto machines = backend.machineModels();
@@ -862,139 +840,10 @@ QVariantList SliceSettingsBridge::buildPlateOptions() const {
     return plates;
 }
 
-bool SliceSettingsBridge::selectMachine(const QString& modelId, const QString& variantId, const QString& bedType,
-                                        const QString& printerPresetId) {
-    const auto status = requestPrinterSwitch(modelId, variantId, bedType, printerPresetId, {});
-    return status != PrinterSwitchStatus::Failed && status != PrinterSwitchStatus::Cancelled;
-}
-
-SliceSettingsBridge::PrinterSwitchStatus SliceSettingsBridge::requestPrinterSwitch(
-    const QString& modelId, const QString& variantId, const QString& bedType,
-    const QString& printerPresetId, PrinterSwitchCompletion completion) {
-    if (configurationMutationBlocked("machine selection") || TransactionManager::instance().isInTransaction() ||
-        m_printerSwitch)
-        return PrinterSwitchStatus::Failed;
-    auto& backend = GPlatform::SlicingBackend::instance();
-    PendingPrinterSwitch pending;
-    auto& selection = pending.target;
-    selection.machine_model_id = modelId.toStdString();
-    selection.machine_variant_id = variantId.toStdString();
-    selection.printer_preset_id = printerPresetId.toStdString();
-    if (selection.printer_preset_id.empty()) {
-        const auto presets = backend.printerPresets(selection.machine_model_id, selection.machine_variant_id);
-        if (!presets.empty()) selection.printer_preset_id = presets.front().id;
-    }
-    if (const auto current = backend.activeConfigView(); current &&
-        current->selection.machine_model_id == selection.machine_model_id &&
-        current->selection.machine_variant_id == selection.machine_variant_id &&
-        current->selection.printer_preset_id == selection.printer_preset_id) {
-        const QString bedKey = QStringLiteral("curr_bed_type");
-        if (bedType.isEmpty()) return PrinterSwitchStatus::Unchanged;
-        if (getSetting(bedKey).toString() == bedType) return PrinterSwitchStatus::Unchanged;
-        const auto before = backend.configurationRevision();
-        setSetting(bedKey, bedType);
-        if (getSetting(bedKey).toString() != bedType || backend.configurationRevision() == before)
-            return PrinterSwitchStatus::Failed;
-        return PrinterSwitchStatus::Committed;
-    }
-    if (!bedType.isEmpty()) pending.projectOverrides.emplace_back("curr_bed_type", bedType.toStdString());
-    const auto revision = backend.configurationRevision();
-    pending.printerCatalog = machineModels();
-    pending.completion = std::move(completion);
-    m_printerSwitch = std::move(pending);
-    m_switchReviewTask = QStringLiteral("printer-preset-review");
-    // beginTask can synchronously close popups and refresh their catalogs.
-    // Install both the pending request and its projection before any signal.
-    TaskStateNotifier::instance()->beginTask(m_switchReviewTask, tr("Preparing printer presets…"));
-    emit machinePreparationChanged();
-    if (m_stopping || !m_printerSwitch) {
-        finishMachinePreparation();
-        return PrinterSwitchStatus::Cancelled;
-    }
-    const auto target = m_printerSwitch->target;
-    QElapsedTimer reviewTimer;
-    reviewTimer.start();
-    const bool profile = qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1;
-    if (profile) LOG_INFO("[PRINTER SWITCH] preparationStarted model={} revision={}", target.machine_model_id, revision);
-    auto* watcher = new QFutureWatcher<libslicer::PrinterSwitchReview>(this);
-    connect(watcher, &QFutureWatcher<libslicer::PrinterSwitchReview>::finished, this,
-        [this, watcher, revision, reviewTimer, profile] {
-            watcher->deleteLater();
-            if (m_stopping || !m_printerSwitch) return;
-            libslicer::PrinterSwitchReview review;
-            try {
-                review = m_switchReview.result();
-            } catch (const std::exception& error) {
-                review.diagnostics.push_back({"printer_switch", error.what()});
-            } catch (...) {
-                review.diagnostics.push_back({"printer_switch", "Could not prepare printer presets"});
-            }
-            auto& backend = GPlatform::SlicingBackend::instance();
-            if (review.diagnostics.empty() && (review.revision != revision ||
-                !backend.configurationChangesAllowed() ||
-                TaskStateNotifier::instance()->taskCount() != 1 ||
-                TransactionManager::instance().isInTransaction() ||
-                backend.configurationRevision() != revision))
-                review.diagnostics.push_back({"printer_switch", "The configuration changed while preparing printer presets"});
-            if (profile) LOG_INFO("[PRINTER SWITCH] preparationFinished elapsedMs={} errors={}",
-                                  reviewTimer.elapsed(), review.diagnostics.size());
-            finishMachinePreparation();
-            if (m_stopping || !m_printerSwitch) return;
-            if (!review.diagnostics.empty()) {
-                auto completion = std::move(m_printerSwitch->completion);
-                m_printerSwitch.reset();
-                const auto message = QString::fromStdString(review.diagnostics.front().message);
-                emit settingRejected(QStringLiteral("printer"), message);
-                emit machineSelectionChanged();
-                if (completion) completion(PrinterSwitchStatus::Failed, message);
-                return;
-            }
-            m_printerSwitch->review = std::move(review);
-            if (m_printerSwitch->review.presets.empty()) {
-                auto confirmed = std::move(*m_printerSwitch);
-                m_printerSwitch.reset();
-                applyPrinterSwitch(std::move(confirmed));
-            } else {
-                showPrinterSwitchDecision();
-            }
-        });
-    m_switchReview = QtConcurrent::run([target] {
-        return GPlatform::SlicingBackend::instance().reviewPrinterSwitch(target);
-    });
-    watcher->setFuture(m_switchReview);
-    return PrinterSwitchStatus::Pending;
-}
-
-void SliceSettingsBridge::showPrinterSwitchDecision() {
-    const auto& pending = *m_printerSwitch;
-    const auto& preset = pending.review.presets.at(pending.decisions.size());
-    QVariantList changes;
-    for (const auto& item : preset.changes) {
-        changes.push_back(QVariantMap{
-            {"key", QString::fromStdString(item.key)}, {"before", QString::fromStdString(item.before)},
-            {"after", QString::fromStdString(item.after)}, {"transferable", item.transferable}});
-    }
-    emit printerSwitchDecisionRequested({
-        {"name", QString::fromStdString(preset.name)}, {"saveAs", preset.save_as},
-        {"transferAllowed", preset.transfer_allowed}, {"changes", changes}});
-}
-
-QVariantMap SliceSettingsBridge::printerSwitchPresetNameStatus(const QString& name) {
-    if (!m_printerSwitch || machinePreparationPending() || m_stopping) return {};
-    const auto& pending = *m_printerSwitch;
-    const auto& preset = pending.review.presets.at(pending.decisions.size());
-    const auto status = GPlatform::SlicingBackend::instance().savePrinterSwitchPreset(
-        pending.review.revision, preset.type, name.toStdString(), true, preset.name);
-    if (!status.diagnostics.empty())
-        return {{"valid", false}, {"message", tr(status.diagnostics.front().message.c_str())}};
-    return {{"valid", true}, {"message", status.overwrite_warning.empty()
-        ? QString{} : tr(status.overwrite_warning.c_str())}};
-}
-
 QVariantMap SliceSettingsBridge::savePreset(const QString& type, int filamentSlot, const QString& revision,
     bool saveAs, const QString& name, bool validateOnly, bool overwriteConfirmed)
 {
-    if (configurationMutationBlocked("preset save") || m_printerSwitch || TransactionManager::instance().isInTransaction())
+    if (configurationMutationBlocked("preset save") || m_printerSwitchActive || TransactionManager::instance().isInTransaction())
         return {{"valid", false}, {"message", tr("Settings cannot be changed during the current task.")}};
     using Preset = libslicer::PrinterSwitchPreset;
     Preset domain;
@@ -1019,63 +868,6 @@ QVariantMap SliceSettingsBridge::savePreset(const QString& type, int filamentSlo
     if (!replaceConfig(bridgeActivationResult(std::move(result.view)), true))
         return {{"valid", false}, {"message", tr("Could not save preset")}};
     return {{"valid", true}};
-}
-
-void SliceSettingsBridge::resolvePrinterSwitch(const QString& action, const QString& saveName) {
-    if (!m_printerSwitch || machinePreparationPending() || m_stopping) return;
-    using Action = libslicer::PrinterSwitchAction;
-    auto& backend = GPlatform::SlicingBackend::instance();
-    auto& pending = *m_printerSwitch;
-    const auto& preset = pending.review.presets.at(pending.decisions.size());
-    const auto stayOnSource = [&](PrinterSwitchStatus status, const QString& message = {}) {
-        const bool publishSavedSelection = pending.dependentPresetSaved;
-        auto completion = std::move(pending.completion);
-        m_printerSwitch.reset();
-        if (publishSavedSelection)
-            persistSelection(backend.configurationRevision());
-        emit machineSelectionChanged();
-        if (!message.isEmpty()) emit settingRejected(QStringLiteral("printer"), message);
-        if (completion) completion(status, message);
-    };
-    Action decision = Action::Cancel;
-    if (action == QStringLiteral("save")) {
-        // Orca saves dependent presets in the bundle during review. It exports
-        // the selection of the printer the user ends up on.
-        const bool dependent = preset.type != libslicer::PrinterSwitchPreset::Printer;
-        auto saved = backend.savePrinterSwitchPreset(pending.review.revision, preset.type, saveName.toStdString(), false, preset.name);
-        if (!saved) {
-            const auto message = saved.diagnostics.empty() ? tr("Could not save preset")
-                : QString::fromStdString(saved.diagnostics.front().message);
-            stayOnSource(PrinterSwitchStatus::Failed, message);
-            return;
-        }
-        pending.presetSaved = true;
-        pending.dependentPresetSaved |= dependent;
-        replaceConfig(bridgeActivationResult(std::move(saved.view)), true, false, !dependent);
-        pending.review = backend.reviewPrinterSwitch(pending.target, true);
-        if (!pending.review.diagnostics.empty()) {
-            const auto message = QString::fromStdString(pending.review.diagnostics.front().message);
-            stayOnSource(PrinterSwitchStatus::Failed, tr("Preset saved. Printer switch failed. %1").arg(message));
-            return;
-        }
-        // Saving changes the review list; replay decisions against its new identities.
-        pending.decisions.clear();
-    } else {
-        if (action == QStringLiteral("transfer")) decision = Action::Transfer;
-        else if (action == QStringLiteral("discard")) decision = Action::Discard;
-        if (decision == Action::Cancel && preset.cancel_switch) {
-            stayOnSource(PrinterSwitchStatus::Cancelled);
-            return;
-        }
-        pending.decisions.push_back({preset.type, decision});
-    }
-    if (pending.decisions.size() < pending.review.presets.size()) {
-        showPrinterSwitchDecision();
-        return;
-    }
-    auto confirmed = std::move(pending);
-    m_printerSwitch.reset();
-    applyPrinterSwitch(std::move(confirmed));
 }
 
 bool SliceSettingsBridge::selectProcessPreset(const QString& presetId) {

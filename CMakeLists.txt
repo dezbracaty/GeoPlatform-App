@@ -103,6 +103,7 @@ set(QML_FILES
     qml/dialogs/SliceConfigurationErrorDialog.qml
     qml/dialogs/ThreeMfImportDialog.qml
     qml/dialogs/ExternalDownloadDialog.qml
+    qml/dialogs/PrinterSwitchDialog.qml
     qml/dialogs/ImportUnitDialog.qml
     qml/dialogs/ZoomableImageViewer.qml
     qml/dialogs/ModelDetailPopup.qml

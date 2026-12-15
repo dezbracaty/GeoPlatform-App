@@ -1074,7 +1074,11 @@ void SlicingHandler::cancelSliceTask() {
     cleanupUnownedTemporaryPrintOutputs();
     if (context) context->setError(ActionErrorCode::Internal, m_errorMessage);
     if (!id.isEmpty()) TaskStateNotifier::instance()->endTask(id);
-    if (context) context->reportCompletion(false, true);
+    if (context) {
+        auto result = context->getResult().toMap();
+        result.insert("cancelled", true);
+        context->setResult(result);
+    }
     completeInvocation(context);
 }
 

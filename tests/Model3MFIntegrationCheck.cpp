@@ -1,3 +1,4 @@
+#include "PrinterSwitchTestSupport.hpp"
 #include "ApplicationModuleRegistration.hpp"
 #include "ActionManager.hpp"
 #include "ActionHandlerRegistry.hpp"
@@ -75,7 +76,7 @@ bool waitForMachinePreparation(SliceSettingsBridge& bridge) {
 }
 bool selectMachineAndWait(SliceSettingsBridge& bridge, const QString& model, const QString& variant,
                           const QString& bedType = {}, const QString& preset = {}) {
-    return bridge.selectMachine(model, variant, bedType, preset) && waitForMachinePreparation(bridge) &&
+    return PrinterSwitchTestSupport::selectMachine(model, variant, bedType, preset) && waitForMachinePreparation(bridge) &&
         bridge.selectedMachineModelId() == model && bridge.selectedMachineVariantId() == variant &&
         (preset.isEmpty() || bridge.selectedMachine().value("printerPresetId").toString() == preset);
 }
@@ -515,8 +516,8 @@ void checkPreviewPlacement() {
 void checkPlateMaterialSynchronization() {
     importAndWait("complete-project.3mf", "project");
     auto* bridge = SliceSettingsBridge::instance();
-    const auto decision = QObject::connect(bridge, &SliceSettingsBridge::printerSwitchDecisionRequested, bridge,
-        [bridge](const QVariantMap&) { bridge->resolvePrinterSwitch("discard"); });
+    const auto decision = PrinterSwitchTestSupport::observeDecisions(bridge,
+        [bridge](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch("discard"); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(decision); });
     const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
     require(beds.size() == 2, "Material regression requires both imported plates");
@@ -675,19 +676,19 @@ void checkPrinterSwitchSaveAndCancel() {
             before->value("initial_layer_line_width") == "165%", "Cannot edit the source presets");
 
     QStringList prompts;
-    const auto connection = QObject::connect(bridge, &SliceSettingsBridge::printerSwitchDecisionRequested, bridge,
+    const auto connection = PrinterSwitchTestSupport::observeDecisions(bridge,
         [&](const QVariantMap& preset) { prompts.push_back(preset.value("name").toString()); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(connection); });
-    require(bridge->selectMachine("Flashforge Adventurer 5M Pro", "0.4") && waitForMachinePreparation(*bridge) && prompts.size() == 1,
+    require(PrinterSwitchTestSupport::selectMachine("Flashforge Adventurer 5M Pro", "0.4") && waitForMachinePreparation(*bridge) && prompts.size() == 1,
             "Printer switch did not ask about the edited machine");
     const QString savedName = QStringLiteral("Acceptance P3 saved before cancel");
-    bridge->resolvePrinterSwitch("save", savedName);
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save", savedName);
     require(prompts.size() == 2, "Saving did not advance to the edited process preset");
     const auto printerPresets = backend.printerPresets("P3", "0.4");
     require(std::any_of(printerPresets.begin(), printerPresets.end(),
                 [&](const auto& preset) { return preset.id == savedName.toStdString(); }),
             "The saved preset was not available on disk before the switch");
-    bridge->resolvePrinterSwitch("cancel");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("cancel");
     const auto after = backend.configSnapshot();
     const auto active = backend.activeConfigView();
     require(bridge->selectedMachineModelId() == "P3" && backend.configurationRevision() > revision &&
@@ -702,9 +703,9 @@ void checkPrinterSwitchSaveAndCancel() {
     savedPrinters.remove("P3");
     savedSelections["printers"] = savedPrinters;
     require(writeSlicerSelectionTestFile(savedSelections), "Cannot clear remembered P3 settings");
-    require(bridge->selectMachine("P3", "0.4", {}, "P3 0.4 nozzle") && waitForMachinePreparation(*bridge) && prompts.size() == 3,
+    require(PrinterSwitchTestSupport::selectMachine("P3", "0.4", {}, "P3 0.4 nozzle") && waitForMachinePreparation(*bridge) && prompts.size() == 3,
             "Switching to a compatible P3 preset did not ask about the edited process");
-    bridge->resolvePrinterSwitch("cancel");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("cancel");
     const auto compatible = backend.activeConfigView();
     const auto compatibleConfig = backend.configSnapshot();
     require(compatible && compatible->selection.printer_preset_id == "P3 0.4 nozzle" &&
@@ -712,16 +713,16 @@ void checkPrinterSwitchSaveAndCancel() {
             "Switching to a compatible printer with no memory lost the edited process");
 
     bridge->setSetting("printable_height", 190);
-    require(bridge->selectMachine("P3", "0.4", {}, savedName) && waitForMachinePreparation(*bridge) && prompts.size() == 4,
+    require(PrinterSwitchTestSupport::selectMachine("P3", "0.4", {}, savedName) && waitForMachinePreparation(*bridge) && prompts.size() == 4,
             "Switching to the overwrite target did not ask about the edited printer");
-    const auto status = bridge->printerSwitchPresetNameStatus(savedName);
+    const auto status = PrinterSwitchTestSupport::printerSwitchPresetNameStatus(savedName);
     require(status.value("valid").toBool() && !status.value("message").toString().isEmpty(),
             "The existing writable target did not show the overwrite warning");
-    bridge->resolvePrinterSwitch("save", savedName);
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save", savedName);
     require(prompts.size() == 5 && prompts.last() == "0.20mm Standard @P3",
             "Saving over the target skipped the edited process prompt");
     const auto savedRevision = backend.configurationRevision();
-    bridge->resolvePrinterSwitch("discard");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("discard");
     const auto overwritten = backend.activeConfigView();
     require(overwritten && overwritten->selection.printer_preset_id == savedName.toStdString() &&
             overwritten->revision > savedRevision,
@@ -741,12 +742,12 @@ void checkPrinterSwitchProcessSelectionMemory(SliceSettingsBridge& bridge) {
             "Cannot select the standard P3 process");
     bridge.setSetting("initial_layer_line_width", QStringLiteral("165%"));
     QStringList prompts;
-    const auto connection = QObject::connect(&bridge, &SliceSettingsBridge::printerSwitchDecisionRequested, &bridge,
+    const auto connection = PrinterSwitchTestSupport::observeDecisions(&bridge,
         [&](const QVariantMap& preset) { prompts.push_back(preset.value("name").toString()); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(connection); });
-    require(bridge.selectMachine(alpha, "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{standard},
+    require(PrinterSwitchTestSupport::selectMachine(alpha, "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{standard},
             "Switching to Alpha500 did not ask about the edited P3 process");
-    bridge.resolvePrinterSwitch("save", switchSave);
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save", switchSave);
     require(bridge.selectedMachineModelId() == alpha && rememberedProcess() == standard,
             "Saving in the switch dialog overwrote the source printer's remembered process");
     require(selectMachineAndWait(bridge, "P3", "0.4") && bridge.selectedProcessPresetId() == standard &&
@@ -776,13 +777,13 @@ void checkPrinterSwitchProcessSelectionMemory(SliceSettingsBridge& bridge) {
     require(flow > 0 && bridge.saveFilamentSlotSettings(materialSlot, bridge.configurationRevisionToken(),
                 {{flowKey, flow + .01}}).isEmpty(), "Cannot edit the source filament for the cancellation check");
     prompts.clear();
-    require(bridge.selectMachine(alpha, "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{standard},
+    require(PrinterSwitchTestSupport::selectMachine(alpha, "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{standard},
             "The process was not the first printer-switch decision");
     const QString savedBeforeCancel = QStringLiteral("Acceptance P3 process saved before cancellation");
-    bridge.resolvePrinterSwitch("save", savedBeforeCancel);
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save", savedBeforeCancel);
     require(prompts.size() == 2 && rememberedProcess() == standard,
             "The source process was remembered before the remaining filament decision");
-    bridge.resolvePrinterSwitch("cancel");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("cancel");
     require(bridge.selectedMachineModelId() == "P3", "Cancelling the filament decision did not stay on P3");
     require(bridge.selectedProcessPresetId() == savedBeforeCancel && rememberedProcess() == savedBeforeCancel &&
                 bridge.getSetting("initial_layer_line_width").toString() == "160%",
@@ -829,12 +830,12 @@ void checkSavedRootUpdatesChildPreset(SliceSettingsBridge& bridge) {
     bridge.setSetting("initial_layer_line_width", QStringLiteral("165%"));
 
     QStringList prompts;
-    const auto connection = QObject::connect(&bridge, &SliceSettingsBridge::printerSwitchDecisionRequested, &bridge,
+    const auto connection = PrinterSwitchTestSupport::observeDecisions(&bridge,
         [&](const QVariantMap& preset) { prompts.push_back(preset.value("name").toString()); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(connection); });
-    require(bridge.selectMachine("Flashforge AD5X", "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{"Acceptance root"},
+    require(PrinterSwitchTestSupport::selectMachine("Flashforge AD5X", "0.4") && waitForMachinePreparation(bridge) && prompts == QStringList{"Acceptance root"},
             "Printer switch did not ask about the edited user root");
-    bridge.resolvePrinterSwitch("save");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save");
     require(bridge.selectedMachineModelId() == "Flashforge AD5X", "Saving the user root did not complete the switch");
     require(selectMachineAndWait(bridge, "P3", "0.4") && bridge.selectProcessPreset("Acceptance child"),
             "Cannot reselect the child preset in the same session");
@@ -865,13 +866,13 @@ void checkProjectPresetSaveAndReselect(SliceSettingsBridge& bridge) {
             "Orca did not allocate a separate name for the conflicting project process at import");
     bridge.setSetting("initial_layer_line_width", QStringLiteral("165%"));
     QVariantMap prompt;
-    const auto connection = QObject::connect(&bridge, &SliceSettingsBridge::printerSwitchDecisionRequested, &bridge,
+    const auto connection = PrinterSwitchTestSupport::observeDecisions(&bridge,
         [&](const QVariantMap& preset) { prompt = preset; });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(connection); });
-    require(bridge.selectMachine("CFSYS Alpha500 Printer", "0.4") && waitForMachinePreparation(bridge) &&
+    require(PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4") && waitForMachinePreparation(bridge) &&
             prompt.value("name").toString() == process && !prompt.value("saveAs").toBool(),
             "An existing project preset should be saved under its current name");
-    bridge.resolvePrinterSwitch("save");
+    PrinterSwitchTestSupport::resolvePrinterSwitch("save");
     require(bridge.selectedMachineModelId() == "CFSYS Alpha500 Printer",
             "Saving the MyKlipper project preset did not complete the switch");
     require(bridge.selectProcessPreset(projectCollisionName), "The installed process is unavailable on Alpha500");
@@ -907,8 +908,7 @@ void checkProjectPresetSaveAndReselect(SliceSettingsBridge& bridge) {
 void checkP3PaletteSources() {
     auto* bridge = SliceSettingsBridge::instance();
     auto& backend = GPlatform::SlicingBackend::instance();
-    const auto discard = QObject::connect(bridge, &SliceSettingsBridge::printerSwitchDecisionRequested,
-        bridge, [bridge](const QVariantMap&) { bridge->resolvePrinterSwitch("discard"); });
+    const auto discard = PrinterSwitchTestSupport::observeDecisions(bridge, [bridge](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch("discard"); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(discard); });
     const auto palette = [&] {
         const auto config = backend.configSnapshot();
@@ -1640,8 +1640,7 @@ void checkModelFileExport() {
 
 void checkConfigurationNotifications() {
     auto* bridge = SliceSettingsBridge::instance();
-    const auto decision = QObject::connect(bridge, &SliceSettingsBridge::printerSwitchDecisionRequested,
-        bridge, [bridge](const QVariantMap&) { bridge->resolvePrinterSwitch("discard"); });
+    const auto decision = PrinterSwitchTestSupport::observeDecisions(bridge, [bridge](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch("discard"); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(decision); });
     require(selectMachineAndWait(*bridge, "P3", "0.4"),
             "Cannot activate P3 for configuration notifications");
@@ -1691,6 +1690,7 @@ int main(int argc,char** argv) {
         registerApplicationModules();
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(THREE_MF_MENUS));
         QQmlEngine engine;
+        auto switchWindow = PrinterSwitchTestSupport::ensureWindow(engine);
         auto* configuration=SliceSettingsBridge::instance();
         require(selectMachineAndWait(*configuration, "Flashforge AD5X","0.4"),"Cannot activate the initial real slicer configuration");
         if (app.arguments().contains("--plate-lock-only")) {

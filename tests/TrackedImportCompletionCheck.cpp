@@ -55,6 +55,30 @@ public:
     }
 };
 
+
+class WaitingOperation final : public IActionHandlerBase {
+public:
+    std::shared_ptr<ActionContext> current;
+    HandlerType getHandlerType() const override { return HandlerType::Middleware; }
+    void onEnter(std::shared_ptr<ActionContext> context) override {
+        current = context; setActive(true);
+        reportInvocationState(context, "running");
+        if (context->getParams().value("unchanged").toBool()) {
+            context->setResult(QVariantMap{{"changed", false}});
+            setActive(false); completeInvocation(context); return;
+        }
+        reportInvocationState(context, "waiting");
+    }
+    void onExit() override { setActive(false); current.reset(); }
+    QVariantMap respond(const std::shared_ptr<ActionContext>& context, const QVariantMap& value) {
+        if (context != current || context->invocationFinished()) return {{"accepted", false}};
+        context->setResult(QVariantMap{{"cancelled", value.value("cancel").toBool()}});
+        setActive(false); completeInvocation(context); completeInvocation(context);
+        return {{"accepted", true}};
+    }
+    void late(const std::shared_ptr<ActionContext>& context) { completeInvocation(context); }
+};
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     Log::setup(argv, "TrackedImportCompletionCheck");
@@ -63,6 +87,39 @@ int main(int argc, char** argv) {
         auto handler = std::make_shared<FiniteImport>();
         ActionHandlerRegistry::instance().registerFactory("test.native.import", [handler] { return handler; });
         auto* manager = ActionManager::getInstance();
+        auto waiting = std::make_shared<WaitingOperation>();
+        ActionHandlerRegistry::instance().registerFactory("test.waiting", [waiting] { return waiting; });
+        int terminal = 0, waitingStates = 0, journalTerminal = 0;
+        manager->setActionEventFactory([&](const QString& code) -> ActionContext::EventReporter {
+            return [&, code](const QString& event) {
+                if (code == "test.waiting" && (event == "completed" || event == "cancelled" || event == "failed"))
+                    ++journalTerminal;
+            };
+        });
+        auto terminalConnection = QObject::connect(manager, &ActionManager::actionCompleted, manager,
+            [&](const QString& code, bool) { if (code == "test.waiting") ++terminal; });
+        auto stateConnection = QObject::connect(manager, &ActionManager::invocationStateChanged, manager,
+            [&](const QString&, const QVariantMap& state) { if (state.value("status") == "waiting") ++waitingStates; });
+        const auto operation = manager->invokeActionWithReceipt("test.waiting");
+        auto cancelledContext = waiting->current;
+        require(operation.value("pending").toBool() && terminal == 0 && journalTerminal == 0, "pending emitted terminal");
+        QCoreApplication::processEvents();
+        require(waitingStates == 1, "waiting state not published");
+        require(!manager->invokeActionWithReceipt("test.waiting").value("accepted").toBool(), "waiting handler reused");
+        const auto id = operation.value("invocationId").toString();
+        waiting->respond(cancelledContext, {{"cancel", true}});
+        QCoreApplication::processEvents();
+        require(terminal == 1 && journalTerminal == 1, "cancel duplicated or missed terminal");
+        require(!waiting->respond(cancelledContext, {}).value("accepted").toBool(), "settled invocation accepts response");
+        waiting->late(cancelledContext); QCoreApplication::processEvents();
+        require(terminal == 1 && journalTerminal == 1, "late completion emitted terminal");
+        const auto unchanged = manager->invokeActionWithReceipt("test.waiting", {{"unchanged", true}});
+        require(!unchanged.value("pending").toBool() && unchanged.value("success").toBool() &&
+            !unchanged.value("result").toMap().value("changed").toBool(), "unchanged did not complete");
+        QCoreApplication::processEvents();
+        require(terminal == 2 && journalTerminal == 2, "unchanged terminal duplicated");
+        QObject::disconnect(terminalConnection); QObject::disconnect(stateConnection);
+        manager->setActionEventFactory({});
         const auto failed = manager->invokeTrackedAction("test.native.import", {{"syncFail", true}});
         require(!failed.value("pending").toBool() && !failed.value("success").toBool(), "sync failure pending");
         require(handler->exits == 1, "sync failure did not clean exactly once");

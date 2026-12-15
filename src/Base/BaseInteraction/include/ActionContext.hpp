@@ -98,7 +98,13 @@ public:
     void deferCompletionEvent() { m_completionDeferred = true; }
     bool completionEventDeferred() const { return m_completionDeferred; }
 
+    void setInvocationPending(const QString& state) { m_completionDeferred = true; m_invocationState = state; }
+    QString invocationState() const { return m_invocationState; }
+    bool finishInvocation() { if (m_invocationFinished) return false; m_invocationFinished = true; return true; }
+    bool invocationFinished() const { return m_invocationFinished; }
 private:
+    bool m_invocationFinished{false};
+    QString m_invocationState;
     const EventReporter m_eventReporter;
     QSet<QString> m_reportedEvents;
     bool m_terminalReported = false;

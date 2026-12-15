@@ -41,6 +41,7 @@ set(INTERACTION_SOURCES
     src/ViewportInputRouter.cpp
     src/ModelCreationUtil.cpp
     src/UnifiedModelImportHandler.cpp
+    src/PrinterSwitchHandler.cpp
     src/ProjectImportHandler.cpp
     src/FileImportHandler.cpp
     src/GCodeImportHandler.cpp
@@ -106,6 +107,7 @@ set(INTERACTION_HEADERS
     include/ViewportInputRouter.hpp
     include/ModelCreationUtil.hpp
     include/UnifiedModelImportHandler.hpp
+    include/PrinterSwitchHandler.hpp
     include/ProjectImportHandler.hpp
     include/FileImportHandler.hpp
     include/GCodeImportHandler.hpp

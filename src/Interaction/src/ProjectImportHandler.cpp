@@ -63,7 +63,6 @@
 
 REGISTER_INTERACTION_ACTION(ProjectImportHandler, "project.import", "project.open")
 REGISTER_INTERACTION_ACTION(ProjectControlHandler, "plate.activate", "plate.add", "plate.delete", "model.autoOrient", "plate.toggle_lock", "plate.rename", "plate.move_to_front", "project.cancel")
-REGISTER_INTERACTION_ACTION(ProjectControlHandler, "printer.switch")
 
 namespace {
 struct ProjectRuntime {
@@ -1644,29 +1643,6 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
             context->setResult(QVariantMap{{"cancelRequested",true}}); return;
         }
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
-        if (context->getActionCode() == QStringLiteral("printer.switch")) {
-            using Status = SliceSettingsBridge::PrinterSwitchStatus;
-            // The Bridge owns preparation and commit; retain only this invocation's context.
-            // Middleware admission must not emit Journal completion before that commit.
-            context->deferCompletionEvent();
-            const auto complete = [context](Status outcome, const QString& error) {
-                context->setResult(QVariantMap{
-                    {"pending", outcome == Status::Pending},
-                    {"unchanged", outcome == Status::Unchanged},
-                    {"cancelled", outcome == Status::Cancelled}});
-                if (outcome == Status::Failed)
-                    context->setError(ActionErrorCode::ContractValidation,
-                        error.isEmpty() ? tr("Could not apply machine configuration") : error);
-                if (outcome != Status::Pending && outcome != Status::Unchanged)
-                    context->reportCompletion(outcome == Status::Committed, outcome == Status::Cancelled);
-            };
-            const auto params = context->getParams();
-            const auto status = SliceSettingsBridge::instance()->requestPrinterSwitch(
-                params.value("modelId").toString(), params.value("variantId").toString(),
-                params.value("bedType").toString(), params.value("printerPresetId").toString(), complete);
-            complete(status, {});
-            return;
-        }
         if (context->getActionCode()=="plate.add") {
             context->setResult(addPrintBed(context->getParams().value("printBedId")));
             return;
