@@ -246,15 +246,19 @@ cmake --workflow --preset regression
 
 回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
 
-在完整宿主根目录可单独构建并运行 App 基础 CTest，包含 `JournalPythonClientCheck`。在同一 Windows MSVC 开发终端，将 `Qt6_DIR` 指向配套 Qt：
+在完整宿主根目录可单独运行基础 CTest。Windows 在匹配的 x64 MSVC 开发终端使用 Visual Studio 自带的 CMake 和 CTest，`Qt6_DIR` 指向配套 Qt。Journal 使用 `tools/requirements.txt` 中的 Python 依赖，真实窗口与渲染检查需要可用的桌面和 OpenGL。
 
 ```powershell
 cmake --preset release -DQt6_DIR="$env:Qt6_DIR" -DGPLATFORM_BUILD_TESTS=ON
-cmake --build --preset release --target all
-ctest --test-dir build-Release/GPlatform/tests --output-on-failure --no-tests=error
+cmake --build --preset release --target gplatform_build gplatform_basic_checks
+ctest --test-dir build-Release -L '^gplatform-basic$' --output-on-failure --no-tests=error
 ```
 
-App 基础 CTest 含 `JournalPythonClientCheck` 和 `Shared3MFImportCheck`。后者读取 TestAssets `main` 的共享实例 3MF，并核对导入决策、几何及撤销重做。宿主的模型编辑测试直接生成夹具。运行依赖资产的测试前需按下方命令准备 TestAssets。
+macOS 在本机架构上使用 `arm_release` 或 `x86_release` 和对应的 `build-arm64-Release` 或 `build-x86_64-Release`。Linux 使用 `release` 和 `build-Release`。可用后端决定注册哪些渲染检查。
+
+宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。`test_journal_contract.py` 覆盖回放、截图和 DB 标准选择以及空场景拒绝。所需测试数据由测试生成，预设由正式构建部署。
+
+App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `gplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
 
 同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
 
@@ -282,3 +286,14 @@ Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build �
 3MF 主体使用 Orca 原生工程写入器，保留部件角色、局部参数、实例变换、耗材配置及涂色。应用特有的纤维区域编辑数据、实例名称和耗材继承方式存入 `Metadata/GPlatform/model-editing.json`（版本 1），由本应用恢复；不识别该扩展的第三方程序只读取原生工程内容。扩展缺失／过期不阻止原生工程读取，诊断会说明扩展未恢复。切片页的 G-code／gcode.3mf 导出仍用于打印任务，与可编辑工程保存分别处理。
 
 模型导出的文件内容、往返和真实 UI 验收需随现行用例重新建立。
+
+## Orca G-code 比较
+
+从 App 根目录运行 `python tools/orca/run_orca_gcode_regression.py --help` 或
+`python tools/orca/compare_orca_candidate.py --help`。提供明确的用例清单、基准目录和实际探针。
+候选比较还需要配置扩展和来源记录。用例清单的 `modelRoot` 相对于 App 仓库，省略时以清单目录为根。
+
+探针适配器及原生 CMake 目标位于 `tests/orca/`。使用正式的完整宿主 preset 并设置
+`GPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON` 可构建原生候选探针；`tools/orca/build_orca_candidate_probe.py`
+的 `--producer-build-dir` 可审查该构建的来源。两项 Python 工具契约检查从 App 注册到 CTest。
+原版探针的历史导入证明随工具保存在 `tools/orca/first_orca_import.json`，按原始 Git 提交及目录树哈希校验。

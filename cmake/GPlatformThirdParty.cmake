@@ -67,7 +67,13 @@ if(GPLATFORM_ENABLE_LIBSLICER)
         CACHE INTERNAL "Staged libslicer package for this build")
     set(LIBSLICER_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
     set(LIBSLICER_BUILD_TESTS OFF)
-    set(LIBSLICER_NATIVE_REGRESSION_CMAKE "${GPLATFORM_ORCA_NATIVE_REGRESSION_CMAKE}"
+    set(_orca_native_regression_cmake "")
+    if(GPLATFORM_BUILD_ORCA_NATIVE_PROBES)
+        set(_orca_native_regression_cmake
+            "${CMAKE_CURRENT_LIST_DIR}/../tests/orca/OrcaNativeRegressionTargets.cmake")
+        cmake_path(NORMAL_PATH _orca_native_regression_cmake)
+    endif()
+    set(LIBSLICER_NATIVE_REGRESSION_CMAKE "${_orca_native_regression_cmake}"
         CACHE INTERNAL "Opt-in Orca probe targets for this build")
     # Orca and App share the OCCT targets selected by the host.
     set(LIBSLICER_EXTERNAL_OCCT_DIR "${OpenCASCADE_DIR}"

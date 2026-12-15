@@ -1,0 +1,655 @@
+#include <CalibrationBridge.hpp>
+#include <SlicingBackend.hpp>
+#include <SliceSettingsBridge.hpp>
+#include <SlicingPreviewBridge.hpp>
+#include <SliceOutputRecord.hpp>
+#include <DBRelationsRegistration.hpp>
+#include <InteractionRegistration.hpp>
+#include "PrinterSwitchTestSupport.hpp"
+#include <PrintBedDB.hpp>
+#include <DocumentManager.hpp>
+#include <TaskStateNotifier.hpp>
+#include <QGuiApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QDir>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSet>
+#include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <stdexcept>
+
+using namespace GPlatform;
+Q_IMPORT_QML_PLUGIN(SmoothUIPlugin)
+Q_IMPORT_QML_PLUGIN(SmoothUI_ControlsPlugin)
+Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
+namespace {
+void require(bool ok, const QString& message) { if(!ok) throw std::runtime_error(message.toStdString()); }
+QByteArray read(const QString& path) { QFile f(path);require(f.open(QIODevice::ReadOnly),"read "+path);return f.readAll(); }
+void wait(CalibrationBridge* bridge,QSignalSpy& completion,int previous) {
+    QElapsedTimer elapsed;elapsed.start();
+    while(completion.count()==previous && elapsed.elapsed()<90000)QTest::qWait(10);
+    require(completion.count()==previous+1,"calibration completion timeout: "+bridge->error());
+    require(!bridge->busy()&&!TaskStateNotifier::instance()->isBusy(),"worker/task notifier did not finish");
+}
+using FiberTrials = std::map<std::uint64_t, std::vector<const libslicer::ToolpathSegment*>>;
+FiberTrials poweredFiberTrials(const libslicer::ToolpathPreview& preview)
+{
+    FiberTrials powered;
+    for (const auto& segment : preview.segments) {
+        using D = libslicer::ToolpathDepositionKind;
+        if (segment.deposition == D::ContinuousFiberPowered)
+            powered[segment.fiber_occurrence].push_back(&segment);
+        if (segment.deposition == D::ContinuousFiberPassive)
+            require(segment.fiber_feed_delta_mm == 0, "passive fiber gained a powered feed command");
+    }
+    return powered;
+}
+
+void verifyRadiusLabelSupport(const libslicer::ToolpathPreview& preview, const std::array<double, 2>& labelRows)
+{
+    using D = libslicer::ToolpathDepositionKind;
+    // The base plate is a rectangle with a chamfer at its lower-left
+    // corner. Project the deposited beads onto its five outward normals.
+    const double diagonal = std::sqrt(0.5);
+    const std::array<std::pair<double, double>, 5> normals{{{-1,0},{1,0},{0,-1},{0,1},{-diagonal,-diagonal}}};
+    std::array<double, 5> baseEdges;
+    baseEdges.fill(-std::numeric_limits<double>::infinity());
+    double platformLeft = std::numeric_limits<double>::infinity();
+    const auto outward = [](const libslicer::ToolpathSegment& s, double x, double y) {
+        return std::max(x * s.start_mm.x + y * s.start_mm.y, x * s.end_mm.x + y * s.end_mm.y) +
+            s.width_mm / 2;
+    };
+    for (const auto& segment : preview.segments) {
+        if (segment.deposition != D::Thermoplastic) continue;
+        if (segment.layer_index == 0)
+            for (std::size_t i = 0; i < normals.size(); ++i)
+                baseEdges[i] = std::max(baseEdges[i], outward(segment, normals[i].first, normals[i].second));
+        if (segment.layer_index == 2)
+            platformLeft = std::min(platformLeft, -outward(segment, -1, 0));
+    }
+    require(std::isfinite(baseEdges.front()) && std::isfinite(platformLeft),
+        "could not locate the sliced foundation and raised platform");
+    std::array<bool, 2> printedLabels{};
+    for (const auto& segment : preview.segments) {
+        if (segment.deposition != D::Thermoplastic || segment.layer_index != 1 ||
+            outward(segment, 1, 0) >= platformLeft) continue;
+        for (std::size_t i = 0; i < normals.size(); ++i)
+            require(outward(segment, normals[i].first, normals[i].second) + 0.05 < baseEdges[i],
+                "sliced label extrusion extends past the supporting first layer");
+        const double lower = std::min(segment.start_mm.y, segment.end_mm.y) - segment.width_mm / 2;
+        const double upper = std::max(segment.start_mm.y, segment.end_mm.y) + segment.width_mm / 2;
+        for (std::size_t i = 0; i < labelRows.size(); ++i)
+            printedLabels[i] = printedLabels[i] || (lower <= labelRows[i] && upper >= labelRows[i]);
+    }
+    require(std::all_of(printedLabels.begin(), printedLabels.end(), [](bool printed) { return printed; }),
+        "one or more test lines have no printed numeric label");
+}
+
+void verifyRadiusSweep(const QString& path, const std::array<double, 2>& radii, double groupSpacing)
+{
+    const auto code = read(path);
+    require(code.count(";CALIBRATION_FIBER_SAMPLE ") == 2 && code.count(";FIBER_CUT\n") == 2,
+        "radius sweep did not cut once per radius");
+    const auto parsed = SlicingBackend::instance().loadGCodePreview({path.toStdString()});
+    require(bool(parsed) && parsed.preview, "cannot read the radius sweep G-code");
+    const auto trials = poweredFiberTrials(*parsed.preview);
+    require(trials.size() == radii.size(), "radius G-code must contain one trial per radius");
+    std::array<double, 2> labelRows;
+    double previousOuterEdge = 0;
+    std::size_t index = 0;
+    const double halfTurn = std::acos(-1.0);
+    for (const auto& [occurrence, segments] : trials) {
+        const double radius = radii[index];
+        const auto& entry = *segments.front();
+        const auto& exit = *segments.back();
+        const double entryY = entry.start_mm.y, exitY = exit.end_mm.y;
+        labelRows[index] = entryY;
+        if (index > 0) {
+            const double actual = entryY - entry.width_mm / 2 - previousOuterEdge;
+            require(std::abs(actual - groupSpacing) < 0.001,
+                QStringLiteral("radius sweep spacing is %1 mm, expected %2 mm").arg(actual).arg(groupSpacing));
+        }
+        previousOuterEdge = exitY + exit.width_mm / 2;
+        float right = entry.start_mm.x;
+        for (const auto* s : segments)
+            right = std::max({right, s->start_mm.x, s->end_mm.x});
+        const double centerX = right - radius, centerY = entryY + radius;
+        double deviation = 0, reverseAngle = 0, previousAngle = 0;
+        for (const auto* s : segments) {
+            for (const auto& point : {s->start_mm, s->end_mm}) {
+                const double distance = point.x < centerX ?
+                    std::min(std::abs(point.y - entryY), std::abs(point.y - exitY)) :
+                    std::abs(std::hypot(point.x - centerX, point.y - centerY) - radius);
+                deviation = std::max(deviation, distance);
+                const double angle = point.x < centerX && point.y > centerY ? halfTurn :
+                    std::clamp(std::atan2(point.x - centerX, centerY - point.y), 0., halfTurn);
+                reverseAngle += std::max(0., previousAngle - angle);
+                previousAngle = angle;
+            }
+        }
+        require(std::abs(exitY - entryY - 2 * radius) < 0.001 &&
+            centerX - entry.start_mm.x > 5 && centerX - exit.end_mm.x > 5 &&
+            deviation < 0.002 && reverseAngle < 0.005,
+            "radius trial does not trace one 180 degree semicircle with two tangent legs");
+        ++index;
+    }
+    verifyRadiusLabelSupport(*parsed.preview, labelRows);
+}
+
+void verifyTurnFeedOnNormalSlice(const QTemporaryDir& dir)
+{
+    auto& backend = SlicingBackend::instance();
+    require(bool(backend.applyConfigPatch({
+        {"generate_reinforced_perimeters","0"}, {"generate_reinforced_infills","1"},
+        {"reinforced_infill_pattern","rectilinear"}, {"reinforced_infill_density","80%"},
+        {"fiber_infill_angle_sequence","0"}, {"fiber_infill_layer_interval","1"},
+        {"fiber_infill_bend_radius","0.5"}})), "prepare production rounded infill");
+    libslicer::SliceVolumeInput volume;
+    volume.vertices = {{100,100,0},{160,100,0},{160,140,0},{100,140,0},
+                       {100,100,3},{160,100,3},{160,140,3},{100,140,3}};
+    volume.triangles = {{0,2,1},{0,3,2},{4,5,6},{4,6,7},{0,1,5},{0,5,4},
+                        {1,2,6},{1,6,5},{2,3,7},{2,7,6},{3,0,4},{3,4,7}};
+    libslicer::SliceObjectInput object;
+    object.name = "Rectilinear fiber turn";
+    object.volumes.push_back(std::move(volume));
+    libslicer::SliceRequest request;
+    request.config = *backend.configSnapshot();
+    request.objects.push_back(std::move(object));
+    request.output_gcode_path = dir.filePath("production-turn.gcode").toStdString();
+    const auto result = backend.slice(request);
+    QStringList diagnostics;
+    for (const auto& diagnostic : result.diagnostics)
+        diagnostics.append(QString::fromStdString(diagnostic.message));
+    require(bool(result) && result.preview, "normal fiber slice failed: " + diagnostics.join("\n"));
+    double curvedLength = 0, straightLength = 0;
+    for (const auto& segment : result.preview->segments) {
+        if (segment.deposition != libslicer::ToolpathDepositionKind::ContinuousFiberPowered ||
+            segment.extrusion_role != libslicer::ToolpathExtrusionRole::ContinuousFiberInfill)
+            continue;
+        const double dx = std::abs(double(segment.end_mm.x) - segment.start_mm.x);
+        const double dy = std::abs(double(segment.end_mm.y) - segment.start_mm.y);
+        const double length = std::hypot(dx, dy);
+        if (length < 0.002) continue;
+        const double feedRatio = segment.fiber_feed_delta_mm / length;
+        if (dx > 0.001 && dy > 0.001 && std::abs(feedRatio - 1.1) < 0.01)
+            curvedLength += length;
+        if ((dx < 0.0001 || dy < 0.0001) && std::abs(feedRatio - 1.0) < 0.01)
+            straightLength += length;
+    }
+    require(curvedLength > 2 && straightLength > 20,
+        "normal rectilinear infill did not use the adopted turn multiplier and original straight feed");
+}
+
+void fiberTurnWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
+    QSignalSpy& completion, const QTemporaryDir& dir)
+{
+    auto& backend = SlicingBackend::instance();
+    const auto currentMultiplier = [&] {
+        return backend.configSnapshot()->value("fiber_infill_turn_feed_multiplier").value_or("");
+    };
+    const auto prepare = [&](const QVariantMap& values, int expectedLines) {
+        const auto form = bridge->parameterForm(values.value("mode").toInt(), values);
+        require(form.value("fiberCanSlice").toBool() &&
+            form.value("fiberSampleCount").toInt() == expectedLines, form.value("error").toString());
+        const auto previous = completion.count();
+        require(bridge->prepare(form.value("values").toMap()), bridge->error());
+        wait(bridge, completion, previous);
+        require(bridge->state() == "ready" && preview->geometryAvailable(), bridge->error());
+    };
+    const auto defaultRadius = bridge->parameterForm(16);
+    const auto defaultFlow = bridge->parameterForm(17);
+    require(defaultRadius.value("fiberSampleCount").toInt() == 6 &&
+        defaultFlow.value("fiberSampleCount").toInt() == 5, "default turn sweeps need one line per value");
+    require(!defaultFlow.value("values").toMap().contains("repeats"),
+        "turn flow form must not expose repetitions");
+    const auto radiusDefaults = defaultRadius.value("values").toMap();
+    require(radiusDefaults.value("group_spacing") == "3" && !radiusDefaults.contains("turn_angle") &&
+        !radiusDefaults.contains("turn_pitch") && !radiusDefaults.contains("repeats"),
+        "radius form must expose spacing and a single fixed semicircle per radius");
+    require(!bridge->parameterForm(16, {{"group_spacing","-1"}}).value("fiberCanSlice").toBool() &&
+        !bridge->parameterForm(16, {{"end","0"}}).value("fiberCanSlice").toBool(),
+        "radius form accepted negative spacing or a zero radius");
+    prepare({{"mode",14},{"start","1"},{"end","2"},{"step","1"}}, 2);
+    prepare({{"mode",15},{"start","245"},{"end","240"},{"step","5"}}, 2);
+    require(bool(backend.applyConfigPatch({{"enable_arc_fitting","0"}})), "use the production linearized arc output");
+    const QVariantMap radius{{"mode",16},{"start","0.8"},{"end","0.6"},{"step","0.2"}};
+    prepare(radius, 2);
+    const QString defaultRadiusPath = dir.filePath("fiber-turn-radius-default.gcode");
+    require(preview->exportCurrentPrintOutputAs("gcode", defaultRadiusPath), "export default radius sweep");
+    verifyRadiusSweep(defaultRadiusPath, {0.8, 0.6}, 3);
+
+    auto customRadius = radius;
+    customRadius["start"] = "0.825";
+    customRadius["end"] = "0.375";
+    customRadius["step"] = "0.45";
+    customRadius["group_spacing"] = "4.25";
+    prepare(customRadius, 2);
+    const QString customRadiusPath = dir.filePath("fiber-turn-radius-custom.gcode");
+    require(preview->exportCurrentPrintOutputAs("gcode", customRadiusPath), "export custom radius sweep");
+    verifyRadiusSweep(customRadiusPath, {0.825, 0.375}, 4.25);
+
+    const QVariantMap flow{{"mode",17},{"start","90"},{"end","110"},{"step","20"},
+        {"fixed_radius","0.75"},{"turn_pitch","2.4"}};
+    auto invalid = flow;
+    invalid["turn_pitch"] = "1.4";
+    require(!bridge->parameterForm(17, invalid).value("fiberCanSlice").toBool(),
+        "turn flow accepted a return pitch smaller than the bend diameter");
+    prepare(flow, 2);
+    const QString flowPath = dir.filePath("fiber-turn-flow.gcode");
+    require(preview->exportCurrentPrintOutputAs("gcode", flowPath) &&
+        preview->exportCurrentPrintOutputAs("gcode-3mf", dir.filePath("fiber-turn-flow.gcode.3mf")),
+        "export fiber turn flow outputs");
+    const auto flowCode = read(flowPath);
+    require(flowCode.count(";CALIBRATION_FIBER_SAMPLE ") == 2 && flowCode.count(";FIBER_CUT\n") == 2,
+        "turn flow sweep did not cut once per multiplier");
+    const auto parsed = backend.loadGCodePreview({flowPath.toStdString()});
+    require(bool(parsed) && parsed.preview && parsed.preview->layers.size() == 4,
+        "cannot read the emitted fiber turn flow G-code");
+    const auto powered = poweredFiberTrials(*parsed.preview);
+    require(powered.size() == 2, "flow G-code must contain one trial per multiplier");
+    int flowTrial = 0;
+    for (const auto& [occurrence, segments] : powered) {
+        float right = segments.front()->start_mm.x;
+        for (const auto* s : segments) right = std::max({right, s->start_mm.x, s->end_mm.x});
+        const double tangent = right - 0.75;
+        double arcFeed = 0, arcLength = 0, lineFeed = 0, lineLength = 0;
+        for (const auto* s : segments) {
+            const double dx = double(s->end_mm.x) - s->start_mm.x;
+            const double dy = double(s->end_mm.y) - s->start_mm.y;
+            const double length = std::hypot(dx, dy);
+            if (!length) continue;
+            if (s->start_mm.x >= tangent - 0.0001 && s->end_mm.x >= tangent - 0.0001 &&
+                std::abs(dx) > 0.000001 && std::abs(dy) > 0.000001) {
+                arcFeed += s->fiber_feed_delta_mm;
+                arcLength += length;
+            } else {
+                lineFeed += s->fiber_feed_delta_mm;
+                lineLength += length;
+            }
+        }
+        const double expected = flowTrial++ == 0 ? 0.9 : 1.1;
+        require(arcLength > 2 && lineLength > 30, "flow trial is missing rounded or straight travel");
+        require(std::abs(lineFeed / lineLength - 1.0) < 0.001 &&
+            std::abs(arcFeed / arcLength - expected) < 0.001,
+            "flow multiplier affected straight feed or did not reach the linearized arcs");
+    }
+    auto choices = bridge->resultContext().value("turnSamples").toList();
+    require(choices.size() == 2 && choices[1].toMap().value("label") == "110 %",
+        "result choices do not match the printed markers");
+    auto chosen = choices[1].toMap();
+    chosen["observed"] = true;
+    require(bridge->acceptResult(chosen) && currentMultiplier() == "1",
+        "saving the observation changed the active process");
+    const auto record = bridge->recordPath();
+    chosen["applyToProcess"] = true;
+    require(bridge->acceptResult(chosen), bridge->error());
+    const auto saved = QJsonDocument::fromJson(read(record)).object();
+    require(saved.value("processKey") == "fiber_infill_turn_feed_multiplier" &&
+        saved.value("processValue").toDouble() == 1.1 && saved.value("applied").toBool() &&
+        currentMultiplier() == "1.1" && !preview->canExportPrintOutput("gcode"),
+        "applying turn flow did not update only the active process and invalidate the old output");
+    QFile::remove(record);
+    verifyTurnFeedOnNormalSlice(dir);
+    std::cout << "Fiber turn calibration: four-layer samples, executed radius and E, independent CUT, export, and active process adoption passed.\n";
+}
+void forms(CalibrationBridge* bridge) {
+    auto view=bridge->parameterForm(3);
+    require(view.value("error").toString().isEmpty(),"load library form");
+    auto values=view.value("values").toMap();
+    require(values.value("end")=="0.1"&&values.value("step")=="0.002"&&!values.value("print_numbers").toBool(),"library PA defaults lost in QML projection");
+    view=bridge->updateParameter("pa_method","2");values=view.value("values").toMap();
+    require(values.value("mode")==2&&values.value("end")=="0.08"&&values.value("print_numbers").toBool(),"PA method event not delegated to library");
+    view=bridge->updateParameter("extruder_type","1");values=view.value("values").toMap();
+    require(values.value("end")=="1.0"&&values.value("step")=="0.05","Bowden event not delegated to library");
+    bridge->parameterForm(6);bridge->updateParameter("start","231");
+    require(bridge->validateParameterForm().value("error").toString().isEmpty(),"native numeric input was unexpectedly rounded");
+    view=bridge->updateParameter("start","231",true);
+    require(view.value("values").toMap().value("start")=="230","temperature focus event not delegated to library");
+    view=bridge->updateParameter("end","152",true);
+    require(view.value("values").toMap().value("end")=="155"&&!view.value("warnings").toStringList().isEmpty(),"temperature range warning lost in transport");
+    bridge->parameterForm(1);bridge->updateParameter("step","");
+    require(!bridge->validateParameterForm().value("error").toString().isEmpty(),"incomplete text accepted");
+    view=bridge->parameterForm(5);
+    require(view.value("canRefine").toBool(),"flow refinement metadata missing");
+    view=bridge->updateParameter("next_pass","");
+    require(view.value("values").toMap().value("flow_type")=="3"&&!view.value("canRefine").toBool(),"flow refinement event not delegated to library");
+}
+QVariantMap sample(CalibrationBridge* bridge, const QString& label) {
+    for (const auto& item : bridge->flowSamples()) {
+        auto value=item.toMap();
+        if(value.value("label").toString()==label) {value.insert("observed",true);return value;}
+    }
+    QStringList labels;
+    for (const auto& item : bridge->flowSamples()) labels << item.toMap().value("label").toString();
+    throw std::runtime_error(("missing flow sample "+label+"; available: "+labels.join(", ")).toStdString());
+}
+QVariant evaluate(QObject* object, const QString& code) {
+    QQmlExpression expression(qmlContext(object),object,code);
+    const auto result=expression.evaluate();
+    require(!expression.hasError(),expression.error().toString());
+    return result;
+}
+QObject* control(QObject* root,const QString& name) {
+    QList<QObject*> pending{root};QSet<QObject*> visited;
+    while(!pending.isEmpty()) {
+        auto* object=pending.takeLast();
+        if(!object||visited.contains(object))continue;
+        visited.insert(object);
+        if(object->objectName()==name)return object;
+        pending.append(object->children());
+        if(auto* item=qobject_cast<QQuickItem*>(object))
+            for(auto* child:item->childItems())pending.append(child);
+        if(auto* content=object->property("contentItem").value<QObject*>())pending.append(content);
+    }
+    return nullptr;
+}
+std::unique_ptr<QQmlEngine> flowParameterControls() {
+    qmlRegisterSingletonType<CalibrationBridge>("GPlatform",1,0,"CalibrationBridge",&CalibrationBridge::create);
+    qmlRegisterSingletonType<SliceSettingsBridge>("GPlatform",1,0,"SliceSettingsBridge",&SliceSettingsBridge::create);
+    qmlRegisterSingletonType<TaskStateNotifier>("GPlatform",1,0,"TaskStateNotifier",&TaskStateNotifier::create);
+    qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/global/PrintWorkspaceStyle.qml")),
+        "GPlatform",1,0,"PrintWorkspaceStyle");
+    auto engine=std::make_unique<QQmlEngine>();
+    engine->addImportPath(QStringLiteral(CALIBRATION_IMPORTS));
+    QQmlComponent component(engine.get(),QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/components/CalibrationPanel.qml")));
+    require(component.isReady(),component.errorString());
+    QQuickWindow window;
+    window.setGeometry(0,0,1100,850);
+    std::unique_ptr<QObject> object(component.create());
+    require(bool(object),component.errorString());
+    auto* panel=qobject_cast<QQuickItem*>(object.get());
+    require(panel!=nullptr,"production calibration panel did not create an Item");
+    panel->setParentItem(window.contentItem());panel->setSize(window.size());
+    window.show();QTest::qWait(30);
+    evaluate(panel,"open(5)");QTest::qWait(30);
+    auto* choice=qobject_cast<QQuickItem*>(control(panel,"calibrationChoice_flow_filament_slot"));
+    require(choice&&choice->property("currentIndex").toInt()==0,
+        "default flow material control did not display slot 1; found="+QString::number(choice!=nullptr)+
+        " index="+(choice?choice->property("currentIndex").toString():"missing")+
+        " form="+evaluate(panel,"JSON.stringify(form)").toString());
+    require(evaluate(panel,"String(form.flow_filament_slot)").toString()=="0","default flow form did not submit slot 1");
+    auto* popup=choice->property("popup").value<QObject*>();
+    require(popup&&QMetaObject::invokeMethod(popup,"open"),"cannot open production material ComboBox popup");
+    QTest::qWait(150);
+    auto* delegate=qobject_cast<QQuickItem*>(evaluate(choice,"popup.contentItem.itemAtIndex(1)").value<QObject*>());
+    require(delegate!=nullptr,"second material delegate was not instantiated");
+    require(delegate->property("text").toString().startsWith("2"),"second material delegate did not show its slot number");
+    QTest::mouseClick(&window,Qt::LeftButton,Qt::NoModifier,
+        delegate->mapToScene(QPointF(delegate->width()/2,delegate->height()/2)).toPoint());
+    QTest::qWait(30);
+    require(choice->property("currentIndex").toInt()==1&&evaluate(panel,"String(form.flow_filament_slot)").toString()=="1"&&
+        evaluate(panel,"context.slot").toInt()==1,"mouse-selected material display and submitted form diverged");
+    auto* parameters=control(panel,"calibrationParametersPopup");
+    require(parameters&&QMetaObject::invokeMethod(parameters,"close"),"cannot close production calibration parameter popup");
+    QTest::qWait(30);evaluate(panel,"open(5)");QTest::qWait(30);
+    require(control(panel,"calibrationChoice_flow_filament_slot")==choice,"reopening did not exercise a reused field control");
+    require(choice->property("currentIndex").toInt()==0&&evaluate(panel,"String(form.flow_filament_slot)").toString()=="0"&&
+        evaluate(panel,"context.slot").toInt()==0,"reopened material control retained slot 2 while submitting slot 1");
+    require(QMetaObject::invokeMethod(parameters,"close"),"cannot close reopened calibration parameter popup");
+    window.hide();
+    std::cout<<"Production calibration QML: mouse-selected material slot and reopened library form stay consistent.\n";
+    return engine;
+}
+void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSignalSpy& completion,
+    std::unique_ptr<QQmlEngine>& qmlLifetime) {
+    auto& backend=SlicingBackend::instance();
+    const auto initial=backend.activeProfileSnapshot();require(bool(initial),"initial flow context");
+    require(bool(backend.resizeFilamentSlots(2)),"add a second material on the shared AD5X tool");
+    require(bool(backend.applyConfigPatch({{"filament_flow_ratio","1.1,0.98"},{"printable_area","0x0,320x0,320x320,0x320"},
+        {"top_surface_filament_id","1"},{"sparse_infill_filament_id","1"},{"enable_support","1"}})),"prepare conflicting feature/support configuration");
+    require(settings->refreshActiveConfig(),"refresh two material scene");
+    const auto configured=backend.activeProfileSnapshot();
+    require(configured&&configured->selection.filament_preset_ids.size()==2&&
+        configured->selection.filament_preset_ids[0]==configured->selection.filament_preset_ids[1],
+        "shared-tool fixture must include the same material preset in two distinct slots");
+    qmlLifetime=flowParameterControls();
+    const QVariantMap coarse{{"mode",5},{"flow_type","0"},{"flow_pattern","1"},{"flow_filament_slot","1"}};
+    auto previous=completion.count();require(bridge->prepare(coarse),bridge->error());wait(bridge,completion,previous);
+    require(bridge->state()=="ready",bridge->error());
+    const auto afterPrepare=backend.activeProfileSnapshot();
+    require(afterPrepare&&afterPrepare->revision==configured->revision&&afterPrepare->config.values()==configured->config.values(),
+        "flow preparation changed the active configuration");
+    require(!bridge->canContinueRefinement()&&!bridge->refinementForm().value("error").toString().isEmpty(),
+        "unaccepted coarse result permitted refinement");
+    require(bridge->resultContext().value("slot").toInt()==1,"flow target was projected as slot 1");
+    auto chosen=sample(bridge,"5");
+    require(chosen.value("selectable").toBool()&&std::abs(chosen.value("baseline").toDouble()-.98)<1e-6&&
+        std::abs(chosen.value("candidate").toDouble()-1.029)<1e-6,
+        "coarse sample computation: "+QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(chosen)).toJson(QJsonDocument::Compact)));
+    auto forged=chosen;forged["taskId"]="other-task";require(!bridge->acceptResult(forged),"foreign task sample accepted");
+    forged=chosen;forged["objectIndex"]=999999;require(!bridge->acceptResult(forged),"foreign object sample accepted");
+    forged=chosen;forged["plateIndex"]=1;require(!bridge->acceptResult(forged),"foreign plate sample accepted");
+    require(!bridge->acceptResult({{"observed",true},{"value","1.5"}}),"flow value-only input was trusted");
+    forged=chosen;forged["observed"]=false;require(!bridge->acceptResult(forged),"unobserved flow accepted");
+    // The candidate must come from the selected sample, regardless of numeric UI input.
+    chosen.insert("value","99");chosen.insert("finalRatio",99.0);
+    const auto revision=backend.activeProfileSnapshot()->revision;
+    require(bridge->acceptResult(chosen),bridge->error());
+    require(!bridge->configurationValid()&&bridge->canContinueRefinement(),"successful apply lost refinement eligibility");
+    const auto applied=backend.activeProfileSnapshot();require(applied&&applied->revision>revision,"flow apply revision");
+    require(QString::fromStdString(applied->config.value("filament_flow_ratio").value())=="1.1,1.029","flow changed the wrong slot");
+    const auto record=QJsonDocument::fromJson(read(bridge->recordPath())).object();
+    require(record.value("materialSlot").toInt()==1&&record.value("sampleLabel").toString()=="5"&&record.value("applied").toBool(),"flow observation identity");
+    require(record.value("configurationRevision").toInteger()==qint64(revision)&&
+        record.value("appliedRevision").toInteger()==qint64(applied->revision),"record claimed an incorrect atomic apply revision");
+    // Orca's project preset loader splits an edited secondary slot when both
+    // slots started from the same preset. Only the target slot gets a copy.
+    auto expectedPresets=configured->selection.filament_preset_ids;
+    require(record.value("materialPreset").toString().toStdString()==expectedPresets[1],"flow record lost the original preset");
+    expectedPresets[1]+="(GPlatform active project.3mf)";
+    require(applied->selection.filament_preset_ids==expectedPresets,
+        "flow acceptance did not isolate the edit to the target material slot");
+    require(!bridge->acceptResult(chosen)&&backend.activeProfileSnapshot()->revision==applied->revision,"sample applied twice");
+    require(!SlicingPreviewBridge::instance()->printOutputReady()&&
+        !SlicingPreviewBridge::instance()->canExportPrintOutput("gcode")&&
+        !SlicingPreviewBridge::instance()->canExportPrintOutput("gcode-3mf"),
+        "old calibration output remained printable/exportable after apply");
+    auto refinement=bridge->refinementForm();
+    auto values=refinement.value("values").toMap();
+    require(refinement.value("error").toString().isEmpty()&&values.value("flow_type")=="1"&&values.value("flow_pattern")=="1"&&
+        values.value("flow_filament_slot")=="1"&&values.value("flow_baseline_ratio")=="1.029","refinement did not preserve target/pattern/new baseline");
+    require(bridge->refinementForm().value("values").toMap()==values,"reopening refinement advanced the pass twice");
+    QFile::remove(bridge->recordPath());
+    previous=completion.count();require(bridge->prepare(values),bridge->error());wait(bridge,completion,previous);
+    require(bridge->state()=="ready",bridge->error());
+    chosen=sample(bridge,"-1");
+    require(std::abs(chosen.value("baseline").toDouble()-1.029)<1e-6&&std::abs(chosen.value("candidate").toDouble()-1.01871)<1e-6,
+        "fine sample used the old coarse baseline: "+QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(chosen)).toJson(QJsonDocument::Compact)));
+
+    // A real filesystem failure must leave the task and configuration usable.
+    const auto records=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/calibration";
+    const auto savedRecords=records+"-test-backup";
+    require(QDir().rename(records,savedRecords),"stage record directory failure");
+    {QFile blocker(records);require(blocker.open(QIODevice::WriteOnly),"block record directory");}
+    require(!bridge->acceptResult(chosen)&&backend.activeProfileSnapshot()->revision==applied->revision,"record failure changed configuration");
+    require(bridge->configurationValid()&&SlicingPreviewBridge::instance()->printOutputReady()&&
+        bridge->recordPath().isEmpty()&&!bridge->canContinueRefinement(),
+        "initial record failure discarded the usable task or claimed refinement eligibility");
+    require(QFile::remove(records)&&QDir().rename(savedRecords,records),"restore record directory");
+    require(bridge->acceptResult(chosen),bridge->error());
+    require(!bridge->canContinueRefinement(),"fine pass incorrectly offers another refinement");
+    require(QString::fromStdString(backend.configSnapshot()->value("filament_flow_ratio").value())=="1.1,1.01871","fine apply touched another material");
+    require(backend.activeProfileSnapshot()->selection.filament_preset_ids==expectedPresets,
+        "fine apply did not reuse the target slot's project preset");
+    QFile::remove(bridge->recordPath());
+
+    // Cancellation/retry uses the same target, then external editing revokes continuation.
+    const auto beforeCancellation=SlicingPreviewBridge::instance()->currentOutput();
+    previous=completion.count();require(bridge->prepare(coarse),bridge->error());bridge->cancel();wait(bridge,completion,previous);
+    require(bridge->state()=="cancelled"&&SlicingPreviewBridge::instance()->currentOutput()==beforeCancellation&&
+        !bridge->canContinueRefinement(),"flow cancellation published a result or enabled refinement");
+    previous=completion.count();require(bridge->retry(),"retry flow task");wait(bridge,completion,previous);
+    require(bridge->state()=="ready",bridge->error());
+    require(bridge->acceptResult(sample(bridge,"0")),bridge->error());
+    require(bridge->canContinueRefinement(),"zero sample apply did not permit refinement");
+    const auto acceptedRevision=backend.activeProfileSnapshot()->revision;
+    const auto edit=backend.applyConfigPatchIfRevision(acceptedRevision,{{"layer_height","0.22"}});
+    const auto edited=backend.activeProfileSnapshot();
+    require(bool(edit)&&edited&&edit.appliedRevision==edited->revision&&edit.appliedRevision>acceptedRevision,
+        "atomic process edit returned the wrong revision");
+    // A direct backend edit has no UI notification yet: the action entry must still reject it.
+    require(!bridge->refinementForm().value("error").toString().isEmpty()&&!bridge->canContinueRefinement(),
+        "refinement trusted its cached eligibility after an unnotified configuration edit");
+    const auto guard=backend.applyConfigPatchIfRevision(acceptedRevision,{{"filament_flow_ratio","1,1"}});
+    require(!guard&&guard.appliedRevision==0&&backend.activeProfileSnapshot()->revision==edited->revision&&
+        backend.configSnapshot()->values()==edited->config.values(),"stale revision patch was accepted or altered configuration");
+    require(settings->refreshActiveConfig(),"external change notification");
+    require(!bridge->canContinueRefinement()&&!bridge->refinementForm().value("error").toString().isEmpty(),"stale task early return retained refinement");
+    QFile::remove(bridge->recordPath());bridge->clear();
+    require(bool(backend.resizeFilamentSlots(1)),"restore one material");
+    std::vector<std::pair<std::string,std::string>> restore;
+    for(const auto* key:{"filament_flow_ratio","printable_area","top_surface_filament_id","sparse_infill_filament_id","enable_support","layer_height"})
+        restore.emplace_back(key,initial->config.value(key).value());
+    require(bool(backend.applyConfigPatch(restore))&&settings->refreshActiveConfig(),"restore initial calibration settings");
+    std::cout<<"Constructed shared-tool flow scene: coarse/fine selection, exact target apply, stale output, cancellation/retry and revision guards passed.\n";
+}
+}
+int main(int argc,char** argv) {
+    QQuickStyle::setStyle("SmoothUI");
+    QGuiApplication app(argc,argv);
+    // Match the application's single-engine lifetime, including the later PA cases.
+    std::unique_ptr<QQmlEngine> qmlLifetime;
+    QTemporaryDir dir;
+    QStandardPaths::setTestModeEnabled(true);
+    QCoreApplication::setOrganizationName("GPlatformCalibrationTests");
+    QCoreApplication::setApplicationName("CalibrationWorkflow");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+    try {
+        require(dir.isValid(),"temporary directory");
+        qputenv("GPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
+        DBRelations::registerModule();
+        GPlatform::Interaction::registerModule();
+        auto bed=trans::TransDB::create<PrintBedDB>();
+        require(bool(bed),"print bed");
+        auto* settings=SliceSettingsBridge::instance();
+        require(PrinterSwitchTestSupport::selectMachine("Flashforge AD5X","0.4"),"test machine configuration");
+        auto* bridge=CalibrationBridge::instance();
+        auto* preview=SlicingPreviewBridge::instance();
+        require(bridge->available(),"calibration backend unavailable");
+        forms(bridge);
+        QSignalSpy completion(bridge,&CalibrationBridge::completed);
+        flowWorkflow(bridge,settings,completion,qmlLifetime);
+        completion.clear();
+        int heartbeats=0;
+        QTimer heartbeat;heartbeat.setInterval(1);QObject::connect(&heartbeat,&QTimer::timeout,[&]{++heartbeats;});heartbeat.start();
+        const QVariantMap line{{"mode",1},{"start","0"},{"end","0.07"},{"step","0.01"},{"print_numbers",true}};
+        require(bridge->prepare(line),bridge->error());
+        require(bridge->busy(),"prepare did not start asynchronously");
+        wait(bridge,completion,0);
+        require(bridge->state()=="ready",bridge->message()+" "+bridge->error());
+        require(heartbeats>0,"GUI event loop blocked during calibration");
+        require(bridge->previewActive()&&bridge->plates().size()==1&&bridge->selectedPlate()==0,"calibration output identity");
+        require(preview->geometryAvailable()&&preview->printOutputReady(),"actual native toolpath preview/output missing");
+        require(!preview->canResliceCurrentModel(),"calibration incorrectly allowed ordinary mesh reslice");
+        require(!bridge->selectPlate(-1)&&!bridge->selectPlate(1),"invalid plate index accepted");
+        const auto original=preview->printOutputPath();
+        const auto exported=dir.filePath("calibration.gcode");
+        require(preview->exportCurrentPrintOutputAs("gcode",exported),"export current calibration plate");
+        require(read(exported)==read(original),"export changed calibration G-code");
+        require(preview->canExportPrintOutput("gcode-3mf"),"calibration package not generated");
+        require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("calibration.gcode.3mf")),"export calibration package");
+        require(!bridge->acceptResult({{"value","0.035"},{"observed",false}}),"unobserved result accepted");
+        require(bridge->acceptResult({{"value","0.035"},{"observed",true},{"enablePressureAdvance",true}}),bridge->error());
+        const auto active=SlicingBackend::instance().configSnapshot();
+        require(active&&std::abs(QString::fromStdString(active->value("pressure_advance").value_or("")).section(',',0,0).toDouble()-.035)<1e-8,"result wrote the wrong PA value");
+        require(QFile::exists(bridge->recordPath()),"observation record not saved");
+        require(!bridge->configurationValid()&&!preview->canExportPrintOutput("gcode")&&!preview->printOutputReady(),"changed calibration configuration still exportable/sendable");
+        require(!preview->exportCurrentPrintOutputAs("gcode",dir.filePath("stale.gcode")),"stale output escaped export boundary");
+        QFile::remove(bridge->recordPath());
+
+        // Active production presets pack differently from Config::defaults().
+        // Use enough combinations to exercise multiple native arranged plates.
+        const auto patch=SlicingBackend::instance().applyConfigPatch({{"printable_area","0x0,100x0,100x100,0x100"},{"gcode_flavor","klipper"}});
+        require(bool(patch),"small plate configuration");
+        require(settings->refreshActiveConfig(),"refresh small plate");
+        std::cout<<"Small plate snapshot: "<<SlicingBackend::instance().configSnapshot()->value("printable_area").value_or("missing")<<'\n';
+        const QVariantMap pattern{{"mode",2},{"start","0"},{"end","0.1"},{"step","0.01"},{"print_numbers",true},{"speeds","60,80,100,120"},{"accelerations","1000,1500,2000,2500"}};
+        int completed=completion.count();
+        require(bridge->prepare(pattern),bridge->error());wait(bridge,completion,completed);
+        require(bridge->state()=="ready",bridge->error());
+        std::cout<<"Native PA Pattern returned "<<bridge->plates().size()<<" plate(s)\n";
+        require(bridge->plates().size()>1,"multi-plate fixture did not produce multiple native plates");
+        int objects=0;for(const auto& p:bridge->plates())objects+=p.toMap().value("objects").toInt();
+        require(objects==16,"native PA Pattern speed/acceleration combinations changed");
+        const auto firstPlate=preview->printOutputPath();
+        const auto firstBytes=read(firstPlate);
+        completed=completion.count();require(bridge->selectPlate(int(bridge->plates().size())-1),"select last plate");wait(bridge,completion,completed);
+        require(bridge->selectedPlate()==bridge->plates().size()-1&&preview->printOutputPath()!=firstPlate,"last plate did not replace current output");
+        completed=completion.count();require(bridge->selectPlate(0),"return to first plate");wait(bridge,completion,completed);
+        require(preview->printOutputPath()==firstPlate&&read(firstPlate)==firstBytes,"switching plates regenerated or changed the native output");
+        require(bool(SlicingBackend::instance().applyConfigPatch({{"printable_area",active->value("printable_area").value()}})),"restore normal bed size");
+        require(settings->refreshActiveConfig(),"refresh normal bed size");
+        const auto previous=preview->currentOutput();
+        completed=completion.count();require(bridge->prepare(line),"start cancellation test");bridge->cancel();
+        require(bridge->busy()&&bridge->state()=="cancelling","cancel request was treated as completion");
+        wait(bridge,completion,completed);
+        require(bridge->state()=="cancelled"&&preview->currentOutput()==previous,"cancelled task published a partial result");
+        completed=completion.count();require(bridge->retry(),"retry cancelled native task");wait(bridge,completion,completed);
+        require(bridge->state()=="ready",bridge->error());
+        auto invalid=line;invalid["step"]="0";
+        completed=completion.count();require(!bridge->prepare(invalid),"library preflight accepted an invalid range");
+        require(completion.count()==completed&&!bridge->busy()&&!bridge->error().isEmpty(),"preflight created a task or lost its diagnostics");
+
+        // Exercise the production dual-material configuration too. Plater's
+        // embedded preset loader can leave a shorter filament_self_index than
+        // filament_extruder_variant; packaging must repair metadata without
+        // changing the active material configuration or calibration G-code.
+        require(bool(qmlLifetime), "calibration QML engine unavailable");
+        auto switchWindow = PrinterSwitchTestSupport::ensureWindow(*qmlLifetime);
+        const auto decision = PrinterSwitchTestSupport::observeDecisions(settings,
+            [](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch("discard"); });
+        const bool selected = PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4");
+        QElapsedTimer machineWait; machineWait.start();
+        while (selected && machineWait.elapsed() < 15000 &&
+               (settings->machinePreparationPending() ||
+                settings->selectedMachineModelId() != QStringLiteral("CFSYS Alpha500 Printer")))
+            QTest::qWait(10);
+        QObject::disconnect(decision);
+        require(selected && !settings->machinePreparationPending() &&
+                settings->selectedMachineModelId() == QStringLiteral("CFSYS Alpha500 Printer"),
+                "CFSYS test machine did not finish switching");
+        require(settings->filamentSlots().size()==2,"CFSYS material slots");
+        require(settings->selectFilamentPresetForSlot(0,"CFSYS CIRON"),"CFSYS resin material");
+        require(settings->selectFilamentPresetForSlot(1,"CFSYS CCF"),"CFSYS fiber material");
+        require(settings->selectProcessPreset("CCF&CIRON @CFSYS"),"CFSYS fiber process");
+        const auto dualProfile=SlicingBackend::instance().activeProfileSnapshot();
+        require(dualProfile&&dualProfile->selection.filament_preset_ids.size()==2,"CFSYS dual-material fixture");
+        auto smallLine=line;smallLine["end"]="0.03";
+        completed=completion.count();require(bridge->prepare(smallLine),bridge->error());wait(bridge,completion,completed);
+        require(bridge->state()=="ready",bridge->error());
+        require(preview->geometryAvailable()&&preview->canExportPrintOutput("gcode-3mf"),"CFSYS calibration preview/package");
+        require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("dual-material.gcode.3mf")),"CFSYS calibration package export");
+        const auto afterPackaging=SlicingBackend::instance().activeProfileSnapshot();
+        require(afterPackaging&&afterPackaging->revision==dualProfile->revision&&afterPackaging->config.values()==dualProfile->config.values(),"packaging changed active calibration configuration");
+        fiberTurnWorkflow(bridge, preview, completion, dir);
+        preview->clearPreview();bridge->clear();
+        require(QFile::exists(exported),"clearing calibration deleted user export");
+        bridge->shutdown();
+        std::cout<<"Calibration forms, responsive native prepare/slice, real multi-plate selection, export/package, cancellation/retry, result application and stale-output guards passed.\n";
+        return 0;
+    } catch(const std::exception& e) {
+        CalibrationBridge::instance()->shutdown();
+        std::cerr<<e.what()<<'\n';return 1;
+    }
+}

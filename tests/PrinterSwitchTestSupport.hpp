@@ -62,7 +62,8 @@ inline bool selectMachine(const QString& model, const QString& variant, const QS
     const auto receipt = ActionManager::getInstance()->invokeActionWithReceipt("printer.switch",
         {{"modelId", model}, {"variantId", variant}, {"bedType", bed}, {"printerPresetId", preset}});
     if (!receipt.value("accepted").toBool() || !receipt.value("success").toBool()) return false;
-    QTest::qWaitFor([] { return !SliceSettingsBridge::instance()->machinePreparationPending(); },15000);
+    if (!QTest::qWaitFor([] { return !SliceSettingsBridge::instance()->machinePreparationPending(); }, 15000))
+        return false;
     QTest::qWait(300);
     return true;
 }

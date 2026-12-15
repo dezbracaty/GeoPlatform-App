@@ -14,9 +14,10 @@ SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接
 Windows 本地全量回归使用 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server，自动提交全部场景。Server 使用自动分配的本机端口，CMake 输出访问地址。回放结束时关闭本次 Server，报告保存在 `output/regression/`。两个测试阶段都通过时 CMake 返回 0，任一阶段失败时在汇总后返回非零。
 
 回归与普通 Release 构建共用所选源码根目录下的 `build-Release/`。同一工作区内顺序执行，回到普通构建前重新运行 `cmake --preset release` 恢复测试开关。
-App 的浮动参数面板、参数拒绝、底部任务栏布局，以及本批迁移的四项模型关系和
-VTK／Filament 业务集成检查由 `App/tests` 维护。两个渲染集成检查使用宿主后端私有实现，
-仅在完整宿主提供对应后端时注册；其余检查沿用 App 的测试入口。
+App 的文档、模型、切片及界面基础检查由 `App/tests/AppCheck.cpp` 和
+`App/tests/DesktopCheck.cpp` 维护。产品盘面和 Filament 拾取通过公开渲染会话验证，
+按可用后端注册。Navigator 检查通过公开 Render QML 模块验证真实输入，
+Journal 重启专项由 `App/tests/journal` 的进程夹具承载。
 共享模型夹具 `TestModelGraphFixture.hpp` 也随 App 维护；
 宿主测试引用该文件，不保留副本。宿主实现的私有检查仍由 `Core/tests` 维护。
 TestAssets `main` 当前提供原始模型和测试夹具。用于正式验收的场景、输入及基准由选中的资产提交提供。
@@ -220,7 +221,7 @@ manifest 固定上游提交、下载链接、大小和 SHA-256，许可来源另
 分别遍历 Geometry/Project 入口。前者允许原生拒绝并检查活动配置不被读取污染，后者对照原生读取成功/拒绝、
 有效配置及几何转换；这两项不能替代真实 App 的文件选择、交互与视口验收。
 
-App 的 `Shared3MFImportCheck` 使用保留的共享实例输入，经 `file.import`、`import_model` 和模型库验证决策，并核对几何导入、独立对象和几何所有权、尺寸、相对位置及撤销重做。正式 GUI 场景和完整工程配置、导出与往返覆盖仍需用现行输入重新建立。
+`Basic.App.import-3mf` 生成包含两个共享实例的小型 3MF，经 `file.import`、`import_model` 和模型库验证决策，并核对几何导入、独立对象和几何所有权、尺寸、相对位置及撤销重做。正式 GUI 场景和完整工程配置、导出与往返覆盖仍需用现行输入重新建立。
 
 ```sh
 # 查看场景 ID 和标准准备状态

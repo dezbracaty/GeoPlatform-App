@@ -1,4 +1,4 @@
-find_package(Qt6 REQUIRED COMPONENTS Test)
+find_package(Qt6 REQUIRED COMPONENTS Test Svg)
 find_package(Python3 QUIET COMPONENTS Interpreter)
 
 if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
@@ -20,362 +20,191 @@ if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
         USES_TERMINAL VERBATIM)
 endif()
 
-add_executable(TrackedImportCompletionCheck TrackedImportCompletionCheck.cpp)
-target_link_libraries(TrackedImportCompletionCheck PRIVATE BaseInteraction Qt6::Gui)
-add_test(NAME TrackedImportCompletionCheck COMMAND TrackedImportCompletionCheck)
-set_tests_properties(TrackedImportCompletionCheck PROPERTIES TIMEOUT 10)
-
-add_executable(ExternalOpenRequestCheck ExternalOpenRequestCheck.cpp
-    ../src/Application/src/ExternalOpenRequest.cpp)
-target_include_directories(ExternalOpenRequestCheck PRIVATE
-    ../src/Application/include ../src/Interaction/include)
-target_link_libraries(ExternalOpenRequestCheck PRIVATE Qt6::Core)
-add_test(NAME ExternalOpenRequestCheck COMMAND ExternalOpenRequestCheck)
-
-add_executable(LocalInstanceEndpointCheck LocalInstanceEndpointCheck.cpp
-    ../src/Application/src/LocalInstanceEndpoint.cpp
-    ../src/Application/include/LocalInstanceEndpoint.hpp
-    ../src/Application/src/ExternalOpenRequest.cpp)
-target_include_directories(LocalInstanceEndpointCheck PRIVATE
-    ../src/Application/include ../src/Interaction/include)
-target_link_libraries(LocalInstanceEndpointCheck PRIVATE Qt6::Core Qt6::Network)
-add_test(NAME LocalInstanceEndpointCheck COMMAND LocalInstanceEndpointCheck)
-set_tests_properties(LocalInstanceEndpointCheck PROPERTIES TIMEOUT 30)
-
-add_executable(ExternalDownloadCheck ExternalDownloadCheck.cpp)
-target_link_libraries(ExternalDownloadCheck PRIVATE GPlatform::Services Qt6::Test Qt6::Network)
-add_test(NAME ExternalDownloadCheck COMMAND ExternalDownloadCheck)
-set_tests_properties(ExternalDownloadCheck PROPERTIES TIMEOUT 15)
-
 if(Python3_Interpreter_FOUND)
     add_test(NAME JournalPythonClientCheck
-        COMMAND ${Python3_EXECUTABLE} -m unittest discover
-            -s ${CMAKE_CURRENT_SOURCE_DIR}/journal -p test_*.py -v)
+        COMMAND "${Python3_EXECUTABLE}" -m unittest -v test_python_client
+            test_owned_termination_priority test_display_profile test_workbench
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/journal")
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
-    gplatform_add_test_assets_fixture("${PROJECT_SOURCE_DIR}")
-    add_executable(Shared3MFImportCheck Shared3MFImportCheck.cpp
-        ${GENERATED_APPLICATION_MODULE_REGISTRATION})
-    target_compile_features(Shared3MFImportCheck PRIVATE cxx_std_17)
-    target_include_directories(Shared3MFImportCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Application/include")
-    target_compile_definitions(Shared3MFImportCheck PRIVATE
-        SHARED_3MF_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/basic/shared_instances.3mf"
-        SHARED_3MF_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json")
-    target_link_libraries(Shared3MFImportCheck PRIVATE Utils Qt6::Test)
-    gplatform_link_registered_modules(Shared3MFImportCheck)
-    add_test(NAME Shared3MFImportCheck COMMAND Shared3MFImportCheck)
-    set_tests_properties(Shared3MFImportCheck PROPERTIES FIXTURES_REQUIRED TestAssets TIMEOUT 90)
+if(NOT GPLATFORM_BUILD_TESTS)
+    return()
 endif()
 
-add_executable(ProjectDocumentContractCheck ProjectDocumentContractCheck.cpp)
-target_compile_features(ProjectDocumentContractCheck PRIVATE cxx_std_17)
-target_link_libraries(ProjectDocumentContractCheck PRIVATE
-    Qt6::Core AppDB DBRelations Document GPlatform::ModelSlicingPolicy)
-gplatform_link_registered_modules(ProjectDocumentContractCheck DBRelations)
-add_test(NAME ProjectDocumentContractCheck COMMAND ProjectDocumentContractCheck)
-set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
+# The full Journal and selected specialist tests still use this fixture.
+gplatform_add_test_assets_fixture("${PROJECT_SOURCE_DIR}")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-if(WIN32)
-    if(TEST Shared3MFImportCheck)
-        set_tests_properties(Shared3MFImportCheck PROPERTIES
-            ENVIRONMENT_MODIFICATION
+add_custom_target(gplatform_basic_checks DEPENDS GPlatform)
+function(gplatform_add_basic_test name target timeout)
+    add_test(NAME "Basic.${name}" COMMAND ${target} ${ARGN})
+    set_tests_properties("Basic.${name}" PROPERTIES LABELS gplatform-basic TIMEOUT "${timeout}")
+    if(WIN32)
+        # Qt's location must win over the application's deployed DLLs.
+        set_tests_properties("Basic.${name}" PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
-    set_tests_properties(ProjectDocumentContractCheck
-        TrackedImportCompletionCheck ExternalOpenRequestCheck LocalInstanceEndpointCheck ExternalDownloadCheck PROPERTIES
-        ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-endif()
+endfunction()
 
-# App QML/Bridge checks are owned here in source-host and binary-SDK builds.
 set(_app_test_import_root "${GPLATFORM_UI_IMPORT_ROOT}")
 if(NOT _app_test_import_root)
     set(_app_test_import_root "${CMAKE_BINARY_DIR}/imports")
 endif()
-add_executable(FloatingPrintConfigurationCheck
-    FloatingPrintConfigurationCheck.cpp
-    ${GENERATED_APPLICATION_MODULE_REGISTRATION})
-target_compile_features(FloatingPrintConfigurationCheck PRIVATE cxx_std_17)
-target_compile_definitions(FloatingPrintConfigurationCheck PRIVATE
+
+add_executable(AppCheck AppCheck.cpp ${GENERATED_APPLICATION_MODULE_REGISTRATION}
+    ../src/Application/src/ExternalOpenRequest.cpp
+    ../src/Application/src/LocalInstanceEndpoint.cpp
+    ../src/Application/include/LocalInstanceEndpoint.hpp)
+target_compile_features(AppCheck PRIVATE cxx_std_20)
+target_include_directories(AppCheck PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/Application/include" "${PROJECT_SOURCE_DIR}/src/core")
+target_compile_definitions(AppCheck PRIVATE
+    FILE_IMPORT_MENU_CONFIG="${PROJECT_SOURCE_DIR}/config/app_menus.json"
+    SHARED_3MF_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json"
     POPUP_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
     POPUP_IMPORTS="${_app_test_import_root}")
-target_include_directories(FloatingPrintConfigurationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Application/include
-    ${PROJECT_SOURCE_DIR}/src/core)
-gplatform_link_registered_modules(FloatingPrintConfigurationCheck)
-target_link_libraries(FloatingPrintConfigurationCheck PRIVATE Qt6::Test Qt6::QuickControls2
+target_link_libraries(AppCheck PRIVATE Interaction Utils miniz TransDB BaseTypes Qt6::Test Qt6::Network Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-if(GPLATFORM_CORE_SOURCE_DIR AND TARGET Render)
-    # Preserve the source-host navigator/capture fixture without exposing
-    # renderer implementation headers to the independent SDK consumer.
-    target_compile_definitions(FloatingPrintConfigurationCheck PRIVATE
-        GPLATFORM_TEST_RENDER_HOST_COMPONENTS=1)
-    target_include_directories(FloatingPrintConfigurationCheck PRIVATE
-        ${GPLATFORM_CORE_SOURCE_DIR}/src/Render/components)
-    target_link_libraries(FloatingPrintConfigurationCheck PRIVATE Render)
-endif()
-set(_floating_catalogs
-    "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo"
-    "${PROJECT_BINARY_DIR}/i18n/zh_CN/libslicer.mo")
-set_source_files_properties(${_floating_catalogs} PROPERTIES GENERATED TRUE)
-qt_add_resources(FloatingPrintConfigurationCheck "floating_config_i18n"
-    PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES ${_floating_catalogs})
-add_dependencies(FloatingPrintConfigurationCheck gplatform_i18n_mo)
+gplatform_link_registered_modules(AppCheck)
+add_dependencies(gplatform_basic_checks AppCheck)
+
+set(_test_catalogs "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo" "${PROJECT_BINARY_DIR}/i18n/zh_CN/libslicer.mo")
+set_source_files_properties(${_test_catalogs} PROPERTIES GENERATED TRUE)
+qt_add_resources(AppCheck "app_check_i18n" PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES ${_test_catalogs})
+qt_add_resources(AppCheck "printer_switch_dialog" PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+    FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
+add_dependencies(AppCheck gplatform_i18n_mo)
+
 if(TARGET gplatform_libslicer_install)
-    set(_app_test_libslicer_resources gplatform_libslicer_install)
+    add_dependencies(AppCheck gplatform_libslicer_install)
     if(WIN32)
-        # The production backend resolves Windows presets relative to the executable.
+        # The production backend looks beside the executable on Windows.
         add_custom_target(gplatform_app_test_libslicer_resources
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory
-                "${LIBSLICER_RESOURCE_DIR}"
-                "$<TARGET_FILE_DIR:FloatingPrintConfigurationCheck>/resources/libslicer"
-            COMMENT "Deploying libslicer resources for App integration checks"
-            VERBATIM)
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${LIBSLICER_RESOURCE_DIR}"
+                "$<TARGET_FILE_DIR:AppCheck>/resources/libslicer"
+            COMMENT "Deploying libslicer resources for AppCheck" VERBATIM)
         add_dependencies(gplatform_app_test_libslicer_resources gplatform_libslicer_install)
-        set(_app_test_libslicer_resources gplatform_app_test_libslicer_resources)
-    endif()
-    add_dependencies(FloatingPrintConfigurationCheck "${_app_test_libslicer_resources}")
-    if(TARGET Shared3MFImportCheck)
-        add_dependencies(Shared3MFImportCheck "${_app_test_libslicer_resources}")
-    endif()
-endif()
-add_test(NAME FloatingPrintConfigurationCheck COMMAND FloatingPrintConfigurationCheck)
-add_test(NAME FloatingPrintConfigurationLayoutCheck COMMAND FloatingPrintConfigurationCheck --layout)
-add_test(NAME SlicingPresetLayoutCheck COMMAND FloatingPrintConfigurationCheck --settings-layout)
-add_test(NAME SlicingPresetMarkersCheck COMMAND FloatingPrintConfigurationCheck --preset-markers)
-add_test(NAME SlicingSettingRejectionCheck COMMAND FloatingPrintConfigurationCheck --setting-rejection)
-set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck SlicingPresetLayoutCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 45)
-if(WIN32)
-    # Exercise real window input routing and native font metrics on Windows.
-    set_tests_properties(FloatingPrintConfigurationCheck SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
-endif()
-
-add_executable(PrintCommandBarLayoutCheck PrintCommandBarLayoutCheck.cpp)
-target_compile_features(PrintCommandBarLayoutCheck PRIVATE cxx_std_17)
-target_compile_definitions(PrintCommandBarLayoutCheck PRIVATE
-    PRINTER_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
-    PRINTER_TEST_IMPORTS="${_app_test_import_root}")
-target_link_libraries(PrintCommandBarLayoutCheck PRIVATE
-    Interaction
-    Qt6::Test Qt6::QuickControls2
-    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-add_test(NAME PrintCommandBarLayoutCheck COMMAND PrintCommandBarLayoutCheck)
-add_test(NAME PrintPlateLockActionCheck COMMAND PrintCommandBarLayoutCheck --plate-lock-only)
-add_test(NAME PrintPlateRenameActionCheck COMMAND PrintCommandBarLayoutCheck --plate-rename-only)
-add_test(NAME PrintPlateMoveFrontActionCheck COMMAND PrintCommandBarLayoutCheck --plate-move-front-only)
-add_test(NAME PrintPlateDeleteCompactActionCheck COMMAND PrintCommandBarLayoutCheck --plate-delete-compact-only)
-add_test(NAME PrintPlateMoveFrontSupportCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-only)
-add_test(NAME PrintPlateMoveFrontSupportHighCheck COMMAND PrintCommandBarLayoutCheck --support-plate-replay-high)
-set_tests_properties(PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
-    PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck
-    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
-set_tests_properties(PrintPlateMoveFrontSupportHighCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
-set_tests_properties(PrintCommandBarLayoutCheck PROPERTIES
-    # The 192 layout variants spend over 30 seconds settling even without
-    # rendering overhead. Allow headroom for Rosetta and concurrent workloads.
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
-
-if(WIN32)
-    set_tests_properties(FloatingPrintConfigurationCheck FloatingPrintConfigurationLayoutCheck SlicingPresetLayoutCheck
-        PrintCommandBarLayoutCheck PrintPlateLockActionCheck PrintPlateRenameActionCheck PrintPlateMoveFrontActionCheck
-        PrintPlateDeleteCompactActionCheck PrintPlateMoveFrontSupportCheck PrintPlateMoveFrontSupportHighCheck
-        SlicingSettingRejectionCheck SlicingPresetMarkersCheck PROPERTIES
-        ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-    if(GPLATFORM_ENABLE_LIBSLICER)
-        add_dependencies(FloatingPrintConfigurationCheck gplatform_app_test_libslicer_resources)
+        add_dependencies(AppCheck gplatform_app_test_libslicer_resources)
     endif()
 endif()
 
-# App model relation checks follow their production types and shared fixture.
-add_executable(PrintBedRelationCheck
-    PrintBedRelationCheck.cpp
-)
-set_target_properties(PrintBedRelationCheck PROPERTIES AUTOMOC ON)
-target_compile_features(PrintBedRelationCheck PRIVATE cxx_std_17)
-target_include_directories(PrintBedRelationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Document/include
-    ${PROJECT_SOURCE_DIR}/src/DBRelations
-    ${PROJECT_SOURCE_DIR}/src/Base/BaseDB/include
-    ${PROJECT_SOURCE_DIR}/src/AppDB/include
-    "$<TARGET_PROPERTY:TransDB,INTERFACE_INCLUDE_DIRECTORIES>"
-)
-target_link_libraries(PrintBedRelationCheck PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    AppDB
-    DBRelations
-    Document
-    Foundation
-    spdlog::spdlog
-)
-gplatform_link_registered_modules(
-    PrintBedRelationCheck DBRelations)
-add_test(NAME PrintBedRelationCheck COMMAND PrintBedRelationCheck)
-add_test(NAME PrintPlateLockPropertyCheck COMMAND PrintBedRelationCheck --plate-lock-only)
-add_test(NAME PrintPlateNamePropertyCheck COMMAND PrintBedRelationCheck --plate-name-only)
-set_tests_properties(PrintPlateLockPropertyCheck PrintPlateNamePropertyCheck PROPERTIES TIMEOUT 30)
 
-add_executable(ModelWidgetRelationCheck
-    ModelWidgetRelationCheck.cpp
-)
-set_target_properties(ModelWidgetRelationCheck PROPERTIES AUTOMOC ON)
-target_compile_features(ModelWidgetRelationCheck PRIVATE cxx_std_17)
-target_include_directories(ModelWidgetRelationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Document/include
-    ${PROJECT_SOURCE_DIR}/src/DBRelations
-    ${PROJECT_SOURCE_DIR}/src/Base/BaseDB/include
-    ${PROJECT_SOURCE_DIR}/src/AppDB/include
-    "$<TARGET_PROPERTY:TransDB,INTERFACE_INCLUDE_DIRECTORIES>"
-)
-target_link_libraries(ModelWidgetRelationCheck PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    AppDB
-    DBRelations
-    Document
-    Foundation
-    spdlog::spdlog
-)
-gplatform_link_registered_modules(
-    ModelWidgetRelationCheck DBRelations)
-add_test(NAME ModelWidgetRelationCheck COMMAND ModelWidgetRelationCheck)
-
-add_executable(ModelSurfaceColorRelationCheck
-    ModelSurfaceColorRelationCheck.cpp
-)
-set_target_properties(ModelSurfaceColorRelationCheck PROPERTIES AUTOMOC ON)
-target_compile_features(ModelSurfaceColorRelationCheck PRIVATE cxx_std_17)
-target_include_directories(ModelSurfaceColorRelationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Document/include
-    ${PROJECT_SOURCE_DIR}/src/DBRelations
-    ${PROJECT_SOURCE_DIR}/src/Base/BaseDB/include
-    ${PROJECT_SOURCE_DIR}/src/AppDB/include
-    "$<TARGET_PROPERTY:TransDB,INTERFACE_INCLUDE_DIRECTORIES>"
-)
-target_link_libraries(ModelSurfaceColorRelationCheck PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    AppDB
-    DBRelations
-    Document
-    Foundation
-    spdlog::spdlog
-)
-gplatform_link_registered_modules(
-    ModelSurfaceColorRelationCheck DBRelations)
-add_test(NAME ModelSurfaceColorRelationCheck COMMAND ModelSurfaceColorRelationCheck)
-
-add_executable(ManualSupportRelationCheck
-    ManualSupportRelationCheck.cpp
-)
-set_target_properties(ManualSupportRelationCheck PROPERTIES AUTOMOC ON)
-target_compile_features(ManualSupportRelationCheck PRIVATE cxx_std_17)
-target_include_directories(ManualSupportRelationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Document/include
-    ${PROJECT_SOURCE_DIR}/src/DBRelations
-    ${PROJECT_SOURCE_DIR}/src/Base/BaseDB/include
-    ${PROJECT_SOURCE_DIR}/src/AppDB/include
-    "$<TARGET_PROPERTY:TransDB,INTERFACE_INCLUDE_DIRECTORIES>"
-)
-target_link_libraries(ManualSupportRelationCheck PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    AppDB
-    DBRelations
-    Document
-    Foundation
-    spdlog::spdlog
-)
-gplatform_link_registered_modules(
-    ManualSupportRelationCheck DBRelations)
-add_test(NAME ManualSupportRelationCheck COMMAND ManualSupportRelationCheck)
-
-# Backend integration uses private host implementations when available.
-if(GPLATFORM_CORE_SOURCE_DIR AND TARGET RendererBackendVtk)
-    add_executable(VtkPickIntegrationCheck
-        VtkPickIntegrationCheck.cpp)
-    target_compile_features(VtkPickIntegrationCheck PRIVATE cxx_std_20)
-    target_include_directories(VtkPickIntegrationCheck PRIVATE
-        ${GPLATFORM_CORE_SOURCE_DIR}/RendererBackends/Vtk/src
-        ${GPLATFORM_CORE_SOURCE_DIR}/RendererBackends/Vtk/src/private
-        ${GPLATFORM_CORE_SOURCE_DIR}/RendererBackends/Vtk/src/private/DBSync)
-    target_link_libraries(VtkPickIntegrationCheck PRIVATE
-        RendererBackendVtk
-        GPlatform::RendererBackendSDK
-        Qt6::Gui
-        Qt6::OpenGL Qt6::Svg Qt6::Test)
-    qt_add_resources(VtkPickIntegrationCheck "plate_toolbar_open"
-        PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
-        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-lock.svg")
-    qt_add_resources(VtkPickIntegrationCheck "plate_toolbar_closed"
-        PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
-        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-locked.svg")
-    gplatform_link_self_registering_modules(
-        VtkPickIntegrationCheck RendererBackendVtk)
-    if(COMMAND vtk_module_autoinit)
-        vtk_module_autoinit(
-            TARGETS VtkPickIntegrationCheck
-            MODULES ${VTK_LIBRARIES})
-    endif()
-    add_test(NAME VtkPickIntegrationCheck COMMAND VtkPickIntegrationCheck)
-    add_test(NAME VtkFirstFrameCameraCheck COMMAND VtkPickIntegrationCheck --first-frame)
-    add_test(NAME PrintPlateLockVtkCheck COMMAND VtkPickIntegrationCheck --plate-lock)
-    add_test(NAME PrintPlateLockMissingOpenCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-open)
-    add_test(NAME PrintPlateLockMissingClosedCheck COMMAND VtkPickIntegrationCheck --plate-lock --missing-closed)
-    add_test(NAME PrintPlateNameVtkCheck COMMAND VtkPickIntegrationCheck --plate-name)
-    set_tests_properties(PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck
-        PrintPlateNameVtkCheck PROPERTIES TIMEOUT 30)
-    set_tests_properties(VtkPickIntegrationCheck VtkFirstFrameCameraCheck PROPERTIES
-        TIMEOUT "$<IF:$<PLATFORM_ID:Darwin>,0,20>")
-endif()
-
-if(GPLATFORM_CORE_SOURCE_DIR AND TARGET RendererBackendFilament)
-    add_executable(FilamentOpenGLIntegrationCheck
-        FilamentOpenGLIntegrationCheck.cpp)
-    target_compile_features(FilamentOpenGLIntegrationCheck PRIVATE cxx_std_20)
-    target_include_directories(FilamentOpenGLIntegrationCheck PRIVATE
-        ${GPLATFORM_CORE_SOURCE_DIR}/RendererBackends/Filament/src/private)
-    target_link_libraries(FilamentOpenGLIntegrationCheck PRIVATE
-        RendererBackendFilament
-        GPlatform::RendererBackendSDK
-        DBRelations
-        Qt6::Gui
-        Qt6::OpenGL)
-    gplatform_link_registered_modules(
-        FilamentOpenGLIntegrationCheck DBRelations)
-    add_test(NAME FilamentOpenGLIntegrationCheck
-        COMMAND FilamentOpenGLIntegrationCheck)
-    set_tests_properties(FilamentOpenGLIntegrationCheck PROPERTIES
-        TIMEOUT 20)
-endif()
-
-foreach(_app_render_check VtkPickIntegrationCheck FilamentOpenGLIntegrationCheck)
-    if(TARGET ${_app_render_check})
-        target_include_directories(${_app_render_check} PRIVATE
-            "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk"
-            "${PROJECT_SOURCE_DIR}/src/Rendering/Filament"
-            "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-        target_link_libraries(${_app_render_check} PRIVATE AppRendering DBRelations)
-        gplatform_link_self_registering_modules(${_app_render_check} AppRendering)
-    endif()
+foreach(contract IN ITEMS document project temporary geometry ownership widget surface support)
+    gplatform_add_basic_test("App.${contract}" AppCheck 30 "${contract}")
+endforeach()
+gplatform_add_basic_test(App.plate-relations AppCheck 30 plate-relations)
+gplatform_add_basic_test(App.plate-lock-property AppCheck 30 --plate-lock-only)
+gplatform_add_basic_test(App.plate-name-property AppCheck 30 --plate-name-only)
+foreach(case IN ITEMS modifier-interaction selection-single selection-additive selection-invalid
+        copy-empty copy-single copy-transformed copy-multiple copy-shared copy-shared-subset
+        copy-stale copy-mixed-stale delete-single delete-multiple delete-empty delete-shared
+        delete-last-shared clear-models clear-empty history-sequence history-branch)
+    gplatform_add_basic_test("App.${case}" AppCheck 30 editing "${case}")
 endforeach()
 
+foreach(contract IN ITEMS open-request ipc download import-completion import-routing)
+    gplatform_add_basic_test("App.${contract}" AppCheck 30 "${contract}")
+endforeach()
+gplatform_add_basic_test(App.import-3mf AppCheck 90 import-3mf)
+if(GPLATFORM_ENABLE_LIBSLICER)
+    gplatform_add_basic_test(App.slice-export AppCheck 70 slice-export)
+    set_tests_properties(Basic.App.slice-export PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 if(WIN32)
-    foreach(_app_check PrintBedRelationCheck PrintPlateLockPropertyCheck PrintPlateNamePropertyCheck ModelWidgetRelationCheck
-            ModelSurfaceColorRelationCheck ManualSupportRelationCheck
-            VtkPickIntegrationCheck VtkFirstFrameCameraCheck FilamentOpenGLIntegrationCheck
-            PrintPlateLockVtkCheck PrintPlateLockMissingOpenCheck PrintPlateLockMissingClosedCheck PrintPlateNameVtkCheck)
-        if(TEST ${_app_check})
-            set_tests_properties(${_app_check} PROPERTIES ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-        endif()
-    endforeach()
+    gplatform_add_basic_test(App.startup AppCheck 160 startup
+        "$<TARGET_FILE:GPlatform>" "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/startup/run_window_checks.py")
+else()
+    gplatform_add_basic_test(App.startup AppCheck 80 startup "$<TARGET_FILE:GPlatform>")
+endif()
+gplatform_add_basic_test(App.configuration AppCheck 60 configuration)
+foreach(case IN ITEMS settings-layout preset-markers setting-rejection)
+    gplatform_add_basic_test("App.${case}" AppCheck 60 configuration "--${case}")
+endforeach()
+set_tests_properties(Basic.App.configuration Basic.App.settings-layout Basic.App.preset-markers Basic.App.setting-rejection
+    PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+if(WIN32)
+    set_tests_properties(Basic.App.configuration Basic.App.preset-markers Basic.App.setting-rejection
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
+endif()
+foreach(case IN ITEMS plate-lock-only plate-rename-only plate-move-front-only plate-delete-compact-only
+        support-plate-replay-only support-plate-replay-high plate-output orientation-only)
+    gplatform_add_basic_test("App.${case}" AppCheck 90 plate "--${case}")
+    set_tests_properties("Basic.App.${case}" PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
+gplatform_add_basic_test(Journal "${Python3_EXECUTABLE}" 45 -u
+    "${CMAKE_CURRENT_SOURCE_DIR}/journal/test_journal_contract.py")
+
+# App owns the concrete DBSync inputs. The host's private renderer checks are
+# conditional on the same renderer targets that supply those implementations.
+add_executable(DesktopCheck DesktopCheck.cpp)
+target_compile_features(DesktopCheck PRIVATE cxx_std_20)
+target_compile_definitions(DesktopCheck PRIVATE DESKTOP_UI
+    SMOOTHUI_TEST_IMPORTS="${_app_test_import_root}")
+target_link_libraries(DesktopCheck PRIVATE Interaction BaseUI GPlatform::Core Qt6::Test Qt6::QuickControls2
+    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
+if(APPLE)
+    target_link_libraries(DesktopCheck PRIVATE "-framework CoreFoundation")
+endif()
+add_dependencies(gplatform_basic_checks DesktopCheck)
+foreach(case IN ITEMS popup theme notifications)
+    gplatform_add_basic_test("Desktop.${case}" DesktopCheck 45 "${case}")
+    set_tests_properties("Basic.Desktop.${case}" PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endforeach()
+
+if(TARGET RendererBackendVtk AND TARGET RendererBackendComposition)
+    target_compile_definitions(DesktopCheck PRIVATE DESKTOP_PLATE)
+    target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/PrintWorkspace")
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+        GPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Svg)
+    gplatform_link_registered_modules(DesktopCheck AppDB DBRelations)
+    gplatform_link_self_registering_modules(DesktopCheck AppRendering)
+    # The missing-icon cases remove one resource from the production toolbar.
+    qt_add_resources(DesktopCheck "plate_toolbar_companions" PREFIX "/qt/qml/GPlatform"
+        BASE "${PROJECT_SOURCE_DIR}" FILES
+            "${PROJECT_SOURCE_DIR}/res/images/print-bed-add.svg"
+            "${PROJECT_SOURCE_DIR}/res/images/print-bed-delete.svg"
+            "${PROJECT_SOURCE_DIR}/res/images/print-bed-orient.svg"
+            "${PROJECT_SOURCE_DIR}/res/images/print-bed-edit-name.svg"
+            "${PROJECT_SOURCE_DIR}/res/images/print-bed-move-front.svg")
+    qt_add_resources(DesktopCheck "plate_toolbar_open" PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-lock.svg")
+    qt_add_resources(DesktopCheck "plate_toolbar_closed" PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+        FILES "${PROJECT_SOURCE_DIR}/res/images/print-bed-locked.svg")
+    gplatform_add_basic_test(Desktop.vtk-plate-lock DesktopCheck 45 plate)
+    gplatform_add_basic_test(Desktop.vtk-plate-no-open-icon DesktopCheck 45 plate --missing-open)
+    gplatform_add_basic_test(Desktop.vtk-plate-no-closed-icon DesktopCheck 45 plate --missing-closed)
+    gplatform_add_basic_test(Desktop.vtk-plate-name DesktopCheck 45 plate --names)
 endif()
 
-qt_add_resources(FloatingPrintConfigurationCheck "printer_switch_dialog"
-    PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
-    FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
+if(TARGET RendererBackendFilament AND TARGET RendererBackendComposition)
+    target_compile_definitions(DesktopCheck PRIVATE DESKTOP_FILAMENT_APP)
+    target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+        GPlatform::RendererBackendSDK Render Qt6::OpenGL)
+    gplatform_link_registered_modules(DesktopCheck DBRelations)
+    gplatform_link_self_registering_modules(DesktopCheck AppRendering)
+    gplatform_add_basic_test(Desktop.filament-pick DesktopCheck 30 filament)
+    set_tests_properties(Basic.Desktop.filament-pick PROPERTIES
+        ENVIRONMENT "GP_GRAPHICS_API=opengl;GP_LOG_CONSOLE=1;GP_LOG_FILE=0")
+endif()
+
+if(TARGET RendererBackendVtk AND TARGET RendererBackendFilament AND TARGET Filament::Filament)
+    target_compile_definitions(DesktopCheck PRIVATE DESKTOP_THEME_SYNC)
+    target_include_directories(DesktopCheck PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk"
+        "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
+    target_link_libraries(DesktopCheck PRIVATE RendererBackendVtk RendererBackendFilament
+        GPlatform::RendererBackendSDK AppDB Document AppRendering Filament::Filament)
+    gplatform_link_self_registering_modules(DesktopCheck AppRendering)
+    # Use the resources of the already composed App. The shared recipe is a
+    # no-op for providers whose resources already come from the binary SDK.
+    gplatform_add_renderer_resources(DesktopCheck)
+    if(COMMAND vtk_module_autoinit)
+        vtk_module_autoinit(TARGETS DesktopCheck MODULES ${VTK_LIBRARIES})
+    endif()
+    gplatform_add_basic_test(Desktop.theme-sync DesktopCheck 30 theme-sync)
+endif()
+
+add_subdirectory(specialized)

@@ -35,7 +35,7 @@ from journal_runner import (  # noqa: E402
 from journalsystem.journalsystem import JournalSystem  # noqa: E402
 from session_repository import JournalSessionRepository, discover_scenarios  # noqa: E402
 from journal_display_profile import WINDOW_PROFILE  # noqa: E402
-from journal_rerecord import capture_document, with_signals, write_candidate  # noqa: E402
+from test_journal_contract import native_result, screenshot_result, script_reply  # noqa: E402
 
 
 class FakeSocket:
@@ -130,17 +130,6 @@ class JournalTransportRecoveryCheck(unittest.TestCase):
         wire.close.assert_not_called()
 
 
-def native_result(kind="action", index=1, at_ms=0, **fields):
-    return dict({"index": index, "atMs": at_ms, "kind": kind, "status": "passed"}, **fields)
-
-
-def script_reply(status, *results, error=None):
-    reply = {"status": status, "results": list(results)}
-    if error is not None:
-        reply["error"] = error
-    return reply
-
-
 def owned_replay_replies(*script_responses):
     """Echo the owned handshake identity, then return the test's canned replies."""
     remaining = iter(script_responses)
@@ -149,10 +138,6 @@ def owned_replay_replies(*script_responses):
             return {"status": "ready", "replayId": params["replayId"]}
         return next(remaining)
     return reply
-
-
-def screenshot_result(png, index=1):
-    return native_result("verify.screenshot", index, data={"pngBase64": base64.b64encode(png).decode("ascii")})
 
 
 def submitted_entries(client):
@@ -249,43 +234,6 @@ def restart_probe_directory():
 
 
 class JournalPythonClientCheck(unittest.TestCase):
-    def test_rerecord_keeps_operation_times_order_and_literal_data(self):
-        operations = [
-            {"atMs": 100, "kind": "action", "payload": {"code": "example", "params": {"text": "#literal"}}},
-            {"atMs": 250, "kind": "verify.screenshot", "payload": {"baselineId": "open.png"}},
-            {"atMs": 250, "kind": "action", "payload": {"code": "next"}},
-        ]
-        old_entries = ["#old", operations[0], "# free-form marker",
-                       dict(operations[1], payload=dict(operations[1]["payload"], uiReady={"timeoutMs": 6500})),
-                       "##old", operations[2], "#old.tail"]
-        groups = [{"group": index, "observed": names} for index, names in enumerate(
-            (["#main.ready"], [], ["#popup.opened"], ["#popup.closed"]))]
-        expected = ["#main.ready", operations[0], operations[1], "#popup.opened", operations[2], "#popup.closed"]
-        with tempfile.TemporaryDirectory() as temporary:
-            candidate = Path(temporary) / "Journal.json"
-            for version in (2, 3):
-                with self.subTest(version=version):
-                    capture = capture_document(json.dumps({"formatVersion": version, "entries": old_entries}))
-                    self.assertEqual(capture, {"formatVersion": 2, "entries": operations})
-                    write_candidate(candidate, with_signals(capture["entries"], groups))
-                    self.assertEqual(json.loads(candidate.read_bytes()), {"formatVersion": 3, "entries": expected})
-                    self.assertEqual(len(load_journal(candidate, validate_checkpoints=False)["entries"]), 3)
-                    with self.assertRaises(JournalFormatError):
-                        load_journal(candidate)
-
-    def test_checkpoints_use_lifecycle_signals(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / 'Journal.json'
-            checkpoint = {'atMs': 0, 'kind': 'verify.screenshot', 'payload': {'baseline': 'baseline.png'}}
-            document = {'formatVersion': 3, 'entries': ['#example.notification.closed', checkpoint]}
-            path.write_text(json.dumps(document))
-            load_journal(path)
-
-            checkpoint['payload']['uiReady'] = {'timeoutMs': 100, 'targets': [{'target': 'overlay', 'state': 'hidden'}]}
-            path.write_text(json.dumps(document))
-            with self.assertRaisesRegex(JournalFormatError, 'must use lifecycle signals'):
-                load_journal(path)
-
     def test_opt_in_receive_has_absolute_fragment_deadline_and_inflight_cancel(self):
         for chunks in ([b'1', b'0:', b'0123456789'], [b'10:', b'01234', b'56789'],
                        [b'10:', b'0123456789']):
