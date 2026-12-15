@@ -40,17 +40,17 @@ class SelectionTests(unittest.TestCase):
             write_junit(Path(directory), summary)
             self.assertEqual(ElementTree.parse(Path(directory) / 'junit.xml').getroot().get('failures'), '1')
 
-    def test_windows_regression_policy_is_owned_by_app_and_other_platforms_keep_defaults(self):
+    def test_background_rendering_is_independent_of_platform_and_focus_policy(self):
         from unittest.mock import patch
+        common = dict(GPLATFORM_BACKGROUND_RENDERING='1')
         with patch('run_acceptance.sys.platform', 'win32'):
-            self.assertEqual(regression_environment(), dict(
+            self.assertEqual(regression_environment(), dict(common,
                 QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96'))
         with patch('run_acceptance.sys.platform', 'darwin'):
-            self.assertEqual(regression_environment(), dict(QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='0'))
-            self.assertEqual(regression_environment(background=True), dict(QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1'))
-        for platform in ('linux',):
-            with self.subTest(platform=platform), patch('run_acceptance.sys.platform', platform):
-                self.assertIsNone(regression_environment())
+            self.assertEqual(regression_environment(), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='0'))
+            self.assertEqual(regression_environment(background=True), dict(common, QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1'))
+        with patch('run_acceptance.sys.platform', 'linux'):
+            self.assertEqual(regression_environment(), common)
 
     def test_explicit_all_runs_every_mode(self):
         names = ['first-geometry', 'first-project', 'second-geometry', 'second-project']

@@ -40,12 +40,13 @@ def validate_parallelism(value):
 
 
 def regression_environment(*, background=False):
-    """Keep parallel Mac children in the background; serial replay uses native focus."""
+    """All children render while inactive. Only parallel Mac children avoid focus."""
+    environment = dict(GPLATFORM_BACKGROUND_RENDERING='1')
     if sys.platform == 'win32':
-        return dict(QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96')
-    if sys.platform == 'darwin':
-        return dict(QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM='1' if background else '0')
-    return None
+        environment.update(QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96')
+    elif sys.platform == 'darwin':
+        environment['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'] = '1' if background else '0'
+    return environment
 
 
 def select_cases(names, cases=None, *, exclude=''):
@@ -194,9 +195,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     if args.capture_candidates:
         summary['candidateCollection'] = True
     compact = compact_evidence and not args.capture_candidates
-    environment = regression_environment(background=args.jobs > 1)
-    if environment is not None:
-        summary['environmentOverrides'] = environment
+    summary['environmentOverrides'] = regression_environment(background=args.jobs > 1)
     update_run_summary(summary)
     summary.update(parallelism=args.jobs, stage='initial', serialRecheck=args.recheck_failed_serial,
                    applicationSha256=None)

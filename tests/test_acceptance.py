@@ -71,6 +71,7 @@ class SessionFixture:
             comparisons=None, validate=True, replay_timeout=None):
         output_dir.mkdir(parents=True)
         if journal == INITIALIZATION_JOURNAL:
+            self.initialization_environment = environment_overrides
             return self.initialize(journal, output_dir, Path(environment_overrides['GPLATFORM_CONFIG_ROOT']))
         self.calls += 1
         self.environments.append(environment_overrides)
@@ -168,6 +169,8 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(session.calls, 1)
         self.assertEqual(session.initializations, 1)
+        self.assertEqual(session.initialization_environment['GPLATFORM_BACKGROUND_RENDERING'], '1')
+        self.assertEqual(session.environments[0]['GPLATFORM_BACKGROUND_RENDERING'], '1')
         self.assertEqual(settings.read_bytes(), b'original settings')
         configuration = read_json(output / 'job/case_result.json')['configuration']
         self.assertTrue(configuration['configurationRemoved'])
@@ -791,6 +794,7 @@ class AcceptanceCheck(unittest.TestCase):
                 '--cases', 'all', '--jobs', '3', '--recheck-failed-serial', '--output', str(output),
                 '--exports', str(exports)], session=SessionFixture(), session_factory=factory, progress=events.append)
         for attempt, instance in instances:
+            self.assertEqual(instance.environments[0]['GPLATFORM_BACKGROUND_RENDERING'], '1')
             self.assertEqual(instance.environments[0]['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'],
                              '1' if attempt == 1 else '0')
         self.assertEqual(len({id(instance.environments[0]) for _, instance in instances}), 9)

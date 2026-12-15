@@ -256,6 +256,9 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 Journal 默认录制和回放使用 1382×954 逻辑窗口，保留系统原生 DPR；DPR 2 的整窗截图为
 2764×1908 像素。会话结束恢复原窗口大小、限制及显示状态；窗口放不下时明确失败。
 默认不强制 DPR=1，也不通过缩放补偿重启程序。既有基线的 DPR 不作为启动时强制设置。
+`tools/run_acceptance.py` 为初始化、串行和并行场景、串行复测的被测进程统一设置
+`GPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。
+该覆盖不写入渲染设置，也不改变并行度对应的窗口焦点策略或真实首帧要求。
 每次批次使用候选 App 在全新的临时配置根回放一次 `tools/acceptance_initialization.json`。
 应用退出后，执行器检查实际保存的 App INI、渲染设置和 Flashforge AD5X／0.4 mm
 的 `0.16mm Standard @FF AD5X` 工艺，再封存该起始状态。初始化失败或取消时没有场景启动，
