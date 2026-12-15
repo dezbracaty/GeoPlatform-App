@@ -55,8 +55,6 @@ class TestAssetsPreparation(unittest.TestCase):
         self.git(self.remote, 'add', '.')
         self.git(self.remote, 'commit', '-m', 'Known asset fixture')
         self.sha = self.git(self.remote, 'rev-parse', 'HEAD')
-        self.git(self.remote, 'branch', 'macmini')
-        self.git(self.remote, 'branch', 'windows')
         self.git(self.app, 'commit', '--allow-empty', '-m', 'Empty source')
         self.assets = self.app / ASSETS_PATH
 
@@ -102,18 +100,21 @@ class TestAssetsPreparation(unittest.TestCase):
         self.assertEqual(self.git(self.assets, 'branch', '--show-current'), 'developer')
         self.assertEqual((self.assets / '.git/index').read_bytes(), index)
 
-    def test_configure_selects_platform_and_reuses_only_matching_assets_offline(self):
-        self.git(self.remote, 'switch', 'windows')
-        (self.remote / 'models/basic/editing.json').write_text('{"platform": "windows"}', encoding='utf-8')
-        self.git(self.remote, 'commit', '-am', 'Windows fixture')
-        windows_sha = self.git(self.remote, 'rev-parse', 'HEAD')
-        default_sha = windows_sha if os.name == 'nt' else self.sha
+    def test_configure_selects_main_on_both_platforms_and_reuses_only_matching_assets_offline(self):
+        self.git(self.remote, 'switch', '-c', 'alternate')
+        (self.remote / 'models/basic/editing.json').write_text('{"alternate": true}', encoding='utf-8')
+        self.git(self.remote, 'commit', '-am', 'Alternate asset fixture')
+        alternate_sha = self.git(self.remote, 'rev-parse', 'HEAD')
         windows_app = self.root / 'windows-app'
         windows_app.mkdir()
+        alternate_app = self.root / 'alternate-app'
+        alternate_app.mkdir()
 
-        self.assertEqual(self.prepare(), (self.assets, default_sha))
+        self.assertEqual(self.prepare(windows=False), (self.assets, self.sha))
         windows_assets, actual = self.prepare(app=windows_app, windows=True)
-        self.assertEqual(actual, windows_sha)
+        self.assertEqual(actual, self.sha)
+        alternate_assets, actual = self.prepare(alternate_sha, app=alternate_app)
+        self.assertEqual(actual, alternate_sha)
 
         self.git(windows_assets, 'switch', '-c', 'developer')
         catalog = windows_assets / 'catalog.json'
@@ -121,15 +122,14 @@ class TestAssetsPreparation(unittest.TestCase):
         catalog.write_bytes(edited)
         index = (windows_assets / '.git/index').read_bytes()
         with patch.dict(self.env, GIT_ALLOW_PROTOCOL=''):
-            self.assertEqual(self.prepare(), (self.assets, default_sha))
-            self.assertEqual(self.prepare(app=windows_app, windows=True),
-                             (windows_assets, windows_sha))
-            with self.assertRaisesRegex(RuntimeError, 'cannot be reused for[ \n]+macmini'):
-                self.prepare(app=windows_app, windows=False)
+            self.assertEqual(self.prepare(windows=False), (self.assets, self.sha))
+            self.assertEqual(self.prepare(app=windows_app, windows=True), (windows_assets, self.sha))
+            with self.assertRaisesRegex(RuntimeError, r'cannot be reused for[ \n]+main'):
+                self.prepare(app=alternate_app)
             with self.assertRaisesRegex(RuntimeError, 'expected'):
-                self.prepare(self.sha, app=windows_app, windows=True)
-            self.assertEqual(self.prepare(windows_sha, app=windows_app, windows=False),
-                             (windows_assets, windows_sha))
+                self.prepare(alternate_sha, app=windows_app, windows=True)
+            self.assertEqual(self.prepare(alternate_sha, app=alternate_app),
+                             (alternate_assets, alternate_sha))
         self.assertEqual(self.git(windows_assets, 'branch', '--show-current'), 'developer')
         self.assertEqual((windows_assets / '.git/index').read_bytes(), index)
         self.assertEqual(catalog.read_bytes(), edited)

@@ -51,8 +51,7 @@ class SourceMRRegression(unittest.TestCase):
                         {'sha':'b'*40, 'submodule_git_url':'https://github.com/org/App.git'},
                     '/repos/org/App/contents/cmake/sdk-repository.json?ref=' + 'b'*40:
                         {'type':'file','encoding':'base64','content':base64.b64encode(b'{"repository":"org/SDK"}').decode()},
-                    f'/repos/{assets_repository}/branches/macmini': {'commit':{'sha':'d'*40}},
-                    f'/repos/{assets_repository}/branches/windows': {'commit':{'sha':'e'*40}},
+                    f'/repos/{assets_repository}/branches/main': {'commit':{'sha':'d'*40}},
                 }
                 return 200, responses[path]
         api = API()
@@ -62,7 +61,7 @@ class SourceMRRegression(unittest.TestCase):
         self.assertEqual(branch.call_args.args[1], 'feature/mr')
         self.assertEqual(result, {'source_sha':'a'*40, 'app_sha':'b'*40,
                                  'declared_app_sha':'b'*40, 'app_repository':'org/App', 'host_repository':'org/Host',
-                                 'assets_repository':assets_repository, 'macos_assets_sha':'d'*40, 'windows_assets_sha':'e'*40, 'sdk_repository':'org/SDK',
+                                 'assets_repository':assets_repository, 'macos_assets_sha':'d'*40, 'windows_assets_sha':'d'*40, 'sdk_repository':'org/SDK',
                                  'windows_sdk_sha':'f'*40, 'macos_sdk_sha':'f'*40})
         self.assertEqual(len(api.calls), 6)
         self.assertFalse(any('/contents/tests/' in path for _, path in api.calls))
@@ -90,17 +89,18 @@ class SourceMRRegression(unittest.TestCase):
                 elif path.endswith('/commits/'+'b'*40): result={'sha':'b'*40}
                 elif '/contents/App?' in path: result={'sha':'b'*40,'submodule_git_url':'https://github.com/org/App.git'}
                 elif '/contents/cmake/sdk-repository.json?' in path: result={'type':'file','encoding':'base64','content':base64.b64encode(b'{"repository":"org/SDK"}').decode()}
-                elif path.endswith('/branches/windows'): result={'commit':{'sha':'d'*40}}
+                elif path.endswith('/branches/candidate-assets'): result={'commit':{'sha':'d'*40}}
                 elif path.endswith('/commits/'+'e'*40): result={'sha':'e'*40}
                 else: raise AssertionError(path)
                 return 200,result
         api=API()
-        result=controller.prepare(api,'org/App','b'*40,'org/Host','a'*40,platform='windows',windows_sdk_ref='e'*40)
+        result=controller.prepare(api,'org/App','b'*40,'org/Host','a'*40,platform='windows',
+                                  windows_sdk_ref='e'*40, windows_test_assets_ref='candidate-assets')
         self.assertEqual(result['windows_sdk_sha'],'e'*40)
         self.assertEqual(result['windows_assets_sha'],'d'*40)
         self.assertNotIn('macos_assets_sha',result)
         self.assertNotIn('macos_sdk_sha',result)
-        self.assertFalse(any('macmini' in p or '/branches/macos' in p for p in api.calls))
+        self.assertFalse(any(p.endswith(('/branches/main', '/branches/macos')) for p in api.calls))
 
     def test_complete_inventory_gate_rejects_partial_empty_pending_and_duplicate_results(self):
         valid = {'status':'passed','runComplete':True,'selectionScope':'all',

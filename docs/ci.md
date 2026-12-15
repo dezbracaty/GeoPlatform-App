@@ -19,11 +19,10 @@
 
 | 平台 | SDK 回退分支 | SDK Release 槽位 | TestAssets 默认分支 |
 | --- | --- | --- | --- |
-| windows | windows | AMD64/Release | windows |
-| macos | macos | arm64/Release、x86_64/Release | macmini |
+| windows | windows | AMD64/Release | main |
+| macos | macos | arm64/Release、x86_64/Release | main |
 
-新增 Journal 场景按 [跨平台场景迁移](acceptance.md#跨平台场景迁移) 执行，先在 `macmini` 新增和验收，
-再按场景迁入 `windows`。回归分别以两平台实际冻结的资产 SHA 和场景清单核对覆盖。
+新增 Journal 场景按 [跨平台场景迁移](acceptance.md#跨平台场景迁移) 执行。回归分别以两平台实际冻结的资产 SHA 和场景清单核对覆盖。当前 `main` 缺少旧回归场景、`catalog.json` 和原生切片回归目录，沿用原预检时需要显式选择仍可获取的兼容资产版本。
 
 Build Installer 和 Run Regression 只解析所选平台。显式 SDK ref 优先，接受分支或完整 SHA。未填写时查找与 App 同名的 SDK 分支。仅在确认该分支不存在或 App 只有 SHA 且无分支名时，使用表中的平台默认分支。显式 ref 不存在、选中 SDK 缺槽或不兼容均直接报错。各仓库 ref 在 prepare 冻结为完整 SHA，构建和报告使用实际检出的 SHA。`platform=all` 两平台独立并行，fail-fast=false；Mac 自身两个薄架构遵循现有标准构建顺序。
 
@@ -70,8 +69,8 @@ Git 仅在本次进程中使用 `gh auth git-credential` 提供的当前本机�
 | platform | windows / macos / all | all | 所选平台 |
 | macos_sdk_ref | 分支/完整 SHA，可空 | 空 | 显式指定 macOS SDK，空值使用共用选择规则 |
 | windows_sdk_ref | 分支/完整 SHA，可空 | 空 | 显式指定 Windows SDK，空值使用共用选择规则 |
-| macos_test_assets_ref | 分支/完整 SHA | macmini | Mac 测试资产 |
-| windows_test_assets_ref | 分支/完整 SHA | windows | Windows 测试资产 |
+| macos_test_assets_ref | 分支/完整 SHA | main | Mac 测试资产 |
+| windows_test_assets_ref | 分支/完整 SHA | main | Windows 测试资产 |
 
 
 准备任务从 `cmake/thirdparty/fetch_test_assets.cmake` 声明的仓库解析每个所选平台的资产引用一次，冻结完整 SHA。执行任务在 runner 完成源码清理及历史子模块解除初始化后，用同一模块的 `cmake -P` 入口按冻结的 SHA 准备 `host-source/App/tests/TestAssets`，旧 App gitlink 的资产提交无需下载。原生 configure 接收同一个 `GPLATFORM_TEST_ASSETS_SHA`，离线校验并复用已准备的检出。宿主 CTest 和原生切片检查读取该目录，独立 App 保留本候选的 Journal 工具，通过 `--assets` 读取同一检出，Windows 也从该目录读取审核清单。
@@ -111,7 +110,7 @@ Windows 生成 AMD64 `.exe` installer，Mac 生成 Universal `.dmg`，all 并行
 
 App MR 创建、重新打开、提交更新、转为可审核、变更目标分支触发；不限制目标分支，只改标题/描述不重复执行。草稿暂不启动完整回归；外部 fork 不自动使用内部 runner/凭据，明确显示未执行，不登记为完整验收通过。
 
-没有手动参数。固定当前 MR head 为 App SHA，宿主从仓库变量 GPLATFORM_HOST_REF 解析，空值默认 feature/gplatform-ui；测试资产默认 macmini/windows。使用 platform=all，直接调用同仓库 run-regression.yml 的 workflow_call。通过其 `app_branch` 参数传入实际 MR 源分支名，用于同名 SDK 选择，App checkout 仍使用完整 head SHA。工作流实现使用审核过的固定版本，被测源码使用准确 MR head，两种身份都报告。
+没有手动参数。固定当前 MR head 为 App SHA，宿主从仓库变量 GPLATFORM_HOST_REF 解析，空值默认 feature/gplatform-ui；测试资产继承 Run Regression 的 `main` 默认值。使用 platform=all，直接调用同仓库 run-regression.yml 的 workflow_call。通过其 `app_branch` 参数传入实际 MR 源分支名，用于同名 SDK 选择，App checkout 仍使用完整 head SHA。工作流实现使用审核过的固定版本，被测源码使用准确 MR head，两种身份都报告。
 
 独立的 `CI scripts` job 使用同一 PR 触发条件和准确 head SHA，在 GitHub 托管 Windows runner 运行完整 Python `tests/ci`，在托管 macOS runner 补跑 Universal、进程所有权和原生构建分支相关用例。脚本测试与产品回归并行，各自报告结果。手动 Run Regression 与 PR 产品回归均在现有 SDK 检查、原生 CTest 和 Journal 验收后报告产品结果。
 

@@ -50,19 +50,17 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
 
 ## 跨平台场景迁移
 
-1. **Mac mini 新增并验收。** 在 TestAssets 的 `macmini` 维护新场景。固定本轮 App 和资产，
+1. **Mac mini 新增并验收。** 在 TestAssets 的 `main` 维护新场景。固定本轮 App 和资产，
    通过 Mac mini 的 Journal 工作台执行新场景，核对声明的 DB、截图及导出检查后提交。交接时记录 Mac
    来源提交、场景 ID、依赖的模型和验收结果，供 Windows 迁入时核对。
-2. **Windows 按场景迁入。** 从 TestAssets 的 `windows` 基线开始，按 Mac 来源提交选择这批
-   场景及其实际依赖。保持相同的场景 ID、业务目的及断言，复用共用步骤、模型和独立预期。
-   依赖新增模型时同步相关清单条目及 LFS 实体。合并清单时以 Windows 分支为底稿，按需补条目。
-   整条 `macmini` 分支继续独立维护。
+2. **Windows 按场景适配。** 按 Mac 来源提交选择这批场景及其实际依赖。保持相同的场景 ID、
+   业务目的及断言，复用共用步骤、模型和独立预期。依赖新增模型时同步相关清单条目及 LFS 实体。
 3. **验证 Windows 差异后纳入回归。** 在 Windows Journal 工作台逐项回放。确有平台差异时，
    调整对应的真实输入或界面观察点，用独立预期审核本平台的截图、DB 和声明产物。
    需要采集新基线时按 [Windows 基准采集](#windows-基准采集) 执行，通过正式回放后纳入
-   `windows`，并记录 Mac 来源 SHA、Windows 资产 SHA、改动理由和报告。
+   `main`，并记录两平台实际资产 SHA、改动理由和报告。
 
-无显式 SHA 的原生测试 configure 在 macOS 使用 `macmini`，在 Windows 使用 `windows`。已有检出只在 HEAD 与本地记录的平台分支提交匹配时复用。传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。已有工作台可继续使用默认目录或通过 `--assets` 指向已经准备好的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
+原生测试 configure 在未指定 SHA 时选择 TestAssets 的 `main`。已有检出只在 HEAD 与本地记录的 `origin/main` 提交匹配时复用。传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。已有工作台可继续使用默认目录或通过 `--assets` 指向已经准备好的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
 Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖；
@@ -248,7 +246,7 @@ App `tools/run_acceptance.py` 拥有 Windows 场景测试的启动环境策略�
 测试均通过此入口，对新测试实例显式传入 `QT_ENABLE_HIGHDPI_SCALING=0`、
 `QT_SCALE_FACTOR=1`、`QT_FONT_DPI=96`，用于建立 DPR 1 的 Windows 标准。
 候选采集也走同一入口。桌面缩放、注册表和用户环境变量不变。
-macOS/Linux 不传覆盖参数，保持原来的原生 DPR 行为；macmini 资产和基准不变。
+macOS/Linux 不传覆盖参数，保持原来的原生 DPR 行为。
 
 JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不包含 Windows
 或 DPR 专属策略。优先级为：继承环境、既有场景环境、默认缩放清理、显式覆盖；
@@ -279,10 +277,10 @@ P/K/R、其他平面、绝对圆心和非平面沉积明确拒绝。均匀层的
 DB 使用已有 capture.db，截图使用已有 screenshot.capture，并进入同一截图复核报告。
 执行失败仍报 failed，候选完成报 not_verified，不会自动更新标准。
 
-逐检查点核对业务目标后，将审核通过的原始文件写入对应平台资产分支的 `baselines/db/<case>/`
+逐检查点核对业务目标后，将审核通过的原始文件写入所选资产 checkout 的 `baselines/db/<case>/`
 或 `baselines/screenshots/<case>/`，同步 `scenarios/<case>/` 的标准引用、来源、哈希和审核依据，
 再用原有 verify.db/verify.screenshot 完整回放。不另建顶层 `TestAssets/windows` 验收入口；
-macmini 分支各场景中的 `windows/` 是保留原字节的历史资产。候选目录不能作为通过结果，CI 拒绝 candidateCollection。
+历史 `macmini` 资产提交中各场景的 `windows/` 保留原字节。候选目录不能作为通过结果，CI 拒绝 candidateCollection。
 
 包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA256 的映射），
 并在 `preconditions.applicationDirectory` 保留采集目录。物化时先验证当前应用资源哈希，再绑定标准中

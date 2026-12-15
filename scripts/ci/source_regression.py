@@ -16,11 +16,11 @@ from common import (TEST_ASSETS_PATH, asset_path, build_log, check_runner_test_a
 from regression_reports import compact_regression_report
 import native_regression as native_checks
 
-ASSET_BRANCHES = {'macos': 'macmini', 'windows': 'windows'}
+ASSET_BRANCHES = {'macos': 'main', 'windows': 'main'}
 
 
 def prepare(api, app_repository, app_ref, host_repository, host_ref, *, platform='all', app_branch='',
-            macos_sdk_ref='', windows_sdk_ref='', macos_test_assets_ref='macmini', windows_test_assets_ref='windows'):
+            macos_sdk_ref='', windows_sdk_ref='', macos_test_assets_ref='main', windows_test_assets_ref='main'):
     """Freeze the selected App first and resolve only the requested platform dependencies."""
     selected = selected_platforms(platform)
     result = freeze_candidate(api, app_repository, app_ref, host_repository, host_ref)

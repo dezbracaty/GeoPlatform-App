@@ -60,7 +60,7 @@ def freeze(api, settings, identity):
     if kind == 'regression':
         assets = value['assets_repository'] = test_assets_repository()
         for name, row in value['platforms'].items():
-            ref = settings.get(name + '_test_assets_ref', 'macmini' if name == 'macos' else 'windows')
+            ref = settings.get(name + '_test_assets_ref', 'main')
             row.update(assets_ref=ref, assets_sha=resolve_ref(api, assets, ref))
     return value
 

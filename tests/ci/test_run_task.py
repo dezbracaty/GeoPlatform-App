@@ -156,6 +156,12 @@ class FrozenTaskTests(unittest.TestCase):
             self.assertEqual(runner['strategy']['fail-fast'], 'false')
             self.assertIn('github.run_attempt', runner['if'])
             self.assertTrue(all('path:' not in step.get('run', '') for step in runner['steps']))
+            if file == 'run-regression':
+                call_inputs = config['on']['workflow_call']['inputs']
+                for platform in ('macos', 'windows'):
+                    name = f'{platform}_test_assets_ref'
+                    self.assertEqual(inputs[name]['default'], 'main')
+                    self.assertEqual(call_inputs[name]['default'], 'main')
             if file == 'build-sdk':
                 steps = {step.get('name'): step for step in runner['steps']}
                 self.assertIn('Build and export selected SDK', steps)

@@ -27,11 +27,11 @@ on:
       macos_test_assets_ref:
         description: macOS TestAssets branch or full SHA
         type: string
-        default: macmini
+        default: main
       windows_test_assets_ref:
         description: Windows TestAssets branch or full SHA
         type: string
-        default: windows
+        default: main
   workflow_call:
     inputs:
       app_ref: {type: string, required: true}
@@ -40,8 +40,8 @@ on:
       platform: {type: string, default: all}
       macos_sdk_ref: {type: string, default: ''}
       windows_sdk_ref: {type: string, default: ''}
-      macos_test_assets_ref: {type: string, default: macmini}
-      windows_test_assets_ref: {type: string, default: windows}
+      macos_test_assets_ref: {type: string, default: main}
+      windows_test_assets_ref: {type: string, default: main}
     secrets:
       GPLATFORM_SOURCE_TOKEN: {required: true}
       GPLATFORM_WORKFLOW_TOKEN: {required: true}

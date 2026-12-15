@@ -68,8 +68,6 @@ jobs:
       app_branch: ${{ github.event.pull_request.head.ref }}
       host_ref: ${{ vars.GPLATFORM_HOST_REF || 'feature/gplatform-ui' }}
       platform: all
-      macos_test_assets_ref: macmini
-      windows_test_assets_ref: windows
     secrets:
       GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
       GPLATFORM_WORKFLOW_TOKEN: ${{ secrets.GPLATFORM_WORKFLOW_TOKEN }}
