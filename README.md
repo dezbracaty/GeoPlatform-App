@@ -246,16 +246,26 @@ cmake --workflow --preset regression
 
 回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
 
+在完整宿主根目录可单独构建并运行 App 基础 CTest，包含 `JournalPythonClientCheck`。在同一 Windows MSVC 开发终端，将 `Qt6_DIR` 指向配套 Qt：
+
+```powershell
+cmake --preset release -DQt6_DIR="$env:Qt6_DIR" -DGPLATFORM_BUILD_TESTS=ON
+cmake --build --preset release --target all
+ctest --test-dir build-Release/GPlatform/tests --output-on-failure --no-tests=error
+```
+
+App 基础 CTest 含 `JournalPythonClientCheck` 和 `Shared3MFImportCheck`。后者读取 TestAssets `main` 的共享实例 3MF，并核对导入决策、几何及撤销重做。宿主的模型编辑测试直接生成夹具。运行依赖资产的测试前需按下方命令准备 TestAssets。
+
 同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
 
-仅运行 Journal 时，可从 App 根目录显式准备：
+从 App 根目录显式准备资产：
 
 ```sh
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产，没有平台默认分支；未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝脏文件或未知目录，并输出固定后的实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA。工作流通过共用 CMake 初始化转发，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 缺少旧回归所需的场景和 `catalog.json`，沿用原预检时需要显式选择仍可获取的兼容资产提交。
-共享执行业务验收的是 `tools/run_acceptance.py`。网页工作台 `tools/journal/journal_server.py` 仍提供录制、结果查看和定点排障。执行与文件保留在服务电脑。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。正式回归遇到空场景库会返回失败。
+共享执行业务验收的是 `tools/run_acceptance.py`。网页工作台 `tools/journal/journal_server.py` 可在空场景库下录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。
 
@@ -271,4 +281,4 @@ Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build �
 
 3MF 主体使用 Orca 原生工程写入器，保留部件角色、局部参数、实例变换、耗材配置及涂色。应用特有的纤维区域编辑数据、实例名称和耗材继承方式存入 `Metadata/GPlatform/model-editing.json`（版本 1），由本应用恢复；不识别该扩展的第三方程序只读取原生工程内容。扩展缺失／过期不阻止原生工程读取，诊断会说明扩展未恢复。切片页的 G-code／gcode.3mf 导出仍用于打印任务，与可编辑工程保存分别处理。
 
-原生应用回归为 `ModelFileExportCheck`，UI 场景为 TestAssets 的 `model_file_export`。前者验证导出内容及往返，后者通过真实右键菜单、工具栏和文件选择器验证接线，并比较模型 DB 未被文件操作修改。
+模型导出的文件内容、往返和真实 UI 验收需随现行用例重新建立。

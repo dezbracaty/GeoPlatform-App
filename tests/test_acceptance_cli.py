@@ -60,18 +60,23 @@ class SelectionTests(unittest.TestCase):
         names = ['first-geometry', 'first-project', 'second-geometry', 'second-project']
         self.assertEqual(select_cases(names, 'first-project'), ['first-project'])
 
-    def test_regular_default_remains_height_color(self):
-        self.assertEqual(select_cases(['other', 'p3_height_color_export']), ['p3_height_color_export'])
-
     def test_unknown_duplicate_and_empty_selections_fail(self):
         for selection in ['missing', 'a,a', '']:
             with self.assertRaises(ValueError):
                 select_cases(['a', 'b'], selection)
 
+    def test_all_without_scenarios_fails(self):
+        with self.assertRaises(ValueError):
+            select_cases([], 'all')
+
     def test_explicit_all_and_exclude_are_respected(self):
         self.assertEqual(select_cases(['a', 'b'], 'all', exclude='a'), ['b'])
 
     def test_incomplete_run_cannot_be_reported_passed(self):
+        empty = dict(plannedCases=[], cases=[])
+        update_run_summary(empty)
+        self.assertFalse(empty['runComplete'])
+        self.assertEqual(empty['status'], 'not_verified')
         summary = dict(plannedCases=['a', 'b'], cases=[dict(id='a', status='passed')])
         update_run_summary(summary)
         self.assertEqual(summary['status'], 'not_verified')

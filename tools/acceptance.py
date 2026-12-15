@@ -133,7 +133,7 @@ def resolve_shared_baselines(root, name, document):
         if entry['kind'] == 'verify.db':
             kind, extension, runtime_field = 'db', '.bin', 'expectedSerialized'
         elif entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
-                payload.get('code') == 'screenshot.capture'):
+                payload.get('code') == 'screenshot.capture' and ('baselineId' in payload or 'baseline' in payload)):
             kind, extension, runtime_field = 'screenshots', '.png', 'baseline'
         else:
             require('baselineId' not in payload, f'{name} checkpoint {index}: Unexpected baselineId')
@@ -186,10 +186,12 @@ def load_case(root, name, journal_loader, *, verify=True):
     source = journal.read_bytes()
     authored = json.loads(source)
     runtime_source, selected_baselines = None, []
-    if verify and isinstance(authored, dict) and isinstance(authored.get('entries'), list) and any(
-            isinstance(entry, dict) and isinstance(entry.get('payload'), dict) and 'baselineId' in entry['payload']
-            for entry in authored['entries']):
-        require('dbBaselines' not in metadata, f'{name}: Shared Journal cannot have legacy dbBaselines')
+    needs_baselines = any(
+        entry['kind'] in ('verify.db', 'verify.screenshot') or 'baselineId' in entry['payload'] or
+        (entry['kind'] == 'action' and entry['payload'].get('code') == 'screenshot.capture' and
+         'baseline' in entry['payload'])
+        for entry in authored['entries'] if isinstance(entry, dict))
+    if verify and needs_baselines:
         selected_baselines = resolve_shared_baselines(root, name, authored)
         runtime_source = json.dumps(authored, ensure_ascii=False).encode('utf-8')
     document = journal_loader(journal, source=runtime_source) if runtime_source is not None else journal_loader(journal)
@@ -256,30 +258,6 @@ def load_case(root, name, journal_loader, *, verify=True):
         validate_check(check, artifacts, metadata.get('expected'))
     plan = verification_plan(metadata, document)
     baselines = {baseline['path']: baseline['sha256'] for baseline in selected_baselines}
-    for reference in metadata.get('dbBaselines', []):
-        require(set(reference) == {'entryIndex', 'file'}, 'Invalid DB baseline reference')
-        index = reference['entryIndex']
-        require(type(index) is int and 1 <= index <= len(document['entries']), 'Invalid DB baseline checkpoint')
-        checkpoint = document['entries'][index - 1]
-        require(checkpoint['kind'] == 'verify.db', 'DB baseline must reference verify.db')
-        baseline = inside(root, reference['file'])
-        require(baseline.is_file(), 'Missing standard DB file')
-        require(base64.b64decode(checkpoint['payload']['expectedSerialized'], validate=True) == baseline.read_bytes(),
-                'Standard DB file differs from the Journal expected state')
-        baselines[reference['file']] = digest(baseline)
-    legacy_entries = document['entries'] if runtime_source is None else []
-    for entry in legacy_entries:
-        if entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
-                entry['payload'].get('code') == 'screenshot.capture' and entry['payload'].get('baseline')):
-            relative = entry['payload']['baseline']
-            require(isinstance(relative, str) and '\\' not in relative and ':' not in relative and
-                    not Path(relative).is_absolute(), 'Nonportable screenshot baseline')
-            baseline = (journal.parent / relative).resolve()
-            require(baseline.is_relative_to(root) and baseline.is_file(), 'Screenshot baseline must exist inside the asset repository')
-            with baseline.open('rb') as stream:
-                require(not stream.read(100).startswith(b'version https://git-lfs.github.com/spec/'),
-                        'Standard screenshot is an unmaterialized LFS pointer; run git lfs pull')
-            baselines[baseline.relative_to(root).as_posix()] = digest(baseline)
     return dict(id=name, metadata=metadata, journal=journal, document=document, verificationPlan=plan, modelPaths=model_paths,
                 runtimeSource=runtime_source, selectedBaselines=selected_baselines,
                 hashes=dict(catalog=digest(root / 'catalog.json'), metadata=digest(metadata_path),
@@ -552,11 +530,6 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             path = params.get('filePath')
             if isinstance(path, str) and path and '://' not in path and not Path(path).is_absolute():
                 params['filePath'] = str((case['journal'].parent / path).resolve())
-        elif bind_baselines and (entry['kind'] == 'verify.screenshot' or (entry['kind'] == 'action' and
-                entry['payload'].get('code') == 'screenshot.capture' and entry['payload'].get('baseline'))):
-            baseline = entry['payload']['baseline']
-            if not Path(baseline).is_absolute():
-                entry['payload']['baseline'] = str((case['journal'].parent / baseline).resolve())
     path = (declarations or output.parent / '.declarations' / output.name) / 'events/Journal.json'
     path.parent.mkdir(parents=True, exist_ok=False)
     write_json(path, document)
@@ -639,14 +612,7 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             if not checkpoints:
                 try:
                     journal = inside(root, f'scenarios/{name}/events/Journal.json')
-                    # A rejected shared baseline has no accepted bytes to review.
-                    authored = read_json(journal)
-                    if any(isinstance(entry, dict) and 'baselineId' in entry.get('payload', {})
-                           for entry in authored['entries']):
-                        checkpoints = checkpoint_declarations(authored)
-                    else:
-                        checkpoints = snapshot_checkpoints(dict(journal=journal, document=journal_loader(journal)),
-                                                           root, verify_hashes=False)
+                    checkpoints = checkpoint_declarations(read_json(journal))
                 except Exception:
                     pass  # Invalid/unreadable declarations remain explicit preflight failures.
             try:

@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from acceptance import run_case, write_json, write_summary
+from acceptance import load_case, run_case, write_json, write_summary
+from test_acceptance import register_test_baseline
 from screenshot_review import checkpoint_declarations, collect_screenshots, snapshot_checkpoints
 
 try:
@@ -16,8 +17,8 @@ except ImportError:
     Image = None
 
 
-def load_document(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def load_document(path, *, source=None):
+    return json.loads(Path(path).read_text(encoding="utf-8") if source is None else source)
 
 
 class CaptureSession:
@@ -67,14 +68,15 @@ class ScreenshotReviewCheck(unittest.TestCase):
         (self.scenario / 'events').mkdir(parents=True)
         self.baseline = self.assets / 'standard.png'
         Image.new('RGBA', (1382, 954), 'white').save(self.baseline)
+        self.baseline = register_test_baseline(self.assets, 'visual', 'screenshots', self.baseline)
         self.original = self.baseline.read_bytes()
         self.application = self.root / 'program'
         self.application.write_bytes(b'not executed by test')
         write_json(self.assets / 'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[]))
         self.document = dict(formatVersion=2, entries=[
-            dict(atMs=0, kind='verify.screenshot', payload=dict(label='<script>unsafe</script>', baseline='../../../standard.png', tolerance=1)),
+            dict(atMs=0, kind='verify.screenshot', payload=dict(label='<script>unsafe</script>', baselineId='standard.png', tolerance=1)),
             dict(atMs=1, kind='input.mouse', payload=dict(event='press', target='actual.button', button=1, buttons=1)),
-            dict(atMs=2, kind='verify.screenshot', payload=dict(label='later', baseline='../../../standard.png', tolerance=1))])
+            dict(atMs=2, kind='verify.screenshot', payload=dict(label='later', baselineId='standard.png', tolerance=1))])
         write_json(self.scenario / 'events' / 'Journal.json', self.document)
         write_json(self.scenario / 'metadata.json', dict(schemaVersion=3, id='visual', name='Visual',
             testPurpose='Review screenshots', acceptanceTarget='Review the actual appearance', scope='ui',
@@ -185,7 +187,7 @@ class ScreenshotReviewCheck(unittest.TestCase):
         rows = self.evidence()
         self.assertEqual(len(rows), 2)
         self.assertTrue(all(row['executionStatus'] == 'not_run' for row in rows))
-        self.assertTrue(all(row.get('baselineError') for row in rows))
+        self.assertIn('Missing baseline', result['error'])
 
     def test_report_lists_unstarted_case_and_escapes_labels(self):
         result = self.run_visual(CaptureSession(self.baseline))
@@ -203,8 +205,7 @@ class ScreenshotReviewCheck(unittest.TestCase):
         self.assertEqual(load_document(self.root / 'run/summary.json')['status'], 'not_verified')
 
     def test_external_or_invalid_actual_evidence_cannot_be_reviewed_as_pass(self):
-        case = dict(journal=self.scenario / 'events/Journal.json', document=self.document,
-                    hashes=dict(baselines={'standard.png': hashlib.sha256(self.original).hexdigest()}))
+        case = load_case(self.assets, 'visual', load_document)
         checkpoints = snapshot_checkpoints(case, self.assets)
         output = self.root / 'outside-run'
         output.mkdir()

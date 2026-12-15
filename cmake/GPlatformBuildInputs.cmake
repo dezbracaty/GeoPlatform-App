@@ -259,6 +259,14 @@ endfunction()
 option(GPLATFORM_BUILD_TESTS "Build GPlatform tests" OFF)
 option(GPLATFORM_LOCAL_REGRESSION "Register the local regression workflow targets" OFF)
 
+function(gplatform_add_test_assets_fixture app)
+    add_test(NAME TestAssetsReady
+        COMMAND "${CMAKE_COMMAND}" "-DAPP_DIRECTORY=${app}"
+            "-DGPLATFORM_TEST_ASSETS_SHA=${GPLATFORM_TEST_ASSETS_SHA}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/thirdparty/fetch_test_assets.cmake")
+    set_tests_properties(TestAssetsReady PROPERTIES FIXTURES_SETUP TestAssets)
+endfunction()
+
 # Cache/command-line values take precedence over environment defaults.
 foreach(_input GPLATFORM_TARGET_ARCH CMAKE_FETCH_CACHE CMAKE_TOOLCHAIN_FILE
         CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_MAKE_PROGRAM

@@ -1,5 +1,4 @@
 """Candidate capture preserves authored standards and cannot pass formal checks."""
-import base64
 import json
 from pathlib import Path
 import sys
@@ -31,11 +30,14 @@ class CandidateChecks(unittest.TestCase):
             scope='software-ui-workflow', inputs=[], unverifiedScopes=['physical-printing'],
             verification=dict(requiredMethods=['db']), acceptanceTarget='Expected DB state')
         write_json(self.events.parent / 'metadata.json', self.metadata)
+        standard = self.root / 'state.bin'
+        standard.write_bytes(test_acceptance.PORTABLE_DB_FIXTURE)
+        test_acceptance.register_test_baseline(self.assets, 'model', 'db', standard)
         write_json(self.journal, dict(formatVersion=2, entries=[
             dict(atMs=0, kind='action', payload=dict(code='geometry.create.cube', params=dict(size=20))),
             dict(atMs=1000, kind='verify.db', payload=dict(dbInstanceId='18',
                 serializationFormat='transdb.cereal-portable-binary.v1',
-                expectedSerialized=base64.b64encode(b'expected DB').decode()))]))
+                baselineId='state.bin'))]))
 
     def test_db_capture_retains_original_hash_and_remains_not_verified(self):
         before = digest(self.journal)
@@ -69,7 +71,10 @@ class CandidateChecks(unittest.TestCase):
         review = collect_screenshots([dict(index=1, kind='verify.screenshot', atMs=1500,
             baselineBytes=standard.read_bytes(), regions=[[5, 5, 20, 20]])],
             dict(results=[dict(index=1, kind='action', status='passed', evidence=['actual.png'])]), output)
-        self.assertEqual(review['pendingCount'], 1)
+        self.assertEqual(review['pendingCount'], 0)
+        row = json.loads((output / review['path']).read_text(encoding='utf-8'))['checkpoints'][0]
+        self.assertEqual(row['comparisonStatus'], 'diagnostic')
+        self.assertEqual(row['actualSha256'], digest(actual))
         self.assertEqual(review['captureErrorCount'], 0)
 
     def test_foreign_window_capture_is_rejected_instead_of_silently_capturing_main(self):

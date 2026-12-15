@@ -1,25 +1,13 @@
 """Check the method vocabulary, adapters and asset contract stay in agreement."""
-import json
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, verification_plan
+from verification_methods import verification_plan
 
 
 class MethodContractTest(unittest.TestCase):
-    def test_asset_schemas_use_exactly_the_registered_methods(self):
-        root = Path(__file__).resolve().parent / 'TestAssets/schemas'
-        if not root.is_dir():
-            self.skipTest('Optional TestAssets checkout has not been prepared')
-        schema = json.loads((root/'scenario.schema.json').read_text(encoding='utf8'))
-        self.assertEqual(set(schema['properties']['verification']['properties']['requiredMethods']['items']['enum']), set(METHODS))
-        result = json.loads((root/'case-result.schema.json').read_text(encoding='utf8'))
-        self.assertEqual(set(result['properties']['methodResults']['items']['properties']['method']['enum']), set(METHODS))
-        self.assertEqual(set(schema['properties']['checks']['items']['properties']['validator']['enum']),
-                         set(SUPPLEMENTAL_VALIDATORS))
-
     def test_special_files_do_not_fulfil_db_acceptance(self):
         plan = verification_plan(dict(verification=dict(requiredMethods=['db']), checks=[
             dict(id='print-job', validator='gcode-job', required=True)]), dict(entries=[]))

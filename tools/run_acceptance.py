@@ -49,10 +49,9 @@ def regression_environment(*, background=False):
     return environment
 
 
-def select_cases(names, cases=None, *, exclude=''):
+def select_cases(names, cases, *, exclude=''):
     """Keep explicit filters effective and distinguish them from the full manifest."""
-    requested = cases if cases is not None else 'p3_height_color_export'
-    selected = names[:] if requested == 'all' else requested.split(',')
+    selected = names[:] if cases == 'all' else cases.split(',')
     selected = [name for name in selected if name not in exclude.split(',')]
     if not selected or len(selected) != len(set(selected)) or set(selected) - set(names):
         raise ValueError('Select distinct existing scenario IDs')
@@ -62,7 +61,7 @@ def select_cases(names, cases=None, *, exclude=''):
 def update_run_summary(summary):
     cases, planned = summary['cases'], summary['plannedCases']
     summary.update(completedCaseCount=len(cases), plannedCaseCount=len(planned),
-        runComplete=len(cases) == len(planned), notRunCases=[name for name in planned if name not in {c['id'] for c in cases}])
+        runComplete=bool(planned) and len(cases) == len(planned), notRunCases=[name for name in planned if name not in {c['id'] for c in cases}])
     statuses = [case['status'] for case in cases]
     summary['status'] = ('failed' if 'failed' in statuses else 'blocked' if 'blocked' in statuses else
                          'pending' if 'pending' in statuses else
@@ -114,14 +113,13 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
          pause_requested=None, cancel_event=None, compact_evidence=False, from_cli=False):
     app_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, help='Complete host source (compatibility entry)')
     parser.add_argument('--assets', type=Path, default=app_root / 'tests/TestAssets')
     parser.add_argument('--journal-tools', type=Path, default=app_root / 'tools/journal',
                         help='Override the bundled Journal tools directory for development')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--list-methods', action='store_true', help='Print the fixed method and adapter registry')
     parser.add_argument('--application', type=Path)
-    parser.add_argument('--cases', help='Comma-separated IDs, or all; defaults to all for --list, otherwise p3_height_color_export')
+    parser.add_argument('--cases', help='Comma-separated IDs, or all; required for replay, defaults to all for --list')
     parser.add_argument('--exclude', default='')
     parser.add_argument('--jobs', type=int, default=1,
                         help='Maximum simultaneous independent App instances')
@@ -142,12 +140,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         print(json.dumps(dict(schemaVersion=2, methods=METHODS, validators=VALIDATORS,
                               supplementalChecks=SUPPLEMENTAL_VALIDATORS), ensure_ascii=True, indent=2))
         return 0
-    if args.source:
-        args.assets = args.source / 'App/tests/TestAssets'
-        args.journal_tools = args.source / 'App/tools/journal'
-    if not (args.assets / 'catalog.json').is_file():
-        parser.error('TestAssets catalog missing. Configure native tests or run from the App root: '
-                     'cmake -P cmake/thirdparty/fetch_test_assets.cmake')
     if not (args.journal_tools / 'journal_execution_session.py').is_file():
         parser.error(f'Journal tools not found at {args.journal_tools}; use the bundled App tools/journal directory')
     sys.path.insert(0, str(args.journal_tools.resolve()))
@@ -159,6 +151,10 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         names = [directory.name for directory in discover_scenarios(args.assets / 'scenarios')]
     except ValueError as exc:
         parser.error(str(exc))
+    if not names:
+        parser.error(f'No active Journal scenarios in {args.assets / "scenarios"}')
+    if not (args.assets / 'catalog.json').is_file():
+        parser.error(f'Missing scenario catalog: {args.assets / "catalog.json"}')
     if args.list:
         try:
             listed = select_cases(names, args.cases or 'all', exclude=args.exclude)
@@ -178,6 +174,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         return 0
     if not args.application:
         parser.error('--application is required')
+    if args.cases is None:
+        parser.error('--cases is required for replay')
     try:
         selected = select_cases(names, args.cases, exclude=args.exclude)
     except ValueError as exc:
@@ -185,7 +183,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     if (sys.platform == 'win32' and from_cli and set(selected) == set(names)
             and (args.cases == 'all' or len(names) > 1)):
         parser.error('Full regression: cmake --workflow --preset regression')
-    root = output_root(args.source.resolve() if args.source else project_root(app_root))
+    root = output_root(project_root(app_root))
     output = (args.output or root / 'regression' / datetime.now().strftime('local-%Y%m%d_%H%M%S_%f')).absolute()
     absolute_directory(output)
     output.mkdir(parents=True, exist_ok=False)

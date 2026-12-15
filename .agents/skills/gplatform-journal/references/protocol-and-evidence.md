@@ -52,7 +52,7 @@
 
 ## 断言与结果
 
-运行时 `verify.db` 比较声明格式的独立 `expectedSerialized`，格式为 `transdb.cereal-portable-binary.v1`。`capture.db` 只收集数据。正式截图步骤在运行时通过 `payload.baseline` 绑定有效的独立标准。`verify.screenshot` 与 `screenshot.capture` 统一在后台进行原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域和其中明确批准的3张原生导入询问动画例外。历史容差和区域不能放宽正式验收。
+运行时 `verify.db` 比较声明格式的独立 `expectedSerialized`，格式为 `transdb.cereal-portable-binary.v1`。`capture.db` 只收集数据。正式截图步骤在运行时通过 `payload.baseline` 绑定有效的独立标准。`verify.screenshot` 与 `screenshot.capture` 统一在后台进行原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域。历史容差和区域不能放宽正式验收。
 `finish_result()` 在非空执行、无执行/清理错误且没有 failed/not_run 的基础上计算 success；全部正式比较通过才给 acceptance=passed；后台比较未完成为 pending，缺截图标准或图片不同为 failed，仅采集 DB 为 not_verified。
 正式 CLI 返回码：passed 为 0，执行失败为 1，执行成功但未验证为 2。保留 acceptance 与 success 的区别。
 用户要求几何/文件/业务状态验收时，结果需要相应证据。独立检查可以与 Journal 配合，但应单独说明结论范围，不能修改正式报告伪装已有内置断言。

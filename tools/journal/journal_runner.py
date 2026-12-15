@@ -23,25 +23,6 @@ FORMAT_VERSION = 2
 SIGNAL_FORMAT_VERSION = 3
 SIGNAL_NAME = re.compile(r"#[A-Za-z0-9_.-]+")
 DB_SERIALIZATION_FORMAT = "transdb.cereal-portable-binary.v1"
-# Only these reviewed native-import question images contain the continuously
-# animated task indicator. Other stages, including cancel/retry, remain exact.
-NATIVE_IMPORT_PROGRESS_BASELINES = {
-    ("three_mf_filepicker_geometry", "import-mode.png"),
-    ("three_mf_native_decision_cancel", "native-question.png"),
-    ("three_mf_target2_geometry", "native-options.png"),
-}
-
-
-def _native_import_progress_baseline(path):
-    parts = Path(path).parts
-    if sys.platform != "darwin":
-        return False
-    if len(parts) >= 5 and parts[-2] in ("common", "macos"):
-        parts = parts[:-2] + parts[-1:]
-    return (parts[-4:-2] == ("baselines", "screenshots")
-            and parts[-2:] in NATIVE_IMPORT_PROGRESS_BASELINES)
-
-
 ENTRY_KINDS = {
     "input.mouse",
     "input.key",
@@ -251,7 +232,7 @@ def compare_serialized_data(expected_base64, actual_base64):
 
 def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=None,
                         *, regions=None, max_channel_difference=0, blur_radius=0, details=None,
-                        exclude_fps=False, exclude_import_progress=False):
+                        exclude_fps=False):
     rectangles = _screenshot_regions(region, regions)
     channel_limit = _max_channel_difference(max_channel_difference)
     radius = _blur_radius(blur_radius)
@@ -284,7 +265,7 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
             raise ValueError(f"screenshot region {[x, y, width, height]} exceeds image size {expected.size}")
         painter.rectangle((x, y, x + width - 1, y + height - 1), fill=255)
     excluded = []
-    if exclude_fps or exclude_import_progress:
+    if exclude_fps:
         # The compact FPS button sits at the top right of the shared 1382x954
         # window. Include its changing width and shadow, scaled to native DPR.
         # Other window sizes/cropped images get no implicit exclusion.
@@ -294,12 +275,7 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
             # The Windows title/command area is six logical pixels taller.
             # Keep the same compact-button footprint on each native layout.
             fps_top = 78 if sys.platform == 'win32' else 72
-            areas = [('fps', (1260, fps_top, 1370, fps_top + 36))] if exclude_fps else []
-            if exclude_import_progress and expected.size == (1382, 954):
-                # GlobalPrintCommandBar.taskContent: rotating 16px icon and
-                # the 300x5 indeterminate content, excluding its status label.
-                areas += [('native-import-spinner', (736, 894, 760, 918)),
-                          ('native-import-progress', (766, 913, 1066, 918))]
+            areas = [('fps', (1260, fps_top, 1370, fps_top + 36))]
             for reason, bounds in areas:
                 left, top, right, bottom = [round(value * scale) for value in bounds]
                 painter.rectangle((left, top, right - 1, bottom - 1), fill=0)
@@ -354,7 +330,7 @@ class ScreenshotComparisons:
         self._submission_lock = threading.Lock()
 
     @staticmethod
-    def _compare(expected, actual, diff, preparation_error, exclude_import_progress):
+    def _compare(expected, actual, diff, preparation_error):
         comparison = dict(status="failed", mode="exact", differentPixels=None)
         evidence = [actual]
         try:
@@ -362,8 +338,7 @@ class ScreenshotComparisons:
                 raise ValueError(preparation_error)
             evidence = [expected, actual]
             passed, similarity, reason = compare_screenshots(
-                expected, actual.read_bytes(), 1.0, diff, details=comparison, exclude_fps=True,
-                exclude_import_progress=exclude_import_progress)
+                expected, actual.read_bytes(), 1.0, diff, details=comparison, exclude_fps=True)
             comparison.update(status="passed" if passed else "failed", similarity=similarity)
             evidence.append(diff)
             message = f"Full-image exact comparison: {reason}; differentPixels={comparison['differentPixels']}"
@@ -381,7 +356,6 @@ class ScreenshotComparisons:
                 raise ValueError("Screenshot output collides with pending comparison evidence")
             self._paths.update(paths)
         error = None
-        exclude_import_progress = False
         try:
             baseline = payload.get("baseline")
             if not isinstance(baseline, str) or not baseline:
@@ -390,25 +364,22 @@ class ScreenshotComparisons:
             # and all pixel work happen exclusively in the worker.
             baseline_reference = Path(baseline)
             baseline_path = (journal_path.parent / baseline_reference).resolve()
-            exclude_import_progress = _native_import_progress_baseline(
-                baseline_reference if baseline_reference.is_absolute() else baseline_path)
             expected.write_bytes(baseline_path.read_bytes())
         except Exception as exc:
             error = str(exc)
-        return expected, diff, error, exclude_import_progress
+        return expected, diff, error
 
     def submit(self, output, prepared, actual, result):
-        expected, diff, error, exclude_import_progress = prepared
+        expected, diff, error = prepared
         result.update(status="pending", message="Screenshot comparison queued",
                       comparison=dict(status="pending", mode="exact"), evidence=[actual])
-        future = self._executor.submit(self._compare, expected, actual, diff, error, exclude_import_progress)
+        future = self._executor.submit(self._compare, expected, actual, diff, error)
         with self._submission_lock:
             self._jobs.append((future, result, str(output.resolve())))
 
     def compare_checkpoint(self, prepared, actual):
-        expected, diff, error, exclude_import_progress = prepared
-        return self._executor.submit(self._compare, expected, actual, diff, error,
-                                     exclude_import_progress).result()
+        expected, diff, error = prepared
+        return self._executor.submit(self._compare, expected, actual, diff, error).result()
 
     def track(self, summary):
         if any(step.get("status") == "pending" for step in summary["results"]):

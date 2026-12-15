@@ -1,29 +1,24 @@
-if(GPLATFORM_BUILD_TESTS)
-    add_test(NAME TestAssetsReady
-        COMMAND "${CMAKE_COMMAND}" "-DGPLATFORM_TEST_ASSETS_SHA=${GPLATFORM_TEST_ASSETS_SHA}"
-            -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/thirdparty/fetch_test_assets.cmake")
-    set_tests_properties(TestAssetsReady PROPERTIES FIXTURES_SETUP TestAssets)
-    if((WIN32 OR APPLE) AND GPLATFORM_LOCAL_REGRESSION)
-        add_test(NAME GPlatformJournalRegression
-            COMMAND "${CMAKE_COMMAND}" -E env
-                "GPLATFORM_OUTPUT_ROOT=${CMAKE_SOURCE_DIR}/output"
-                "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/journal/journal_server.py"
-                --regression --port 0 --application "$<TARGET_FILE:GPlatform>"
-                --assets "${CMAKE_CURRENT_SOURCE_DIR}/TestAssets")
-        set_tests_properties(GPlatformJournalRegression PROPERTIES
-            FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
-        add_custom_target(GPlatform_regression
-            COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
-                "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"
-                "-DAPP_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:GPlatform>"
-                "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"
-                -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
-            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-            USES_TERMINAL VERBATIM)
-    endif()
-endif()
-
 find_package(Qt6 REQUIRED COMPONENTS Test)
+find_package(Python3 QUIET COMPONENTS Interpreter)
+
+if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
+    add_test(NAME GPlatformJournalRegression
+        COMMAND "${CMAKE_COMMAND}" -E env
+            "GPLATFORM_OUTPUT_ROOT=${CMAKE_SOURCE_DIR}/output"
+            "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/journal/journal_server.py"
+            --regression --port 0 --application "$<TARGET_FILE:GPlatform>"
+            --assets "${CMAKE_CURRENT_SOURCE_DIR}/TestAssets")
+    set_tests_properties(GPlatformJournalRegression PROPERTIES
+        FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
+    add_custom_target(GPlatform_regression
+        COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
+            "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"
+            "-DAPP_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:GPlatform>"
+            "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"
+            -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        USES_TERMINAL VERBATIM)
+endif()
 
 add_executable(TrackedImportCompletionCheck TrackedImportCompletionCheck.cpp)
 target_link_libraries(TrackedImportCompletionCheck PRIVATE BaseInteraction Qt6::Gui)
@@ -52,48 +47,25 @@ target_link_libraries(ExternalDownloadCheck PRIVATE GPlatform::Services Qt6::Tes
 add_test(NAME ExternalDownloadCheck COMMAND ExternalDownloadCheck)
 set_tests_properties(ExternalDownloadCheck PROPERTIES TIMEOUT 15)
 
-find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME JournalPythonClientCheck
         COMMAND ${Python3_EXECUTABLE} -m unittest discover
             -s ${CMAKE_CURRENT_SOURCE_DIR}/journal -p test_*.py -v)
-    if(GPLATFORM_BUILD_TESTS)
-        set_tests_properties(JournalPythonClientCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
-    endif()
 endif()
 
 if(GPLATFORM_BUILD_TESTS)
-    add_executable(Model3MFIntegrationCheck
-        Model3MFIntegrationCheck.cpp
+    gplatform_add_test_assets_fixture("${PROJECT_SOURCE_DIR}")
+    add_executable(Shared3MFImportCheck Shared3MFImportCheck.cpp
         ${GENERATED_APPLICATION_MODULE_REGISTRATION})
-    target_compile_features(Model3MFIntegrationCheck PRIVATE cxx_std_17)
-    target_include_directories(Model3MFIntegrationCheck PRIVATE
-        ${PROJECT_SOURCE_DIR}/src/Application/include)
-    target_compile_definitions(Model3MFIntegrationCheck PRIVATE
-        THREE_MF_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/three_mf"
-        PRINTER_SWITCH_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/imported/printer-preset-switch/111.3mf"
-        THREE_MF_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json")
-    target_link_libraries(Model3MFIntegrationCheck PRIVATE Utils Qt6::Test miniz)
-    gplatform_link_registered_modules(Model3MFIntegrationCheck)
-    set(_project_catalogs
-        "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo"
-        "${PROJECT_BINARY_DIR}/i18n/zh_CN/libslicer.mo")
-    set_source_files_properties(${_project_catalogs} PROPERTIES GENERATED TRUE)
-    qt_add_resources(Model3MFIntegrationCheck "project_i18n"
-        PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES ${_project_catalogs})
-    add_dependencies(Model3MFIntegrationCheck gplatform_i18n_mo)
-    add_test(NAME Model3MFIntegrationCheck COMMAND Model3MFIntegrationCheck)
-    add_test(NAME ModelFileExportCheck COMMAND Model3MFIntegrationCheck --model-file-export)
-    add_test(NAME PrintPlateLock3MFCheck COMMAND Model3MFIntegrationCheck --plate-lock-only)
-    add_test(NAME PrintPlateRename3MFCheck COMMAND Model3MFIntegrationCheck --plate-name-only)
-    add_test(NAME PrintPlateMoveFront3MFCheck COMMAND Model3MFIntegrationCheck --plate-move-front-only)
-    add_test(NAME PrintPlateDeleteCompact3MFCheck COMMAND Model3MFIntegrationCheck --plate-delete-compact-only)
-    set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
-        PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
-    set_tests_properties(PrintPlateLock3MFCheck PrintPlateRename3MFCheck PrintPlateMoveFront3MFCheck
-        PrintPlateDeleteCompact3MFCheck PROPERTIES TIMEOUT 90)
-    set_tests_properties(ModelFileExportCheck PROPERTIES TIMEOUT 90)
-    set_tests_properties(Model3MFIntegrationCheck PROPERTIES TIMEOUT 90)
+    target_compile_features(Shared3MFImportCheck PRIVATE cxx_std_17)
+    target_include_directories(Shared3MFImportCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Application/include")
+    target_compile_definitions(Shared3MFImportCheck PRIVATE
+        SHARED_3MF_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/TestAssets/models/basic/shared_instances.3mf"
+        SHARED_3MF_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json")
+    target_link_libraries(Shared3MFImportCheck PRIVATE Utils Qt6::Test)
+    gplatform_link_registered_modules(Shared3MFImportCheck)
+    add_test(NAME Shared3MFImportCheck COMMAND Shared3MFImportCheck)
+    set_tests_properties(Shared3MFImportCheck PROPERTIES FIXTURES_REQUIRED TestAssets TIMEOUT 90)
 endif()
 
 add_executable(ProjectDocumentContractCheck ProjectDocumentContractCheck.cpp)
@@ -105,9 +77,8 @@ add_test(NAME ProjectDocumentContractCheck COMMAND ProjectDocumentContractCheck)
 set_tests_properties(ProjectDocumentContractCheck PROPERTIES TIMEOUT 30)
 
 if(WIN32)
-    if(TARGET Model3MFIntegrationCheck)
-        set_tests_properties(Model3MFIntegrationCheck ModelFileExportCheck PrintPlateLock3MFCheck PrintPlateRename3MFCheck
-            PrintPlateMoveFront3MFCheck PrintPlateDeleteCompact3MFCheck PROPERTIES
+    if(TEST Shared3MFImportCheck)
+        set_tests_properties(Shared3MFImportCheck PROPERTIES
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
@@ -164,10 +135,10 @@ if(TARGET gplatform_libslicer_install)
         add_dependencies(gplatform_app_test_libslicer_resources gplatform_libslicer_install)
         set(_app_test_libslicer_resources gplatform_app_test_libslicer_resources)
     endif()
-    if(TARGET Model3MFIntegrationCheck)
-        add_dependencies(Model3MFIntegrationCheck "${_app_test_libslicer_resources}")
-    endif()
     add_dependencies(FloatingPrintConfigurationCheck "${_app_test_libslicer_resources}")
+    if(TARGET Shared3MFImportCheck)
+        add_dependencies(Shared3MFImportCheck "${_app_test_libslicer_resources}")
+    endif()
 endif()
 add_test(NAME FloatingPrintConfigurationCheck COMMAND FloatingPrintConfigurationCheck)
 add_test(NAME FloatingPrintConfigurationLayoutCheck COMMAND FloatingPrintConfigurationCheck --layout)
@@ -405,10 +376,6 @@ if(WIN32)
     endforeach()
 endif()
 
-foreach(_switch_test FloatingPrintConfigurationCheck Model3MFIntegrationCheck)
-    if(TARGET ${_switch_test})
-        qt_add_resources(${_switch_test} "printer_switch_dialog"
-            PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
-            FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
-    endif()
-endforeach()
+qt_add_resources(FloatingPrintConfigurationCheck "printer_switch_dialog"
+    PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+    FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")

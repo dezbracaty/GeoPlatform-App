@@ -40,8 +40,8 @@ class JournalWorkbench:
         self.parallelism = run_acceptance.validate_parallelism(parallelism)
         self.app_root = Path(app_root or TOOLS.parents[1]).resolve()
         self.assets = Path(assets).resolve() if assets is not None else self.app_root / 'tests/TestAssets'
-        if assets is not None and (not (self.assets / 'catalog.json').is_file() or not (self.assets / 'scenarios').is_dir()):
-            raise WorkbenchError('资产目录必须包含 catalog.json 和 scenarios')
+        if assets is not None and not self.assets.is_dir():
+            raise WorkbenchError(f'测试资产目录不存在：{self.assets}')
         self.application = str(Path(application).resolve()) if application else ''
         self.exports = str(Path(exports).resolve()) if exports else ''
         defaults = JournalSessionRepository.default_paths(self.application or '.')

@@ -19,7 +19,6 @@ from contextlib import contextmanager
 
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools/journal"
-ASSETS = Path(__file__).resolve().parents[1] / 'TestAssets'
 sys.path.insert(0, str(TOOLS))
 
 from journal_runner import (  # noqa: E402
@@ -330,10 +329,9 @@ class JournalPythonClientCheck(unittest.TestCase):
     def test_scene_discovery_rejects_nested_journals_instead_of_omitting_them(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for relative in ('valid/events/Journal.json', 'valid/windows/events/Journal.json'):
-                path = root / relative
-                path.parent.mkdir(parents=True)
-                path.write_text('{}')
+            canonical = root / 'valid/events/Journal.json'
+            canonical.parent.mkdir(parents=True)
+            canonical.write_text('{}')
             self.assertEqual(discover_scenarios(root), [root / 'valid'])
             nested = root / 'handoff/replay/missed/Journal.json'
             nested.parent.mkdir(parents=True)
@@ -343,7 +341,9 @@ class JournalPythonClientCheck(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Unregistered Journal'):
                 JournalSessionRepository(scenarios=root).list_sessions()
             nested.unlink()
-            (root / 'valid/events/Journal.json').unlink()
+            retired = root / 'valid/windows/events/Journal.json'
+            retired.parent.mkdir(parents=True)
+            retired.write_text('{}')
             with self.assertRaisesRegex(ValueError, 'valid/windows/events/Journal.json'):
                 discover_scenarios(root)
 
@@ -354,16 +354,6 @@ class JournalPythonClientCheck(unittest.TestCase):
             (root / 'missing/metadata.json').write_text('{}')
             with self.assertRaisesRegex(ValueError, 'missing events/Journal.json'):
                 discover_scenarios(root)
-
-    @unittest.skipUnless((ASSETS / 'catalog.json').is_file(), 'TestAssets checkout has not been prepared')
-    def test_all_shipped_active_journals_are_discoverable(self):
-        cases = discover_scenarios(ASSETS / 'scenarios')
-        self.assertTrue(cases)
-        for case in cases:
-            with self.subTest(case=case.name):
-                self.assertTrue((case / 'events/Journal.json').is_file())
-                metadata = json.loads((case / 'metadata.json').read_text(encoding='utf-8'))
-                self.assertEqual(metadata['id'], case.name)
 
     def test_replay_compares_full_image_exactly_despite_legacy_options(self):
         from PIL import Image
@@ -882,28 +872,6 @@ class JournalPythonClientCheck(unittest.TestCase):
             self.assertEqual(load_journal(journal)["entries"][0]
                              ["payload"]["params"]["filePath"],
                              "../assets/cube.stl")
-
-    @unittest.skipUnless((ASSETS / 'catalog.json').is_file(), 'TestAssets checkout has not been prepared')
-    def test_repository_replays_use_existing_portable_import_fixtures(self):
-        # Guard the shipped catalog, rather than letting a developer's local
-        # Downloads path survive until an end-to-end replay on another machine.
-        repository = ASSETS.parents[1]
-        scenarios = sorted((ASSETS / 'scenarios').glob('*/events/Journal.json'))
-        self.assertTrue(scenarios)
-        for scenario in scenarios:
-            for entry in json.loads(scenario.read_bytes())["entries"]:
-                if isinstance(entry, str):
-                    continue
-                payload = entry["payload"]
-                if entry["kind"] != "action" or payload.get("code") != "file.import":
-                    continue
-                path = payload.get("params", {}).get("filePath", "")
-                with self.subTest(scenario=scenario.parent.parent.name, path=path):
-                    self.assertTrue(path)
-                    self.assertFalse(Path(path).is_absolute() or path.startswith("/") or ":" in path or "\\" in path)
-                    fixture = (scenario.parent / path).resolve()
-                    self.assertTrue(fixture.is_relative_to(repository))
-                    self.assertTrue(fixture.is_file(), f"missing fixture: {fixture}")
 
     def test_file_import_reports_native_rejection_of_missing_relative_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -33,8 +33,7 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 异步动作被接收不代表业务完成；结果通过已有 DB 或截图比较检查，缺少标准时保持未验证。
 `file.import` 的分派成功不代表具体 `project.import` 任务已完成；终态断言也不能替代 DB 门禁。
 
-对象 ID、初始化配置及关联对象必须随场景说明，禁止把未识别对象当目标。迁移前的场景由 `dbBaselines`
-绑定标准文件，预检核对文件字节与 Journal 的 `expectedSerialized` 一致。共用场景的 DB 预期按下节从选中的 `.bin` 装载。
+对象 ID、初始化配置及关联对象必须随场景说明。场景 DB 标准由检查点的 `baselineId` 选择对应的 `.bin`。
 
 核对实际序列化内容：`SlicingConfigDB` 不包含校准的全部活动参数和观察记录，
 不能以其 `ActiveRevision` 变化证明流量、PA、温度或回抽值正确。
@@ -43,8 +42,6 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 现选方法无法观测主要目标时，先重写验收定义，不能通过录入当前状态制造覆盖。
 
 ## 共用 Journal 的基准解析
-
-共用 Journal 与基准目录迁移正在实施。下列规则适用于完成迁移的场景。现有资产与执行器配对使用原有引用。
 
 - `scenarios/<case>/events/Journal.json` 是该场景唯一的共用源 Journal。它保存操作、等待信号和检查点，
   截图及 DB 检查点在 `payload.baselineId` 中保存带扩展名的稳定标识。截图基准位于 `baselines/screenshots/<case>/<platform-or-common>/`，
@@ -64,8 +61,6 @@ DB 检查点沿用 `verify.db`，格式为 `transdb.cereal-portable-binary.v1`�
 截图检查点沿用 `verify.screenshot`，正式回放中的 `screenshot.capture` 同样需要独立认可的标准图。
 录制与回放固定 1382×954 逻辑窗口，保留系统原生 DPR；主题、语言和适用平台仍由场景约定。
 基线的 DPR/imageSize 记录其来源；宽高必须与实际截图一致，不做缩放补偿。
-尚未迁移的场景以相对源 Journal 的 `payload.baseline` 直接引用标准图。正式场景通过 Python 回放时，
-Action 的 baseline 由执行器消费。
 未绑定标准的截图不能通过，也不会自动把本次图片变成标准。
 
 正式回放统一比较原尺寸整图的 RGBA 像素，默认仅排除右上角收起状态的 FPS 按钮区域；下述明确批准的导入询问动画图另有局部例外，参与比较的任一像素不同即失败。
@@ -74,16 +69,6 @@ Windows 为 `[1260, 78, 110, 36]`：Windows 标题和命令区域高 6 个逻辑
 两者排除面积相同，均包含按钮宽度变化及阴影，按原生 DPR 映射到物理像素。
 其他尺寸的窗口截图不隐式排除；FPS 展开详情不属于排除范围，窗口尺寸不一致仍失败。
 原始标准图与实际图不修改；结果记录排除框和参与比较的像素数，diff 只标记参与校验的差异。
-
-用户批准的原生导入询问动画例外，仅用于本机 macOS 回放、1382×954、DPR=1 的以下标准图：
-`three_mf_filepicker_geometry` 的 `import-mode.png`、`three_mf_native_decision_cancel` 的 `native-question.png`、
-`three_mf_target2_geometry` 的 `native-options.png`（均在各自的 `baselines/screenshots/<case>/` 树下）。
-除 FPS 外，仅排除底部旋转图标 `[736,894,24,24]` 和不定进度内容 `[766,913,300,5]`。
-范围依据 `GlobalPrintCommandBar.qml` 的16px旋转图标完整包络和300×5进度内容；不包含状态文字和进度背景上下缘。
-现有 Windows 场景省略这三张动画截图，保留原生选择输入和终态检查。动作统一与目标平台复跑要求见
-[跨平台场景迁移](acceptance.md#跨平台场景迁移)。
-共享比较器按上述平台和资产路径固定识别，不接受任意屏蔽框；其他阶段、其他尺寸/DPR不采用此例外。
-弹窗文案、按钮、焦点、警告、模型及其余画面继续精确比较，不增加等待、不改变动画或产品行为。
 
 历史 `region/regions`、`tolerance`、`maxChannelDifference`、`blurRadius` 字段仍可读取，
 但不能缩小或放宽正式验收。原标准图片保持不变；diff 标记整张原图的差异。
@@ -97,7 +82,7 @@ Windows/macOS 的字体、原生 DPR 和 Qt 版本可能不同。归入 `common/
 真实回放验证适用性。平台覆盖由独立预期核实，Mac 的通过结果仅对应其实际运行的候选和环境。
 
 数值输入结束后应通过正常输入移走焦点，避免闪烁光标进入标准。
-除上述明确批准的局部动画例外外，不能通过新增排除区域、涂改标准或放宽阈值消除差异。
+不能通过新增排除区域、涂改标准或放宽阈值消除差异。
 macOS/Windows 使用应用窗口自身的渲染帧采集，避免桌面窗口切换动画和其他应用混入图片。
 
 ## 本轮建立标准的过程

@@ -173,9 +173,14 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_assets_default_stays_in_app_and_explicit_invalid_directory_fails(self):
         self.assertEqual(self.w.assets, self.root / 'App/tests/TestAssets')
-        for assets in (self.root / 'missing', self.root):
-            with self.subTest(assets=assets), self.assertRaises(WorkbenchError):
-                JournalWorkbench(self.program, self.root / 'App', assets=assets)
+        with self.assertRaises(WorkbenchError):
+            JournalWorkbench(self.program, self.root / 'App', assets=self.root / 'missing')
+        models_only = JournalWorkbench(self.program, self.root / 'App', assets=self.root,
+                                       output_root=self.root / 'runs')
+        self.addCleanup(models_only.close)
+        self.assertEqual(models_only.cases, [])
+        with self.assertRaises(WorkbenchError):
+            models_only.run({}, full_regression=True)
 
     def test_pause_refreshes_background_comparisons_and_cancel_wakes_boundary(self):
         refreshed = threading.Event()

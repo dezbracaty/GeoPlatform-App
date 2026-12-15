@@ -6,6 +6,7 @@ import json
 import math
 import os
 import struct
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -21,8 +22,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/journal'))
 from journal_runner import ScreenshotComparisons, load_journal as load_replay_journal
 
 
-def load_journal(path):
-    return read_json(path)
+def load_journal(path, *, source=None):
+    return read_json(path) if source is None else json.loads(source)
+
+
+PORTABLE_DB_FIXTURE = b'\x01' + struct.pack('<IIQ', 0x54444253, 1, 0)
+
+
+def register_test_baseline(root, case, kind, source):
+    relative = Path('baselines') / kind / case / 'common' / source.name
+    baseline = root / relative
+    baseline.parent.mkdir(parents=True, exist_ok=True)
+    if baseline != source:
+        baseline.write_bytes(source.read_bytes())
+    manifest = root / 'baselines/manifest.json'
+    data = read_json(manifest) if manifest.is_file() else dict(schemaVersion=1, cases=[])
+    row = next((row for row in data['cases'] if row['case'] == case), None)
+    if row is None:
+        row = dict(case=case, files=[])
+        data['cases'].append(row)
+    key = relative.as_posix()
+    row['files'] = [item for item in row['files'] if item['path'] != key]
+    row['files'].append(dict(path=key, sha256=digest(baseline), byteCount=baseline.stat().st_size))
+    write_json(manifest, data)
+    return baseline
 
 
 def print_files(directory):
@@ -123,10 +146,13 @@ class AcceptanceCheck(unittest.TestCase):
         self.application = self.root / 'test-program.exe'
         self.application.write_bytes(b'Unit-test fixture; never executed')
         write_json(self.assets / 'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[]))
+        db = self.root / 'state.bin'
+        db.write_bytes(PORTABLE_DB_FIXTURE)
+        register_test_baseline(self.assets, 'job', 'db', db)
         write_json(self.scenario / 'events/Journal.json', dict(formatVersion=2,
                    entries=[dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={})),
                             dict(atMs=1, kind='verify.db', payload=dict(dbInstanceId='42',
-                                 serializationFormat='transdb.cereal-portable-binary.v1', expectedSerialized='ZGI='))]))
+                                 serializationFormat='transdb.cereal-portable-binary.v1', baselineId='state.bin'))]))
         self.metadata = dict(schemaVersion=3, id='job', name='Job', testPurpose='Verify nine-layer output',
             verification=dict(requiredMethods=['db']), acceptanceTarget='Expected DB state',
             scope='software-print-export', unverifiedScopes=['physical-printing'], inputs=[],
@@ -137,6 +163,12 @@ class AcceptanceCheck(unittest.TestCase):
                           physicalToolBands=[dict(minHeightMm=a, maxHeightMm=b, tool=t)
                                              for a, b, t in [(0, .6, 1), (.6, 1.2, 2), (1.2, 1.8, 3)]]))
         self.save_metadata()
+
+    def copy_test_case(self, name):
+        shutil.copytree(self.scenario, self.assets / 'scenarios' / name)
+        for kind in ('db', 'screenshots'):
+            for source in (self.assets / 'baselines' / kind / 'job/common').glob('*'):
+                register_test_baseline(self.assets, name, kind, source)
 
     def save_metadata(self):
         write_json(self.scenario / 'metadata.json', self.metadata)
@@ -191,14 +223,13 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_batch_cancellation_stops_before_next_case_and_keeps_results(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata['artifacts'] = {}
         self.metadata['checks'] = []
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         copied = dict(self.metadata, id='job2', name='Second case')
         write_json(clone / 'metadata.json', copied)
         cancelled = threading.Event()
@@ -223,12 +254,11 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_next_session_starts_before_background_review_finishes(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job2')
+        self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         started, release, finished = threading.Event(), threading.Event(), threading.Event()
         observations = []
@@ -264,7 +294,6 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_background_pixel_collection_updates_next_case_and_final_results(self):
         import run_acceptance
-        import shutil
         import threading
         from io import BytesIO
         from PIL import Image
@@ -276,12 +305,13 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         baseline = self.assets / 'approved.png'
         Image.new('RGBA', (8, 8), 'white').save(baseline)
+        register_test_baseline(self.assets, 'job', 'screenshots', baseline)
         document = dict(formatVersion=2, entries=[
-            dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='../../../approved.png')),
+            dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png')),
             dict(atMs=0, kind='action', payload=dict(code='following.input')),
-            dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='../../../approved.png'))])
+            dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png'))])
         write_json(self.scenario / 'events/Journal.json', document)
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job2')
+        self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         started = [threading.Event(), threading.Event()]
         release = threading.Event()
@@ -289,12 +319,12 @@ class AcceptanceCheck(unittest.TestCase):
         observations = []
         original_compare = ScreenshotComparisons._compare
 
-        def compare(expected, actual, diff, error, exclude_import_progress):
+        def compare(expected, actual, diff, error):
             if expected.parent.parent.name == 'job':
                 started[0 if '001' in expected.name else 1].set()
                 if not release.wait(3):
                     raise RuntimeError('Foreground waited for image comparison')
-            return original_compare(expected, actual, diff, error, exclude_import_progress)
+            return original_compare(expected, actual, diff, error)
 
         output = self.root / 'pixel-batch'
         class ReplaySession:
@@ -344,12 +374,11 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_cancelled_batch_drains_review_and_keeps_background_errors(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job2')
+        self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         started, release = threading.Event(), threading.Event()
         session = SessionFixture()
@@ -385,11 +414,10 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_batch_boundary_refreshes_saved_results_before_next_app_starts(self):
         import run_acceptance
-        import shutil
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job2')
+        self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         session = SessionFixture()
         output = self.root / 'boundary'
@@ -414,13 +442,12 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_parallel_themes_and_serial_retry_start_from_the_same_sealed_configuration(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', preconditions={'theme': 'dark'}))
         ready = threading.Barrier(2, timeout=5)
         output = self.root / 'themed-batch'
@@ -467,7 +494,6 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_initialization_failure_and_cancellation_start_no_cases(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
 
@@ -552,7 +578,7 @@ class AcceptanceCheck(unittest.TestCase):
                 '--cases', 'job', '--recheck-failed-serial', '--output', str(output)], session=SessionFixture(), session_factory=factory)
         self.assertEqual(code, 0)
         for directory in (output / 'job', output / 'serial-recheck/job'):
-            html = (directory / 'case_report.html').read_text()
+            html = (directory / 'case_report.html').read_text(encoding='utf-8')
             link = re.search(r'<a href="([^"]+)">批次结果索引</a>', html)
             self.assertIsNotNone(link)
             self.assertEqual((directory / link[1]).resolve(), (output / 'report.html').resolve())
@@ -560,13 +586,12 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_parallel_scheduler_refills_slot_before_slow_peer_finishes(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         for name in ('job2', 'job3', 'job4'):
-            shutil.copytree(self.scenario, self.assets / 'scenarios' / name)
+            self.copy_test_case(name)
             write_json(self.assets / 'scenarios' / name / 'metadata.json', dict(self.metadata, id=name))
         started = threading.Barrier(3, timeout=3)
         release = threading.Event()
@@ -601,13 +626,12 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_rolling_scheduler_honors_pause_and_cancel_but_continues_after_case_cleanup_failure(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         for name in ('job2', 'job3'):
-            shutil.copytree(self.scenario, self.assets / 'scenarios' / name)
+            self.copy_test_case(name)
             write_json(self.assets / 'scenarios' / name / 'metadata.json', dict(self.metadata, id=name))
         for mode in ('pause', 'cancel', 'cleanup'):
             with self.subTest(mode=mode):
@@ -700,15 +724,14 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_parallel_batch_uses_three_independent_sessions_and_complete_summary(self):
         import run_acceptance
-        import shutil
         import threading
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2'))
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job3')
+        self.copy_test_case('job3')
         write_json(self.assets / 'scenarios/job3/metadata.json', dict(self.metadata, id='job3'))
         barrier = threading.Barrier(3, timeout=5)
         sessions = []
@@ -731,14 +754,13 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_non_main_window_input_does_not_reduce_concurrency(self):
         import run_acceptance
-        import shutil
         import threading
         import time
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2'))
         journal = self.scenario / 'events/Journal.json'
         document = read_json(journal)
@@ -766,13 +788,12 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_two_serial_rechecks_only_retry_remaining_failures(self):
         import run_acceptance
-        import shutil
         import collections
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         for name in ('job2', 'job3', 'job4'):
-            shutil.copytree(self.scenario, self.assets / 'scenarios' / name)
+            self.copy_test_case(name)
             write_json(self.assets / 'scenarios' / name / 'metadata.json', dict(self.metadata, id=name))
         counts = collections.Counter()
         instances = []
@@ -840,8 +861,9 @@ class AcceptanceCheck(unittest.TestCase):
         self.metadata.update(artifacts={}, checks=[], verification=dict(requiredMethods=['screenshot']))
         self.save_metadata()
         Image.new('RGBA', (8, 8), 'white').save(self.assets / 'approved.png')
+        register_test_baseline(self.assets, 'job', 'screenshots', self.assets / 'approved.png')
         write_json(self.scenario / 'events/Journal.json', dict(formatVersion=2, entries=[
-            dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='../../../approved.png'))]))
+            dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png'))]))
         released = {directory: threading.Event() for directory in ('job', 'serial-recheck')}
         original_compare = ScreenshotComparisons._compare
         output = self.root / 'pending-recheck'
@@ -948,7 +970,7 @@ class AcceptanceCheck(unittest.TestCase):
                 dict(stage='serial-recheck', result='serial-recheck/job/case_result.json', status='passed')])])
         with patch('acceptance.write_batch_report', side_effect=OSError('report unavailable')):
             write_summary(output, summary)
-        html = (output / 'report.html').read_text()
+        html = (output / 'report.html').read_text(encoding='utf-8')
         self.assertIn('href="job/case_report.html"', html)
         self.assertIn('href="serial-recheck/job/case_report.html"', html)
         self.assertIn('复测通过', html)
@@ -972,18 +994,17 @@ class AcceptanceCheck(unittest.TestCase):
             return PureWindowsPath(value) if isinstance(value, str) and value.endswith('case_result.json') else Path(value)
         with patch('screenshot_review.Path', side_effect=report_path):
             write_batch_report(output, summary)
-        html = (output / 'report.html').read_text()
+        html = (output / 'report.html').read_text(encoding='utf-8')
         self.assertIn('href="job/case_report.html"', html)
         self.assertIn('href="serial-recheck/job/case_report.html"', html)
         self.assertNotIn('%5C', html)
 
     def test_worker_startup_failure_is_recorded_and_next_case_runs(self):
         import run_acceptance
-        import shutil
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
-        shutil.copytree(self.scenario, self.assets / 'scenarios/job2')
+        self.copy_test_case('job2')
         write_json(self.assets / 'scenarios/job2/metadata.json', dict(self.metadata, id='job2'))
         def factory(name):
             if name == 'job':
@@ -1060,14 +1081,13 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_batch_exports_with_identical_names_are_isolated_and_archived(self):
         import run_acceptance
-        import shutil
         from unittest.mock import patch
         document = read_json(self.scenario / 'events/Journal.json')
         document['entries'].insert(0, dict(atMs=0, kind='input.key', payload=dict(
             event='press', key=0, target='fileBrowserLocation', text='${exports}')))
         write_json(self.scenario / 'events/Journal.json', document)
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', name='Second case'))
         destinations = []
 
@@ -1097,12 +1117,11 @@ class AcceptanceCheck(unittest.TestCase):
 
     def test_excluded_batch_is_not_labeled_as_complete_asset_selection(self):
         import run_acceptance
-        import shutil
         from unittest.mock import patch
         self.metadata.update(artifacts={}, checks=[])
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
-        shutil.copytree(self.scenario, clone)
+        self.copy_test_case(clone.name)
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', name='Second case'))
         tools = Path(__file__).resolve().parents[1] / 'tools/journal'
         output = self.root / 'filtered-batch'
@@ -1126,10 +1145,11 @@ class AcceptanceCheck(unittest.TestCase):
         from PIL import Image
         baseline = self.assets / 'approved.png'
         Image.new('RGBA', (8, 8), 'white').save(baseline)
+        register_test_baseline(self.assets, 'job', 'screenshots', baseline)
         journal = self.scenario / 'events/Journal.json'
         document = read_json(journal)
         document['entries'].append(dict(atMs=2, kind='verify.screenshot',
-            payload=dict(baseline='../../../approved.png')))
+            payload=dict(baselineId='approved.png')))
         write_json(journal, document)
         session = SessionFixture(self.writer, dict(success=False, acceptance='failed', results=[
             dict(index=1, kind='action', status='passed'),
@@ -1286,7 +1306,7 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
             dict(atMs=0, kind='verify.db', payload=dict(dbInstanceId='42',
-                 serializationFormat='transdb.cereal-portable-binary.v1', expectedSerialized='ZGI='))]))
+                 serializationFormat='transdb.cereal-portable-binary.v1', baselineId='state.bin'))]))
 
     def test_state_method_uses_formal_per_entry_assertion(self):
         self.state_case()
@@ -1301,27 +1321,13 @@ class AcceptanceCheck(unittest.TestCase):
         result = self.run_job(SessionFixture(overrides=dict(acceptance='passed', results=[])))
         self.assertEqual(result['status'], 'not_verified')
 
-    def test_standard_db_file_must_match_the_expected_checkpoint(self):
-        self.state_case()
-        standard=self.assets/'baselines/db/standard.bin'
-        standard.parent.mkdir(parents=True)
-        standard.write_bytes(b'db')
-        self.metadata['dbBaselines']=[dict(entryIndex=1,file='baselines/db/standard.bin')]
-        self.save_metadata()
-        result=self.run_job(SessionFixture())
-        self.assertEqual(result['status'],'passed')
-        self.assertEqual(result['provenance']['inputs']['baselines'],{'baselines/db/standard.bin':digest(standard)})
-
     def test_changed_standard_db_blocks_before_launch(self):
         self.state_case()
-        standard=self.assets/'baselines/db/standard.bin'
-        standard.parent.mkdir(parents=True)
+        standard = self.assets / 'baselines/db/job/common/state.bin'
         standard.write_bytes(b'wrong DB')
-        self.metadata['dbBaselines']=[dict(entryIndex=1,file='baselines/db/standard.bin')]
-        self.save_metadata()
-        session=SessionFixture()
-        self.assertEqual(self.run_job(session)['status'],'blocked')
-        self.assertEqual(session.calls,0)
+        session = SessionFixture()
+        self.assertEqual(self.run_job(session)['status'], 'blocked')
+        self.assertEqual(session.calls, 0)
 
     def test_wrong_assertion_kind_cannot_fulfil_state_method(self):
         self.state_case()
@@ -1347,16 +1353,17 @@ class AcceptanceCheck(unittest.TestCase):
             self.metadata.pop(field)
         self.metadata['verification']['requiredMethods'] = ['screenshot']
         self.save_metadata()
-        baseline = self.assets/'baselines/approved.png'
-        baseline.parent.mkdir()
-        baseline.write_bytes(b'Unit-test baseline; not a production image')
+        from PIL import Image
+        baseline = self.root / 'approved.png'
+        Image.new('RGBA', (8, 8), 'white').save(baseline)
+        baseline = register_test_baseline(self.assets, 'job', 'screenshots', baseline)
         write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
-            dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='../../../baselines/approved.png', tolerance=.99))]))
+            dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='approved.png', tolerance=.99))]))
         result = self.run_job(SessionFixture(overrides=dict(acceptance='passed', results=[
             dict(index=1, kind='verify.screenshot', status='passed', comparison=dict(status='passed'))
         ])))
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['provenance']['inputs']['baselines'], {'baselines/approved.png': digest(baseline)})
+        self.assertEqual(result['provenance']['inputs']['baselines'], {baseline.relative_to(self.assets).as_posix(): digest(baseline)})
 
     def test_failed_state_assertion_is_preserved(self):
         self.state_case()
@@ -1388,7 +1395,7 @@ class AcceptanceCheck(unittest.TestCase):
         outside = self.root/'outside.png'
         outside.write_bytes(b'Not an asset')
         write_json(self.scenario/'events/Journal.json', dict(formatVersion=2, entries=[
-            dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='../../../../outside.png'))]))
+            dict(atMs=0, kind='verify.screenshot', payload=dict(baselineId='../../../../outside.png'))]))
         session = SessionFixture()
         result = self.run_job(session)
         self.assertEqual(result['status'], 'blocked')
@@ -1437,7 +1444,7 @@ class AcceptanceCheck(unittest.TestCase):
             dict(atMs=0, kind='input.key', payload=dict(target='fileBrowserLocation',
                  text='${inputDirectory:fixture}')),
             dict(atMs=1, kind='verify.screenshot', payload=dict(
-                 baseline='../../../baselines/screenshots/imported.png', tolerance=1.0))]))
+                 baseline=str(reference.resolve()), tolerance=1.0))]))
         metadata = dict(artifacts={}, applicationEnvironment={'GP_LOG_CONSOLE': '1'},
                         preconditions={'devicePixelRatio': 1, 'mainWindowLogicalSize': [1382, 954]})
         original = journal.read_bytes()
@@ -1468,7 +1475,7 @@ class AcceptanceCheck(unittest.TestCase):
             for kind, filename, data in [('screenshots', 'reference.png', raw.getvalue()), ('db', 'state.bin', db)]:
                 relative = f'baselines/{kind}/job/{scope}/{filename}'
                 baseline = self.assets / relative
-                baseline.parent.mkdir(parents=True)
+                baseline.parent.mkdir(parents=True, exist_ok=True)
                 baseline.write_bytes(data)
                 files.append(dict(path=relative, sha256=digest(baseline), byteCount=len(data)))
         write_json(self.assets / 'baselines/manifest.json', dict(schemaVersion=1, cases=[dict(case='job', files=files)]))

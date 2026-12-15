@@ -19,11 +19,7 @@ VTK／Filament 业务集成检查由 `App/tests` 维护。两个渲染集成检�
 仅在完整宿主提供对应后端时注册；其余检查沿用 App 的测试入口。
 共享模型夹具 `TestModelGraphFixture.hpp` 也随 App 维护；
 宿主测试引用该文件，不保留副本。宿主实现的私有检查仍由 `Core/tests` 维护。
-Journal、模型和已批准的 DB／截图基线仍统一放在 TestAssets。
-原生切片回归的 catalog、模型、配置和三平台 G-code 基线由资产仓库 `slicing_regression/` 维护，
-直接算法调用与比较实现仍在宿主 `scripts/`；它们沿用原生回归格式，不转换为 GUI Journal。
-确定性模型生成器随资产维护，宿主旧生成入口仅转发。Journal 状态提示场景也统一从
-`scenarios/journal_status/` 读取。历史记录位于资产仓库 `docs/legacy-host/`，不参与当前通过判定。
+TestAssets `main` 当前提供原始模型和测试夹具。用于正式验收的场景、输入及基准由选中的资产提交提供。
 
 场景验收只提供 DB 对比和标准截图对比两种方式，具体约定见
 [验证方式与复用契约](verification-methods.md)。注册表由 App `tools/verification_methods.py` 唯一维护。
@@ -38,10 +34,9 @@ CTest、Python、Journal 是执行入口；资产预检与操作回放成功不�
 正式验收入口在运行前解析这些引用并生成现有格式的运行时 Journal，保留等待信号所需的 `formatVersion: 3`，
 沿用现有 RPC、输入调度和业务检查。共用源 Journal 属于场景资产声明。应用原生打开的 `.gpjournal` 属于可直接
 回放的运行时格式，继续由原生入口处理。
-共用源 Journal 和基准目录正在迁移，现有候选仍按其固定的 App 和资产版本使用对应格式。
 
 metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verification.requiredMethods/acceptanceTarget`；
-有自动产物检查的场景还声明 `artifacts/checks/expected`，格式见资产仓库 `schemas/scenario.schema.json`。
+有自动产物检查的场景还声明 `artifacts/checks/expected`，字段由验收执行器校验。
 
 校准的保存/采纳结果可声明必需的 `calibration-observation` 补充检查，`artifacts` 为 `[]`，
 独立预期放在 `expected.calibrationObservations`。执行器按记录和执行结果中的 `applicationPid`
@@ -67,7 +62,7 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
    同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
    按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-依赖资产的 CTest 在启动前预检已就绪的资产。直接准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。回归工作流默认传入 `main`，可用分支或完整 SHA 覆盖。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。
+依赖资产的 CTest 在启动前校验就绪检出的 Git SHA 和已登记的 LFS 文件。准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。工作流默认选择 `main`。工作台可对已有目录录制及查看结果。场景执行需要源 Journal、场景元数据与模型 catalog，空场景库的回归会失败。
 
 Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence: true` 启用精简证据。每轮尝试结算后保留结果和检查记录，清理已通过检查的临时截图、DB 文件和完成验证的导出副本。Windows 在清理已通过的截图前完整解码实际 PNG，并核对图像尺寸、哈希和显示配置。失败检查已有的附件按尝试保存在 `<run>/failures/<stage>/<id>/`，复测通过后仍可查看首轮失败的报告及附件。
 
@@ -119,7 +114,7 @@ DB 与截图验收分别复用正式 `verify.db` 与 `verify.screenshot`，入�
 
 所有活动场景统一放在 `scenarios/<id>/events/Journal.json`，旁边必须有正式 metadata。
 CLI 和工作台共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
-Journal 的顶层 metadata 时直接报错，不能静默漏项。迁移期间现有 `windows/events/Journal.json` 保留为历史平台版本。
+Journal 的顶层 metadata 时直接报错，不能静默漏项。
 共用场景只登记一份源 Journal。输入文件放入模型目录并登记目录清单。
 
 ```text
@@ -168,7 +163,7 @@ Journal `acceptance` 原样保留。只有对应的正式 DB 或截图检查完�
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P App/cmake/thirdparty/fetch_test_assets.cmake
 python App/tools/run_acceptance.py --list
 python App/tools/run_acceptance.py --list-methods
-python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases p3_height_color_export --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
+python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases <scenario-id> --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
 ```
 
 网页默认场景目录也指向资产仓库。勾选回放通过上述共享入口执行指定场景；
@@ -209,7 +204,7 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 不同状态或重复观察同一区域的时序检查保持独立。
 正式截图报告直接复用执行器的标准图、实际图、差异图及结果，不再重复执行感知比较或 OCR。
 批量回归在后台串行生成截图辅助报告，前台继续下一场景；退出批次前收齐后台任务并更新最终报告。截图像素比较在独立后台线程池执行，前台截图落盘后继续回放和启动下一场景；只有整批结束才等待剩余比较。结果直接回填原步骤，pending 不能算通过。
-调整时序或移除重复采集后，保持原标准图与 DB 预期，核对各检查点的基准标识（旧场景核对 `dbBaselines.entryIndex`），并实际回放验证。
+调整时序或移除重复采集后，保持原标准图与 DB 预期，核对各检查点的基准标识，并实际回放验证。
 
 ## 3MF 的业务验收与样本回归
 
@@ -218,11 +213,6 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 “打开 3MF”按钮只筛选文件，不预选工程模式。脚本显式 `intent` 原样传递；
 `project.open` 保留为显式打开工程的 API 别名，调用者提供 `intent` 时以该值为准。
 
-3MF 保留 16 个业务场景，复用同一 catalog、metadata v3、正式 Journal 和共享执行入口。
-文件选择器、中文路径、拖放、工程替换、原生确认、取消重试、耗材槽、实例、撤销重做和视觉恢复按独立行为组织，
-统一导入场景 `three_mf_unified_import_workflow` 在同一进程连续验证取消、拖放追加和文件选择器打开工程，逐阶段比较 DB；
-不为每个输入文件生成一套 GUI 场景。覆盖矩阵见资产仓库 `docs/3mf-scenarios.md`。
-
 56 个官方原件（22,248,071 字节，51 种内容）位于 `models/three_mf_official/`，原始字节与重复来源路径均保留。
 manifest 固定上游提交、下载链接、大小和 SHA-256，许可来源另存 `licenses.json`。
 批量读取使用已有 `libslicer_api_tests` 的 `[project-corpus]`，原生行为对照使用
@@ -230,19 +220,7 @@ manifest 固定上游提交、下载链接、大小和 SHA-256，许可来源另
 分别遍历 Geometry/Project 入口。前者允许原生拒绝并检查活动配置不被读取污染，后者对照原生读取成功/拒绝、
 有效配置及几何转换；这两项不能替代真实 App 的文件选择、交互与视口验收。
 
-每个业务场景声明 DB 或截图作为主要目标；所有截图都附加强制整图比较，默认仅排除统一 FPS 按钮区域；另有3张原生导入询问图按明确批准的局部动画例外处理，规则见 `verification-methods.md`。`capture.db` 只是原始数据采集。
-`verify.screenshot` 和 `screenshot.capture` 必须绑定独立标准，不能仅凭保存图片满足门禁。单个配置 DB 不代表文档对象图、实例数、角色、
-历史或完整 Backend 配置；这些范围必须由实际对应对象的比较或原生专项分别证明。
-尚缺断言的场景保持 `not_verified`，不能因操作完成或输出文件检查通过而升级。
-
-App 的注册 CTest `Model3MFIntegrationCheck` 经实际 `file.import`、`import_model`、模型库和导入 Handler
-核对属性序列化之外的所有权、共享关系、VTK 网格及部件局部矩阵，并检查工程替换、
-追加图的撤销重做、有效切片输入和 Backend 层高编辑／重开恢复。
-这是 App 原生集成补充，不替代 Journal 门禁、真实输入或视口检查。
-两个工程回归测试的源码和注册位于 `tests/`；完整宿主通过 `GPLATFORM_BUILD_TESTS`、
-独立 App 通过 `GPLATFORM_BUILD_SDK_CHECKS` 构建同一目标。
-Python 验收合同测试的依赖用 `python -m pip install -r App/tests/requirements.txt` 安装
-（独立 App 根目录使用 `tests/requirements.txt`），其中包含真实 metadata 的 JSON Schema 校验。
+App 的 `Shared3MFImportCheck` 使用保留的共享实例输入，经 `file.import`、`import_model` 和模型库验证决策，并核对几何导入、独立对象和几何所有权、尺寸、相对位置及撤销重做。正式 GUI 场景和完整工程配置、导出与往返覆盖仍需用现行输入重新建立。
 
 ```sh
 # 查看场景 ID 和标准准备状态
@@ -284,12 +262,6 @@ JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不�
 不对原始图像做缩放补偿，也不把截图采集成功当作业务验收通过。
 
 ### G-code 与文件包补充检查
-
-`three_mf_complete_workflow` 保留受控双盘工程的编辑、逐盘切片和导出，使用 `project-gcode`
-核对实际沉积、源盘局部范围、层数、声明的包内配置、包内外精确 G-code 字节及必需 MD5。
-盘切换使用正式 `plate.activate` Action；参数编辑和导出仍走真实输入，不宣称覆盖盘选择界面。
-这是补充门禁，不重复验证对象图、配置恢复或撤销重做，也不能满足缺失的 DB/截图门禁。
-其他任务原有的 `gcode-job` 同样仅作补充；官方原始样本不再各自维护 GUI 导出长链。
 
 输出检查支持原生 XY 平面、相对 I/J 圆心的 G2/G3，核对端点及内部圆弧极值；不支持的
 P/K/R、其他平面、绝对圆心和非平面沉积明确拒绝。均匀层的最少层数与 Z 格点由独立源事实、

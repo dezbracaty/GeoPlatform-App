@@ -18,11 +18,6 @@ def discover_scenarios(directory):
         if (len(parts) == 3 and parts[1:] == ('events', 'Journal.json') and
                 re.fullmatch('[a-z0-9][a-z0-9_-]*', parts[0])):
             cases.append(journal.parent.parent)
-        elif (len(parts) == 4 and parts[1:] == ('windows', 'events', 'Journal.json') and
-              (root / parts[0] / 'events/Journal.json').is_file()):
-            # Retained Windows recordings are historical baselines of the same
-            # scene, not another active regression entry on Mac mini.
-            continue
         else:
             misplaced.append(journal.relative_to(root).as_posix())
     for metadata in root.glob('*/metadata.json'):
