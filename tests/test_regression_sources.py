@@ -73,8 +73,8 @@ class RegressionSources(unittest.TestCase):
     def test_asset_preflight_never_prepares_missing_or_unknown_directory_without_ref(self):
         self.app.mkdir()
         script = self.root / 'assets.cmake'
-        script.write_text(f'include("{ROOT}/cmake/thirdparty/fetch_test_assets.cmake")\n'
-                          f'_test_assets_prepare("{self.app}")\n')
+        script.write_text(f'include("{ROOT.as_posix()}/cmake/thirdparty/fetch_test_assets.cmake")\n'
+                          f'_test_assets_prepare("{self.app.as_posix()}")\n')
         assets = self.app / 'tests/TestAssets'
         for old_sha in ('', 'a' * 40):
             process = subprocess.run([shutil.which('cmake'), f'-DGPLATFORM_TEST_ASSETS_SHA={old_sha}',
@@ -106,8 +106,8 @@ class RegressionSources(unittest.TestCase):
         git('checkout', '--', 'source.cpp')
         self.assertEqual((repository / 'source.cpp').read_bytes(), b'first\r\nsecond\r\n')
         script = self.root / 'normalize.cmake'
-        script.write_text(f'include("{ROOT}/cmake/GPlatformBuildInputs.cmake")\n'
-                          f'find_package(Git REQUIRED)\n_gplatform_prepare_orca("{repository}")\n')
+        script.write_text(f'include("{ROOT.as_posix()}/cmake/GPlatformBuildInputs.cmake")\n'
+                          f'find_package(Git REQUIRED)\n_gplatform_prepare_orca("{repository.as_posix()}")\n')
         process = subprocess.run([shutil.which('cmake'), '-P', str(script)], capture_output=True, text=True)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         self.assertEqual((repository / 'source.cpp').read_bytes(), b'first\nsecond\n')
@@ -135,20 +135,18 @@ class RegressionSources(unittest.TestCase):
         build.mkdir()
         receipt = build / 'ci-regression.json'
         receipt.write_text('{}')
-        launcher = self.control / 'cmake'
-        launcher.write_text('#!/usr/bin/env python3\nimport os\n'
-            'print("-- GPLATFORM_TASK_RESULT=" + os.environ["FIXTURE_RECEIPT"])\n')
-        launcher.chmod(0o755)
-        with patch.dict(os.environ, GPLATFORM_CMAKE=str(launcher), FIXTURE_RECEIPT=str(receipt)):
-            status, actual = ci.cmake(self.control, KEY, '--workflow', '--preset', 'regression',
+        launcher = self.control / 'cmake.py'
+        launcher.write_text('import os\nprint("-- GPLATFORM_TASK_RESULT=" + os.environ["FIXTURE_RECEIPT"])\n')
+        with patch.dict(os.environ, GPLATFORM_CMAKE=sys.executable, FIXTURE_RECEIPT=str(receipt)):
+            status, actual = ci.cmake(self.control, KEY, str(launcher),
                                       result_root=self.app)
             self.assertEqual((status, actual), (0, receipt))
             self.assertTrue((build / 'ci-command.log').is_file())
             with patch.dict(os.environ, FIXTURE_RECEIPT=str(launcher)):
                 with self.assertRaises(ValueError):
-                    ci.cmake(self.control, KEY, '--workflow', '--preset', 'regression', result_root=self.app)
+                    ci.cmake(self.control, KEY, str(launcher), result_root=self.app)
 
-    def test_windows_and_mac_collect_only_current_product_results(self):
+    def regression_receipts(self):
         testing = self.app / 'build-Release/Testing'
         testing.mkdir(parents=True)
         session = self.app / 'output/regression/session'
@@ -157,21 +155,78 @@ class RegressionSources(unittest.TestCase):
         receipt.write_text(json.dumps(dict(task_key=KEY, native_exit=0, journal_exit=0)))
         (testing / 'ci-native.xml').write_text('<testsuite><testcase name="native"/></testsuite>')
         (testing / 'ci-journal.json').write_text(json.dumps(dict(task_key=KEY, session=str(session))))
-        (session / 'summary.json').write_text(json.dumps(dict(status='passed', plannedCases=['case'],
-            cases=[dict(status='passed')], selectionScope='selected')))
+        return receipt, session / 'summary.json'
+
+    def run_with_receipts(self, receipt, platform, *, selected='', workflow_exit=0):
+        with patch.object(ci.sys, 'platform', platform), \
+                patch.dict(os.environ, GPLATFORM_REGRESSION_CASES=selected), \
+                patch.object(ci, 'cmake', return_value=(workflow_exit, receipt)), \
+                patch.object(ci, 'git', side_effect=['a' * 40, 'b' * 40, 'c' * 40]):
+            return ci.run_regression(self.source, self.args, {})
+
+    def test_windows_and_mac_collect_only_current_product_results(self):
+        receipt, journal = self.regression_receipts()
+        journal.write_text(json.dumps(dict(schemaVersion=1, assetsRoot=str(self.app / 'tests/TestAssets'),
+            status='passed', executionStatus='passed', selectionScope='all', runComplete=True, notRunCases=[],
+            plannedCaseCount=1, completedCaseCount=1, plannedCases=['case'], cases=[dict(id='case', status='passed')])))
         for platform in ('win32', 'darwin'):
-            with self.subTest(platform=platform), patch.object(ci.sys, 'platform', platform), \
-                    patch.object(ci, 'cmake', return_value=(0, receipt)), \
-                    patch.object(ci, 'git', side_effect=['a' * 40, 'b' * 40, 'c' * 40]):
-                response = ci.run_regression(self.source, self.args, {})
+            with self.subTest(platform=platform):
+                response = self.run_with_receipts(receipt, platform)
                 self.assertEqual(response['execution'], 'success')
-                summary = ci.read_json(testing / 'ci-summary.json')
+                summary = ci.read_json(receipt.parent / 'ci-summary.json')
                 self.assertEqual(summary['test_assets_sha'], 'c' * 40)
                 self.assertEqual(summary['journal_cases'], 1)
                 self.assertNotIn(str(self.root), json.dumps(summary))
+        self.assertEqual(self.run_with_receipts(receipt, 'darwin', selected='case')['execution'], 'success')
+        self.assertEqual(self.run_with_receipts(receipt, 'darwin', selected='other')['execution'], 'failed')
+        complete = ci.read_json(journal)
+        for changes in ({'runComplete': False}, {'status': 'needs_review'},
+                        {'cases': [{'id': 'wrong', 'status': 'passed'}]}, {'cases': [{'id': 'case', 'status': 'failed'}]}):
+            with self.subTest(changes=changes):
+                journal.write_text(json.dumps(dict(complete, **changes)))
+                self.assertEqual(self.run_with_receipts(receipt, 'win32')['execution'], 'failed')
         receipt.write_text(json.dumps(dict(task_key='another-run', native_exit=0, journal_exit=0)))
-        with patch.object(ci, 'cmake', return_value=(0, receipt)):
-            self.assertEqual(ci.run_regression(self.source, self.args, {})['artifacts'], [])
+        self.assertEqual(self.run_with_receipts(receipt, 'win32')['artifacts'], [])
+
+    def test_zero_scenario_ci_skip_requires_exact_current_evidence_on_both_platforms(self):
+        receipt, journal = self.regression_receipts()
+        empty = dict(schemaVersion=1, assetsRoot=str(self.app / 'tests/TestAssets'), status='skipped',
+            executionStatus='skipped', skipReason='no_scenarios', selectionScope='all', runComplete=False,
+            plannedCaseCount=0, completedCaseCount=0, plannedCases=[], cases=[], notRunCases=[])
+        for platform in ('win32', 'darwin'):
+            with self.subTest(platform=platform):
+                journal.write_text(json.dumps(empty))
+                self.assertEqual(self.run_with_receipts(receipt, platform)['execution'], 'success')
+                public = ci.read_json(receipt.parent / 'ci-summary.json')
+                self.assertEqual((public['journal_status'], public['journal_skip_reason']), ('skipped', 'no_scenarios'))
+                self.assertEqual((public['journal_cases'], public['journal_completed_cases'], public['journal_outcomes']), (0, 0, {}))
+                self.assertEqual(self.run_with_receipts(receipt, platform, workflow_exit=1)['execution'], 'failed')
+                for bad in ({'status': 'passed', 'executionStatus': 'passed', 'runComplete': True},
+                            {'skipReason': 'other'}, {'selectionScope': 'explicit'}, {'plannedCases': ['a']},
+                            {'completedCaseCount': False}, {'cases': [{'status': 'passed'}]}, {'cases': None},
+                            {'schemaVersion': True}, {'assetsRoot': str(self.root)}, {'runComplete': True},
+                            {'cleanupError': 'not clean'}):
+                    with self.subTest(bad=bad):
+                        journal.write_text(json.dumps(dict(empty, **bad)))
+                        self.assertEqual(self.run_with_receipts(receipt, platform)['execution'], 'failed')
+        journal.write_text(json.dumps(empty))
+        self.assertEqual(self.run_with_receipts(receipt, 'darwin', selected='missing')['execution'], 'failed')
+        native = receipt.parent / 'ci-native.xml'
+        good_native = native.read_text()
+        for platform in ('win32', 'darwin'):
+            for status, expected in (('skipped', 'success'), ('failure', 'failed'), ('error', 'failed')):
+                with self.subTest(platform=platform, native_result=status):
+                    native.write_text(f'<testsuite><testcase name="native"/>'
+                                      f'<testcase name="optional"><{status}/></testcase></testsuite>')
+                    self.assertEqual(self.run_with_receipts(receipt, platform)['execution'], expected)
+        native.unlink()
+        self.assertEqual(self.run_with_receipts(receipt, 'win32')['execution'], 'failed')
+        native.write_text(good_native)
+        receipt.write_text(json.dumps(dict(task_key=KEY, native_exit=8, journal_exit=0)))
+        self.assertEqual(self.run_with_receipts(receipt, 'win32')['execution'], 'failed')
+        receipt.write_text(json.dumps(dict(task_key=KEY, native_exit=0, journal_exit=0)))
+        (receipt.parent / 'ci-journal.json').unlink()
+        self.assertEqual(self.run_with_receipts(receipt, 'win32')['execution'], 'failed')
 
 
 if __name__ == '__main__':

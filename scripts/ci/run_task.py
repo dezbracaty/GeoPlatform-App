@@ -128,15 +128,45 @@ def source_inputs(root, args, env):
     return control, app, sdk, refs
 
 
+def journal_succeeded(journal, assets, selected):
+    planned, cases = journal.get('plannedCases'), journal.get('cases')
+    version = journal.get('schemaVersion')
+    if (journal.get('assetsRoot') != str(assets) or type(version) is not int or version != 1
+            or journal.get('candidateCollection') or journal.get('cancelled')
+            or journal.get('error') or journal.get('cleanupError')
+            or not isinstance(planned, list) or not isinstance(cases, list)
+            or journal.get('notRunCases') != []):
+        return False
+    for field, rows in (('plannedCaseCount', planned), ('completedCaseCount', cases)):
+        if type(journal.get(field)) is not int or journal[field] != len(rows):
+            return False
+    scope = journal.get('selectionScope')
+    if selected:
+        if planned != selected.split(',') or scope not in ('explicit', 'all'):
+            return False
+    elif scope != 'all':
+        return False
+    if journal.get('status') == 'skipped':
+        return (not selected and not planned and not cases and journal.get('runComplete') is False
+                and journal.get('executionStatus') == 'skipped' and journal.get('skipReason') == 'no_scenarios')
+    return (journal.get('status') == 'passed' and journal.get('executionStatus') == 'passed'
+            and 'skipReason' not in journal and journal.get('runComplete') is True and bool(planned)
+            and all(isinstance(name, str) and name for name in planned)
+            and len(set(planned)) == len(planned) == len(cases)
+            and all(isinstance(row, dict) and row.get('id') == name and row.get('status') == 'passed'
+                    for name, row in zip(planned, cases)))
+
+
 def run_regression(root, args, env):
     control, app, sdk, refs = source_inputs(root, args, env)
     assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
+    selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
     status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
                             variables=refs, result_root=app)
     if receipt is None:
         return result(args.task_key, None, 'failed', {})
     summary = read_json(receipt)
-    if summary.get('task_key') != args.task_key:
+    if not isinstance(summary, dict) or summary.get('task_key') != args.task_key:
         return result(args.task_key, None, 'failed', {})
     native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
     native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
@@ -145,30 +175,43 @@ def run_regression(root, args, env):
     if journal_pointer.is_file():
         journal_root = checked_path(app, app / 'output' / 'regression')
         journal_result = read_json(journal_pointer)
-        if journal_result['task_key'] == args.task_key:
+        if isinstance(journal_result, dict) and journal_result.get('task_key') == args.task_key:
             session = checked_path(journal_root, Path(journal_result['session']))
             journal = read_json(checked_path(session, session / 'summary.json'))
-    successful = (status == 0 and summary['native_exit'] == 0 and summary['journal_exit'] == 0
-                  and bool(native_rows) and journal.get('status') == 'passed')
+    if not isinstance(journal, dict):
+        journal = {}
+    native_failed = sum(row.find('failure') is not None or row.find('error') is not None
+                        for row in native_rows)
+    journal_ok = journal_succeeded(journal, assets, selected)
+    successful = (status == 0 and all(type(summary[key]) is int and summary[key] == 0
+                  for key in ('native_exit', 'journal_exit')) and bool(native_rows) and not native_failed
+                  and journal_ok)
     execution = 'success' if successful else 'failed'
+    planned = journal.get('plannedCases')
+    planned = planned if isinstance(planned, list) else []
+    cases = journal.get('cases')
+    cases = [row for row in cases if isinstance(row, dict)] if isinstance(cases, list) else []
     public = {
         'execution': execution,
         'native_exit': summary['native_exit'],
         'native_tests': len(native_rows),
-        'native_failed': sum(row.find('failure') is not None or row.find('error') is not None
-                             for row in native_rows),
+        'native_failed': native_failed,
         'journal_exit': summary['journal_exit'],
-        'journal_cases': len(journal.get('plannedCases', [])),
+        'journal_status': journal.get('status'),
+        'journal_cases': len(planned),
+        'journal_completed_cases': len(cases),
         'journal_outcomes': dict(Counter(
             row['status'] if row.get('status') in ('passed', 'failed', 'blocked', 'not_verified')
-            else 'other' for row in journal.get('cases', [])
+            else 'other' for row in cases
         )),
         'app_sha': git(app, env, 'rev-parse', 'HEAD'),
         'sdk_sha': git(sdk, env, 'rev-parse', 'HEAD'),
         'test_assets_sha': git(assets, env, 'rev-parse', 'HEAD'),
     }
+    if journal_ok and journal['status'] == 'skipped':
+        public['journal_skip_reason'] = journal['skipReason']
     if sys.platform == 'darwin':
-        public.update(planned_cases=journal.get('plannedCases', []),
+        public.update(planned_cases=planned,
                       selection_scope=journal.get('selectionScope'))
     return result(args.task_key, receipt, execution, public)
 
@@ -246,7 +289,7 @@ def main():
         else:
             task = run_regression if args.task == 'regression' else run_installer
             response = task(root, args, git_environment())
-    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError):
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, ET.ParseError):
         if args.phase == 'finish':
             response = {'task_key': args.task_key, 'cleanup': 'failed'}
         else:

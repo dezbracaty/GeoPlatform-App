@@ -9,7 +9,7 @@ if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
             --regression --port 0 --application "$<TARGET_FILE:GPlatform>"
             --assets "${CMAKE_CURRENT_SOURCE_DIR}/TestAssets")
     set_tests_properties(GPlatformJournalRegression PROPERTIES
-        FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
+        FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     add_custom_target(GPlatform_regression
         COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
             "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"

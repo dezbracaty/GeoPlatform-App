@@ -256,7 +256,7 @@ ctest --test-dir build-Release -L '^gplatform-basic$' --output-on-failure --no-t
 
 macOS 在本机架构上使用 `arm_release` 或 `x86_release` 和对应的 `build-arm64-Release` 或 `build-x86_64-Release`。Linux 使用 `release` 和 `build-Release`。可用后端决定注册哪些渲染检查。
 
-宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。`test_journal_contract.py` 覆盖回放、截图和 DB 标准选择以及空场景拒绝。所需测试数据由测试生成，预设由正式构建部署。
+宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。`test_journal_contract.py` 覆盖回放、截图和 DB 标准选择，以及默认全量回归跳过零场景、诊断 CLI 拒绝空场景选择的行为。所需测试数据由测试生成，预设由正式构建部署。
 
 App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `gplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
 
@@ -268,7 +268,7 @@ App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正�
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。正式回归遇到空场景库会返回失败。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，正式回归将 Journal 记录为 `skipped`，计划和执行均为 0。资产缺失或无效时回归失败，显式选择只接受有效且存在的场景 ID。
 共享执行业务验收的是 `tools/run_acceptance.py`。从 App 根目录运行 `bash tools/journal/run_gui.sh` 启动网页工作台，即使场景库为空也可录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。

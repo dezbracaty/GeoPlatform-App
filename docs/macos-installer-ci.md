@@ -123,6 +123,12 @@ configure `regression`, build `regression`, then build `regression-check`
 `build-Release/installer-stage/package/`, and regression uses
 `build-Release/Testing/` and `output/regression/`, all below the selected App.
 
+With the default full selection, a ready TestAssets checkout with zero discovered
+scenarios yields a Journal skip. CI requires the current run's `no_scenarios`
+receipt with zero planned and completed cases, a successful CMake workflow, and
+passing native results. A macOS run with an explicit case selection still requires
+the selected cases to complete and pass.
+
 Record `GPLATFORM_SELECTED_APP`, `GPLATFORM_SELECTED_LIBSLICER` and
 `GPLATFORM_SELECTED_SDK` from configure output, with their source paths; these
 are the actual resolved SHAs, not the requested branch names. An external SDK

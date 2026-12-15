@@ -11,22 +11,34 @@ from pathlib import Path
 def discover_scenarios(directory):
     """Return every canonical scene and reject Journals the batch would omit."""
     root = Path(directory)
-    journals = sorted(root.rglob('Journal.json'))
+    def raise_scan_error(error):
+        raise error
+
+    try:
+        root.stat()
+    except FileNotFoundError:
+        return []
     cases, misplaced = [], []
-    for journal in journals:
-        parts = journal.relative_to(root).parts
-        if (len(parts) == 3 and parts[1:] == ('events', 'Journal.json') and
-                re.fullmatch('[a-z0-9][a-z0-9_-]*', parts[0])):
-            cases.append(journal.parent.parent)
-        else:
-            misplaced.append(journal.relative_to(root).as_posix())
-    for metadata in root.glob('*/metadata.json'):
-        if not (metadata.parent / 'events/Journal.json').is_file():
-            misplaced.append(metadata.relative_to(root).as_posix() + ' (missing events/Journal.json)')
+    for directory, folders, files in os.walk(root, onerror=raise_scan_error):
+        path = Path(directory)
+        parts = path.relative_to(root).parts
+        entries = files + folders
+        for name in entries:
+            if os.path.normcase(name) != os.path.normcase('Journal.json'):
+                continue
+            journal = path / name
+            if (name == 'Journal.json' and len(parts) == 2 and parts[1] == 'events' and
+                    re.fullmatch('[a-z0-9][a-z0-9_-]*', parts[0]) and journal.is_file()):
+                cases.append(path.parent)
+            else:
+                misplaced.append(journal.relative_to(root).as_posix())
+        if len(parts) == 1 and any(os.path.normcase(name) == os.path.normcase('metadata.json') for name in entries):
+            if not (path / 'events/Journal.json').is_file():
+                misplaced.append((path / 'metadata.json').relative_to(root).as_posix() + ' (missing events/Journal.json)')
     if misplaced:
         raise ValueError('Unregistered Journal scenarios; use scenarios/<id>/events/Journal.json: ' +
-                         ', '.join(misplaced))
-    return cases
+                         ', '.join(sorted(misplaced)))
+    return sorted(cases)
 
 
 class JournalSessionRepository:

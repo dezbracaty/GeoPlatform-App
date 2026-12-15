@@ -21,7 +21,8 @@ from journal_runner import (
     JournalFormatError, JournalRunner, compare_screenshots, finish_result,
     load_journal, write_journal,
 )
-from journal_server import run_regression
+from journal_server import REGRESSION_SKIP_RETURN_CODE, run_regression
+from journal_workbench import JournalWorkbench, WorkbenchError
 from journalsystem import JournalSystem
 from run_acceptance import main as run_acceptance
 
@@ -506,6 +507,71 @@ class FormalGateCheck(unittest.TestCase):
             workbench.task = dict(state='completed', output='fixture', summary=summary)
             with patch.dict(os.environ, {}, clear=True), patch('sys.stdout', new_callable=StringIO):
                 self.assertEqual(run_regression(workbench), 1)
+
+    def test_default_empty_regression_writes_skip_summary_and_existing_ci_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            assets = root / 'assets'
+            (assets / '.git').mkdir(parents=True)
+            receipt = root / 'ci-journal.json'
+            workbench = JournalWorkbench(sys.executable, assets=assets, output_root=root / 'runs')
+            with patch('journal_server.subprocess.run', return_value=Mock(returncode=0)), \
+                    patch.dict(os.environ, GPLATFORM_CI_JOURNAL_RECEIPT=str(receipt), GPLATFORM_CI_TASK_KEY='1-2-1-regression',
+                               GPLATFORM_REGRESSION_CASES=''), patch('sys.stdout', new_callable=StringIO) as console:
+                self.assertEqual(run_regression(workbench), REGRESSION_SKIP_RETURN_CODE)
+            self.assertIsNone(workbench.worker)
+            self.assertIn('planned=0, executed=0', console.getvalue())
+            pointer = json.loads(receipt.read_text(encoding='utf8'))
+            self.assertEqual(pointer['task_key'], '1-2-1-regression')
+            summary = json.loads((Path(pointer['session']) / 'summary.json').read_text(encoding='utf8'))
+            expected = dict(status='skipped', executionStatus='skipped', skipReason='no_scenarios', selectionScope='all',
+                            plannedCases=[], cases=[], plannedCaseCount=0, completedCaseCount=0, runComplete=False)
+            self.assertEqual({key: summary[key] for key in expected}, expected)
+
+    def test_only_ready_default_empty_selection_can_skip(self):
+        for problem in ('missing executable', 'bad executable', 'unknown explicit ID', 'no checkout',
+                        'deleted tracked input', 'discovery error', 'misplaced Journal', 'Journal without catalog'):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                assets = root / 'assets'
+                assets.mkdir()
+                if problem != 'no checkout':
+                    (assets / '.git').mkdir()
+                application = sys.executable
+                if problem in ('missing executable', 'bad executable'):
+                    application = root / 'missing.exe'
+                    if problem == 'bad executable':
+                        application.write_bytes(b'invalid executable')
+                if problem == 'Journal without catalog':
+                    journal = assets / 'scenarios/example/events/Journal.json'
+                    journal.parent.mkdir(parents=True)
+                    journal.write_text('invalid JSON', encoding='utf8')
+                receipt = root / 'ci-journal.json'
+                workbench = JournalWorkbench(application, assets=assets, output_root=root / 'runs')
+                if problem == 'misplaced Journal':
+                    journal = assets / 'scenarios/example/replay/Journal.json'
+                    journal.parent.mkdir(parents=True)
+                    journal.write_text('{}', encoding='utf8')
+                selected = 'missing' if problem == 'unknown explicit ID' else ''
+                with patch('journal_server.sys.platform', 'darwin' if selected else sys.platform), \
+                        patch('journal_server.subprocess.run', return_value=Mock(returncode=int(problem == 'deleted tracked input'))), \
+                        patch.dict(os.environ, GPLATFORM_CI_JOURNAL_RECEIPT=str(receipt), GPLATFORM_REGRESSION_CASES=selected), \
+                        patch('sys.stdout', new_callable=StringIO), patch('sys.stderr', new_callable=StringIO) as stderr:
+                    if problem == 'discovery error':
+                        with patch('session_repository.os.walk', side_effect=PermissionError('access denied')):
+                            (assets / 'scenarios').mkdir()
+                            with self.assertRaisesRegex(PermissionError, 'access denied'):
+                                run_regression(workbench)
+                    elif problem == 'misplaced Journal':
+                        with self.assertRaisesRegex(ValueError, 'Unregistered Journal scenarios'):
+                            run_regression(workbench)
+                    elif problem == 'Journal without catalog':
+                        self.assertEqual(run_regression(workbench), 1)
+                        self.assertIn('Missing scenario catalog', stderr.getvalue())
+                    else:
+                        with self.assertRaises(WorkbenchError):
+                            run_regression(workbench)
+                self.assertFalse(list((root / 'runs').glob('*/summary.json')))
 
     def test_acceptance_cli_rejects_empty_scenario_set_before_launch(self):
         with tempfile.TemporaryDirectory() as directory:

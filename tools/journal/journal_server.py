@@ -9,15 +9,19 @@ import mimetypes
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import threading
 from urllib.parse import parse_qs, quote, urlsplit
 import webbrowser
 
 from journal_workbench import JournalWorkbench, WorkbenchError, DEFAULT_PARALLELISM
+from run_acceptance import update_run_summary, write_json
+from session_repository import discover_scenarios
 
 WEB = Path(__file__).resolve().parent / 'web'
 LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+REGRESSION_SKIP_RETURN_CODE = 77  # GPlatformJournalRegression SKIP_RETURN_CODE
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -183,30 +187,67 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send(code, response)
 
 
+def skip_empty_regression(workbench):
+    application = workbench.application
+    if not application or not Path(application).is_file() or not os.access(application, os.X_OK):
+        raise WorkbenchError('Regression requires an executable App file')
+    if os.name == 'nt':
+        import ctypes
+        binary_type = ctypes.c_uint32()
+        if (not ctypes.windll.kernel32.GetBinaryTypeW(ctypes.c_wchar_p(application), ctypes.byref(binary_type))
+                or binary_type.value not in (0, 6)):  # SCS_32BIT_BINARY, SCS_64BIT_BINARY
+            raise WorkbenchError('Regression requires a Windows executable App file')
+    # The CTest fixture verifies the checkout. An apparent empty selection must
+    # also never hide tracked scene inputs missing from its working directory.
+    assets = workbench.assets
+    if not (assets / '.git').exists() or subprocess.run([
+            'git', '-C', str(assets), 'diff', '--quiet', 'HEAD', '--',
+            ':(glob)scenarios/**/Journal.json', ':(glob)scenarios/*/metadata.json',
+    ]).returncode:
+        raise WorkbenchError('Cannot verify empty regression selection against the TestAssets checkout')
+    _, output = workbench._allocate_result()
+    output.mkdir(parents=True, exist_ok=False)
+    summary = dict(schemaVersion=1, applicationPath=application, assetsRoot=str(assets),
+                   selectionScope='all', plannedCases=[], cases=[])
+    update_run_summary(summary)
+    summary.update(status='skipped', executionStatus='skipped', skipReason='no_scenarios')
+    write_json(output / 'summary.json', summary)
+    print(f'Journal skipped (no_scenarios): no active scenarios in {assets / "scenarios"}; '
+          'planned=0, executed=0', flush=True)
+    return output
+
+
 def run_regression(workbench):
     selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
     request = {'compactEvidence': True}
     if selected:
         request['cases'] = selected.split(',')
-    workbench.run(request, full_regression=not bool(selected))
     try:
-        while workbench.worker.is_alive():
-            workbench.worker.join(.25)
+        if (not selected and not workbench.cases and
+                not discover_scenarios(workbench.assets / 'scenarios')):
+            output = skip_empty_regression(workbench)
+            code = REGRESSION_SKIP_RETURN_CODE
+        else:
+            workbench.run(request, full_regression=not bool(selected))
+            while workbench.worker.is_alive():
+                workbench.worker.join(.25)
+            task = workbench.task
+            output = task['output']
+            if task.get('error'):
+                print(task['error'], flush=True)
+            summary = task.get('summary', {})
+            code = 0 if (task['state'] == 'completed' and summary.get('status') == 'passed'
+                         and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
     finally:
         workbench.close()
-    task = workbench.task
     if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
         path = Path(receipt)
         temporary = path.with_suffix('.json.tmp')
-        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(task['output'])}
+        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(output)}
         temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
         temporary.replace(path)
-    print('Journal report: ' + task['output'], flush=True)
-    if task.get('error'):
-        print(task['error'], flush=True)
-    summary = task.get('summary', {})
-    return 0 if (task['state'] == 'completed' and summary.get('status') == 'passed'
-                 and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
+    print('Journal report: ' + str(output), flush=True)
+    return code
 
 
 def main(argv=None):
