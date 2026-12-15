@@ -599,12 +599,16 @@ add_test(NAME ToolpathStepVisibilityCheck COMMAND ToolpathStepVisibilityCheck)
 add_library(ToolpathPreviewColorModeBoundary OBJECT
     ToolpathPreviewColorModeBoundary.cpp)
 target_link_libraries(ToolpathPreviewColorModeBoundary PRIVATE AppDB)
-# Exercise the actual backend's settings, including a regression back to hidden.
-get_target_property(_preview_backend_visibility RendererBackendVtk CXX_VISIBILITY_PRESET)
-get_target_property(_preview_backend_inline_visibility RendererBackendVtk VISIBILITY_INLINES_HIDDEN)
-set_target_properties(ToolpathPreviewColorModeBoundary PROPERTIES
-    CXX_VISIBILITY_PRESET "${_preview_backend_visibility}"
-    VISIBILITY_INLINES_HIDDEN "${_preview_backend_inline_visibility}")
+# Match the module that compiles ToolpathPreviewDBSync in both source and SDK builds.
+foreach(_visibility_property IN ITEMS CXX_VISIBILITY_PRESET VISIBILITY_INLINES_HIDDEN)
+    get_property(_visibility_set TARGET AppRendering PROPERTY "${_visibility_property}" SET)
+    if(NOT _visibility_set)
+        message(FATAL_ERROR
+            "ToolpathPreviewColorModeBoundary requires AppRendering to set ${_visibility_property}.")
+    endif()
+    get_property(_visibility_value TARGET AppRendering PROPERTY "${_visibility_property}")
+    set_property(TARGET ToolpathPreviewColorModeBoundary PROPERTY "${_visibility_property}" "${_visibility_value}")
+endforeach()
 
 add_executable(ToolpathPreviewColorModeCheck
     ToolpathPreviewColorModeCheck.cpp
