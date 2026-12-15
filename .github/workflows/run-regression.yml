@@ -28,8 +28,9 @@ on:
         type: string
       test_assets_ref:
         description: TestAssets branch or full commit SHA
-        required: true
+        required: false
         type: string
+        default: main
 
 permissions:
   contents: read

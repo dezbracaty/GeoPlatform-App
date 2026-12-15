@@ -3,7 +3,7 @@
 ## 仓库与所有权
 
 测试资产唯一来源为 [GeoPlatform-TestAssets](https://github.com/dezbracaty/GeoPlatform-TestAssets)。
-App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `App/tests/TestAssets`。原生测试的 CMake configure 会自动准备，单独运行 Journal 时可用同一个 CMake 模块的脚本模式准备。
+App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `App/tests/TestAssets`。通过同一个 CMake 模块显式传入 `TEST_ASSETS_REF` 准备资产，原生测试和 Journal 使用就绪的检出。
 普通构建和仅启用 `GPLATFORM_BUILD_SDK_CHECKS` 的构建无需获取测试资产。
 资产仓库只拥有模型、Journal、metadata、预期、基线、格式和确定性生成器。
 
@@ -67,7 +67,7 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
    同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
    按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-依赖资产的 CTest 在启动前调用统一资产入口。已有检出时使用当前工作区，首次准备默认选 macOS 的 `macmini` 或 Windows 的 `windows`。在资产准备脚本的 `-P` 前传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。
+依赖资产的 CTest 在启动前预检已就绪的资产。直接准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。回归工作流默认传入 `main`，可用分支或完整 SHA 覆盖。工作台仍可使用默认目录或通过 `--assets` 选择已准备的资产检出。
 
 Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence: true` 启用精简证据。每轮尝试结算后保留结果和检查记录，清理已通过检查的临时截图、DB 文件和完成验证的导出副本。Windows 在清理已通过的截图前完整解码实际 PNG，并核对图像尺寸、哈希和显示配置。失败检查已有的附件按尝试保存在 `<run>/failures/<stage>/<id>/`，复测通过后仍可查看首轮失败的报告及附件。
 
@@ -75,7 +75,7 @@ Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence:
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
 迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录
-来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。Windows 分支迁移及复跑待相应阶段执行。
+来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。Windows 场景迁移及复跑待相应阶段执行。
 
 ## 统一入口与处理顺序
 

@@ -33,7 +33,8 @@ check or unrelated process cleanup is performed.
 
 The current [Installer](../.github/workflows/build-installer.yml) and
 [Regression](../.github/workflows/run-regression.yml) Actions require `app_ref`
-and `sdk_ref`; Regression also requires `test_assets_ref`. None has a default.
+and `sdk_ref` with no defaults. Regression defaults `test_assets_ref` to `main`
+and accepts a branch or full commit SHA as an override.
 Both default `platform` to `windows`; empty `macos_cases` means all Journal
 cases. `--ref` selects the workflow control revision, not the product App.
 [run_task.py](../scripts/ci/run_task.py) forwards these fields to the shared
@@ -81,7 +82,7 @@ options, and do not select the host's SDK producer sources.
 | `APP_REF` | Branch or full commit SHA for `S/App`; empty uses the configuring control checkout's **HEAD**, not the existing product checkout. |
 | `SDK_REF` | Branch or full commit SHA for `S/SDK`; empty uses CMake `GPLATFORM_SDK_ROOT`, then the same environment variable, and fails if neither is supplied. There is no platform-branch or same-name-branch fallback. |
 | `LIBSLICER_REF` | Branch or full commit SHA for `S/App/ThirdParty/OrcaSlicer`; empty uses the **selected App's** OrcaSlicer gitlink. SDK compatibility checks still apply to an override. |
-| `TEST_ASSETS_REF` | Explicit branch or full commit SHA for `S/App/tests/TestAssets`; unset or empty leaves assets untouched, with no download or platform fallback. Regression workflow input is required and rejects blank values. |
+| `TEST_ASSETS_REF` | Explicit branch or full commit SHA for `S/App/tests/TestAssets`; unset or empty leaves assets untouched, with no download or platform fallback. Regression supplies its workflow input, which defaults to `main`. The runner rejects blank refs. |
 | `GPLATFORM_CI_SOURCE_ROOT` | Product root `S`; when not supplied, `S` defaults to `<control CMAKE_BINARY_DIR>/S`. This variable alone does not enable selection. |
 
 Run from a fixed App control checkout, separate from `S/App`; CMake never

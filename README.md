@@ -254,7 +254,7 @@ cmake --workflow --preset regression
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产，没有平台默认分支；未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝脏文件或未知目录，并输出固定后的实际路径和 SHA。工作流的 `test_assets_ref` 必填，通过共用 CMake 初始化转发，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产，没有平台默认分支；未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝脏文件或未知目录，并输出固定后的实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA。工作流通过共用 CMake 初始化转发，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 缺少旧回归所需的场景和 `catalog.json`，沿用原预检时需要显式选择仍可获取的兼容资产提交。
 共享执行业务验收的是 `tools/run_acceptance.py`。网页工作台 `tools/journal/journal_server.py` 仍提供录制、结果查看和定点排障。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。
