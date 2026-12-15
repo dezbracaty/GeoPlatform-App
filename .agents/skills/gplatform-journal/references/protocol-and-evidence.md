@@ -6,7 +6,7 @@
 
 - `tools/journal/journal_runner.py`：`load_journal()`、允许的 entry kinds、回放、比较与 `finish_result()`。
 - `tools/journal/journal_execution_session.py`：CLI/GUI 共用的启动、握手、环境、结果目录和清理。
-- `tools/journal/journalsystem_gui.py`：GUI 使用同一个 session。
+- `tools/journal/run_gui.sh`：从 App 根目录启动网页工作台；回放使用同一个 session。
 - `docs/acceptance.md`：应用场景约定、受控模型与独立参考。
 - `tests/TestAssets/scenarios/machine_selector`：标准鼠标/键盘输入及 screenshot.capture 示例。
 

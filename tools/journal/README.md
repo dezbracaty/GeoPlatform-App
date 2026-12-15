@@ -10,16 +10,16 @@ Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GPl
 
 ```bash
 python3 -m pip install -r tools/requirements.txt
-python3 tools/journal/journal_server.py --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
 启动后显示本机地址并打开浏览器。Python 无需 Tk。局域网访问时指定受信任网络中的本机 IPv4 地址：
 
 ```bash
-python3 tools/journal/journal_server.py --application /path/to/GPlatform --listen 192.168.1.10
+bash tools/journal/run_gui.sh --application /path/to/GPlatform --listen 192.168.1.10
 ```
 
-B 直接打开 A 的局域网地址即可进入工作台。服务端口默认8765，应用 Journal 端口默认9999，两者独立。具备该地址访问权限的设备可以查看证据并控制本机回放，请只在本机或受信任的局域网内提供服务。旧脚本的 `--token` 参数和 `/api/login` 请求仍可使用，参数值已无实际作用。
+B 直接打开 A 的局域网地址即可进入工作台。`--port` 设置工作台的 HTTP 端口（默认 8765），与应用的 Journal RPC 端口（默认 9999）独立。具备该地址访问权限的设备可以查看证据并控制本机回放，请只在本机或受信任的局域网内提供服务。旧脚本的 `--token` 参数和 `/api/login` 请求仍可使用，参数值已无实际作用。
 
 工作台提供“场景库”“回放记录”“录制”。设置中的程序与导出目录均为 A 上的路径。场景默认来源为服务启动指定的 App `tests/TestAssets`；需要使用独立平台资产时，通过 `--assets <目录>` 显式指定，实际目录显示在服务状态并写入正式报告的 `assetsRoot`。网页不编辑标准。勾选决定本次批次，搜索只筛选显示，启动后队列固定。
 
@@ -38,7 +38,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 关闭网页不影响 A 的任务。停止服务前先停止并保存录制；终端 Ctrl+C 会请求取消回放并等待清理，未保存录制会阻止正常关闭。此能力不包含服务崩溃或机器断电后的录制内存恢复。
 
-`run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
+`run_gui.sh` 可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
 Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
@@ -133,7 +133,7 @@ macOS 正式场景批次将渲染设置保存在本次配置根的 `render.ini`�
 再启动工作台服务，并在网页录制页连接9999端口：
 
 ```bash
-python3 tools/journal/journal_server.py --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
 截图验证依赖 Pillow：

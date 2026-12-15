@@ -183,11 +183,11 @@ python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatfo
 多场景导出自动隔离到 `<exports>/<批次目录名>/<case>/`，避免相同文件名相互覆盖；
 单场景仍直接使用传入的导出目录。结果目录必须新建，不能复用上次目录。
 
-录制、场景与批次结果统一由 Journal 网页工作台查看：
+录制、场景与批次结果统一由 Journal 网页工作台查看。从 App 根目录执行：
 
 ```sh
-python -m pip install -r App/tools/requirements.txt
-python App/tools/journal/journal_server.py --application /path/to/GPlatform
+python3 -m pip install -r tools/requirements.txt
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
 服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机。可信局域网访问可通过 `--listen` 指定服务电脑的局域网 IPv4 地址，浏览器直接进入工作台。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
