@@ -125,7 +125,6 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
                 result.windowSizeError = "--window-size requires positive integer WIDTHxHEIGHT";
             else {
                 result.windowSize = QSize(width, height);
-                result.restartArguments << windowSizeOption << QString("%1x%2").arg(width).arg(height);
             }
             hasWindowSize = true;
         } else if (!filesOnly && valued.contains(value)) {

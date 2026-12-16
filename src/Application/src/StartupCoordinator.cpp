@@ -21,6 +21,7 @@
 #include <Foundation/Log.h>
 #include <exception>
 #include <iostream>
+#include <utility>
 
 namespace {
 constexpr QSize defaultMainWindowSize(1440, 960);
@@ -295,6 +296,35 @@ bool StartupCoordinator::configureMainWindowGeometry(QQuickWindow* window) {
              workArea.width(), workArea.height(), frame.left(), frame.top(), frame.right(), frame.bottom(),
              window->devicePixelRatio());
     return true;
+}
+
+bool StartupCoordinator::applyJournalWindowSize(QSize recordedSize, QString& error) {
+    auto* window = mainWindow();
+    if (!ready() || !window || window->visibility() != QWindow::Windowed || !window->screen()) {
+        error = tr("Journal requires a ready main window in its normal window state.");
+        return false;
+    }
+    const QRect workArea = window->screen()->availableGeometry();
+    const QSize capacity = availableClientSize(workArea, window->frameMargins());
+    const QSize target = recordedSize.isValid() ? recordedSize :
+        (workArea.isEmpty() ? defaultMainWindowSize
+                            : defaultMainWindowSize.boundedTo(capacity.expandedTo(QSize(1, 1))));
+    if (recordedSize.isValid() && target.boundedTo(capacity) != target) {
+        error = tr("Journal requires a %1x%2 logical client area; the work area fits %3x%4 after the native frame.")
+                    .arg(target.width()).arg(target.height()).arg(capacity.width()).arg(capacity.height());
+        return false;
+    }
+    if (window->size() == target) return true;
+    if (target.expandedTo(window->minimumSize()) != target || target.boundedTo(window->maximumSize()) != target) {
+        error = tr("Journal window size %1x%2 is outside the main window's size limits.")
+                    .arg(target.width()).arg(target.height());
+        return false;
+    }
+    window->resize(target);
+    if (window->size() == target) return true;
+    error = tr("Journal requires a %1x%2 logical client area; the current size is %3x%4.")
+                .arg(target.width()).arg(target.height()).arg(window->width()).arg(window->height());
+    return false;
 }
 
 #ifdef Q_OS_WIN

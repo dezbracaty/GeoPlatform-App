@@ -23,7 +23,7 @@ endif()
 if(Python3_Interpreter_FOUND)
     add_test(NAME JournalPythonClientCheck
         COMMAND "${Python3_EXECUTABLE}" -m unittest -v test_python_client
-            test_owned_termination_priority test_display_profile test_workbench
+            test_owned_termination_priority test_workbench
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/journal")
 endif()
 

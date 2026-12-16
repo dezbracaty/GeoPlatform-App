@@ -281,6 +281,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 
     StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
 #ifdef JOURNALSYSTEM_ENABLED
+    journal->setMainWindowHandlers(
+        [&startup] { return startup.mainWindow(); },
+        [&startup](QSize size, QString& error) {
+            return startup.applyJournalWindowSize(size, error);
+        });
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         QObject* source, const QString& event) {
         if (journal && source) {

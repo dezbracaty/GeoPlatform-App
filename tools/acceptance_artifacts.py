@@ -133,8 +133,8 @@ def settle_journal(output, execution, checkpoints, *, failure_dir=None):
             window = execution.get('actualWindow', {})
             if capture_size(capture) != size:
                 raise ValueError(f'Screenshot {index} does not match the decoded Windows capture')
-            if size != [1382, 954] or window.get('logicalSize') != size or window.get('devicePixelRatio') != 1:
-                raise ValueError(f'Screenshot {index} differs from the Windows display profile')
+            if window.get('logicalSize') != size or window.get('devicePixelRatio') != 1:
+                raise ValueError(f'Screenshot {index} differs from the prepared Windows window (DPR 1 required)')
         receipt['captures'].append(dict(step=index, sha256=sha, decodedSize=size, status=status,
                                         differentPixels=comparison.get('differentPixels')))
     write_receipt(output / 'evidence-receipt.json', receipt)

@@ -225,7 +225,7 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
     QString error;
     m_nativeReplay = true;
     LOG_INFO("[EXTERNAL OPEN] Journal native replay request={} output={}", requestId.toStdString(), output.toStdString());
-    const bool accepted = m_journal && m_journal->startFileReplay(file, output, {},
+    const bool accepted = m_journal && m_journal->startFileReplay(file, output,
         [this, output](const QJsonObject& result) {
             m_nativeReplay = false;
             LOG_INFO("[EXTERNAL OPEN] Journal result={} output={}",

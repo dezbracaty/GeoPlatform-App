@@ -1423,7 +1423,8 @@ class JournalPythonClientCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
             runner = JournalRunner(client)
-            with patch.object(client, "window_info", return_value={"logicalSize": [1240, 810]}):
+            with patch.object(client, "start_recording", return_value={
+                    "recordingId": client.recording_id, "mainWindowLogicalSize": [1240, 810]}):
                 session = runner.start_recording()
             checkpoint = runner.record_db(42)
             with patch.object(client, "capture_screenshot", create=True,
@@ -1445,10 +1446,10 @@ class JournalPythonClientCheck(unittest.TestCase):
             journal = runner.stop_recording({"description": "do not replace original"})
             document = load_journal(journal)
             self.assertEqual(document["entries"][1:], [checkpoint, screenshot])
+            self.assertEqual(document["mainWindowLogicalSize"], [1240, 810])
             self.assertNotIn("metadata", document)
             self.assertEqual(json.loads((session / "metadata.json").read_text(encoding="utf-8")),
-                             {"name": "keep my name", "description": "original", "nested": [1],
-                              "mainWindowLogicalSize": [1240, 810]})
+                             {"name": "keep my name", "description": "original", "nested": [1]})
             self.assertEqual((journal.parent / screenshot["payload"]["baseline"]).read_bytes(), b"image-evidence")
             self.assertFalse(runner.has_pending_save)
             self.assertEqual(client.calls.count("stop"), 1)

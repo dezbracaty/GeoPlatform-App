@@ -20,10 +20,9 @@ from session_repository import JOURNAL_PATH
 
 def capture_document(source):
     document = json.loads(source)
-    if (not isinstance(document, dict) or set(document) != {"formatVersion", "entries"} or
-            type(document["formatVersion"]) is not int or
-            document["formatVersion"] not in (2, 3) or not isinstance(document["entries"], list)):
-        raise ValueError("Expected a Journal formatVersion 2 or 3 document")
+    if (not isinstance(document, dict) or type(document.get("formatVersion")) is not int or
+            document["formatVersion"] not in (2, 3) or not isinstance(document.get("entries"), list)):
+        raise ValueError("Expected a Journal formatVersion 2 or 3 document with entries")
     entries = []
     for row in document["entries"]:
         if isinstance(row, str) and row.startswith("#"):
@@ -32,14 +31,14 @@ def capture_document(source):
             raise ValueError("Invalid source Journal operation")
         row["payload"].pop("uiReady", None)
         entries.append(row)
-    return {"formatVersion": 2, "entries": entries}
+    return {**document, "formatVersion": 2, "entries": entries}
 
 
 def encoded(document):
     return json.dumps(document, ensure_ascii=False).encode("utf-8")
 
 
-def with_signals(operations, groups):
+def with_signals(operations, groups, *, main_window_size=None):
     if len(groups) != len(operations) + 1:
         raise ValueError("Capture did not report a signal group for every operation and the tail")
 
@@ -56,7 +55,10 @@ def with_signals(operations, groups):
             entries.append(operations[index])
     if all(isinstance(row, dict) for row in entries):
         raise ValueError("Capture recorded no signals")
-    return {"formatVersion": 3, "entries": entries}
+    document = {"formatVersion": 3, "entries": entries}
+    if main_window_size is not None:
+        document["mainWindowLogicalSize"] = main_window_size
+    return document
 
 
 def write_candidate(path, document):
@@ -70,7 +72,7 @@ def write_candidate(path, document):
         row = entries[index]
         at_ms = row.setdefault("atMs", at_ms)
         row["sequence"] = index + 1
-    return write_journal(path, entries)
+    return write_journal(path, entries, main_window_size=document.get("mainWindowLogicalSize"))
 
 
 def rerecord(source, application, output, assets, timeout, *, background=True):
@@ -123,7 +125,8 @@ def rerecord(source, application, output, assets, timeout, *, background=True):
 
         operations = authored["entries"]
         groups = captured.get("capturedSignalGroups", [])
-        candidate = write_candidate(output / JOURNAL_PATH, with_signals(operations, groups))
+        candidate = write_candidate(output / JOURNAL_PATH, with_signals(
+            operations, groups, main_window_size=authored.get("mainWindowLogicalSize")))
         load_journal(candidate, validate_checkpoints=False)
         return {"candidate": str(candidate), "operations": len(operations),
                 "signals": sum(len(group["observed"]) for group in groups),

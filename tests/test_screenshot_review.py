@@ -93,17 +93,15 @@ class ScreenshotReviewCheck(unittest.TestCase):
         result = self.run_visual(CaptureSession(self.baseline, mismatch=True))
         self.assertEqual(result['executionStatus'], 'failed')
         self.assertEqual(result['status'], 'failed')
-        self.assertEqual(result['reviewStatus'], 'pending')
-        self.assertEqual(result['screenshotReview']['pendingCount'], 1)
+        self.assertEqual(result['reviewStatus'], 'not_applicable')
+        self.assertEqual(result['screenshotReview']['pendingCount'], 0)
         row = self.evidence()[0]
         output = self.root / 'run/visual'
         self.assertEqual((output / row['expected']).read_bytes(), self.original)
         with Image.open(output / row['actual']) as image:
             self.assertEqual(image.size, (2764, 1908))
-        with Image.open(output / row['diff']) as image:
-            self.assertEqual(image.size, (1382, 954))
-        self.assertEqual(row['comparisonStatus'], 'different')
-        self.assertGreater(row['substantialPixelCount'], 0)
+        self.assertNotIn('diff', row)
+        self.assertEqual(row['comparisonStatus'], 'unavailable')
         self.assertEqual(self.baseline.read_bytes(), self.original)
 
     def test_unreviewed_images_do_not_downgrade_automatic_pass(self):

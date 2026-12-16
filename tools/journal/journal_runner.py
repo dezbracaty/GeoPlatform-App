@@ -15,7 +15,6 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 from session_repository import JOURNAL_PATH, JournalSessionRepository
-from journal_display_profile import WINDOW_PROFILE, logical_window_size, read_window
 from journal_replay_evidence import ReplayEvidence, runtime_document
 
 
@@ -89,8 +88,8 @@ def load_journal(path, *, source=None, validate_checkpoints=True):
     version = document.get("formatVersion")
     if type(version) is not int or version not in (FORMAT_VERSION, SIGNAL_FORMAT_VERSION):
         raise JournalFormatError("Only Journal formatVersion 2 or 3 is supported")
-    if set(document) != {"formatVersion", "entries"}:
-        raise JournalFormatError("Journal fields must be formatVersion/entries; descriptions belong in metadata.json")
+    if set(document) - {"mainWindowLogicalSize"} != {"formatVersion", "entries"}:
+        raise JournalFormatError("Journal fields must be formatVersion/entries with optional mainWindowLogicalSize")
     entries = document.get("entries")
     if not isinstance(entries, list) or not entries:
         raise JournalFormatError("Journal requires a non-empty entries array")
@@ -182,7 +181,7 @@ def load_journal(path, *, source=None, validate_checkpoints=True):
     return document
 
 
-def write_journal(path, entries):
+def write_journal(path, entries, *, main_window_size=None):
     path = Path(path)
     if not entries:
         raise JournalFormatError("Cannot write an empty Journal")
@@ -195,6 +194,8 @@ def write_journal(path, entries):
         "entries": [entry["marker"] if "marker" in entry else
                     {key: entry[key] for key in ("atMs", "kind", "payload")} for entry in ordered],
     }
+    if main_window_size is not None:
+        document["mainWindowLogicalSize"] = main_window_size
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(
@@ -231,8 +232,7 @@ def compare_serialized_data(expected_base64, actual_base64):
 
 
 def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=None,
-                        *, regions=None, max_channel_difference=0, blur_radius=0, details=None,
-                        exclude_fps=False):
+                        *, regions=None, max_channel_difference=0, blur_radius=0, details=None):
     rectangles = _screenshot_regions(region, regions)
     channel_limit = _max_channel_difference(max_channel_difference)
     radius = _blur_radius(blur_radius)
@@ -264,27 +264,11 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
         if x + width > expected.width or y + height > expected.height:
             raise ValueError(f"screenshot region {[x, y, width, height]} exceeds image size {expected.size}")
         painter.rectangle((x, y, x + width - 1, y + height - 1), fill=255)
-    excluded = []
-    if exclude_fps:
-        # The compact FPS button sits at the top right of the shared 1382x954
-        # window. Include its changing width and shadow, scaled to native DPR.
-        # Other window sizes/cropped images get no implicit exclusion.
-        logical_width, logical_height = WINDOW_PROFILE['logicalSize']
-        scale = expected.width / logical_width
-        if round(logical_height * scale) == expected.height:
-            # The Windows title/command area is six logical pixels taller.
-            # Keep the same compact-button footprint on each native layout.
-            fps_top = 78 if sys.platform == 'win32' else 72
-            areas = [('fps', (1260, fps_top, 1370, fps_top + 36))]
-            for reason, bounds in areas:
-                left, top, right, bottom = [round(value * scale) for value in bounds]
-                painter.rectangle((left, top, right - 1, bottom - 1), fill=0)
-                excluded.append(dict(reason=reason, rectangle=[left, top, right - left, bottom - top]))
     total = selected.histogram()[255]
     if not total:
-        raise ValueError('Screenshot comparison has no pixels outside excluded areas')
+        raise ValueError('Screenshot comparison has no selected pixels')
     if details is not None:
-        details.update(excludedRegions=excluded, comparedPixels=total)
+        details.update(excludedRegions=[], comparedPixels=total)
 
     # Filter only the comparison inputs, never the saved expected/actual evidence.
     # The explicit physical-pixel radius bounds the spatial loss of detail.
@@ -306,8 +290,6 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
         Image.new("RGBA", expected.size, (255, 0, 0, 255)),
         reference, changed_mask).save(diff_path)
     reason = "pixel similarity"
-    if excluded:
-        reason += " excluding " + ", ".join(f"{item['reason']} {item['rectangle']}" for item in excluded)
     if regions is not None:
         reason += f" in regions {[list(value) for value in rectangles]}"
     elif region is not None:
@@ -338,7 +320,7 @@ class ScreenshotComparisons:
                 raise ValueError(preparation_error)
             evidence = [expected, actual]
             passed, similarity, reason = compare_screenshots(
-                expected, actual.read_bytes(), 1.0, diff, details=comparison, exclude_fps=True)
+                expected, actual.read_bytes(), 1.0, diff, details=comparison)
             comparison.update(status="passed" if passed else "failed", similarity=similarity)
             evidence.append(diff)
             message = f"Full-image exact comparison: {reason}; differentPixels={comparison['differentPixels']}"
@@ -549,7 +531,7 @@ class JournalRunner:
             raise RuntimeError("应用正在录制，请使用发起录制的 GUI 窗口重新连接")
         self.client = client
 
-    def start_recording(self, record_mouse_moves=True, *, window_profile=None):
+    def start_recording(self, record_mouse_moves=True):
         if self.recording:
             raise RuntimeError("A Journal recording is already active")
         if self.has_pending_save:
@@ -560,12 +542,10 @@ class JournalRunner:
         # Prepare local storage before asking the application to record.
         (session_path / "events").mkdir(parents=True, exist_ok=False)
         (session_path / "screenshots").mkdir()
-        info = read_window(self.client, window_profile=window_profile)
-        size = logical_window_size(info)
-        result = self.client.start_recording(record_mouse_moves, window_profile=window_profile)
+        result = self.client.start_recording(record_mouse_moves)
         self.session_path = session_path
         self._recording_id = result["recordingId"]
-        self._recording_window_size = list(size)
+        self._recording_window_size = result.get("mainWindowLogicalSize")
         self._checkpoints = []
         self.recording = True
         return self.session_path
@@ -621,6 +601,11 @@ class JournalRunner:
         if session_path is None:
             raise RuntimeError("Recording session path is unavailable")
         result = self.client.stop_recording()
+        if result.get("windowGeometryError"):
+            self.recording = False
+            self._recording_id = None
+            self._recording_window_size = None
+            raise JournalFormatError(result["windowGeometryError"])
         entries = list(result["entries"]) + self._checkpoints
         if not any("marker" not in entry for entry in entries):
             self.recording = False
@@ -628,11 +613,11 @@ class JournalRunner:
             self._recording_window_size = None
             raise JournalFormatError("Recording contains no operation to save")
         session_metadata = copy.deepcopy(metadata or {})
-        session_metadata["mainWindowLogicalSize"] = self._recording_window_size
         self._pending_recording = {
             "path": session_path,
             "entries": copy.deepcopy(entries),
             "metadata": session_metadata,
+            "main_window_size": self._recording_window_size,
         }
         self.recording = False
         self._recording_window_size = None
@@ -642,7 +627,7 @@ class JournalRunner:
         pending = self._pending_recording
         journal_path = write_journal(
             pending["path"] / JOURNAL_PATH,
-            pending["entries"])
+            pending["entries"], main_window_size=pending["main_window_size"])
         JournalSessionRepository().save_metadata(pending["path"], pending["metadata"])
         # Clear only after both the Journal and its session metadata were saved.
         self._pending_recording = None
@@ -678,7 +663,7 @@ class JournalRunner:
         if capture_signals:
             parameters["captureSignals"] = True
             state["summary"]["scriptStartCount"] = 1
-        self.client.request("journal.script.start", parameters, timeout=10)
+        return self.client.request("journal.script.start", parameters, timeout=10)
 
     def _await_script(self, state, progress=None, cancel_event=None, deadline=None):
         entries = state["document"]["entries"]
@@ -695,6 +680,8 @@ class JournalRunner:
             method = "journal.script.cancel" if cancelled else "journal.script.status"
             status = self.client.request(method, {"after": len(results)}, timeout=min(10, remaining))
             waiting_group = status.get("waitingSignalGroup")
+            if "actualWindow" in status:
+                summary["actualWindow"] = status["actualWindow"]
             for native in status["results"]:
                 index = native["index"]
                 if index != len(results) + 1 or index > len(entries):
@@ -774,15 +761,11 @@ class JournalRunner:
             "outputPath": str(output), "results": [],
         }
         prepared = False
-        actual_window = None
         try:
             if restart:
                 self.client.begin_replay()
                 prepared = True
-                actual_window = read_window(self.client)
             summary = self.run(document, output, progress, validate)
-            if actual_window is not None:
-                summary["actualWindow"] = actual_window
         except Exception as exc:
             summary["error"] = str(exc)
         finally:
@@ -806,8 +789,11 @@ class JournalRunner:
         try:
             self.client.begin_replay()
             prepared = True
-            state["summary"]["actualWindow"] = read_window(self.client)
-            self._submit_script(state, validate, manual=True)
+            initial = self._submit_script(state, validate, manual=True)
+            if initial.get("status") != "paused":
+                raise RuntimeError(initial.get("error", "Journal did not start single-step replay"))
+            if "actualWindow" in initial:
+                state["summary"]["actualWindow"] = initial["actualWindow"]
         except Exception as exc:
             state["summary"]["error"] = str(exc)
             self._finish_steps(state, prepared)

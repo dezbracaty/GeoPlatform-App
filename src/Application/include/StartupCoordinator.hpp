@@ -61,6 +61,7 @@ public:
     void fail(const QString& message);
     void beginShutdown();
     QQuickWindow* mainWindow() const;
+    bool applyJournalWindowSize(QSize recordedSize, QString& error);
     void activateMainWindow();
     Q_INVOKABLE void attachMainWindow(QObject* window);
     Q_INVOKABLE void attachWorkspace(QObject* renderer);

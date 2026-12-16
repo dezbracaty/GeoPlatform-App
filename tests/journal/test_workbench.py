@@ -564,15 +564,15 @@ class TransportTests(unittest.TestCase):
         session = self.w.repository.recordings / 'session_mouse'
         journal = session / 'events/Journal.gpjournal'
         journal.parent.mkdir(parents=True)
-        journal.write_text(json.dumps(dict(formatVersion=2, entries=[
+        journal.write_text(json.dumps(dict(formatVersion=2, mainWindowLogicalSize=[1240, 810], entries=[
             dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={}))])))
-        (session / 'metadata.json').write_text(json.dumps(dict(mainWindowLogicalSize=[1240, 810])))
+        (session / 'metadata.json').write_text(json.dumps(dict(mainWindowLogicalSize=[1382, 954])))
         starts = []
 
-        def replay(path, *, application, output_dir, startup_timeout, window_profile, environment_overrides):
+        def replay(path, *, application, output_dir, startup_timeout, environment_overrides):
             self.assertEqual(path, journal)
             self.assertEqual(Path(application), self.program)
-            self.assertEqual(window_profile['logicalSize'], [1240, 810])
+            self.assertEqual(json.loads(path.read_text())['mainWindowLogicalSize'], [1240, 810])
             starts.append(environment_overrides)
             if environment_overrides is not None:
                 config = Path(environment_overrides['GPLATFORM_CONFIG_ROOT'])

@@ -226,21 +226,19 @@ def checkpoint_replies(png, passes, *, capture_follows=False):
 
 
 class ScreenshotRegionTest(unittest.TestCase):
-    def test_formal_capture_and_checkpoint_exclude_only_fps(self):
+    def test_formal_capture_and_checkpoint_include_fps(self):
         for dpr in (1, 2):
-            for outside in (False, True):
-                with self.subTest(dpr=dpr, outside=outside), tempfile.TemporaryDirectory() as directory:
+            for changed in (False, True):
+                with self.subTest(dpr=dpr, changed=changed), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     baseline = root / 'expected.png'
                     expected = Image.new('RGBA', (1382 * dpr, 954 * dpr), 'white')
                     expected.save(baseline)
                     original = baseline.read_bytes()
                     actual = expected.copy()
-                    actual.putpixel((1300 * dpr, 90 * dpr), (0, 0, 0, 255))
-                    if outside:
-                        # A single level at the immediate left of the FPS
-                        # exclusion still fails the whole screenshot.
-                        actual.putpixel((1260 * dpr - 1, 90 * dpr), (254, 255, 255, 255))
+                    if changed:
+                        # One channel changing by one in the FPS region must fail.
+                        actual.putpixel((1300 * dpr, 90 * dpr), (254, 255, 255, 255))
                     data = BytesIO(); actual.save(data, format='PNG'); png = data.getvalue()
 
                     journal = root / 'Journal.gpjournal'
@@ -250,63 +248,23 @@ class ScreenshotRegionTest(unittest.TestCase):
                              params=dict(filepath='captured.png'), baseline='expected.png')),
                     ])))
                     output = root / 'result'; (output / 'screenshots').mkdir(parents=True)
-                    if not outside:
+                    if not changed:
                         (output / 'captured.png').write_bytes(png)
                     client = Mock()
-                    client.request.side_effect = checkpoint_replies(png, not outside, capture_follows=True)
+                    client.request.side_effect = checkpoint_replies(png, not changed, capture_follows=True)
                     result = finish_result(JournalRunner(client).run(load_journal(journal), output))
                     self.assertEqual([call.args[1]["verified"] for call in client.request.call_args_list
                                       if call.args[0] == "journal.script.continue"],
-                                     [True, True] if not outside else [False])
-                    self.assertEqual(result['acceptance'], 'failed' if outside else 'passed')
+                                     [True, True] if not changed else [False])
+                    self.assertEqual(result['acceptance'], 'failed' if changed else 'passed')
                     for step in result['results']:
                         comparison = step['comparison']
-                        self.assertEqual(comparison['differentPixels'], int(outside))
-                        self.assertEqual(comparison['excludedRegions'], [dict(reason='fps',
-                            rectangle=[1260*dpr, (78 if sys.platform == 'win32' else 72)*dpr,
-                                       110*dpr, 36*dpr])])
-                        self.assertEqual(comparison['comparedPixels'],
-                                         (1382*954 - 110*36) * dpr*dpr)
+                        self.assertEqual(comparison['differentPixels'], int(changed))
+                        self.assertEqual(comparison['excludedRegions'], [])
+                        self.assertEqual(comparison['comparedPixels'], 1382 * 954 * dpr * dpr)
                         self.assertEqual(Path(step['evidence'][0]).read_bytes(), original)
                         self.assertEqual(Path(step['evidence'][1]).read_bytes(), png)
                     self.assertEqual(baseline.read_bytes(), original)
-
-    def test_windows_fps_shadow_uses_native_offset_without_growing_exclusion(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            baseline = root / 'expected.png'
-            Image.new('RGBA', (1382, 954), 'white').save(baseline)
-            for platform, point, expected_pass in [
-                    ('win32', (1279, 109), True),  # observed Windows lower button edge
-                    ('darwin', (1279, 109), False),
-                    ('win32', (1279, 74), False),  # no longer inside the moved footprint
-                    ('darwin', (1279, 74), True),
-                    ('win32', (1279, 114), False),
-                    ('win32', (1370, 100), False),
-                    ('win32', (1259, 100), False)]:
-                with self.subTest(platform=platform, point=point), patch('journal_runner.sys.platform', platform):
-                    actual = Image.new('RGBA', (1382, 954), 'white')
-                    actual.putpixel(point, (254, 255, 255, 255))
-                    data = BytesIO(); actual.save(data, format='PNG'); details = {}
-                    result = compare_screenshots(baseline, data.getvalue(), 1.0,
-                        root / 'diff.png', exclude_fps=True, details=details)
-                    self.assertEqual(result[0], expected_pass)
-                    self.assertEqual(details['comparedPixels'], 1382*954 - 110*36)
-
-    def test_fps_exclusion_never_hides_size_mismatch_or_other_windows(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory); baseline = root / 'expected.png'
-            Image.new('RGBA', (1382, 954), 'white').save(baseline)
-            data = BytesIO(); Image.new('RGBA', (1383, 954), 'white').save(data, format='PNG')
-            self.assertFalse(compare_screenshots(baseline, data.getvalue(), 1.0,
-                root/'size.png', exclude_fps=True)[0])
-            Image.new('RGBA', (1400, 1000), 'white').save(baseline)
-            actual = Image.open(baseline).convert('RGBA')
-            actual.putpixel((1300, 90), (254, 255, 255, 255))
-            data = BytesIO(); actual.save(data, format='PNG'); details = {}
-            self.assertFalse(compare_screenshots(baseline, data.getvalue(), 1.0,
-                root/'other.png', exclude_fps=True, details=details)[0])
-            self.assertEqual(details['excludedRegions'], [])
 
     def test_report_keeps_expected_pixels_when_source_baseline_changes(self):
         for matches in (True, False):

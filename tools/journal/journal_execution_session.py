@@ -15,8 +15,6 @@ from pathlib import Path
 from journalsystem import JournalSystem
 from journal_runner import JournalRunner, load_journal, finish_result
 from session_repository import JournalSessionRepository
-from journal_display_profile import (WINDOW_PROFILE, process_environment, read_window,
-                                     validate_preconditions, window_size_argument)
 
 
 def _macos_bundle_instance(bundle, deadline, expected_pid):
@@ -92,6 +90,30 @@ def _identify_owned_macos_application(process, executable, deadline, *, activate
             "bundlePath": str(bundle)}
 
 
+def _child_environment(inherited, scenario, *, environment_overrides=None):
+    environment = dict(inherited)
+    environment.update(scenario)
+    # Preserve native scaling by default. A caller may explicitly configure
+    # its test child after ambient/scenario scaling overrides are cleared.
+    for key in ("QT_DEVICE_PIXEL_RATIO", "QT_AUTO_SCREEN_SCALE_FACTOR", "QT_FONT_DPI",
+                "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_ENABLE_HIGHDPI_SCALING",
+                "QT_SCALE_FACTOR_ROUNDING_POLICY"):
+        environment.pop(key, None)
+    if environment_overrides is not None:
+        if not isinstance(environment_overrides, dict):
+            raise ValueError("environment_overrides must be an object")
+        for key, value in environment_overrides.items():
+            if (not isinstance(key, str) or not key or "=" in key or "\0" in key or
+                    not isinstance(value, str) or "\0" in value):
+                raise ValueError("environment_overrides requires valid string keys and values")
+        if sys.platform == "win32" and "GPLATFORM_CONFIG_ROOT" in environment_overrides:
+            # Windows environment variable names are case-insensitive.
+            environment = {key: value for key, value in environment.items()
+                           if key.upper() not in environment_overrides}
+        environment.update(environment_overrides)
+    return environment
+
+
 def load_application_environment(scenario_directory):
     """Load optional process setup for the scenario supplied by the caller."""
     if scenario_directory is None:
@@ -101,7 +123,6 @@ def load_application_environment(scenario_directory):
         return {}
     with metadata_path.open("r", encoding="utf-8") as stream:
         metadata = json.load(stream)
-    validate_preconditions(metadata.get("preconditions", {}))
     environment = metadata.get("applicationEnvironment", {})
     if not isinstance(environment, dict):
         raise ValueError("metadata.applicationEnvironment must be an object")
@@ -186,13 +207,8 @@ class JournalExecutionSession:
 
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
-            environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None,
-            window_profile=WINDOW_PROFILE):
-        if native_window and (validate or not application):
-            raise ValueError("native_window requires an owned application and validate=False")
-        if native_window:
-            window_profile = None
+            environment_overrides=None, comparisons=None, validate=True,
+            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
         journal_path = Path(journal_path).resolve()
@@ -235,12 +251,10 @@ class JournalExecutionSession:
                 replay_id = uuid.uuid4().hex
                 command = [str(executable), "--ghost-port", str(port),
                            "--journal-replay-id", replay_id]
-                if window_profile is not None:
-                    command += ["--window-size", window_size_argument(window_profile)]
                 inherited = os.environ.copy()
                 inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
-                environment = process_environment(inherited, application_environment,
-                                                  environment_overrides=environment_overrides)
+                environment = _child_environment(inherited, application_environment,
+                                                 environment_overrides=environment_overrides)
                 if environment_overrides is not None:
                     result["environmentOverrides"] = dict(environment_overrides)
                 environment["GPLATFORM_JOURNAL_SESSION"] = "1"
@@ -293,7 +307,6 @@ class JournalExecutionSession:
                 client.connect(host, port)
                 client.begin_replay(timeout=startup_timeout)
                 handshake = True
-            actual_window = read_window(client, window_profile=window_profile)
             paths = client.paths()
             output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
             output_ready = True
@@ -305,9 +318,6 @@ class JournalExecutionSession:
                 **({"timeout": replay_timeout} if replay_timeout is not None else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
-            if window_profile is not None:
-                result["windowProfile"] = window_profile
-            result["actualWindow"] = actual_window
             if activation is not None:
                 result["applicationRegistration"] = activation
             if handshake and client.client is not None:

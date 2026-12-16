@@ -1,8 +1,8 @@
 """Versioned, display-only visual hints. No image score grants acceptance.
 
 The vectorized OKLab/HyAB formulation follows Pixelmatch 8 (ISC notice in
-licenses/pixelmatch.txt). Local matching is bounded to one normalized pixel;
-there is no image registration, arbitrary stretching, or geometric warping.
+licenses/pixelmatch.txt). Local matching is bounded to one original pixel;
+there is no resampling, image registration, or geometric warping.
 """
 import json
 import math
@@ -12,8 +12,7 @@ import shutil
 
 from screenshot_text import recognize
 
-WINDOW_SIZE = (1382, 954)
-POLICY_VERSION = 'visual-hints-v1'
+POLICY_VERSION = 'visual-hints-v2'
 
 
 def _oklab(rgb):
@@ -125,29 +124,19 @@ def _prepared_images(expected_path, actual_path, destination, regions):
         with Image.open(path) as image:
             return image.convert('RGBA')
 
-    def factor(size):
-        return next((n for n in (1, 2, 3, 4) if size == (WINDOW_SIZE[0]*n, WINDOW_SIZE[1]*n)), 1)
-
     expected, actual = load(expected_path), load(actual_path)
     sizes = [list(expected.size), list(actual.size)]
-    scale = factor(expected.size)
-    mapped = []
-    for x, y, width, height in regions or [[0, 0, *expected.size]]:
+    comparison_regions = regions or [[0, 0, *expected.size]]
+    for x, y, width, height in comparison_regions:
         if (any(type(v) is not int for v in (x, y, width, height)) or min(x, y) < 0 or
                 min(width, height) <= 0 or x+width > expected.width or y+height > expected.height):
             raise ValueError('Comparison region exceeds the original standard image')
-        left, top = x//scale, y//scale
-        mapped.append([left, top, math.ceil((x+width)/scale)-left, math.ceil((y+height)/scale)-top])
-    if scale != 1:
-        expected = expected.resize(WINDOW_SIZE, Image.Resampling.LANCZOS)
-    if factor(actual.size) != 1:
-        actual = actual.resize(WINDOW_SIZE, Image.Resampling.LANCZOS)
     expected.save(destination / 'expected-view.png')
     actual.save(destination / 'actual-view.png')
     common = dict(policyVersion=POLICY_VERSION, sourceImageSizes=sizes, comparisonSize=list(expected.size),
-                  normalizedSize=list(expected.size), comparisonRegions=mapped,
+                  normalizedSize=list(expected.size), comparisonRegions=comparison_regions,
                   expectedView='expected-view.png', actualView='actual-view.png')
-    return expected, actual, mapped, common
+    return expected, actual, comparison_regions, common
 
 
 def comparison_images(expected_path, actual_path, destination, regions=None, *, text_reader=recognize):
@@ -156,13 +145,13 @@ def comparison_images(expected_path, actual_path, destination, regions=None, *, 
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
 
-    expected, actual, mapped, common = _prepared_images(expected_path, actual_path, destination, regions)
+    expected, actual, comparison_regions, common = _prepared_images(expected_path, actual_path, destination, regions)
     if expected.size != actual.size:
         return dict(common, comparisonStatus='unavailable',
-                    message='截图尺寸不兼容；未拉伸或拟合未知窗口尺寸，请查看原始证据。')
+                    message='原始截图尺寸不一致，不缩放比较，请查看原始证据。')
     w, h = expected.size
     selected = np.zeros((h, w), dtype=bool)
-    for x, y, width, height in mapped:
+    for x, y, width, height in comparison_regions:
         selected[y:y+height, x:x+width] = True
     ea, aa = np.asarray(expected), np.asarray(actual)
     raw = np.any(ea != aa, axis=2) & selected

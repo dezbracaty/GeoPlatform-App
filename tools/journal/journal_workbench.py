@@ -15,7 +15,6 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS.parent))
 from journalsystem import JournalSystem
 from journal_runner import JournalRunner, finish_result, load_journal
-from journal_display_profile import WINDOW_PROFILE
 from journal_execution_session import JournalExecutionSession
 from session_repository import JournalSessionRepository
 from review_model import ReviewBatch
@@ -495,9 +494,6 @@ class JournalWorkbench:
         if not self.application or not Path(self.application).is_file():
             raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
         identifier, output = self._allocate_result()
-        metadata = record['metadata']
-        profile = ({**WINDOW_PROFILE, 'logicalSize': metadata['mainWindowLogicalSize']}
-                   if 'mainWindowLogicalSize' in metadata else None)
         def operation():
             scope = None
             released = True
@@ -516,7 +512,7 @@ class JournalWorkbench:
                     self.log('本次回放配置目录：' + str(config))
                 released = False
                 result = self._session().run(record['journal_file'], application=self.application,
-                    output_dir=output, startup_timeout=120, window_profile=profile,
+                    output_dir=output, startup_timeout=120,
                     environment_overrides=overrides)
                 released = configuration_released(result)
             finally:

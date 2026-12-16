@@ -266,14 +266,14 @@ int parse(int argc, char** argv) {
                                               workingDirectory.path());
         require(sized.errors.isEmpty() && sized.windowSizeError.isEmpty() && !sized.dedicatedJournal &&
             sized.requests.size() == 1 && sized.windowSize == QSize(1382, 954) &&
-            sized.restartArguments == QStringList{"--window-size", "1382x954"},
-            "startup size entered the external file queue or was lost on restart");
+            sized.restartArguments.isEmpty(),
+            "one-shot startup size entered the external file queue or restart arguments");
         const auto sizedReplay = parseStartupInputs({"app", "--window-size=1280x800", "--ghost-port", "9999"},
                                                     workingDirectory.path());
         require(sizedReplay.errors.isEmpty() && sizedReplay.windowSizeError.isEmpty() &&
             sizedReplay.dedicatedJournal && sizedReplay.windowSize == QSize(1280, 800) &&
-            sizedReplay.restartArguments == QStringList{"--window-size", "1280x800", "--ghost-port", "9999"},
-            "dedicated startup size was not normalized");
+            sizedReplay.restartArguments == QStringList{"--ghost-port", "9999"},
+            "dedicated startup size was not parsed or leaked to restart");
         for (const auto& arguments : QList<QStringList>{
                 {"app", "--window-size"}, {"app", "--window-size", "--ghost-port", "9999"},
                 {"app", "--window-size", "1440x9.5"}, {"app", "--window-size", "2147483648x800"},

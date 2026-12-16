@@ -92,19 +92,17 @@ class OwnedTerminationCheck(unittest.TestCase):
         self.assertNotIn('restoredClass', result['applicationTerminationPriority'])
 
     def test_session_final_exit_code_timeout_and_instance_boundaries(self):
-        for mode in ('owned', 'keep', 'attach', 'mac', 'timeout', 'native-window'):
+        for mode in ('owned', 'keep', 'attach', 'mac', 'timeout', 'document-size'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
                 root, process = Path(temporary), self.process()
                 client = RunnerClient(root)
                 client.connect, client.disconnect = Mock(), Mock()
-                if mode == 'native-window':
-                    client.window_info = Mock(return_value=dict(logicalSize=[1200, 800],
-                        devicePixelRatio=1.25, availableLogicalSize=[1536, 912]))
                 if mode == 'timeout':
                     process.wait.side_effect = [subprocess.TimeoutExpired('owned', 5),
                                                 subprocess.TimeoutExpired('owned', 15)]
                 journal = write_journal(root/'source.json', [client.entry('action', {'code': 'existing.action'})])
-                replies = (script_reply("running"), script_reply("passed", native_result()))
+                actual = dict(logicalSize=[1200, 800], devicePixelRatio=1.25)
+                replies = (script_reply("running"), dict(script_reply("passed", native_result()), actualWindow=actual))
                 client.request.side_effect = replies if mode == 'attach' else owned_replay_replies(*replies)
                 with patch.object(sessions.sys, 'platform', 'darwin' if mode == 'mac' else 'win32'), \
                         patch.object(sessions, 'JournalSystem', return_value=client), \
@@ -112,8 +110,7 @@ class OwnedTerminationCheck(unittest.TestCase):
                         patch.object(sessions, '_windows_priority_class', return_value=0x4000) as priority:
                     result = sessions.JournalExecutionSession().run(journal,
                         application=None if mode == 'attach' else sys.executable,
-                        port=9999 if mode == 'attach' else 0, keep_app=mode == 'keep', output_dir=root/'output',
-                        native_window=mode == 'native-window', validate=mode != 'native-window')
+                        port=9999 if mode == 'attach' else 0, keep_app=mode == 'keep', output_dir=root/'output')
                 if mode in ('keep', 'attach', 'mac'): priority.assert_not_called()
                 if mode in ('keep', 'attach'): process.terminate.assert_not_called()
                 elif mode == 'timeout':
@@ -130,19 +127,13 @@ class OwnedTerminationCheck(unittest.TestCase):
                 self.assertEqual([c.args[0] for c in client.request.call_args_list],
                                  (['journal.script.start', 'journal.script.status'] if mode == 'attach' else
                                   ['journal.replay.begin', 'journal.script.start', 'journal.script.status']))
-                if mode == 'native-window':
+                if mode == 'document-size':
                     self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                     self.assertNotIn('windowProfile', result)
                     self.assertEqual(result['actualWindow']['logicalSize'], [1200, 800])
                 elif mode != 'attach':
                     self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                 if result.get('applicationLiveLogPath'): Path(result['applicationLiveLogPath']).unlink()
-
-    def test_native_window_rejects_baseline_verification_and_attach_before_launch(self):
-        with self.assertRaisesRegex(ValueError, 'requires an owned application and validate=False'):
-            sessions.JournalExecutionSession().run('unused.json', application=sys.executable, native_window=True)
-        with self.assertRaisesRegex(ValueError, 'requires an owned application and validate=False'):
-            sessions.JournalExecutionSession().run('unused.json', validate=False, native_window=True)
 
 
 if __name__ == '__main__':

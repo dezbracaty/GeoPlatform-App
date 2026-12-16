@@ -12,7 +12,6 @@ from screenshot_comparison import comparison_images, raw_comparison_images
 import uuid
 
 
-WINDOW_SIZE = (1382, 954)
 ATTEMPT_STAGE_LABELS = {'serial-recheck': '串行复测第 1 轮', 'serial-recheck-2': '串行复测第 2 轮'}
 
 

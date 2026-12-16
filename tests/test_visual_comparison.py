@@ -81,14 +81,16 @@ class VisualComparisonTests(unittest.TestCase):
         self.assertGreater(result['comparisonMetadata']['redPixelCount'], 100)
         self.assertTrue(result['comparisonMetadata']['structuralBounds'])
 
-    def test_cross_dpr_is_normalized_only_in_derived_views(self):
+    def test_old_cross_dpr_sizes_are_no_longer_resampled(self):
         a = Image.new('RGB', (1382, 954), '#eee');ImageDraw.Draw(a).rectangle((300, 300, 380, 430), fill='#b64b20')
         result = self.compare(a, a.resize((2764, 1908)), text_reader=None)
         self.assertEqual(result['sourceImageSizes'], [[1382, 954], [2764, 1908]])
-        self.assertEqual(result['comparisonSize'], [1382, 954])
-        for name in ['expected-view.png', 'actual-view.png', 'diff.png', 'raw-diff.png']:
+        self.assertEqual(result['comparisonStatus'], 'unavailable')
+        self.assertNotIn('diff', result)
+        self.assertNotIn('rawDiff', result)
+        for name, size in [('expected-view.png', (1382, 954)), ('actual-view.png', (2764, 1908))]:
             with Image.open(self.root / 'view' / name) as image:
-                self.assertEqual(image.size, (1382, 954))
+                self.assertEqual(image.size, size)
 
     def test_unknown_different_dimensions_are_not_arbitrarily_stretched(self):
         result = self.compare(Image.new('RGB', (120, 80)), Image.new('RGB', (240, 160)), text_reader=None)

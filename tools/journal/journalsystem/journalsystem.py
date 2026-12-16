@@ -171,10 +171,8 @@ class JournalSystem:
     def window_info(self, window):
         return self.request("app.window.info", {"window": window})
 
-    def start_recording(self, record_mouse_moves=True, *, window_profile=None):
+    def start_recording(self, record_mouse_moves=True):
         params = {"recordMouseMoves": bool(record_mouse_moves), "journalSignals": True}
-        if window_profile is not None:
-            params["windowProfile"] = window_profile
         return self.request("journal.record.start", params)
 
     def recording_status(self):
@@ -183,7 +181,7 @@ class JournalSystem:
     def stop_recording(self):
         return self.request("journal.record.stop")
 
-    def begin_replay(self, timeout=30.0, *, window_profile=None):
+    def begin_replay(self, timeout=30.0):
         """Request playback; the application owns restart, never this client."""
         if self.client is None or self._address is None:
             raise ConnectionError("Journal client is not connected")
@@ -200,7 +198,7 @@ class JournalSystem:
             # An accepted request may lose its acknowledgement during shutdown.
             # Resume only: never submit another restart after uncertain delivery.
             pass
-        return self._reconnect_for_replay(replay_id, deadline, window_profile)
+        return self._reconnect_for_replay(replay_id, deadline)
 
     @staticmethod
     def _check_replay_response(result, replay_id):
@@ -208,7 +206,7 @@ class JournalSystem:
                 result.get("status") not in ("preparing", "ready")):
             raise RuntimeError("Invalid replay preparation response")
 
-    def _reconnect_for_replay(self, replay_id, deadline, window_profile=None):
+    def _reconnect_for_replay(self, replay_id, deadline):
         host, port = self._address
         last_error = None
         while time.monotonic() < deadline:
@@ -221,8 +219,6 @@ class JournalSystem:
                 if remaining <= 0:
                     break
                 params = {"replayId": replay_id, "resume": True}
-                if window_profile is not None:
-                    params["windowProfile"] = window_profile
                 result = self.request(
                     "journal.replay.begin", params,
                     timeout=min(3.0, remaining))
