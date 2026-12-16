@@ -55,7 +55,6 @@ Item {
     Connections {
         target: centralFragment.threadRenderer
         function onViewIdChanged() { centralFragment.updatePlateView(true) }
-        function onRenderActiveChanged() { centralFragment.updatePlateView(true) }
     }
 
     function toLocalFilePath(fileUrl) {
@@ -1510,7 +1509,6 @@ Item {
         // upper-left corner of the viewport.
         id: toolpathPreviewLegendPanel
         plateNumber: centralFragment.ordinaryPreview && centralFragment.currentPlate ? centralFragment.currentPlate.number : 0
-        onVisibleChanged: if (!centralFragment.showAllPlates) Qt.callLater(centralFragment.fitVisiblePlates)
         anchors.right: parent.right
         anchors.rightMargin: 108
         anchors.top: parent.top
