@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import sys
 import tempfile
@@ -16,9 +15,9 @@ from xml.etree import ElementTree
 
 from acceptance import (JOURNAL_PATH, application_dependencies, digest, load_case, read_json, run_case,
                         refresh_case_comparisons, write_case_result, write_json, write_summary)
-from acceptance_configuration import (INITIALIZATION_JOURNAL, cleanup_configuration,
+from acceptance_configuration import (cleanup_configuration, configuration_released,
                                       configuration_environment, configuration_files,
-                                      owned_application_exited, prepare_theme, seal_configuration)
+                                      owned_application_exited, prepare_theme)
 from acceptance_artifacts import settle_journal, settle_log, write_receipt
 from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
@@ -206,11 +205,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             pass  # run_case records the declaration/preflight failure.
     if cancel_event is None:
         cancel_event = getattr(session, 'cancel_event', None)
-    initialization = summary['initialization'] = dict(status='not_started')
     workspace = None
     scope = None
-    seed_workspace = None
-    seed_safe_to_remove = True
     reviews = ThreadPoolExecutor(max_workers=1, thread_name_prefix='journal-review')
     comparisons = ScreenshotComparisons()
     pending_reviews = []
@@ -292,52 +288,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         if cancelled():
             raise InterruptedError('Replay cancelled by caller')
 
-    def initialize():
-        nonlocal seed_safe_to_remove
-        document = load_journal(INITIALIZATION_JOURNAL)
-        seed = seed_workspace / 'config'
-        seed.mkdir(parents=True)
-        dependencies = sorted(application_dependencies(args.application), key=lambda row: row['path'])
-        initialization.update(journal=str(INITIALIZATION_JOURNAL), journalSha256=document['journalSha256'],
-                              applicationSha256=summary['applicationSha256'], deployedDependencies=dependencies,
-                              configurationRoot=str(seed), totalEntries=len(document['entries']))
-        write_summary(output, summary)
-        instance = session
-        if instance is None:
-            instance = session_factory(None) if session_factory else JournalExecutionSession(cancel_event=cancel_event)
-        overrides = configuration_environment(seed, summary['environmentOverrides'])
-        check_cancelled()
-        seed_safe_to_remove = False
-        result_dir = output / '.initialization'
-        execution = instance.run(INITIALIZATION_JOURNAL, application=args.application, output_dir=result_dir,
-                                 startup_timeout=120, replay_timeout=30, environment_overrides=overrides)
-        exited = owned_application_exited(execution)
-        seed_safe_to_remove = exited or ('applicationPid' not in execution and
-                                         not execution.get('applicationKeptOpen') and not execution.get('success'))
-        actual_output = Path(execution['outputPath']) if execution.get('outputPath') else None
-        if actual_output == result_dir and (result_dir / 'execution_result.json').is_file():
-            initialization['result'] = '.initialization/execution_result.json'
-        elif actual_output is not None:
-            initialization['diagnosticOutput'] = str(actual_output)
-        initialization.update(completedEntries=execution.get('completedEntries', 0),
-                              journalAcceptance=execution.get('acceptance'), applicationExitConfirmed=exited)
-        if execution.get('cleanupErrors'):
-            summary['cleanupError'] = '; '.join(execution['cleanupErrors'])
-        check_cancelled()
-        if not execution.get('success') or summary.get('cleanupError'):
-            raise RuntimeError(execution.get('error') or summary.get('cleanupError') or
-                               'Initialization Journal execution failed')
-        if not exited:
-            raise RuntimeError('Initialization App exit could not be confirmed')
-        if ('result' not in initialization or execution.get('completedEntries') != len(document['entries']) or
-                execution.get('journalSha256') != document['journalSha256'] or
-                digest(INITIALIZATION_JOURNAL) != document['journalSha256']):
-            raise RuntimeError('Initialization Journal did not complete with the frozen input')
-        if (digest(args.application) != summary['applicationSha256'] or
-                sorted(application_dependencies(args.application), key=lambda row: row['path']) != dependencies):
-            raise RuntimeError('Application or deployed dependencies changed during initialization')
-        initialization.update(seal_configuration(seed), status='ready')
-
     def execute_case(case_index, name, stage, expected_inputs):
         check_cancelled()
         if progress:
@@ -348,7 +298,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         owned_exports = case_directory(workspace / 'exports', name, stage) if case_exports is None and compact else None
         attempt = None
         safe_to_remove = True
-        config = dict(stage=stage, seedSha256=initialization['seedSha256'])
+        config = dict(stage=stage)
         try:
             try:
                 if expected_inputs is not None and load_case(args.assets, name, load_journal)['hashes'] != expected_inputs:
@@ -358,13 +308,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                     case_exports.mkdir(parents=True, exist_ok=False)
                 attempt = Path(tempfile.mkdtemp(dir=workspace, prefix='attempt-'))
                 root = attempt / 'config'
+                root.mkdir()
                 config['configurationRoot'] = str(root)
-                seed = seed_workspace / 'config'
-                if configuration_files(seed) != initialization['files']:
-                    raise RuntimeError('Sealed configuration changed before copying')
-                shutil.copytree(seed, root)
-                if configuration_files(root) != initialization['files']:
-                    raise RuntimeError('Attempt configuration differs from the sealed state')
                 prepare_theme(root / 'GPlatform.ini', case_theme(name))
                 config['initialFiles'] = configuration_files(root)
                 overrides = configuration_environment(root, summary['environmentOverrides'])
@@ -392,8 +337,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 elif (case_output / 'execution_result.json').is_file():
                     execution = read_json(case_output / 'execution_result.json')
                     config['applicationExitConfirmed'] = owned_application_exited(execution)
-                    safe_to_remove = config['applicationExitConfirmed'] or ('applicationPid' not in execution and
-                                        not execution.get('applicationKeptOpen') and not execution.get('success'))
+                    safe_to_remove = configuration_released(execution)
                 if config.get('applicationExitConfirmed'):
                     try:
                         config['finalFiles'] = configuration_files(root)
@@ -530,18 +474,12 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         check_cancelled()
 
     try:
-        summary['stage'] = 'initialization'
         write_summary(output, summary)
         check_cancelled()
-        initialization['status'] = 'running'
         summary['applicationSha256'] = digest(args.application)
         recover_output(root)
         scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
         workspace = scope.begin(owner='local Journal acceptance')
-        seed_workspace = workspace / 'seed'
-        print('BEGIN initialization', flush=True)
-        initialize()
-        print('END initialization: ready', flush=True)
         run_stage(selected, args.jobs, 'initial')
         summary['initialFailedCases'] = [c['id'] for c in summary['cases'] if c['status'] == 'failed']
         if args.recheck_failed_serial and not args.capture_candidates:
@@ -568,8 +506,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         summary.update(status='failed', error=str(exc))
         if isinstance(exc, InterruptedError) or cancelled():
             summary['cancelled'] = True
-        if summary['stage'] == 'initialization':
-            initialization.update(status='cancelled' if summary.get('cancelled') else 'failed', error=str(exc))
     finally:
         try:
             finish_comparisons(comparisons.close())
@@ -581,10 +517,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             summary.update(status='failed', screenshotReviewError=str(exc))
         finally:
             reviews.shutdown(wait=True)
-        if seed_workspace is not None and seed_workspace.exists():
-            cleanup_configuration(seed_workspace, initialization, safe=seed_safe_to_remove)
-            if initialization.get('cleanupError'):
-                summary.setdefault('cleanupError', initialization['cleanupError'])
         retained = any(a.get('cleanupError') for c in summary['cases'] for a in c['attempts'])
         if retained:
             summary['retainedWorkDirectory'] = str(workspace)

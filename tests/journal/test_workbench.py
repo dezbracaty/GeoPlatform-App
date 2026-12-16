@@ -73,6 +73,7 @@ class WorkbenchTests(unittest.TestCase):
         return data
 
     def test_selected_batch_uses_formal_entry_and_browser_disconnection_does_not_cancel(self):
+        self.w.configure(dict(freshReplayConfig=False))
         entered, release = threading.Event(), threading.Event()
         def main(args, *, session, progress, between_cases, compact_evidence):
             self.assertTrue(compact_evidence)
@@ -558,6 +559,56 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/config', dict(commandId='two'),
             headers={'Origin': 'http://unrelated.example'})[0], 403)
         self.assertEqual(self.request('GET', '/api/state', headers={'Host': 'unrelated.example'})[0], 403)
+
+    def test_record_replay_config_applies_only_to_owned_replay_and_keeps_recorded_size(self):
+        session = self.w.repository.recordings / 'session_mouse'
+        journal = session / 'events/Journal.gpjournal'
+        journal.parent.mkdir(parents=True)
+        journal.write_text(json.dumps(dict(formatVersion=2, entries=[
+            dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={}))])))
+        (session / 'metadata.json').write_text(json.dumps(dict(mainWindowLogicalSize=[1240, 810])))
+        starts = []
+
+        def replay(path, *, application, output_dir, startup_timeout, window_profile, environment_overrides):
+            self.assertEqual(path, journal)
+            self.assertEqual(Path(application), self.program)
+            self.assertEqual(window_profile['logicalSize'], [1240, 810])
+            starts.append(environment_overrides)
+            if environment_overrides is not None:
+                config = Path(environment_overrides['GPLATFORM_CONFIG_ROOT'])
+                scratch = Path(environment_overrides['TMPDIR'])
+                self.assertEqual(list(config.iterdir()), [])
+                self.assertEqual(list(scratch.iterdir()), [])
+                self.assertEqual(config.parent, scratch.parent)
+                (config / 'GPlatform.ini').touch()
+                (scratch / 'app-file').touch()
+            output_dir.mkdir(parents=True)
+            (output_dir / 'verification_report.html').touch()
+            return dict(success=True, acceptance='not_verified', applicationPid=123,
+                        applicationExitCode=0, applicationKeptOpen=False)
+
+        self.assertTrue(json.loads(self.request('GET', '/api/state')[2])['config']['freshReplayConfig'])
+        with patch.dict(os.environ, {'GPLATFORM_OUTPUT_ROOT': str(self.root / 'managed')}), \
+                patch('journal_workbench.JournalExecutionSession') as instance:
+            instance.return_value.run.side_effect = replay
+            for index in range(3):
+                if index == 2:
+                    self.assertEqual(self.request('POST', '/api/config', dict(commandId='off', freshReplayConfig=False))[0], 202)
+                    self.assertEqual(self.request('POST', '/api/config', dict(commandId='invalid', freshReplayConfig='true'))[0], 409)
+                    self.assertEqual(self.request('POST', '/api/config', dict(commandId='legacy'))[0], 202)
+                    self.assertIs(json.loads(self.request('GET', '/api/state')[2])['config']['freshReplayConfig'], False)
+                self.assertEqual(self.request('POST', '/api/record/replay',
+                    dict(commandId='replay-' + str(index), id=self.w.identity(session)))[0], 202)
+                self.w.worker.join(3)
+                self.assertFalse(self.w.worker.is_alive())
+                self.assertEqual(self.w.task['state'], 'completed', self.w.task)
+                self.assertTrue((Path(self.w.task['output']) / 'verification_report.html').is_file())
+        self.assertEqual(len(starts), 3)
+        self.assertIsNone(starts[-1])
+        roots = [Path(start['GPLATFORM_CONFIG_ROOT']) for start in starts[:2]]
+        self.assertEqual(len(set(roots)), 2)
+        self.assertTrue(all(not root.parent.exists() for root in roots))
+        self.assertTrue(journal.is_file())
 
     def test_record_export_preserves_json_without_login(self):
         session = self.w.repository.recordings / 'session_export'

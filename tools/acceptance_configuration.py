@@ -1,18 +1,10 @@
-"""Configuration files and ownership for formal acceptance batches."""
+"""Configuration files and ownership for isolated Journal sessions."""
 import configparser
-import hashlib
-import json
-from pathlib import Path
 import shutil
 import stat
 import sys
 
 from acceptance import digest
-
-
-INITIALIZATION_JOURNAL = Path(__file__).with_name('acceptance_initialization.gpjournal')
-INITIAL_MACHINE = ('Flashforge AD5X', '0.4', 'Flashforge AD5X 0.4 nozzle')
-INITIAL_PROCESS = '0.16mm Standard @FF AD5X'
 
 
 def read_ini(path):
@@ -62,27 +54,6 @@ def configuration_files(root):
     return files
 
 
-def seal_configuration(root):
-    files = configuration_files(root)
-    try:
-        ini = read_ini(root / 'GPlatform.ini')
-        render = read_ini(root / 'render.ini')
-        selection = json.loads((root / 'slicing/selection.conf').read_text(encoding='utf-8'))
-        active = tuple(selection['active'][key] for key in ('model', 'variant', 'machine'))
-        model, variant, printer = INITIAL_MACHINE
-        process = selection['printers'][model][variant][printer]['process']
-        ini_ready = (ini.get('General', 'darkMode') == '0' and
-                     not ini.getboolean('notifications', 'desktopEnabled'))
-        render_ready = (render.getboolean('Quality', 'Antialiasing') and
-                        render.get('Quality', 'AntialiasingType') == 'FXAA')
-    except (OSError, ValueError, TypeError, KeyError, configparser.Error) as exc:
-        raise ValueError('Initialization did not persist the required configuration files and keys') from exc
-    if not ini_ready or not render_ready or active != INITIAL_MACHINE or process != INITIAL_PROCESS:
-        raise ValueError('Persisted initialization settings differ from the batch baseline')
-    return dict(seedSha256=hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest(),
-                files=files)
-
-
 def configuration_environment(root, environment):
     # Route the owned App's Release diagnostics to the session's captured log.
     overrides = dict(environment or {}, GPLATFORM_CONFIG_ROOT=str(root), GP_LOG_CONSOLE='1')
@@ -91,8 +62,7 @@ def configuration_environment(root, environment):
     scratch = root.with_name('tmp')
     scratch.mkdir()
     overrides.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
-    # Keep the owned Mac application's logs and other Qt data off the desktop
-    # profile as well. They are outside the configuration copied to each case.
+    # Keep the owned Mac application's logs and other Qt data off the desktop profile.
     if sys.platform == 'darwin':
         home = root.with_name('home')
         home.mkdir()
@@ -104,6 +74,12 @@ def owned_application_exited(execution):
     return (type(execution.get('applicationPid')) is int and
             type(execution.get('applicationExitCode')) is int and
             execution.get('applicationKeptOpen') is False)
+
+
+def configuration_released(execution):
+    return (owned_application_exited(execution) or
+            ('applicationPid' not in execution and not execution.get('applicationKeptOpen')
+             and execution.get('success') is False))
 
 
 def cleanup_configuration(workspace, report, *, safe):

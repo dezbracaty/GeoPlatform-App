@@ -401,6 +401,7 @@
   }
   function fillConfig() {
     $('config-application').value = state.config.application || ''; $('config-exports').value = state.config.exports || '';
+    $('config-fresh-replay').checked = state.config.freshReplayConfig !== false;
     $('config-exports').placeholder = '留空自动使用运行机器的临时目录：' + (state.config.defaultExports || '系统临时目录');
     $('config-assets').textContent = state.config.assetsRoot || '服务未提供资产目录'; configDirty = false;
   }
@@ -450,8 +451,16 @@
   };
   $('open-config').onclick = configure; $('environment-config').onclick = configure;
   $('config-close').onclick = () => closeModal('config-modal'); $('config-cancel').onclick = () => closeModal('config-modal');
-  $('config-application').oninput = $('config-exports').oninput = () => { configDirty = true; };
-  $('config-form').onsubmit = async event => { event.preventDefault(); const response = await command('config', '/api/config', {application: $('config-application').value.trim(), exports: $('config-exports').value.trim()}, 'config-error'); if (response) { configDirty = false; closeModal('config-modal'); await poll(); } };
+  $('config-application').oninput = $('config-exports').oninput = $('config-fresh-replay').onchange = () => { configDirty = true; };
+  $('config-form').onsubmit = async event => {
+    event.preventDefault();
+    const response = await command('config', '/api/config', {
+      application: $('config-application').value.trim(),
+      exports: $('config-exports').value.trim(),
+      freshReplayConfig: $('config-fresh-replay').checked,
+    }, 'config-error');
+    if (response) { configDirty = false; closeModal('config-modal'); await poll(); }
+  };
   $('record-connect').onclick = async () => { const port = Number($('record-port').value); if (!Number.isInteger(port) || port < 1 || port > 65535) { toast('请输入 1 到 65535 之间的本机端口。'); return; } await command('connect', '/api/connect', {port}); await poll(); };
   $('record-start').onclick = async () => { const response = await command('record-start', '/api/record/start', {name: $('record-name').value.trim()}); if (response) $('record-name').value = ''; await poll(); };
   $('record-save').onclick = async () => { const response = await command('record-stop', '/api/record/stop', {name: state.recording.name || ''}); if (response) toast('保存请求已发送，录制状态与已保存列表会自动更新。'); await poll(); };

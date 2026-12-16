@@ -14,14 +14,15 @@ import uuid
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS.parent))
 from journalsystem import JournalSystem
-from journal_runner import JournalRunner, load_journal
+from journal_runner import JournalRunner, finish_result, load_journal
 from journal_display_profile import WINDOW_PROFILE
 from journal_execution_session import JournalExecutionSession
 from session_repository import JournalSessionRepository
 from review_model import ReviewBatch
 from screenshot_review import attempt_stage_label
+from acceptance_configuration import configuration_environment, configuration_released
 import run_acceptance
-from output_scope import output_root as managed_output_root, project_root
+from output_scope import WorkScope, output_root as managed_output_root, project_root, recover_output
 
 
 DEFAULT_PARALLELISM = run_acceptance.DEFAULT_PARALLELISM
@@ -45,6 +46,7 @@ class JournalWorkbench:
             raise WorkbenchError(f'测试资产目录不存在：{self.assets}')
         self.application = str(Path(application).resolve()) if application else ''
         self.exports = str(Path(exports).resolve()) if exports else ''
+        self.fresh_replay_config = True
         defaults = JournalSessionRepository.default_paths(self.application or '.')
         self.output_root = (Path(output_root).resolve() if output_root else
                             managed_output_root(project_root(self.app_root)) / 'regression')
@@ -145,14 +147,18 @@ class JournalWorkbench:
             self._idle()
             application = data.get('application', self.application)
             exports = data.get('exports', self.exports)
+            fresh_replay_config = data.get('freshReplayConfig', self.fresh_replay_config)
             if not isinstance(application, str) or not isinstance(exports, str):
                 raise WorkbenchError('程序和导出目录必须是 A 电脑上的路径')
+            if type(fresh_replay_config) is not bool:
+                raise WorkbenchError('回放使用新配置选项必须为布尔值')
             if application and not Path(application).is_file():
                 raise WorkbenchError('程序路径必须指向 A 电脑上实际的可执行文件')
             if exports and not Path(exports).is_dir():
                 raise WorkbenchError('导出目录不存在')
             self.application = str(Path(application).resolve()) if application else ''
             self.exports = str(Path(exports).resolve()) if exports else ''
+            self.fresh_replay_config = fresh_replay_config
             self.application_hash = hashlib.sha256(Path(application).read_bytes()).hexdigest() if application else ''
 
     def _register_run(self, directory):
@@ -271,6 +277,7 @@ class JournalWorkbench:
                     except (OSError, ValueError, KeyError):
                         continue
             return dict(config=dict(application=self.application, exports=self.exports,
+                freshReplayConfig=self.fresh_replay_config,
                 defaultExports=tempfile.gettempdir(), parallelism=self.parallelism,
                 assetsRoot=str(self.assets), machine=socket.gethostname(), recordPort=self.record_port),
                 cases=cases, task=task, records=records, history=history[:100],
@@ -492,8 +499,42 @@ class JournalWorkbench:
         profile = ({**WINDOW_PROFILE, 'logicalSize': metadata['mainWindowLogicalSize']}
                    if 'mainWindowLogicalSize' in metadata else None)
         def operation():
-            result = self._session().run(record['journal_file'], application=self.application,
-                output_dir=output, startup_timeout=120, window_profile=profile)
+            scope = None
+            released = True
+            result = None
+            overrides = None
+            try:
+                if self.fresh_replay_config:
+                    root = managed_output_root(project_root(self.app_root))
+                    recover_output(root)
+                    replay_scope = WorkScope(root, output.name)
+                    temporary = replay_scope.begin(owner='local Journal replay')
+                    scope = replay_scope
+                    config = temporary / 'config'
+                    config.mkdir()
+                    overrides = configuration_environment(config, None)
+                    self.log('本次回放配置目录：' + str(config))
+                released = False
+                result = self._session().run(record['journal_file'], application=self.application,
+                    output_dir=output, startup_timeout=120, window_profile=profile,
+                    environment_overrides=overrides)
+                released = configuration_released(result)
+            finally:
+                if scope is not None:
+                    try:
+                        if not released:
+                            raise RuntimeError('无法确认本次回放的应用进程已退出')
+                        scope.transfer('executing', 'finished', released=True, result=str(output))
+                        receipt = scope.reclaim()
+                        if receipt['phase'] != 'reclaimed':
+                            raise RuntimeError(receipt['cleanup_blocked']['reason'])
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        message = f'回放配置清理失败（{scope.directory}）：{exc}'
+                        self.log(message)
+                        if result is not None:
+                            result.setdefault('cleanupErrors', []).append(message)
+                            result.setdefault('error', message)
+                            finish_result(result)
             self.repository.remember_result(output)
             with self.lock:
                 self.task.update(state='cancelled' if self.cancel_event.is_set() else
