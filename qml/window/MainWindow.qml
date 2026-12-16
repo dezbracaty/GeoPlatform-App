@@ -16,6 +16,10 @@ FramelessWindow {
     }
     property alias infoBarManager: infobar_manager
     readonly property var journalService: AppInfo.journalService
+    readonly property bool journalSessionActive: !!journalService
+                                                  && (journalService.recording || journalService.replaying)
+    // Set by the shared screenshot grabber only while reading a Journal frame.
+    property bool journalScreenshotFrame: false
     visible: false
     framelessHelper.addAppBarHeight: false
     flags: Qt.Window | (Qt.platform.os === "osx" && StartupState.backgroundReplay
@@ -84,8 +88,7 @@ FramelessWindow {
             }
             IconLabel {
                 objectName: "journal.status"
-                visible: !!window.journalService
-                         && (window.journalService.recording || window.journalService.replaying)
+                visible: window.journalSessionActive
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12

@@ -11,13 +11,14 @@ REGISTER_INTERACTION_ACTION(ScreenshotHandler, "screenshot.capture")
 #include <QCoreApplication>
 #include <QStandardPaths>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QPixmap>
+#include <QPointer>
+#include <QQmlProperty>
 #include <QQuickWindow>
-#include <QScreen>
+#include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QWindow>
 #include <QImage>
@@ -107,38 +108,47 @@ QString ScreenshotHandler::generateScreenshotPath(const QString& description) co
 }
 
 QImage ScreenshotHandler::captureApplicationWindow() {
+    Q_ASSERT(QThread::currentThread() == qApp->thread());
+    // Do not let a posted capture change the presentation of a frame in flight.
+    static bool capturing = false;
+    if (capturing) {
+        LOG_ERROR("ScreenshotHandler: reentrant capture rejected");
+        return {};
+    }
+    const QScopedValueRollback captureGuard(capturing, true);
+
     // Dispatch already-ready UI updates without waiting or accepting new input
     // or Journal socket requests. Callbacks may close windows, so select below.
     QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents |
                                    QEventLoop::ExcludeSocketNotifiers);
-    // allWindows().first() is not stable once Dock popups or dialogs exist.
-    // The main application window is the largest visible top-level Quick
-    // window; transient windows remain part of the native surface capture.
-    QQuickWindow* quickWindow = nullptr;
-    qint64 largestArea = -1;
-    const auto windows = QGuiApplication::topLevelWindows();
-    for (QWindow* window : windows) {
-        auto* candidate = qobject_cast<QQuickWindow*>(window);
-        if (!candidate || !candidate->isVisible()) {
+    QPointer<QQuickWindow> mainWindow;
+    for (QWindow* window : QGuiApplication::topLevelWindows()) {
+        if (window->objectName() != QStringLiteral("gplatform.main")) {
             continue;
         }
-
-        const qint64 area = static_cast<qint64>(candidate->width()) * candidate->height();
-        if (area > largestArea) {
-            largestArea = area;
-            quickWindow = candidate;
+        auto* candidate = qobject_cast<QQuickWindow*>(window);
+        if (mainWindow || !candidate) {
+            LOG_ERROR("ScreenshotHandler: invalid or duplicate gplatform.main window");
+            return {};
         }
+        mainWindow = candidate;
     }
-
-    if (!quickWindow) {
-        LOG_ERROR("ScreenshotHandler: no visible top-level QQuickWindow");
+    if (!mainWindow) {
+        LOG_ERROR("ScreenshotHandler: gplatform.main window not found");
+        return {};
+    }
+    const auto mainWindowVisible = [&mainWindow] {
+        return mainWindow && mainWindow->isVisible() && mainWindow->visibility() != QWindow::Minimized;
+    };
+    if (!mainWindowVisible()) {
+        LOG_ERROR("ScreenshotHandler: gplatform.main window is not visible");
         return {};
     }
 
-    QImage screenshot;
-    QString captureMethod;
     const bool activeBeforeCapture =
         QGuiApplication::applicationState() == Qt::ApplicationActive;
+    // The main window exposes the live Journal service state, not its launch mode.
+    const bool journalFrame = mainWindow->property("journalSessionActive").toBool();
 
 #ifdef Q_OS_WIN
     const auto foregroundProcessId = [] {
@@ -147,69 +157,44 @@ QImage ScreenshotHandler::captureApplicationWindow() {
         return static_cast<quint32>(processId);
     };
     const auto foregroundProcessBeforeCapture = foregroundProcessId();
-    // Capture this window's render target without changing desktop focus or
-    // falling back to pixels composited from an overlapping application.
-    screenshot = quickWindow->grabWindow();
-    captureMethod = QStringLiteral("QQuickWindow::grabWindow");
-#else
-    // Activate before grabbing either surface, so the first capture and later
-    // comparisons use the same foreground/focus state. Screen-backed capture
-    // can also include another application's pixels while we are inactive.
-    if (!quickWindow->flags().testFlag(Qt::WindowDoesNotAcceptFocus) &&
-        QGuiApplication::applicationState() != Qt::ApplicationActive) {
-        quickWindow->raise();
-        quickWindow->requestActivate();
-
-        QElapsedTimer activationTimer;
-        activationTimer.start();
-        while (QGuiApplication::applicationState() != Qt::ApplicationActive
-               && activationTimer.elapsed() < 400) {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-            QThread::msleep(10);
-        }
-    }
-
-#ifdef Q_OS_MACOS
-    // Read the application's rendered frame rather than desktop composition,
-    // which can include unrelated windows or macOS window animations.
-    screenshot = quickWindow->grabWindow();
-    captureMethod = QStringLiteral("QQuickWindow::grabWindow");
 #endif
 
-    // QScreen::grabWindow() goes through the platform window system and
-    // captures what was actually composited for this native window. This is
-    // the important difference from QQuickWindow::grabWindow() for the VTK +
-    // Retina rendering path used by GPlatform.
-    if (screenshot.isNull() && QGuiApplication::applicationState() == Qt::ApplicationActive) {
-        if (QScreen* screen = quickWindow->screen()) {
-            const QPixmap nativeCapture = screen->grabWindow(quickWindow->winId());
-            if (!nativeCapture.isNull()) {
-                screenshot = nativeCapture.toImage();
-                captureMethod = QStringLiteral("QScreen::grabWindow");
+    QImage screenshot;
+    {
+        const QQmlProperty presentation = journalFrame
+            ? QQmlProperty(mainWindow, QStringLiteral("journalScreenshotFrame")) : QQmlProperty();
+        const QVariant previousPresentation = journalFrame ? presentation.read() : QVariant();
+        if (journalFrame && !presentation.write(true)) {
+            LOG_ERROR("ScreenshotHandler: window cannot present a Journal frame");
+            return {};
+        }
+        const auto restore = qScopeGuard([&] {
+            if (journalFrame && mainWindow) {
+                presentation.write(previousPresentation);
+                if (mainWindow) {
+                    mainWindow->update();
+                }
             }
+        });
+        if (!mainWindowVisible()) {
+            LOG_ERROR("ScreenshotHandler: gplatform.main window became unavailable before capture");
+            return {};
         }
+        // Read the synchronized Quick frame, not the desktop. Keep the full
+        // backing-store image rather than cropping to the logical window size.
+        screenshot = mainWindow->grabWindow();
     }
 
-    if (screenshot.isNull()) {
-        screenshot = quickWindow->grabWindow();
-        captureMethod = QStringLiteral("QQuickWindow::grabWindow fallback");
-
-        // grabWindow() returns the complete window at the backing-store pixel size on Retina.
-        // Cropping that image to the logical QSize discards the right and bottom of the UI; keep the
-        // physical-pixel image intact just like QScreen::grabWindow().
-    }
-#endif
-
-    if (screenshot.isNull()) {
-        LOG_ERROR("ScreenshotHandler: application window capture failed");
+    if (screenshot.isNull() || !mainWindowVisible()) {
+        LOG_ERROR("ScreenshotHandler: gplatform.main window capture failed");
         return {};
     }
 
-    LOG_INFO("ScreenshotHandler: method={} window={}x{} image={}x{} dpr={} activeBefore={} activeAfter={}",
-             captureMethod.toStdString(), quickWindow->width(), quickWindow->height(),
-             screenshot.width(), screenshot.height(), quickWindow->devicePixelRatio(),
+    LOG_INFO("ScreenshotHandler: method=QQuickWindow::grabWindow window={}x{} image={}x{} dpr={} activeBefore={} activeAfter={} journalFrame={}",
+             mainWindow->width(), mainWindow->height(),
+             screenshot.width(), screenshot.height(), mainWindow->devicePixelRatio(),
              activeBeforeCapture,
-             QGuiApplication::applicationState() == Qt::ApplicationActive);
+             QGuiApplication::applicationState() == Qt::ApplicationActive, journalFrame);
 #ifdef Q_OS_WIN
     LOG_INFO("ScreenshotHandler: nativeForegroundBefore={} nativeForegroundAfter={} applicationPid={}",
              foregroundProcessBeforeCapture, foregroundProcessId(),

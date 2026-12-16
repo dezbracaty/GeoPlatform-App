@@ -11,6 +11,8 @@ Item {
     property var fpsMonitor: null
     property int targetRefreshRate: 60
     property bool expanded: false
+    readonly property bool fixedScreenshotValues: root.Window.window !== null
+                                                   && root.Window.window.journalScreenshotFrame === true
 
     implicitWidth: expanded ? Math.max(260, details.implicitWidth + 24) : compactButton.implicitWidth
     implicitHeight: expanded ? details.implicitHeight + 24 : compactButton.implicitHeight
@@ -49,11 +51,29 @@ Item {
                 color: currentValue.color
             }
             Label {
-                text: root.fpsMonitor ? root.fpsMonitor.currentFPS.toFixed(1) + " FPS" : "-- FPS"
+                id: compactLabel
+                text: !root.fixedScreenshotValues && root.fpsMonitor
+                      ? root.fpsMonitor.currentFPS.toFixed(1) + " FPS" : "-- FPS"
                 font: Typography.caption
-                color: root.SmoothUI.theme.res.textFillColorPrimary
+                color: root.fixedScreenshotValues ? root.SmoothUI.theme.res.textFillColorSecondary
+                                                  : root.SmoothUI.theme.res.textFillColorPrimary
+                // Keep sampling fluctuations from resizing the collapsed button.
+                Layout.preferredWidth: Math.ceil(compactValueMetrics.advanceWidth)
             }
         }
+    }
+
+    TextMetrics {
+        id: compactValueMetrics
+        font: compactLabel.font
+        text: "888.8 FPS"
+    }
+
+    // Keep the expanded value column stable when a live value becomes "--".
+    TextMetrics {
+        id: detailValueMetrics
+        font: Typography.bodyStrong
+        text: "8888.88"
     }
 
     ColumnLayout {
@@ -119,11 +139,14 @@ Item {
                     }
                     Label {
                         id: currentValue
-                        text: root.fpsMonitor ? root.fpsMonitor.currentFPS.toFixed(1) : "--"
+                        text: !root.fixedScreenshotValues && root.fpsMonitor
+                              ? root.fpsMonitor.currentFPS.toFixed(1) : "--"
                         font: Typography.bodyStrong
-                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredWidth: Math.ceil(detailValueMetrics.advanceWidth)
+                        horizontalAlignment: Text.AlignRight
                         color: {
-                            if (!root.fpsMonitor) return root.SmoothUI.theme.res.textFillColorSecondary
+                            if (root.fixedScreenshotValues || !root.fpsMonitor)
+                                return root.SmoothUI.theme.res.textFillColorSecondary
                             if (root.fpsMonitor.currentFPS < 30) return root.SmoothUI.theme.res.systemFillColorCritical
                             if (root.fpsMonitor.currentFPS < 50) return root.SmoothUI.theme.res.systemFillColorCaution
                             return root.SmoothUI.theme.res.systemFillColorSuccess
@@ -138,10 +161,12 @@ Item {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: root.fpsMonitor ? root.fpsMonitor.averageFPS.toFixed(1) : "--"
+                        text: !root.fixedScreenshotValues && root.fpsMonitor
+                              ? root.fpsMonitor.averageFPS.toFixed(1) : "--"
                         font: Typography.body
                         color: root.SmoothUI.theme.res.textFillColorPrimary
-                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredWidth: Math.ceil(detailValueMetrics.advanceWidth)
+                        horizontalAlignment: Text.AlignRight
                     }
                     Label { text: "FPS"; font: Typography.caption; color: root.SmoothUI.theme.res.textFillColorSecondary }
 
@@ -152,10 +177,12 @@ Item {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: root.fpsMonitor ? root.fpsMonitor.frameTime.toFixed(2) : "--"
+                        text: !root.fixedScreenshotValues && root.fpsMonitor
+                              ? root.fpsMonitor.frameTime.toFixed(2) : "--"
                         font: Typography.body
                         color: root.SmoothUI.theme.res.textFillColorPrimary
-                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredWidth: Math.ceil(detailValueMetrics.advanceWidth)
+                        horizontalAlignment: Text.AlignRight
                     }
                     Label { text: "ms"; font: Typography.caption; color: root.SmoothUI.theme.res.textFillColorSecondary }
 
@@ -166,10 +193,12 @@ Item {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: root.fpsMonitor ? root.fpsMonitor.droppedFrames.toString() : "0"
+                        text: root.fixedScreenshotValues ? "--"
+                              : root.fpsMonitor ? root.fpsMonitor.droppedFrames.toString() : "0"
                         font: Typography.body
-                        Layout.alignment: Qt.AlignRight
-                        color: !root.fpsMonitor || root.fpsMonitor.droppedFrames === 0
+                        Layout.preferredWidth: Math.ceil(detailValueMetrics.advanceWidth)
+                        horizontalAlignment: Text.AlignRight
+                        color: root.fixedScreenshotValues || !root.fpsMonitor || root.fpsMonitor.droppedFrames === 0
                                ? root.SmoothUI.theme.res.textFillColorPrimary
                                : root.SmoothUI.theme.res.systemFillColorCaution
                     }
