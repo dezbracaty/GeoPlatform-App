@@ -872,6 +872,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from acceptance_configuration import configuration_environment
     from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
+    from run_acceptance import regression_environment
     parser = argparse.ArgumentParser(description="Run a Journal through the shared execution session")
     parser.add_argument("--run", required=True, type=Path, help="Replay a .gpjournal file")
     parser.add_argument("--app", type=Path, help="Launch this executable as a dedicated test instance")
@@ -879,7 +880,11 @@ def main():
     parser.add_argument("--port", type=int, help="Default: available port with --app, otherwise 9999")
     parser.add_argument("--output", type=Path, help="New result directory (must not exist)")
     parser.add_argument("--keep-app", action="store_true", help="Keep this session's app open after testing")
+    parser.add_argument("--background", action="store_true",
+                        help="Launch an isolated app with the formal regression environment")
     args = parser.parse_args()
+    if args.background and (not args.app or args.keep_app):
+        parser.error("--background requires --app without --keep-app")
     if args.run.suffix.lower() != '.gpjournal':
         parser.error('--run requires a .gpjournal file')
     scenario_directory = (args.run.parent.parent
@@ -896,7 +901,7 @@ def main():
             temporary = scope.begin(owner='local Journal replay')
             config = temporary / 'config'
             config.mkdir()
-            overrides = configuration_environment(config, None)
+            overrides = configuration_environment(config, regression_environment() if args.background else None)
         result = JournalExecutionSession().run(
             args.run, application=args.app, host=args.host,
             port=args.port if args.port is not None else (0 if args.app else 9999),

@@ -73,7 +73,7 @@ def write_candidate(path, document):
     return write_journal(path, entries)
 
 
-def rerecord(source, application, output, assets, timeout):
+def rerecord(source, application, output, assets, timeout, *, background=True):
     if source.suffix.lower() != '.gpjournal':
         raise ValueError('--run requires a .gpjournal file')
     source = source.resolve(strict=True)
@@ -109,7 +109,7 @@ def rerecord(source, application, output, assets, timeout):
             journal, _ = materialize_journal(dict(case, runtimeSource=authored_source),
                 report_dir, exports, declarations=output / "runtime", bind_baselines=False)
             runtime_source = None
-        environment = configuration_environment(configuration, regression_environment(background=False))
+        environment = configuration_environment(configuration, regression_environment(background=background))
         safe_to_reclaim = False
         captured = JournalExecutionSession().run(
             journal, application=application, output_dir=report_dir, environment_overrides=environment,
@@ -144,6 +144,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New directory for the candidate and replay reports")
     parser.add_argument("--assets", type=Path, help="TestAssets root for portable scenario Journals")
     parser.add_argument("--timeout", type=int, default=180, help="Maximum seconds for the replay")
+    parser.add_argument("--foreground", action="store_true",
+                        help="Allow the owned macOS app to activate (default: background)")
     parser.add_argument("--observation-ms", type=int, help="Ignored legacy option")
     parser.add_argument("--observe-before", type=int, action="append", metavar="INDEX", help="Ignored legacy option")
     parser.add_argument("--capture-only", action="store_true", help="Legacy option, now the default")
@@ -152,7 +154,7 @@ def main():
         parser.error("--timeout must be positive")
     try:
         result = rerecord(args.run, args.app, absolute_directory(args.output.absolute()), args.assets,
-                          args.timeout)
+                          args.timeout, background=not args.foreground)
     except (OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
