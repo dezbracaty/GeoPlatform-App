@@ -287,9 +287,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             return startup.applyJournalWindowSize(size, error);
         });
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
-        QObject* source, const QString& event) {
-        if (journal && source)
-            journal->reportEvent(source->objectName(), event);
+        const QString& source, const QString& event) {
+        if (journal)
+            journal->reportEvent(source, event);
     };
     SmoothUI::setComponentEventReporter(reportComponent);
     const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
