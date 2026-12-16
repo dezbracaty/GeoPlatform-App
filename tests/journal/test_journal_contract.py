@@ -49,6 +49,22 @@ def screenshot_result(png, index=1):
 
 
 class DocumentReplayTransportCheck(unittest.TestCase):
+    def test_strict_replay_can_pass_without_comparisons(self):
+        for validate, review, expected in (
+            (True, False, "passed"), (False, False, "not_verified"), (True, True, "needs_review"),
+        ):
+            with self.subTest(validate=validate, review=review), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = write_journal(root / "Journal.gpjournal", [JournalSystem.entry("action", {"code": "demo"})])
+                client = Mock()
+                native = script_reply("passed", native_result())
+                if review:
+                    native["reviewIssues"] = [{"kind": "unexpected_tail_signals", "counts": {"#extra": 1}}]
+                client.request.side_effect = [script_reply("running"), native]
+                result = JournalRunner(client).play(path, validate=validate, output_dir=root / "result")
+                self.assertEqual(result["validationEntries"], 0)
+                self.assertEqual(result["acceptance"], expected)
+
     def test_db_mismatch_continues_but_later_native_error_wins(self):
         import base64
         from journal_runner import DB_SERIALIZATION_FORMAT, finish_result
@@ -76,12 +92,12 @@ class DocumentReplayTransportCheck(unittest.TestCase):
                 self.assertEqual((output / 'reports/db_001_actual.bin').read_bytes(), b'actual')
                 self.assertEqual((output / 'reports/db_001_expected.bin').read_bytes(), b'expected')
 
-    def test_complete_v2_and_v3_documents_are_submitted_once(self):
-        for version in (2, 3):
-            with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
+    def test_documents_with_and_without_signals_are_submitted_once(self):
+        for include_signal in (False, True):
+            with self.subTest(include_signal=include_signal), tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary)
                 inputs = [JournalSystem.entry("action", {"code": "pilot.operation"}, sequence=2)]
-                if version == 3:
+                if include_signal:
                     inputs.append({"atMs": 0, "sequence": 1, "marker": "#pilot.expected"})
                 path = write_journal(output / "Journal.gpjournal", inputs)
                 client = Mock()
@@ -94,8 +110,8 @@ class DocumentReplayTransportCheck(unittest.TestCase):
                 self.assertEqual(start.args[0], "journal.script.start")
                 submitted = json.loads(start.args[1]["document"])
                 self.assertEqual(submitted, json.loads(path.read_text()))
-                self.assertEqual(submitted["formatVersion"], version)
-                if version == 3:
+                self.assertEqual(set(submitted), {"entries"})
+                if include_signal:
                     self.assertEqual(submitted["entries"][0], "#pilot.expected")
                 self.assertEqual(status.args, ("journal.script.status", {"after": 0}))
                 client.execute_entry.assert_not_called()
@@ -119,19 +135,18 @@ class DocumentReplayTransportCheck(unittest.TestCase):
             self.assertEqual(client.request.call_count, 2)
             client.execute_entry.assert_not_called()
 
-    def test_only_valid_string_marks_are_accepted_in_v3(self):
+    def test_only_valid_string_marks_are_accepted(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "Journal.gpjournal"
             action = {"kind": "action", "atMs": 0, "payload": {"code": "expected.operation"}}
             wrapped = {"kind": "signal", "atMs": 0, "payload": {"name": "#fixture"}}
-            for version, marker, error in [
-                (2, "#fixture", "requires formatVersion 3"),
-                (3, wrapped, "instead of a signal object"),
-                (3, 42, "operation object or a #signal string"),
-                (3, "#bad name", "and a #signal name"),
+            for marker, error in [
+                (wrapped, "instead of a signal object"),
+                (42, "operation object or a #signal string"),
+                ("#bad name", "requires a #signal name"),
             ]:
-                with self.subTest(version=version, marker=marker):
-                    path.write_text(json.dumps({"formatVersion": version, "entries": [marker, action]}))
+                with self.subTest(marker=marker):
+                    path.write_text(json.dumps({"entries": [marker, action]}))
                     with self.assertRaisesRegex(JournalFormatError, error):
                         load_journal(path)
 
@@ -149,7 +164,7 @@ class DocumentReplayTransportCheck(unittest.TestCase):
                 {"kind": "verify.screenshot", "atMs": 110, "payload": {"baseline": "baseline.png"}},
                 "#fixture.finished",
             ]
-            authored.write_text(json.dumps({"formatVersion": 3, "entries": operations}))
+            authored.write_text(json.dumps({"entries": operations}))
             loaded = load_journal(authored)
             self.assertEqual([entry["sequence"] for entry in loaded["entries"]], [1, 2])
             case = {"journal": authored, "metadata": {}}
@@ -167,7 +182,7 @@ class AuthoredJournalCheck(unittest.TestCase):
             path = Path(directory) / 'Journal.gpjournal'
             first = {'atMs': 20, 'kind': 'action', 'payload': {'code': 'first'}}
             second = {'atMs': 20, 'kind': 'action', 'payload': {'code': 'second'}}
-            authored = {'formatVersion': 3, 'entries': [first, '#ready', second]}
+            authored = {'entries': [first, '#ready', second]}
             path.write_text(json.dumps(authored), encoding='utf-8')
             operations = load_journal(path)['entries']
             self.assertEqual([(item['sequence'], item['atMs'], item['payload']['code']) for item in operations],
@@ -184,28 +199,26 @@ class AuthoredJournalCheck(unittest.TestCase):
             {"atMs": 250, "kind": "action", "payload": {"code": "next"}},
         ]
         old_entries = ["#old", operations[0], "# free-form marker",
-                       dict(operations[1], payload=dict(operations[1]["payload"], uiReady={"timeoutMs": 6500})),
+                       operations[1],
                        "##old", operations[2], "#old.tail"]
         groups = [{"group": index, "observed": names} for index, names in enumerate(
             (["#main.ready"], [], ["#popup.opened"], ["#popup.closed"]))]
         expected = ["#main.ready", operations[0], operations[1], "#popup.opened", operations[2], "#popup.closed"]
         with tempfile.TemporaryDirectory() as temporary:
             candidate = Path(temporary) / "Journal.gpjournal"
-            for version in (2, 3):
-                with self.subTest(version=version):
-                    capture = capture_document(json.dumps({"formatVersion": version, "entries": old_entries}))
-                    self.assertEqual(capture, {"formatVersion": 2, "entries": operations})
-                    write_candidate(candidate, with_signals(capture["entries"], groups))
-                    self.assertEqual(json.loads(candidate.read_bytes()), {"formatVersion": 3, "entries": expected})
-                    self.assertEqual(len(load_journal(candidate, validate_checkpoints=False)["entries"]), 3)
-                    with self.assertRaises(JournalFormatError):
-                        load_journal(candidate)
+            capture = capture_document(json.dumps({"sourceMetadata": "discard", "entries": old_entries}))
+            self.assertEqual(capture, {"entries": operations})
+            write_candidate(candidate, with_signals(capture["entries"], groups))
+            self.assertEqual(json.loads(candidate.read_bytes()), {"entries": expected})
+            self.assertEqual(len(load_journal(candidate, validate_checkpoints=False)["entries"]), 3)
+            with self.assertRaises(JournalFormatError):
+                load_journal(candidate)
 
     def test_checkpoints_use_lifecycle_signals(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'Journal.gpjournal'
             checkpoint = {'atMs': 0, 'kind': 'verify.screenshot', 'payload': {'baseline': 'baseline.png'}}
-            document = {'formatVersion': 3, 'entries': ['#example.notification.closed', checkpoint]}
+            document = {'entries': ['#example.notification.closed', checkpoint]}
             path.write_text(json.dumps(document))
             load_journal(path)
 
@@ -242,7 +255,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                     data = BytesIO(); actual.save(data, format='PNG'); png = data.getvalue()
 
                     journal = root / 'Journal.gpjournal'
-                    journal.write_text(json.dumps(dict(formatVersion=2, entries=[
+                    journal.write_text(json.dumps(dict(entries=[
                         dict(atMs=0, kind='verify.screenshot', payload=dict(baseline='expected.png')),
                         dict(atMs=0, kind='action', payload=dict(code='screenshot.capture',
                              params=dict(filepath='captured.png'), baseline='expected.png')),
@@ -284,7 +297,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                     yield from frames[1:]
 
                 journal = root / "Journal.gpjournal"
-                journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
+                journal.write_text(json.dumps(dict(entries=[dict(
                     atMs=0, kind="verify.screenshot",
                     payload=dict(baseline="baseline.png", tolerance=1.0,
                                  region=[1, 1, 4, 3]))])), encoding="utf-8")
@@ -348,7 +361,7 @@ class ScreenshotRegionTest(unittest.TestCase):
             for region in [[], [0, 0, 1], [-1, 0, 1, 1], [0, 0, 0, 1],
                            [0, 0, 1.0, 1], [False, 0, 1, 1], "0,0,1,1"]:
                 with self.subTest(region=region):
-                    path.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
+                    path.write_text(json.dumps(dict(entries=[dict(
                         atMs=0, kind="verify.screenshot",
                         payload=dict(baseline="baseline.png", region=region))])), encoding="utf-8")
                     with self.assertRaises(JournalFormatError):
@@ -368,7 +381,7 @@ class ScreenshotRegionTest(unittest.TestCase):
             client = Mock()
             client.request.side_effect = checkpoint_replies(data.getvalue(), passes=False)
             journal = root / "Journal.gpjournal"
-            journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
+            journal.write_text(json.dumps(dict(entries=[dict(
                 atMs=0, kind="verify.screenshot", payload=dict(
                     baseline="expected.png", tolerance=1.0,
                     regions=[[0, 0, 3, 1], [2, 0, 2, 1]]))])))
@@ -405,7 +418,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                        *[dict(blurRadius=v) for v in [-1,3,True,1.0,'2']]]
             for value in invalid:
                 with self.subTest(value=value):
-                    path.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
+                    path.write_text(json.dumps(dict(entries=[dict(
                         atMs=0, kind='verify.screenshot', payload=dict(baseline='expected.png', **value))])))
                     with self.assertRaises(JournalFormatError): load_journal(path)
             baseline=Path(directory)/'expected.png';Image.new('RGBA',(4,4),'white').save(baseline)
@@ -435,7 +448,7 @@ class ScreenshotRegionTest(unittest.TestCase):
                 baseline, png, 1.0, root/'strict.png', region=[8, 8, 48, 48])[0])
 
             journal = root/'Journal.gpjournal'
-            journal.write_text(json.dumps(dict(formatVersion=2, entries=[dict(
+            journal.write_text(json.dumps(dict(entries=[dict(
                 atMs=0, kind='verify.screenshot', payload=dict(
                     baseline='expected.png', region=[8, 8, 48, 48],
                     tolerance=1.0, maxChannelDifference=1, blurRadius=2))])))

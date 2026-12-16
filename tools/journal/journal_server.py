@@ -155,7 +155,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         w = self.server.workbench
         operations = {'/api/config': lambda: w.configure(data), '/api/run': lambda: w.run(data),
             '/api/pause': w.pause, '/api/resume': w.resume, '/api/cancel': w.cancel,
-            '/api/connect': lambda: w.connect(data), '/api/record/start': lambda: w.record_start(data),
+            '/api/record/reconnect': w.reconnect_recording, '/api/record/start': lambda: w.record_start(data),
             '/api/record/checkpoint': lambda: w.record_checkpoint(data),
             '/api/record/stop': lambda: w.record_stop(data),
             '/api/record/replay': lambda: w.record_replay(data), '/api/review': lambda: w.review(data),

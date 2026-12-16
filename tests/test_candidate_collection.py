@@ -33,7 +33,7 @@ class CandidateChecks(unittest.TestCase):
         standard = self.root / 'state.bin'
         standard.write_bytes(test_acceptance.PORTABLE_DB_FIXTURE)
         test_acceptance.register_test_baseline(self.assets, 'model', 'db', standard)
-        write_json(self.journal, dict(formatVersion=2, entries=[
+        write_json(self.journal, dict(entries=[
             dict(atMs=0, kind='action', payload=dict(code='geometry.create.cube', params=dict(size=20))),
             dict(atMs=1000, kind='verify.db', payload=dict(dbInstanceId='18',
                 serializationFormat='transdb.cereal-portable-binary.v1',
@@ -55,7 +55,7 @@ class CandidateChecks(unittest.TestCase):
         from PIL import Image
         standard = self.assets / 'expected.png'
         Image.new('RGB', (1382, 954), 'white').save(standard)
-        write_json(self.journal, dict(formatVersion=2, entries=[dict(atMs=1500, kind='verify.screenshot',
+        write_json(self.journal, dict(entries=[dict(atMs=1500, kind='verify.screenshot',
             payload=dict(baseline='../../../expected.png', region=[5, 5, 20, 20], tolerance=1.0))]))
         original = self.journal.read_bytes()
         case = dict(journal=self.journal, metadata=self.metadata)
@@ -78,7 +78,7 @@ class CandidateChecks(unittest.TestCase):
         self.assertEqual(review['captureErrorCount'], 0)
 
     def test_foreign_window_capture_is_rejected_instead_of_silently_capturing_main(self):
-        write_json(self.journal, dict(formatVersion=2, entries=[dict(atMs=1500, kind='verify.screenshot',
+        write_json(self.journal, dict(entries=[dict(atMs=1500, kind='verify.screenshot',
             payload=dict(window=dict(objectName='another.window'), baseline='../../../expected.png'))]))
         with self.assertRaisesRegex(ValueError, 'main application window only'):
             materialize_journal(dict(journal=self.journal, metadata=self.metadata),

@@ -162,6 +162,9 @@ class JournalSystem:
     def version(self):
         return self.request("system.version")["version"]
 
+    def process_id(self):
+        return self.request("system.version")["pid"]
+
     def paths(self):
         return self.request("journal.paths")
 
@@ -169,7 +172,7 @@ class JournalSystem:
         return self.request("app.window.info", {"window": window})
 
     def start_recording(self, record_mouse_moves=True):
-        params = {"recordMouseMoves": bool(record_mouse_moves), "journalSignals": True}
+        params = {"recordMouseMoves": bool(record_mouse_moves)}
         return self.request("journal.record.start", params)
 
     def recording_status(self):

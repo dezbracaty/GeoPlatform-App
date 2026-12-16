@@ -307,12 +307,12 @@
     const recording = state.recording || {}, active = !!recording.active, unsaved = !!recording.pendingSave;
     $('record-connection-state').innerHTML = '<span class="dot" aria-hidden="true"></span>' + (recording.connected ? '已连接' : '未连接');
     $('record-connection-state').className = 'record-connection-tag ' + (recording.connectionError ? 'error' : recording.connected ? 'connected' : '');
-    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接运行机器上的应用。' : '先在运行机器上打开应用，再连接到录制会话。');
-    $('record-connect').textContent = busy('connect') ? '连接中…' : recording.connected ? '重新连接' : '连接应用';
+    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接本次录制实例。' : '开始录制时会打开独立的 GPlatform 实例。');
+    $('record-connect').hidden = !active;
+    $('record-connect').textContent = busy('connect') ? '连接中…' : '重新连接';
     disable('record-connect', busy('connect') || taskBusy() || !online);
-    if (document.activeElement !== $('record-port') && !busy('connect')) $('record-port').value = state.config.recordPort || $('record-port').value || 9999;
     $('record-form').hidden = active || unsaved; $('record-session').hidden = !active && !unsaved;
-    disable('record-start', !recording.connected || taskBusy() || active || unsaved || busy('record-start') || !online);
+    disable('record-start', !state.config.application || taskBusy() || active || unsaved || busy('record-start') || !online);
     $('record-start').lastChild.textContent = busy('record-start') ? '正在开始…' : '开始录制';
     $('record-form-note').textContent = taskBusy() ? replayTask() ? '当前回放任务未结束，请先结束回放再录制。' : taskAction() + '，完成后可继续操作。' : '留空则按时间命名。建议从选择机型、导入模型等初始步骤开始录制，便于独立实例重放。';
     $('record-session-name').textContent = recording.name || '当前录制';
@@ -461,7 +461,7 @@
     }, 'config-error');
     if (response) { configDirty = false; closeModal('config-modal'); await poll(); }
   };
-  $('record-connect').onclick = async () => { const port = Number($('record-port').value); if (!Number.isInteger(port) || port < 1 || port > 65535) { toast('请输入 1 到 65535 之间的本机端口。'); return; } await command('connect', '/api/connect', {port}); await poll(); };
+  $('record-connect').onclick = async () => { await command('connect', '/api/record/reconnect'); await poll(); };
   $('record-start').onclick = async () => { const response = await command('record-start', '/api/record/start', {name: $('record-name').value.trim()}); if (response) $('record-name').value = ''; await poll(); };
   $('record-save').onclick = async () => { const response = await command('record-stop', '/api/record/stop', {name: state.recording.name || ''}); if (response) toast('保存请求已发送，录制状态与已保存列表会自动更新。'); await poll(); };
   $('record-add-point').onclick = () => { $('record-point-form').reset(); $('record-db-field').hidden = true; setError('record-point-error', ''); openModal('record-point-modal', 'record-point-kind'); };

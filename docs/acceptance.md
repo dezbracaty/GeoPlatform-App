@@ -39,7 +39,7 @@ CTest、Python、Journal 是执行入口；资产预检与操作回放成功不�
 每个场景固定为 `scenarios/<id>/events/Journal.gpjournal` 及 `scenarios/<id>/metadata.json`。
 CTest 按这个文件名发现场景。`.gpjournal` 的内容沿用 Journal JSON 格式。
 共用源 Journal 保留平台无关的操作、等待信号和检查点，以基准标识引用截图和 DB 标准。
-正式验收入口在运行前解析这些引用并生成现有格式的运行时 Journal，保留等待信号所需的 `formatVersion: 3`，
+正式验收入口在运行前解析这些引用并生成运行时 Journal，保留原有事件标记，
 沿用现有 RPC、输入调度和业务检查。共用源 Journal 属于场景资产声明。应用原生打开的 `.gpjournal` 属于可直接
 回放的运行时格式，继续由原生入口处理。正式回归从场景 `metadata.json` 读取进程设置，并从批次初始化配置复制独立的配置根。
 

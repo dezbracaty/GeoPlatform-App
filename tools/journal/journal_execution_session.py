@@ -133,6 +133,22 @@ def load_application_environment(scenario_directory):
     return environment
 
 
+def connect_owned_application(client, process, port, deadline, cancel_event):
+    last_error = "Journal service is not listening"
+    while time.monotonic() < deadline:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Journal startup cancelled by caller")
+        if process.poll() is not None:
+            raise RuntimeError(f"Application exited during startup: {process.returncode}")
+        try:
+            client.connect("127.0.0.1", port, timeout=min(0.5, max(0.01, deadline - time.monotonic())))
+            return
+        except OSError as exc:
+            last_error = str(exc)
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+    raise TimeoutError(f"Application startup timed out: {last_error}")
+
+
 def _windows_priority_class(process, value=None):
     """Use the owned Popen handle; never identify a process by name or a new PID."""
     import ctypes
@@ -244,6 +260,9 @@ class JournalExecutionSession:
             replay_id = uuid.uuid4().hex
             command = [str(executable), "--ghost-port", str(port),
                        "--journal-replay-id", replay_id]
+            if "mainWindowLogicalSize" in document:
+                width, height = document["mainWindowLogicalSize"]
+                command += ["--window-size", f"{width}x{height}"]
             inherited = os.environ.copy()
             inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
             environment = _child_environment(inherited, application_environment,
@@ -270,20 +289,7 @@ class JournalExecutionSession:
             deadline = time.monotonic() + startup_timeout
             process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
                                        env=environment)
-            last_error = "Journal service is not listening"
-            while time.monotonic() < deadline:
-                if self.cancel_event is not None and self.cancel_event.is_set():
-                    raise InterruptedError("Replay cancelled by caller")
-                if process.poll() is not None:
-                    raise RuntimeError(f"Application exited during startup: {process.returncode}")
-                try:
-                    client.connect("127.0.0.1", port, timeout=min(0.5, max(0.01, deadline-time.monotonic())))
-                    break
-                except OSError as exc:
-                    last_error = str(exc)
-                    time.sleep(min(0.05, max(0, deadline-time.monotonic())))
-            else:
-                raise TimeoutError(f"Application startup timed out: {last_error}")
+            connect_owned_application(client, process, port, deadline, self.cancel_event)
             activation = _identify_owned_macos_application(process, executable, deadline,
                 activate=environment.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") != "1")
             if activation is not None:
@@ -400,7 +406,7 @@ class JournalExecutionSession:
             if paths is not None:
                 result["journalPaths"] = paths
             result["port"] = port
-            finish_result(result)
+            finish_result(result, validate=validate and not capture_signals)
             if paths is not None:
                 try:
                     # An attached replay is discoverable through the application's index.

@@ -144,6 +144,7 @@ FramelessWindow {
         sourceComponent: WorkspaceLoadingFrame {
             id: startupCover
             objectName: "gplatform.startup.mainCover"
+            ItemLifecycle { item: startupCover }
             anchors.fill: parent
             visible: !StartupState.ready || startupReveal.running
             armed: !StartupState.ready

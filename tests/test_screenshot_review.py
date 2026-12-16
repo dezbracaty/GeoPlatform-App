@@ -73,7 +73,7 @@ class ScreenshotReviewCheck(unittest.TestCase):
         self.application = self.root / 'program'
         self.application.write_bytes(b'not executed by test')
         write_json(self.assets / 'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[]))
-        self.document = dict(formatVersion=2, entries=[
+        self.document = dict(entries=[
             dict(atMs=0, kind='verify.screenshot', payload=dict(label='<script>unsafe</script>', baselineId='standard.png', tolerance=1)),
             dict(atMs=1, kind='input.mouse', payload=dict(event='press', target='actual.button', button=1, buttons=1)),
             dict(atMs=2, kind='verify.screenshot', payload=dict(label='later', baselineId='standard.png', tolerance=1))])

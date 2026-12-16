@@ -2,8 +2,10 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -15,7 +17,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS.parent))
 from journalsystem import JournalSystem
 from journal_runner import JournalRunner, finish_result, load_journal
-from journal_execution_session import JournalExecutionSession
+from journal_execution_session import (JournalExecutionSession, _child_environment,
+    _identify_owned_macos_application, _terminate_owned_application, connect_owned_application)
 from session_repository import JournalSessionRepository
 from review_model import ReviewBatch
 from screenshot_review import attempt_stage_label
@@ -56,8 +59,9 @@ class JournalWorkbench:
         self.cancel_event = threading.Event()
         self.worker = None
         self.client = self.runner = None
+        self.record_process = self.record_scope = None
         self.connection_error = ''
-        self.record_port = 9999
+        self.record_port = None
         self.record_name = ''
         self.record_started = None
         self.record_points = []
@@ -278,7 +282,7 @@ class JournalWorkbench:
             return dict(config=dict(application=self.application, exports=self.exports,
                 freshReplayConfig=self.fresh_replay_config,
                 defaultExports=tempfile.gettempdir(), parallelism=self.parallelism,
-                assetsRoot=str(self.assets), machine=socket.gethostname(), recordPort=self.record_port),
+                assetsRoot=str(self.assets), machine=socket.gethostname()),
                 cases=cases, task=task, records=records, history=history[:100],
                 recording=dict(connected=bool(self.client and self.client.client),
                     active=bool(self.runner and self.runner.recording),
@@ -396,53 +400,102 @@ class JournalWorkbench:
             self.task['state'] = 'cancelling'
             self.condition.notify_all()
 
-    def connect(self, data):
-        port = data.get('port', self.record_port)
-        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
-            raise WorkbenchError('端口必须在 1–65535 之间')
+    def reconnect_recording(self):
         def operation():
+            if (not self.record_process or self.record_process.poll() is not None or
+                    not self.runner or not self.runner.recording):
+                raise WorkbenchError('没有可重新连接的录制实例')
             client = JournalSystem(request_timeout=10)
             try:
-                client.connect('127.0.0.1', port)
-                client.version()
-                paths = client.paths()
+                client.connect('127.0.0.1', self.record_port)
+                if client.process_id() != self.record_process.pid:
+                    raise WorkbenchError('录制实例 PID 不匹配')
                 with self.lock:
-                    runner = self.runner or JournalRunner(client)
-                    runner.reconnect(client)
+                    self.runner.reconnect(client)
                     previous = self.client
-                    self.client, self.runner = client, runner
-                    self.record_port = port
-                    self.repository.recordings = Path(paths['recordings']).resolve()
+                    self.client = client
                     self.connection_error = ''
                 if previous:
                     previous.disconnect()
             except Exception as exc:
                 client.disconnect()
                 with self.lock:
-                    if self.client:
-                        self.client.disconnect()
-                    self.client = None
                     self.connection_error = str(exc)
                 raise
         self._submit('connect', operation, allow_record=True)
 
     def _require_connection(self):
         if not self.client or not self.client.client or not self.runner:
-            raise WorkbenchError('请先连接 A 电脑上已打开的 GPlatform')
+            raise WorkbenchError('录制实例未连接')
+
+    def _release_recording_process(self):
+        if self.client:
+            self.client.disconnect()
+            self.client = None
+        if self.record_process is not None:
+            if self.record_process.poll() is None:
+                _terminate_owned_application(self.record_process, {})
+            self.record_process = None
+        if self.record_scope is not None:
+            if self.record_scope.read()['phase'] == 'executing':
+                self.record_scope.transfer('executing', 'finished', released=True)
+            receipt = self.record_scope.reclaim()
+            if receipt['phase'] != 'reclaimed':
+                reason = receipt.get('cleanup_blocked', {}).get('reason', '未能回收录制配置目录')
+                raise WorkbenchError(reason)
+            self.record_scope = None
 
     def record_start(self, data):
         name = data.get('name', '')
         if not isinstance(name, str) or len(name) > 200:
             raise WorkbenchError('录制名称不能超过200个字符')
-        with self.lock:
-            self._require_connection()
         def operation():
-            path = self.runner.start_recording()
-            with self.lock:
-                self.record_name = name.strip() or path.name
-                self.record_started = time.time()
-                self.record_points = []
-            self.log('开始录制：' + str(path))
+            if not self.application or not Path(self.application).is_file():
+                raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
+            self._release_recording_process()
+            executable = Path(self.application)
+            scope = WorkScope(managed_output_root(project_root(self.app_root)), 'recording-' + uuid.uuid4().hex)
+            scratch = scope.begin(owner='local Journal recording')
+            self.record_scope = scope
+            try:
+                config = scratch / 'config'
+                config.mkdir()
+                # Replay skips automatic onboarding. Use the App's existing
+                # preference to give the isolated recorder the same start state.
+                (config / 'GPlatform.ini').write_text('[printGuide]\nhandled=true\n', encoding='utf-8')
+                environment = _child_environment(os.environ, {}, environment_overrides=configuration_environment(config, None))
+                environment.pop('QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM', None)
+                environment.pop('GPLATFORM_JOURNAL_PRINTER_FIXTURE', None)
+                environment['GPLATFORM_JOURNAL_SESSION'] = '1'
+                with socket.socket() as reservation:
+                    reservation.bind(('127.0.0.1', 0))
+                    self.record_port = reservation.getsockname()[1]
+                with (scratch / 'application.log').open('wb') as stream:
+                    self.record_process = subprocess.Popen([str(executable), '--ghost-port', str(self.record_port)],
+                        stdout=stream, stderr=subprocess.STDOUT, env=environment)
+                client = JournalSystem(request_timeout=10)
+                self.client = client
+                deadline = time.monotonic() + 120
+                connect_owned_application(client, self.record_process, self.record_port, deadline, self.cancel_event)
+                if client.process_id() != self.record_process.pid:
+                    raise WorkbenchError('录制实例 PID 不匹配')
+                _identify_owned_macos_application(self.record_process, executable, deadline, activate=True)
+                if self.cancel_event.is_set():
+                    raise InterruptedError('录制启动已取消')
+                runner = JournalRunner(client)
+                path = runner.start_recording(recordings=self.repository.recordings)
+                with self.lock:
+                    self.runner = runner
+                    self.record_name = name.strip() or path.name
+                    self.record_started = time.time()
+                    self.record_points = []
+                    self.connection_error = ''
+                self.log(f'开始录制，PID {self.record_process.pid}，{path}')
+            except Exception as exc:
+                with self.lock:
+                    self.connection_error = str(exc)
+                self._release_recording_process()
+                raise
         self._submit('record-start', operation)
 
     def record_checkpoint(self, data):
@@ -471,7 +524,11 @@ class JournalWorkbench:
             if not isinstance(name, str) or len(name) > 200:
                 raise WorkbenchError('录制名称无效')
         def operation():
-            journal = self.runner.stop_recording({'name': name})
+            try:
+                journal = self.runner.stop_recording({'name': name})
+            finally:
+                if not self.runner.recording:
+                    self._release_recording_process()
             self.log('录制已保存，候选尚未批准为标准：' + str(journal))
         self._submit('record-stop', operation, allow_record=True)
 
@@ -693,5 +750,4 @@ class JournalWorkbench:
             if self._active_recording():
                 self.closing = False
                 raise WorkbenchError('录制尚未保存，请先在网页停止并保存后关闭服务')
-        if self.client:
-            self.client.disconnect()
+        self._release_recording_process()

@@ -18,8 +18,6 @@ from session_repository import JOURNAL_PATH, JournalSessionRepository
 from journal_replay_evidence import ReplayEvidence, runtime_document
 
 
-FORMAT_VERSION = 2
-SIGNAL_FORMAT_VERSION = 3
 SIGNAL_NAME = re.compile(r"#[A-Za-z0-9_.-]+")
 DB_SERIALIZATION_FORMAT = "transdb.cereal-portable-binary.v1"
 ENTRY_KINDS = {
@@ -85,11 +83,13 @@ def load_journal(path, *, source=None, validate_checkpoints=True):
     document = json.loads(source)
     if not isinstance(document, dict):
         raise JournalFormatError("Journal root must be an object")
-    version = document.get("formatVersion")
-    if type(version) is not int or version not in (FORMAT_VERSION, SIGNAL_FORMAT_VERSION):
-        raise JournalFormatError("Only Journal formatVersion 2 or 3 is supported")
-    if set(document) - {"mainWindowLogicalSize"} != {"formatVersion", "entries"}:
-        raise JournalFormatError("Journal fields must be formatVersion/entries with optional mainWindowLogicalSize")
+    if set(document) - {"mainWindowLogicalSize"} != {"entries"}:
+        raise JournalFormatError("Journal fields must be entries with optional mainWindowLogicalSize")
+    if "mainWindowLogicalSize" in document:
+        size = document["mainWindowLogicalSize"]
+        if not isinstance(size, list) or len(size) != 2 or any(
+                type(dimension) is not int or not 0 < dimension <= 2**31 - 1 for dimension in size):
+            raise JournalFormatError("Journal mainWindowLogicalSize must contain two positive integers")
     entries = document.get("entries")
     if not isinstance(entries, list) or not entries:
         raise JournalFormatError("Journal requires a non-empty entries array")
@@ -98,8 +98,8 @@ def load_journal(path, *, source=None, validate_checkpoints=True):
     operations = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
-            if version != SIGNAL_FORMAT_VERSION or not SIGNAL_NAME.fullmatch(entry):
-                raise JournalFormatError(f"entries[{index}] requires formatVersion 3 and a #signal name")
+            if not SIGNAL_NAME.fullmatch(entry):
+                raise JournalFormatError(f"entries[{index}] requires a #signal name")
             continue
         if not isinstance(entry, dict):
             raise JournalFormatError(f"entries[{index}] must be an operation object or a #signal string")
@@ -172,8 +172,8 @@ def load_journal(path, *, source=None, validate_checkpoints=True):
             except ValueError as exc:
                 raise JournalFormatError(f"entries[{index}] {exc}") from exc
         operations.append(entry)
-    if not operations or (version == SIGNAL_FORMAT_VERSION and len(operations) == len(entries)):
-        raise JournalFormatError("Journal requires operations and formatVersion 3 requires a #signal")
+    if not operations:
+        raise JournalFormatError("Journal requires at least one operation")
     document["entries"] = operations
     document["source"] = source
     document["journalPath"] = str(path.resolve())
@@ -190,7 +190,6 @@ def write_journal(path, entries, *, main_window_size=None):
         raise JournalFormatError("Recording contains signals but no operation")
     ordered = sorted(entries, key=lambda item: (item["atMs"], item["sequence"]))
     document = {
-        "formatVersion": SIGNAL_FORMAT_VERSION if signal_entries else FORMAT_VERSION,
         "entries": [entry["marker"] if "marker" in entry else
                     {key: entry[key] for key in ("atMs", "kind", "payload")} for entry in ordered],
     }
@@ -470,7 +469,7 @@ td,th{{border:1px solid #bbb;padding:6px;text-align:left}}.failed{{color:#b00020
     return path
 
 
-def finish_result(summary):
+def finish_result(summary, *, validate=False):
     """Write one authoritative result after the owning workflow has finished."""
     output = Path(summary["outputPath"])
     results = summary["results"]
@@ -484,12 +483,15 @@ def finish_result(summary):
                    item.get("comparison", {}).get("status") in ("pending", "passed", "failed")]
     pending = any(item["status"] == "pending" for item in results)
     disabled = any(item.get("comparison", {}).get("status") == "skipped" for item in results)
+    comparisons_passed = bool(validations) and all(item["status"] == "passed" for item in validations)
+    replay_passed = (validate and not validations and summary.get("nativeStatus") == "passed" and
+                     all(item["status"] == "passed" and item["kind"] != "capture.db" for item in results))
     summary["success"] = bool(success)
     summary["executionStatus"] = "completed" if success else "failed"
     summary["reviewRequired"] = bool(summary.get("reviewIssues") or any(item.get("reviewRequired") for item in results))
     summary["acceptance"] = ("failed" if not success else "pending" if pending else
                              "needs_review" if summary["reviewRequired"] else "passed"
-                             if not disabled and validations and all(item["status"] == "passed" for item in validations)
+                             if not disabled and (comparisons_passed or replay_passed)
                              else "not_verified")
     summary["completedEntries"] = len(results)
     summary["validationEntries"] = len(validations)
@@ -531,13 +533,14 @@ class JournalRunner:
             raise RuntimeError("应用正在录制，请使用发起录制的 GUI 窗口重新连接")
         self.client = client
 
-    def start_recording(self, record_mouse_moves=True):
+    def start_recording(self, record_mouse_moves=True, *, recordings=None):
         if self.recording:
             raise RuntimeError("A Journal recording is already active")
         if self.has_pending_save:
             raise RuntimeError("Save the pending recording before starting another")
-        paths = self.client.paths()
-        session_path = Path(paths["recordings"]) / (
+        if recordings is None:
+            recordings = self.client.paths()["recordings"]
+        session_path = Path(recordings) / (
             f"session_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:-3]}")
         # Prepare local storage before asking the application to record.
         (session_path / "events").mkdir(parents=True, exist_ok=False)
@@ -764,7 +767,7 @@ class JournalRunner:
             summary = self.run(document, output, progress, validate)
         except Exception as exc:
             summary["error"] = str(exc)
-        return finish_result(summary)
+        return finish_result(summary, validate=validate)
 
     def begin_steps(self, journal_path, validate=True):
         self.cancel_steps()

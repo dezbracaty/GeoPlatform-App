@@ -11,7 +11,7 @@ import time
 from acceptance_artifacts import write_receipt
 
 
-LOCAL_OWNERS = ('local Journal acceptance', 'local Journal replay')
+LOCAL_OWNERS = ('local Journal acceptance', 'local Journal replay', 'local Journal recording')
 SESSION_SEGMENT = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\Z')
 
 
@@ -173,7 +173,7 @@ def recover_output(root):
         return []
     results = []
     for path in sorted(registry.glob('*/*.json')):
-        if not path.parent.name.startswith(('journal-', 'session_')):
+        if not path.parent.name.startswith(('journal-', 'session_', 'recording-')):
             continue
         if not all(SESSION_SEGMENT.fullmatch(part) for part in (path.parent.name, path.stem)):
             continue

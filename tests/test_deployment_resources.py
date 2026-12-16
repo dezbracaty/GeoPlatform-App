@@ -38,7 +38,7 @@ class DeploymentResources(unittest.TestCase):
         self.save(self.raw)
 
     def save(self, raw):
-        write_json(self.journal, dict(formatVersion=2, entries=[dict(atMs=1234, kind='verify.db',
+        write_json(self.journal, dict(entries=[dict(atMs=1234, kind='verify.db',
             payload=dict(dbInstanceId='18', serializationFormat='transdb.cereal-portable-binary.v1',
                          expectedSerialized=base64.b64encode(raw).decode()))]))
 

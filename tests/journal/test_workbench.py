@@ -141,7 +141,7 @@ class WorkbenchTests(unittest.TestCase):
         (scenario / 'events').mkdir(parents=True)
         (assets / 'catalog.json').write_text('{}')
         (scenario / 'metadata.json').write_text(json.dumps(dict(name='Windows A', acceptanceTarget='platform fixture')))
-        (scenario / 'events/Journal.gpjournal').write_text('{"formatVersion":2,"entries":[]}')
+        (scenario / 'events/Journal.gpjournal').write_text('{"entries":[]}')
         case = dict(metadata=dict(verification=dict(requiredMethods=['db'])), verificationPlan=dict(checks=[]), hashes={})
         with patch('journal_workbench.run_acceptance.load_case', return_value=case) as load:
             self.w = JournalWorkbench(self.program, self.root / 'App', assets=assets,
@@ -380,12 +380,13 @@ class WorkbenchTests(unittest.TestCase):
         self.assertTrue(called.is_set())
         self.assertEqual(self.w.task['state'], 'completed')
 
-    def test_record_operations_reuse_runner_and_keep_candidate_state(self):
+    def test_record_operations_use_owned_process_and_keep_candidate_state(self):
         class Runner:
             recording = False
             has_pending_save = False
             session_path = self.root / 'session_1'
-            def start_recording(s):
+            def start_recording(s, *, recordings):
+                self.assertEqual(recordings, self.w.repository.recordings)
                 s.recording = True
                 return s.session_path
             def record_screenshot(s, label):
@@ -393,15 +394,34 @@ class WorkbenchTests(unittest.TestCase):
             def stop_recording(s, metadata):
                 s.recording = False
                 return s.session_path / 'events/Journal.gpjournal'
-        self.w.client = SimpleNamespace(client=True)
-        self.w.runner = Runner()
-        self.w.record_start(dict(name='name'))
-        self.wait()
-        self.w.record_checkpoint(dict(kind='screenshot', label='image'))
-        self.wait()
-        self.assertEqual(self.w.state()['recording']['checkpoints'][0]['atMs'], 123)
-        self.w.record_stop({})
-        self.wait()
+        self.w.application = str(Path(sys.executable))
+        client = MagicMock()
+        client.process_id.return_value = 42
+        process = MagicMock(pid=42)
+        process.poll.return_value = None
+        with (patch('journal_workbench.managed_output_root', return_value=self.root),
+              patch('journal_workbench.subprocess.Popen', return_value=process) as launch,
+              patch('journal_workbench._terminate_owned_application') as terminate,
+              patch('journal_workbench.connect_owned_application') as connect,
+              patch('journal_workbench._identify_owned_macos_application'),
+              patch('journal_workbench.JournalSystem', return_value=client),
+              patch('journal_workbench.JournalRunner', return_value=Runner())):
+            self.w.record_start(dict(name='name'))
+            self.wait()
+            self.assertEqual(launch.call_args.args[0][:2], [self.w.application, '--ghost-port'])
+            self.assertEqual(len(launch.call_args.args[0]), 3)
+            config = Path(launch.call_args.kwargs['env']['GPLATFORM_CONFIG_ROOT'])
+            self.assertEqual((config / 'GPlatform.ini').read_text(encoding='utf-8'), '[printGuide]\nhandled=true\n')
+            self.assertIs(connect.call_args.args[1], process)
+            self.w.record_checkpoint(dict(kind='screenshot', label='image'))
+            self.wait()
+            self.assertEqual(self.w.state()['recording']['checkpoints'][0]['atMs'], 123)
+            scratch = self.w.record_scope.directory
+            self.w.record_stop({})
+            self.wait()
+            self.assertEqual(self.w.task['state'], 'completed')
+            terminate.assert_called_once_with(process, {})
+            self.assertFalse(scratch.exists())
         self.assertFalse(self.w.state()['recording']['active'])
         self.assertEqual(self.w.task['kind'], 'record-stop')
 
@@ -564,7 +584,7 @@ class TransportTests(unittest.TestCase):
         session = self.w.repository.recordings / 'session_mouse'
         journal = session / 'events/Journal.gpjournal'
         journal.parent.mkdir(parents=True)
-        journal.write_text(json.dumps(dict(formatVersion=2, mainWindowLogicalSize=[1240, 810], entries=[
+        journal.write_text(json.dumps(dict(mainWindowLogicalSize=[1240, 810], entries=[
             dict(atMs=0, kind='action', payload=dict(code='ui.ai.close', params={}))])))
         (session / 'metadata.json').write_text(json.dumps(dict(mainWindowLogicalSize=[1382, 954])))
         starts = []
@@ -614,7 +634,7 @@ class TransportTests(unittest.TestCase):
         session = self.w.repository.recordings / 'session_export'
         journal = session / 'events/Journal.gpjournal'
         journal.parent.mkdir(parents=True)
-        source = b'{"formatVersion":2,"entries":[{"atMs":0,"kind":"verify.screenshot",' \
+        source = b'{"entries":[{"atMs":0,"kind":"verify.screenshot",' \
                  b'"payload":{"baseline":"../screenshots/baseline.png","tolerance":1}}]}\n'
         journal.write_bytes(source)
         (session / 'metadata.json').write_text('{"name":"回放 样本"}', encoding='utf-8')

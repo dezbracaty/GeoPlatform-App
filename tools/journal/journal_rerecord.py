@@ -20,18 +20,19 @@ from session_repository import JOURNAL_PATH
 
 def capture_document(source):
     document = json.loads(source)
-    if (not isinstance(document, dict) or type(document.get("formatVersion")) is not int or
-            document["formatVersion"] not in (2, 3) or not isinstance(document.get("entries"), list)):
-        raise ValueError("Expected a Journal formatVersion 2 or 3 document with entries")
+    if not isinstance(document, dict) or not isinstance(document.get("entries"), list):
+        raise ValueError("Expected a Journal document with entries")
     entries = []
     for row in document["entries"]:
         if isinstance(row, str) and row.startswith("#"):
             continue
         if not isinstance(row, dict) or not isinstance(row.get("payload"), dict):
             raise ValueError("Invalid source Journal operation")
-        row["payload"].pop("uiReady", None)
         entries.append(row)
-    return {**document, "formatVersion": 2, "entries": entries}
+    candidate = {"entries": entries}
+    if "mainWindowLogicalSize" in document:
+        candidate["mainWindowLogicalSize"] = document["mainWindowLogicalSize"]
+    return candidate
 
 
 def encoded(document):
@@ -53,9 +54,7 @@ def with_signals(operations, groups, *, main_window_size=None):
         entries.extend(names)
         if index < len(operations):
             entries.append(operations[index])
-    if all(isinstance(row, dict) for row in entries):
-        raise ValueError("Capture recorded no signals")
-    document = {"formatVersion": 3, "entries": entries}
+    document = {"entries": entries}
     if main_window_size is not None:
         document["mainWindowLogicalSize"] = main_window_size
     return document
@@ -149,9 +148,6 @@ def main():
     parser.add_argument("--timeout", type=int, default=180, help="Maximum seconds for the replay")
     parser.add_argument("--foreground", action="store_true",
                         help="Allow the owned macOS app to activate (default: background)")
-    parser.add_argument("--observation-ms", type=int, help="Ignored legacy option")
-    parser.add_argument("--observe-before", type=int, action="append", metavar="INDEX", help="Ignored legacy option")
-    parser.add_argument("--capture-only", action="store_true", help="Legacy option, now the default")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")

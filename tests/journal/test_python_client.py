@@ -1505,7 +1505,6 @@ class JournalPythonClientCheck(unittest.TestCase):
 
             invalid = root / "invalid.json"
             invalid.write_text(json.dumps({
-                "formatVersion": 2,
                 "entries": [{"atMs": 0, "sequence": "1",
                              "kind": "action", "payload": {"code": "x"}}],
             }), encoding="utf-8")
@@ -1513,7 +1512,6 @@ class JournalPythonClientCheck(unittest.TestCase):
                 load_journal(invalid)
 
             invalid.write_text(json.dumps({
-                "formatVersion": 2,
                 "entries": [
                     {"atMs": 1, "kind": "action",
                      "payload": {"code": "x"}},
@@ -1525,7 +1523,6 @@ class JournalPythonClientCheck(unittest.TestCase):
                 load_journal(invalid)
 
             invalid.write_text(json.dumps({
-                "formatVersion": 2,
                 "entries": [{
                     "atMs": 0, "kind": "verify.db",
                     "payload": {
@@ -1539,7 +1536,6 @@ class JournalPythonClientCheck(unittest.TestCase):
                 load_journal(invalid)
 
             invalid.write_text(json.dumps({
-                "formatVersion": 2,
                 "entries": [{
                     "atMs": 0,
                     "kind": "verify.screenshot",
@@ -1562,7 +1558,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             original = json.dumps(entries)
             write_journal(path, entries)
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(set(saved), {"formatVersion", "entries"})
+            self.assertEqual(set(saved), {"entries"})
             self.assertTrue(all(set(entry) == {"atMs", "kind", "payload"}
                                 for entry in saved["entries"]))
             self.assertEqual([entry["kind"] for entry in saved["entries"]],

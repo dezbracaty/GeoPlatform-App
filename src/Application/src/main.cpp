@@ -288,25 +288,19 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         });
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         QObject* source, const QString& event) {
-        if (journal && source) {
-            const auto name = source->objectName();
-            const bool requireScriptDeclaration = name == u"gplatform.infoBarOverlay.journalReplayStarted"_s;
-            journal->reportEvent(name, event, requireScriptDeclaration);
-        }
+        if (journal && source)
+            journal->reportEvent(source->objectName(), event);
     };
     SmoothUI::setComponentEventReporter(reportComponent);
     const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
 
-    QString readyCapture;
-    const auto reportMainReady = [&startup, journal, &readyCapture, reportComponent] {
-        const auto capture = journal->signalCaptureId();
-        if (startup.ready() && !capture.isEmpty() && capture != readyCapture) {
-            readyCapture = capture;
-            reportComponent(startup.mainWindow(), u"ready"_s);
-        }
-    };
-    QObject::connect(&startup, &StartupCoordinator::startupReady, journal, reportMainReady);
-    QObject::connect(journal, &JournalSystem::signalCaptureStarted, journal, reportMainReady);
+    ActionManager::getInstance()->setActionEventFactory(
+        [journal = QPointer<JournalSystem>(journal)](const QString& source) -> ActionContext::EventReporter {
+            return [journal, source](const QString& event) {
+                if (journal) journal->reportEvent(source, event);
+            };
+        });
+    const auto clearActionEventFactory = qScopeGuard([] { ActionManager::getInstance()->setActionEventFactory({}); });
 #endif
     app.setQuitOnLastWindowClosed(false);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &startup,
@@ -421,15 +415,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         // journal_runner.py --run .gpjournal interface instead.
                         // Test replay submits complete files to the native script service.
                         // Single-entry dispatch is retained for recording and non-replay diagnostics.
-                        ActionManager::getInstance()->setActionEventFactory(
-                            [journal = QPointer<JournalSystem>(journal)](const QString& source) -> ActionContext::EventReporter {
-                                const auto capture = journal ? journal->signalCaptureId() : QString();
-                                if (capture.isEmpty()) return {};
-                                return [journal, source, capture](const QString& event) {
-                                    if (journal && journal->signalCaptureId() == capture)
-                                        journal->reportEvent(source, event);
-                                };
-                            });
                         journal->setActionInvoker(
                             [](const QString& actionCode, const QVariantMap& params,
                                const QString& sourceDirectory, QString& error) {
