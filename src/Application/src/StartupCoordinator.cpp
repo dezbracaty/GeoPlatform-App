@@ -284,13 +284,15 @@ bool StartupCoordinator::configureMainWindowGeometry(QQuickWindow* window) {
     window->setMinimumSize(minimum.boundedTo(window->size()));
 #ifdef Q_OS_WIN
     m_mainMinimumSize = minimum;
+#endif
+    // Creating the native window can auto-position it using a temporary size.
+    // Center the final window before its first show.
     if (!workArea.isEmpty()) {
         const QMargins outerMargins = frame | QMargins();
         const QSize outer = size.grownBy(outerMargins);
         window->setPosition(workArea.topLeft() + QPoint((workArea.width() - outer.width()) / 2 + outerMargins.left(),
                                                         (workArea.height() - outer.height()) / 2 + outerMargins.top()));
     }
-#endif
     LOG_INFO("[STARTUP WINDOW] explicit={} requested={}x{} client={}x{} workArea={}x{} frameMargins=({},{},{},{}) dpr={}",
              explicitSize, requested.width(), requested.height(), window->width(), window->height(),
              workArea.width(), workArea.height(), frame.left(), frame.top(), frame.right(), frame.bottom(),
