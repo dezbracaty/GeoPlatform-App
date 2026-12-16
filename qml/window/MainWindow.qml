@@ -88,19 +88,28 @@ FramelessWindow {
             }
             IconLabel {
                 objectName: "journal.status"
-                visible: window.journalSessionActive
+                visible: !!window.journalService && window.journalService.recording
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 spacing: 6
                 font: Typography.caption
-                text: window.journalService && window.journalService.recording
-                      ? qsTr("Journal recording") : qsTr("Journal replaying — please do not interact")
-                icon.name: window.journalService && window.journalService.recording
-                           ? FluentIcons.graph_Record : FluentIcons.graph_Play
-                icon.color: window.journalService && window.journalService.recording
-                            ? Theme.res.systemFillColorCritical : Theme.accentColor.defaultBrushFor()
+                text: qsTr("Journal recording")
+                icon.name: FluentIcons.graph_Record
+                icon.color: Theme.res.systemFillColorCritical
             }
+        }
+        IconLabel {
+            objectName: "journal.replayStatus"
+            visible: !!window.journalService && window.journalService.replaying
+            anchors.horizontalCenter: parent.horizontalCenter
+            // AppBar puts its title and window controls in the top 30 pixels.
+            y: (30 - height) / 2
+            spacing: 6
+            font: Typography.caption
+            text: qsTr("Journal replaying — please do not interact")
+            icon.name: FluentIcons.graph_Play
+            icon.color: Theme.accentColor.defaultBrushFor()
         }
     }
     
