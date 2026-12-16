@@ -1016,58 +1016,16 @@ ContentPage {
         anchors.top: parent.top
         anchors.leftMargin: 16
         anchors.topMargin: 16
-        implicitWidth: Math.max(signedIn ? 108 : 96,
-                                implicitContentWidth
-                                + leftPadding + rightPadding)
-        implicitHeight: 40
-        padding: 8
-        horizontalPadding: 12
-        spacing: 8
+        implicitHeight: PrintWorkspaceStyle.controlHeight
+        text: signedIn ? qsTr("Account") : qsTr("Sign In")
+        icon.name: signedIn ? FluentIcons.graph_ContactSolid : FluentIcons.graph_Contact
+        icon.width: 14
+        icon.height: 14
+        font: Typography.caption
+        SmoothUI.textColor: Theme.accentColor.defaultBrushFor()
         visible: root.dockReady
         z: 1000
         onClicked: AIAccountBridge.openAccountCenter("overview")
-
-        contentItem: RowLayout {
-            id: accountIdentityContent
-            spacing: accountWorkspaceButton.spacing
-
-            Rectangle {
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                radius: 12
-                color: accountWorkspaceButton.signedIn
-                       ? Colors.withOpacity(
-                             accountWorkspaceButton.SmoothUI.theme.accentColor.defaultBrushFor(
-                                 accountWorkspaceButton.SmoothUI.dark), 0.14)
-                       : accountWorkspaceButton.SmoothUI.theme.res.subtleFillColorSecondary
-
-                Icon {
-                    anchors.centerIn: parent
-                    width: 19
-                    height: 19
-                    source: accountWorkspaceButton.signedIn
-                            ? FluentIcons.graph_ContactSolid
-                            : FluentIcons.graph_Contact
-                    color: accountWorkspaceButton.SmoothUI.textColor
-                }
-            }
-
-            Label {
-                text: accountWorkspaceButton.signedIn
-                      ? qsTr("Account") : qsTr("Sign In")
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-                color: accountWorkspaceButton.SmoothUI.textColor
-            }
-
-            Icon {
-                visible: accountWorkspaceButton.signedIn
-                Layout.preferredWidth: visible ? 12 : 0
-                Layout.preferredHeight: visible ? 12 : 0
-                source: FluentIcons.graph_ChevronDown
-                color: accountWorkspaceButton.SmoothUI.textColor
-            }
-        }
 
         ToolTip {
             visible: accountWorkspaceButton.hovered
