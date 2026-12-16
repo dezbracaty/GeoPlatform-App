@@ -1788,7 +1788,17 @@ int run(int argc, char** argv) {
                 std::abs(machinePopup->property("width").toDouble() - machinePopup->property("preferredWidth").toDouble()) < 1 &&
                 std::abs(machinePopup->property("height").toDouble() - machinePopup->property("preferredHeight").toDouble()) < 1;
         }, 2000), "Machine popup did not finish its opening layout");
-        click(window, window.contentItem(), "machineSelectorSlicingParametersButton");
+        require(!find(machineContent, "machineSelectorSlicingParametersButton") &&
+                    !find(machineContent, "machineSelectorDoneButton"),
+                "Quick machine settings still expose the removed footer buttons");
+        QTest::keyClick(&window, Qt::Key_Escape);
+        require(QTest::qWaitFor([&] { return !machinePopup->property("visible").toBool(); }, 2000),
+                "Escape did not close the quick machine settings");
+        QVariant openedDetails;
+        const QVariant printerWorkspace = QVariantMap{{"workspaceIndex", 2}};
+        require(QMetaObject::invokeMethod(machine, "openSliceSettings", Q_RETURN_ARG(QVariant, openedDetails),
+                    Q_ARG(QVariant, printerWorkspace)) && openedDetails.toBool(),
+                "Cannot open detailed printer parameters directly from the configuration panel route");
         const bool detailsReady = QTest::qWaitFor([&] {
             return machine->property("detailedSettingsVisible").toBool() &&
                 findAll(machineContent, "machineSelectorSettingsSearchField").size() == 1;

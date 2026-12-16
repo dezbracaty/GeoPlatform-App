@@ -21,7 +21,6 @@ QtObject {
     readonly property int titleBarHeight: 48
     readonly property int machineSelectorWidth: 468
     readonly property int machineSelectorHeight: 48
-    readonly property int machinePopoverHeight: 430
     readonly property int slicingSettingsPopoverWidth: 960
     readonly property int slicingSettingsPopoverHeight: 680
     readonly property int printerDevicePopoverWidth: 680

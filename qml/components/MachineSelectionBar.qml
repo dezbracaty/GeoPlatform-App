@@ -590,8 +590,8 @@ Button {
                         : PrintWorkspaceStyle.machineSelectorWidth
         preferredHeight: root.detailedSettingsVisible
             ? PrintWorkspaceStyle.slicingSettingsPopoverHeight
-            : Math.max(PrintWorkspaceStyle.machinePopoverHeight,
-                  quickForm.implicitHeight + PrintWorkspaceStyle.titleBarHeight + quickFooter.implicitHeight + 36)
+            : PrintWorkspaceStyle.titleBarHeight + quickForm.implicitHeight
+              + quickScroll.topPadding + quickScroll.bottomPadding
         title: {
             if (!root.detailedSettingsVisible || !detailedSettingsLoader.item)
                 return qsTr("Print Configuration")
@@ -959,42 +959,6 @@ Button {
                                     }
                                 }
                                 Item { Layout.preferredHeight: 2 }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 1
-                            color: root.SmoothUI.theme.res.dividerStrokeColorDefault
-                        }
-
-                        RowLayout {
-                            id: quickFooter
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 60
-                            Layout.leftMargin: 16
-                            Layout.rightMargin: 16
-                            Layout.topMargin: 12
-                            Layout.bottomMargin: 12
-                            spacing: 8
-
-                            Button {
-                                objectName: "machineSelectorSlicingParametersButton"
-                                implicitHeight: PrintWorkspaceStyle.controlHeight
-                                text: qsTr("View Printer Parameters")
-                                enabled: root.selectionEnabled
-                                onClicked: root.openSliceSettings({workspaceIndex: 2})
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Button {
-                                objectName: "machineSelectorDoneButton"
-                                implicitWidth: 72
-                                implicitHeight: PrintWorkspaceStyle.controlHeight
-                                text: qsTr("Done")
-                                highlighted: true
-                                onClicked: selectorPopup.close()
                             }
                         }
                     }
