@@ -92,7 +92,7 @@ class OwnedTerminationCheck(unittest.TestCase):
         self.assertNotIn('restoredClass', result['applicationTerminationPriority'])
 
     def test_session_final_exit_code_timeout_and_instance_boundaries(self):
-        for mode in ('owned', 'keep', 'attach', 'mac', 'timeout', 'document-size'):
+        for mode in ('owned', 'keep', 'mac', 'timeout', 'document-size'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
                 root, process = Path(temporary), self.process()
                 client = RunnerClient(root)
@@ -103,16 +103,15 @@ class OwnedTerminationCheck(unittest.TestCase):
                 journal = write_journal(root/'source.json', [client.entry('action', {'code': 'existing.action'})])
                 actual = dict(logicalSize=[1200, 800], devicePixelRatio=1.25)
                 replies = (script_reply("running"), dict(script_reply("passed", native_result()), actualWindow=actual))
-                client.request.side_effect = replies if mode == 'attach' else owned_replay_replies(*replies)
+                client.request.side_effect = owned_replay_replies(*replies)
                 with patch.object(sessions.sys, 'platform', 'darwin' if mode == 'mac' else 'win32'), \
                         patch.object(sessions, 'JournalSystem', return_value=client), \
                         patch.object(sessions.subprocess, 'Popen', return_value=process), \
                         patch.object(sessions, '_windows_priority_class', return_value=0x4000) as priority:
                     result = sessions.JournalExecutionSession().run(journal,
-                        application=None if mode == 'attach' else sys.executable,
-                        port=9999 if mode == 'attach' else 0, keep_app=mode == 'keep', output_dir=root/'output')
-                if mode in ('keep', 'attach', 'mac'): priority.assert_not_called()
-                if mode in ('keep', 'attach'): process.terminate.assert_not_called()
+                        application=sys.executable, keep_app=mode == 'keep', output_dir=root/'output')
+                if mode in ('keep', 'mac'): priority.assert_not_called()
+                if mode == 'keep': process.terminate.assert_not_called()
                 elif mode == 'timeout':
                     self.assertFalse(result['success'])
                     self.assertTrue(result['applicationKeptOpen'])
@@ -125,14 +124,11 @@ class OwnedTerminationCheck(unittest.TestCase):
                     self.assertEqual(result['applicationExitCode'], 1)
                     self.assertFalse(result['applicationKeptOpen'])
                 self.assertEqual([c.args[0] for c in client.request.call_args_list],
-                                 (['journal.script.start', 'journal.script.status'] if mode == 'attach' else
-                                  ['journal.replay.begin', 'journal.script.start', 'journal.script.status']))
+                                 ['journal.replay.begin', 'journal.script.start', 'journal.script.status'])
+                self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                 if mode == 'document-size':
-                    self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                     self.assertNotIn('windowProfile', result)
                     self.assertEqual(result['actualWindow']['logicalSize'], [1200, 800])
-                elif mode != 'attach':
-                    self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                 if result.get('applicationLiveLogPath'): Path(result['applicationLiveLogPath']).unlink()
 
 

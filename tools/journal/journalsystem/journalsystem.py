@@ -3,7 +3,6 @@ import json
 import socket
 import threading
 import time
-import uuid
 
 
 class JournalSystem:
@@ -14,7 +13,6 @@ class JournalSystem:
         self._lock = threading.RLock()
         self._buffer = bytearray()
         self._next_request_id = 1
-        self._address = None
         self._request_timeout = request_timeout
 
     def connect(self, host, port, timeout=3.0):
@@ -28,7 +26,6 @@ class JournalSystem:
             raise
         client.settimeout(None)
         self.client = client
-        self._address = (host, int(port))
         self._buffer.clear()
 
     def disconnect(self):
@@ -180,60 +177,6 @@ class JournalSystem:
 
     def stop_recording(self):
         return self.request("journal.record.stop")
-
-    def begin_replay(self, timeout=30.0):
-        """Request playback; the application owns restart, never this client."""
-        if self.client is None or self._address is None:
-            raise ConnectionError("Journal client is not connected")
-        if timeout <= 0:
-            raise ValueError("Replay preparation timeout must be positive")
-        replay_id = uuid.uuid4().hex
-        deadline = time.monotonic() + timeout
-        try:
-            result = self.request(
-                "journal.replay.begin", {"replayId": replay_id},
-                timeout=min(3.0, timeout))
-            self._check_replay_response(result, replay_id)
-        except (OSError, ConnectionError):
-            # An accepted request may lose its acknowledgement during shutdown.
-            # Resume only: never submit another restart after uncertain delivery.
-            pass
-        return self._reconnect_for_replay(replay_id, deadline)
-
-    @staticmethod
-    def _check_replay_response(result, replay_id):
-        if (result.get("replayId") != replay_id or
-                result.get("status") not in ("preparing", "ready")):
-            raise RuntimeError("Invalid replay preparation response")
-
-    def _reconnect_for_replay(self, replay_id, deadline):
-        host, port = self._address
-        last_error = None
-        while time.monotonic() < deadline:
-            try:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                self.connect(host, port, timeout=min(1.0, remaining))
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                params = {"replayId": replay_id, "resume": True}
-                result = self.request(
-                    "journal.replay.begin", params,
-                    timeout=min(3.0, remaining))
-                self._check_replay_response(result, replay_id)
-                if result["status"] == "ready":
-                    return result
-            except (OSError, ConnectionError) as exc:
-                last_error = exc
-            except Exception:
-                self.disconnect()
-                raise
-            self.disconnect()
-            time.sleep(max(0.0, min(0.1, deadline - time.monotonic())))
-        self.disconnect()
-        raise TimeoutError("Application replay startup timed out") from last_error
 
     def end_replay(self):
         return self.request("journal.replay.end")

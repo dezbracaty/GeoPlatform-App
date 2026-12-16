@@ -16,8 +16,7 @@ Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regressio
 回归与普通 Release 构建共用所选源码根目录下的 `build-Release/`。同一工作区内顺序执行，回到普通构建前重新运行 `cmake --preset release` 恢复测试开关。
 App 的文档、模型、切片及界面基础检查由 `App/tests/AppCheck.cpp` 和
 `App/tests/DesktopCheck.cpp` 维护。产品盘面和 Filament 拾取通过公开渲染会话验证，
-按可用后端注册。Navigator 检查通过公开 Render QML 模块验证真实输入，
-Journal 重启专项由 `App/tests/journal` 的进程夹具承载。
+按可用后端注册。Navigator 检查通过公开 Render QML 模块验证真实输入。
 共享模型夹具 `TestModelGraphFixture.hpp` 也随 App 维护；
 宿主测试引用该文件，不保留副本。宿主实现的私有检查仍由 `Core/tests` 维护。
 TestAssets `main` 当前提供原始模型和测试夹具。用于正式验收的场景、输入及基准由选中的资产提交提供。
@@ -89,9 +88,8 @@ Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence:
 默认配置开始，切机时也不读取用户记忆的该机型配置。用户日常保留A500不会成为此入口的起始机型。
 场景中的P3、A500或项目自带机型由原有真实操作／工程导入建立，不能把最终目标机型统一提前到所有场景开头。
 
-这层保护只在正式执行器启动的新进程中建立；手动在普通程序内回放或连接已有进程，
-不能假设已忽略当前机型。此类场景必须先通过已有业务输入建立并核对其声明的起始状态。
-声明 `applicationEnvironment` 的场景不允许仅连接已有程序；metadata中的说明文字本身不是切机动作。
+这层保护只在独立回放进程中建立；手动打开 `.gpjournal` 时不能假设已忽略当前机型。
+需要特定起始状态时，应先通过业务输入建立并核对。场景的 `applicationEnvironment` 由正式执行器应用于独立进程；metadata 中的说明文字本身不是切机动作。
 机型、喷嘴和预设下拉优先按控件objectName定位，键入完整显示名称并用Return确认，随后以已有DB／截图检查实际选择。
 具名鼠标输入可不写position，由执行器取控件中心；不得用列表第N行的屏幕坐标代替具体选项身份。
 既有P3等场景已采用文字＋Return。3D视口拾取及不能文字检索的虚拟图例，应按各自真实交互处理，不混同为机型下拉。

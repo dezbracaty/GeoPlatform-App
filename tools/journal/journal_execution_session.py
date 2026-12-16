@@ -205,7 +205,7 @@ class JournalExecutionSession:
         self.progress = progress
         self.log = log
 
-    def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
+    def run(self, journal_path, *, application, port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True,
             capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
@@ -216,10 +216,6 @@ class JournalExecutionSession:
         document = load_journal(journal_path, source=journal_source,
                                 **({"validate_checkpoints": False} if capture_signals else {}))
         application_environment = load_application_environment(scenario_directory)
-        if environment_overrides is not None and not application:
-            raise ValueError("environment_overrides requires launching a new test application")
-        if application_environment and not application:
-            raise ValueError("Scenario applicationEnvironment requires launching an application")
         output = Path(output_dir).resolve() if output_dir else None
         if output is not None and output.exists():
             raise FileExistsError(f"Output directory already exists: {output}")
@@ -237,80 +233,71 @@ class JournalExecutionSession:
         try:
             if self.cancel_event is not None and self.cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
-            if application:
-                if host != "127.0.0.1":
-                    raise ValueError("Launching a local test app requires host 127.0.0.1")
-                executable = Path(application).resolve(strict=True)
-                if not executable.is_file():
-                    raise ValueError("Application must be an executable file, not an .app directory")
-                # Reserve an available port; the existing replay identity handshake
-                # below also prevents sending commands to a different app instance.
-                with socket.socket() as reservation:
-                    reservation.bind((host, port))
-                    port = reservation.getsockname()[1]
-                replay_id = uuid.uuid4().hex
-                command = [str(executable), "--ghost-port", str(port),
-                           "--journal-replay-id", replay_id]
-                inherited = os.environ.copy()
-                inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
-                environment = _child_environment(inherited, application_environment,
-                                                 environment_overrides=environment_overrides)
-                if environment_overrides is not None:
-                    result["environmentOverrides"] = dict(environment_overrides)
-                environment["GPLATFORM_JOURNAL_SESSION"] = "1"
-                environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
-                if sys.platform == "darwin":
-                    # Ignore ambient/scenario focus settings: the batch owns
-                    # whether this child may activate the shared desktop.
-                    background = (environment_overrides or {}).get(
-                        "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == "1"
-                    if background:
-                        environment["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
-                    else:
-                        # Cocoa tests emptiness, so even "0" would disable activation.
-                        environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
-                # The app owns its Journal location. Buffer startup output until
-                # journal.paths is available; never guess it from the caller's cwd.
-                stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False,
-                                                     dir=(environment_overrides or {}).get('TMPDIR'))
-                emit(f"启动独立测试实例，Journal 端口 {port}")
-                deadline = time.monotonic() + startup_timeout
-                process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
-                                           env=environment)
-                last_error = "Journal service is not listening"
-                while time.monotonic() < deadline:
-                    if self.cancel_event is not None and self.cancel_event.is_set():
-                        raise InterruptedError("Replay cancelled by caller")
-                    if process.poll() is not None:
-                        raise RuntimeError(f"Application exited during startup: {process.returncode}")
-                    try:
-                        client.connect(host, port, timeout=min(0.5, max(0.01, deadline-time.monotonic())))
-                        break
-                    except OSError as exc:
-                        last_error = str(exc)
-                        time.sleep(min(0.05, max(0, deadline-time.monotonic())))
+            executable = Path(application).resolve(strict=True)
+            if not executable.is_file():
+                raise ValueError("Application must be an executable file, not an .app directory")
+            # Reserve an available port; the existing replay identity handshake
+            # below also prevents sending commands to a different app instance.
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1", port))
+                port = reservation.getsockname()[1]
+            replay_id = uuid.uuid4().hex
+            command = [str(executable), "--ghost-port", str(port),
+                       "--journal-replay-id", replay_id]
+            inherited = os.environ.copy()
+            inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
+            environment = _child_environment(inherited, application_environment,
+                                             environment_overrides=environment_overrides)
+            if environment_overrides is not None:
+                result["environmentOverrides"] = dict(environment_overrides)
+            environment["GPLATFORM_JOURNAL_SESSION"] = "1"
+            environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
+            if sys.platform == "darwin":
+                # Ignore ambient/scenario focus settings: the batch owns
+                # whether this child may activate the shared desktop.
+                background = (environment_overrides or {}).get(
+                    "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == "1"
+                if background:
+                    environment["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
                 else:
-                    raise TimeoutError(f"Application startup timed out: {last_error}")
-                activation = _identify_owned_macos_application(process, executable, deadline,
-                    activate=environment.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") != "1")
-                if activation is not None:
-                    emit(f"已核对本会话的 macOS 测试实例，PID {process.pid}，{activation['mechanism']}")
-                params = {"replayId": replay_id, "resume": True}
-                response = client.request("journal.replay.begin", params,
-                    timeout=min(3.0, max(0.01, deadline-time.monotonic())))
-                if response.get("status") != "ready" or response.get("replayId") != replay_id:
-                    raise RuntimeError("Application startup identity/readiness mismatch")
-                handshake = True
+                    # Cocoa tests emptiness, so even "0" would disable activation.
+                    environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
+            # The app owns its Journal location. Buffer startup output until
+            # journal.paths is available; never guess it from the caller's cwd.
+            stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False,
+                                                 dir=(environment_overrides or {}).get('TMPDIR'))
+            emit(f"启动独立测试实例，Journal 端口 {port}")
+            deadline = time.monotonic() + startup_timeout
+            process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
+                                       env=environment)
+            last_error = "Journal service is not listening"
+            while time.monotonic() < deadline:
+                if self.cancel_event is not None and self.cancel_event.is_set():
+                    raise InterruptedError("Replay cancelled by caller")
+                if process.poll() is not None:
+                    raise RuntimeError(f"Application exited during startup: {process.returncode}")
+                try:
+                    client.connect("127.0.0.1", port, timeout=min(0.5, max(0.01, deadline-time.monotonic())))
+                    break
+                except OSError as exc:
+                    last_error = str(exc)
+                    time.sleep(min(0.05, max(0, deadline-time.monotonic())))
             else:
-                if not port:
-                    raise ValueError("Attaching to an existing app requires --port")
-                client.connect(host, port)
-                client.begin_replay(timeout=startup_timeout)
-                handshake = True
+                raise TimeoutError(f"Application startup timed out: {last_error}")
+            activation = _identify_owned_macos_application(process, executable, deadline,
+                activate=environment.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") != "1")
+            if activation is not None:
+                emit(f"已核对本会话的 macOS 测试实例，PID {process.pid}，{activation['mechanism']}")
+            params = {"replayId": replay_id, "resume": True}
+            response = client.request("journal.replay.begin", params,
+                timeout=min(3.0, max(0.01, deadline-time.monotonic())))
+            if response.get("status") != "ready" or response.get("replayId") != replay_id:
+                raise RuntimeError("Application startup identity/readiness mismatch")
+            handshake = True
             paths = client.paths()
             output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
             output_ready = True
-            emit("Journal 已连接；开始执行文件（不再请求应用重启）")
+            emit("Journal 独立实例已就绪；开始执行文件")
             result = JournalRunner(client, comparisons=comparisons).run(
                 document, output_dir=output, progress=progress, validate=validate,
                 cancel_event=self.cancel_event,

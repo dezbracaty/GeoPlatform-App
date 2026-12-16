@@ -750,7 +750,7 @@ class JournalRunner:
                 self.comparisons = None
         return state["summary"]
 
-    def play(self, journal_path, validate=True, progress=None, *, restart=True, output_dir=None):
+    def play(self, journal_path, validate=True, progress=None, *, output_dir=None):
         self.cancel_steps()
         document = load_journal(journal_path)
         output = self._new_output(output_dir)
@@ -760,20 +760,10 @@ class JournalRunner:
             "totalEntries": len(document["entries"]),
             "outputPath": str(output), "results": [],
         }
-        prepared = False
         try:
-            if restart:
-                self.client.begin_replay()
-                prepared = True
             summary = self.run(document, output, progress, validate)
         except Exception as exc:
             summary["error"] = str(exc)
-        finally:
-            if prepared:
-                try:
-                    self.client.end_replay()
-                except Exception as exc:
-                    summary.setdefault("cleanupErrors", []).append(str(exc))
         return finish_result(summary)
 
     def begin_steps(self, journal_path, validate=True):
@@ -785,10 +775,7 @@ class JournalRunner:
             self.comparisons = ScreenshotComparisons()
         state = self._script_context(document, output, validate)
         state["ownedComparisons"] = owned_comparisons
-        prepared = False
         try:
-            self.client.begin_replay()
-            prepared = True
             initial = self._submit_script(state, validate, manual=True)
             if initial.get("status") != "paused":
                 raise RuntimeError(initial.get("error", "Journal did not start single-step replay"))
@@ -796,7 +783,7 @@ class JournalRunner:
                 state["summary"]["actualWindow"] = initial["actualWindow"]
         except Exception as exc:
             state["summary"]["error"] = str(exc)
-            self._finish_steps(state, prepared)
+            self._finish_steps(state, end_replay=False)
             raise
         self._step_state = state
         self._step_path = Path(document["journalPath"])
@@ -825,11 +812,11 @@ class JournalRunner:
                     "complete": complete, "position": len(results),
                     "total": state["summary"]["totalEntries"]}
         if complete:
-            response["summary"] = self._finish_steps(state, True)
+            response["summary"] = self._finish_steps(state)
         return response
 
-    def _finish_steps(self, state, prepared):
-        if prepared:
+    def _finish_steps(self, state, *, end_replay=True):
+        if end_replay:
             try:
                 self.client.end_replay()
             except Exception as exc:
@@ -850,7 +837,7 @@ class JournalRunner:
             self.client.request("journal.script.cancel", timeout=10)
         except Exception as exc:
             state["summary"].setdefault("cleanupErrors", []).append(str(exc))
-        return self._finish_steps(state, True)
+        return self._finish_steps(state)
 
 
 def main():
@@ -861,16 +848,15 @@ def main():
     from run_acceptance import regression_environment
     parser = argparse.ArgumentParser(description="Run a Journal through the shared execution session")
     parser.add_argument("--run", required=True, type=Path, help="Replay a .gpjournal file")
-    parser.add_argument("--app", type=Path, help="Launch this executable as a dedicated test instance")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, help="Default: available port with --app, otherwise 9999")
+    parser.add_argument("--app", type=Path, required=True, help="Launch this executable as a dedicated test instance")
+    parser.add_argument("--port", type=int, default=0, help="Local port for this test instance (default: an available port)")
     parser.add_argument("--output", type=Path, help="New result directory (must not exist)")
     parser.add_argument("--keep-app", action="store_true", help="Keep this session's app open after testing")
     parser.add_argument("--background", action="store_true",
                         help="Launch an isolated app with the formal regression environment")
     args = parser.parse_args()
-    if args.background and (not args.app or args.keep_app):
-        parser.error("--background requires --app without --keep-app")
+    if args.background and args.keep_app:
+        parser.error("--background cannot be used with --keep-app")
     if args.run.suffix.lower() != '.gpjournal':
         parser.error('--run requires a .gpjournal file')
     scenario_directory = (args.run.parent.parent
@@ -881,7 +867,7 @@ def main():
         identifier = 'session_' + datetime.now().strftime('%Y%m%d_%H%M%S_') + uuid.uuid4().hex[:8]
         output = absolute_directory(args.output.absolute() if args.output else root / 'regression' / identifier)
         overrides = None
-        if args.app and not args.keep_app:
+        if not args.keep_app:
             recover_output(root)
             scope = WorkScope(root, identifier)
             temporary = scope.begin(owner='local Journal replay')
@@ -889,8 +875,7 @@ def main():
             config.mkdir()
             overrides = configuration_environment(config, regression_environment() if args.background else None)
         result = JournalExecutionSession().run(
-            args.run, application=args.app, host=args.host,
-            port=args.port if args.port is not None else (0 if args.app else 9999),
+            args.run, application=args.app, port=args.port,
             output_dir=output, keep_app=args.keep_app, environment_overrides=overrides,
             scenario_directory=scenario_directory)
         if scope and not result.get('applicationKeptOpen') and not result.get('cleanupErrors'):

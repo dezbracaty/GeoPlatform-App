@@ -54,7 +54,7 @@ python3 tools/run_acceptance.py \
 ```
 
 `--application` 接受可执行文件路径。需要导出产物的场景还须提供 `--exports`。诊断录制文件或运行时
-Journal 可直接使用 `journal_runner.py`，连接已有应用时用 `--host/--port`。包含 `applicationEnvironment` 的场景要求由 Session 启动应用。
+Journal 可直接使用 `journal_runner.py --app <executable>`，由共享 Session 启动独立的本地回放实例。
 
 ## 解释结果
 

@@ -15,7 +15,6 @@ from html.parser import HTMLParser
 from urllib.parse import unquote, urlparse
 from unittest.mock import Mock, patch
 from pathlib import Path
-from contextlib import contextmanager
 
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools/journal"
@@ -199,38 +198,12 @@ class RunnerClient:
         return {"recordings": str(self.root / "recordings"),
                 "playbacks": str(self.playbacks)}
 
-    def begin_replay(self, timeout=30.0, *, window_profile=None):
-        self.calls.append("begin")
-
     def end_replay(self):
         self.calls.append("end")
 
     def invoke_action(self, code, params=None):
         entry = self.entry("action", {"code": code, "params": params or {}})
         return {"recorded": True, "entry": entry}
-
-
-@contextmanager
-def restart_probe_directory():
-    with tempfile.TemporaryDirectory() as temporary:
-        try:
-            yield temporary
-        finally:
-            # The restarted Windows child inherits this handle. Its final
-            # evidence event can arrive just before OS process teardown.
-            # Require actual handle release; do not ignore cleanup failures.
-            if os.name == "nt":
-                log = Path(temporary) / "application.log"
-                deadline = time.monotonic() + 5
-                while log.exists():
-                    try:
-                        log.unlink()
-                    except PermissionError:
-                        if time.monotonic() >= deadline:
-                            raise
-                        time.sleep(0.02)
-                    else:
-                        break
 
 
 class JournalPythonClientCheck(unittest.TestCase):
@@ -329,7 +302,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                         client.entry("verify.screenshot", dict(baseline="approved.png", tolerance=0,
                             region=[0, 0, 2, 2], maxChannelDifference=255, blurRadius=2)),
                         client.entry("action", dict(code="following.input"), sequence=1)])
-                    result = JournalRunner(client).play(journal, restart=False, output_dir=root / variant)
+                    result = JournalRunner(client).play(journal, output_dir=root / variant)
                     self.assertEqual(result["acceptance"], "passed" if variant == "equal" else "needs_review")
                     self.assertEqual(result["completedEntries"], 2)
                     self.assertEqual(client.request.call_args_list[2].args,
@@ -362,7 +335,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 yield script_reply("failed")
                 yield script_reply("failed", error="Journal checkpoint 2 failed independent verification")
             client.request.side_effect = replies()
-            result = JournalRunner(client).play(journal, restart=False, output_dir=output)
+            result = JournalRunner(client).play(journal, output_dir=output)
             self.assertEqual([call.args[1]["verified"] for call in client.request.call_args_list
                               if call.args[0] == "journal.script.continue"], [True, False])
             self.assertEqual(result["acceptance"], "failed")
@@ -387,13 +360,13 @@ class JournalPythonClientCheck(unittest.TestCase):
             journal = write_journal(root / "case.json", [client.entry("action",
                 dict(code="screenshot.capture", baseline="approved.png"))])
             client.request.side_effect = replies(root / "verified")
-            result = JournalRunner(client).play(journal, restart=False, output_dir=root / "verified")
+            result = JournalRunner(client).play(journal, output_dir=root / "verified")
             self.assertNotIn("baseline", submitted_entries(client)[0]["payload"])
             client.request.reset_mock()
             client.request.side_effect = replies(root / "candidate")
             self.assertEqual(result["acceptance"], "passed")
             self.assertEqual(result["results"][0]["comparison"]["differentPixels"], 0)
-            candidate = JournalRunner(client).play(journal, restart=False, validate=False, output_dir=root / "candidate")
+            candidate = JournalRunner(client).play(journal, validate=False, output_dir=root / "candidate")
             self.assertEqual(candidate["acceptance"], "not_verified")
             self.assertEqual(candidate["results"][0]["comparison"]["status"], "skipped")
 
@@ -418,7 +391,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 client.entry('action', dict(code='screenshot.capture', baseline='approved.png',
                     params=dict(filepath='screenshots/screenshot_002_diff.png'))),
                 client.entry('verify.screenshot', dict(baseline='approved.png'), sequence=1)])
-            result = JournalRunner(client).play(journal, restart=False, output_dir=output)
+            result = JournalRunner(client).play(journal, output_dir=output)
             self.assertEqual(result['acceptance'], 'failed')
             self.assertEqual(result['results'][0]['comparison']['status'], 'passed')
             self.assertIn('collides', result['results'][1]['message'])
@@ -438,7 +411,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 client.entry("verify.screenshot", dict(baseline="approved.png")),
                 client.entry("action", dict(code="following.input"), sequence=1)])
             with patch.object(ScreenshotComparisons, "_compare", side_effect=RuntimeError("worker error")):
-                result = JournalRunner(client).play(journal, restart=False)
+                result = JournalRunner(client).play(journal)
             self.assertEqual(result["acceptance"], "failed")
             self.assertEqual(result["completedEntries"], 1)
             self.assertIn("worker error", result["results"][0]["message"])
@@ -607,20 +580,23 @@ class JournalPythonClientCheck(unittest.TestCase):
             journal = write_journal(root / "source.json", [
                 client.entry("action", {"code": "original"})])
             original = journal.read_bytes()
-            def connect(*args):
+            def connect(*args, **kwargs):
                 write_journal(journal, [client.entry("action", {"code": "changed"})])
             client.connect = Mock(side_effect=connect)
             client.disconnect = Mock()
-            client.request.side_effect = [script_reply("running"), script_reply("passed", native_result())]
+            client.request.side_effect = owned_replay_replies(script_reply("running"), script_reply("passed", native_result()))
             read_bytes = Path.read_bytes
             reads = []
             def read(path):
                 if path == journal:
                     reads.append(path)
                 return read_bytes(path)
+            process = Mock(pid=123, returncode=None)
+            process.poll.return_value = None
             with patch("journal_execution_session.JournalSystem", return_value=client), \
+                    patch("journal_execution_session.subprocess.Popen", return_value=process), \
                     patch.object(Path, "read_bytes", read):
-                summary = JournalExecutionSession().run(journal, port=9999)
+                summary = JournalExecutionSession().run(journal, application=sys.executable)
             self.assertEqual(reads, [journal])
             self.assertEqual(submitted_entries(client)[0]["payload"]["code"], "original")
             saved = json.loads((Path(summary["outputPath"]) / "execution_result.json").read_text(encoding="utf-8"))
@@ -713,7 +689,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             journal = write_journal(Path(temporary) / "source.json", [
                 client.entry("input.mouse", {"target": "missing", "event": "press"}, sequence=1),
                 client.entry("action", {"code": "must.not.execute"}, sequence=2)])
-            result = JournalRunner(client).play(journal, restart=False)
+            result = JournalRunner(client).play(journal)
             self.assertFalse(result["success"])
             self.assertEqual(result["completedEntries"], 1)
             self.assertIn("not found", result["results"][0]["message"])
@@ -784,7 +760,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 yield script_reply("failed")
                 yield script_reply("failed", error="Journal checkpoint 1 failed independent verification")
             client.request.side_effect = replies()
-            result = JournalRunner(client).play(journal, restart=False, output_dir=output)
+            result = JournalRunner(client).play(journal, output_dir=output)
             [dispatched] = submitted_entries(client)
             self.assertEqual(dispatched["kind"], "action")
             self.assertEqual(dispatched["payload"]["code"], "screenshot.capture")
@@ -813,7 +789,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                            "params": {"filePath": "../assets/cube.stl"}})])
             client.request.side_effect = [script_reply("running"), script_reply("passed", native_result())]
 
-            result = JournalRunner(client).play(journal, restart=False)
+            result = JournalRunner(client).play(journal)
 
             self.assertTrue(result["success"])
             [dispatched] = submitted_entries(client)
@@ -834,7 +810,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             client.request.side_effect = [script_reply("running"), script_reply("failed",
                 native_result(status="failed", message=error), error=error)]
 
-            result = JournalRunner(client).play(journal, restart=False)
+            result = JournalRunner(client).play(journal)
 
             self.assertEqual(result["acceptance"], "failed")
             self.assertEqual(result["results"][0]["message"], error)
@@ -850,7 +826,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 "action", {"code": "screenshot.capture", "params": {"filepath": "screenshots/all.png"}})])
             client.request.side_effect = [script_reply("running"), script_reply("verifying", native_result()),
                 script_reply("failed"), script_reply("failed", error="Journal checkpoint 1 failed independent verification")]
-            result = JournalRunner(client).play(journal, restart=False)
+            result = JournalRunner(client).play(journal)
             self.assertFalse(client.request.call_args_list[2].args[1]["verified"])
             self.assertEqual(result["acceptance"], "failed")
             self.assertIn("did not save an image", result["results"][0]["message"])
@@ -865,7 +841,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             error = "Screenshot output must be a new file"
             client.request.side_effect = [script_reply("running"), script_reply("failed",
                 native_result(status="failed", message=error), error=error)]
-            result = JournalRunner(client).play(journal, restart=False)
+            result = JournalRunner(client).play(journal)
             self.assertEqual(result["results"][0]["message"], error)
             self.assertEqual(result["acceptance"], "failed")
             self.assertEqual(existing.read_bytes(), b"previous-evidence")
@@ -885,10 +861,9 @@ class JournalPythonClientCheck(unittest.TestCase):
                 script_reply("verifying", native_result("verify.db", data=dict(client.db_data))), script_reply("running"),
                 script_reply("verifying", native_result("capture.db", index=2, data=dict(client.db_data))), script_reply("running"),
                 script_reply("passed")]
-            result = JournalRunner(client).play(journal, restart=False, output_dir=Path(temporary) / "pass")
+            result = JournalRunner(client).play(journal, output_dir=Path(temporary) / "pass")
             self.assertEqual(result["acceptance"], "passed")
             self.assertEqual(result["completedEntries"], 2)
-            self.assertNotIn("begin", client.calls)
             self.assertNotIn("end", client.calls)
             raw = Path(result["results"][1]["evidence"][0]).read_bytes()
             self.assertEqual(raw, base64.b64decode(client.db_data["serialized"]))
@@ -896,7 +871,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             client.request.side_effect = [script_reply("running"),
                 script_reply("verifying", native_result("verify.db", data=dict(client.db_data))),
                 script_reply("failed"), script_reply("failed", error="Journal checkpoint 1 failed independent verification")]
-            failed = JournalRunner(client).play(journal, restart=False, output_dir=Path(temporary) / "fail")
+            failed = JournalRunner(client).play(journal, output_dir=Path(temporary) / "fail")
             self.assertEqual([call.args[1]["verified"] for call in client.request.call_args_list
                               if call.args[0] == "journal.script.continue"], [True, True, False])
             self.assertEqual(failed["acceptance"], "failed")
@@ -1011,7 +986,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             client.request.side_effect = [script_reply("running"),
                 script_reply("verifying", native_result("capture.db", data=client.db_data)), script_reply("running"),
                 script_reply("passed")]
-            self.assertEqual(JournalRunner(client).play(journal, restart=False)["acceptance"], "not_verified")
+            self.assertEqual(JournalRunner(client).play(journal)["acceptance"], "not_verified")
             for expected, tolerance in (({"text": "old UI assertion"}, 0),):
                 bad = write_journal(Path(temporary) / "bad.json", [client.entry(
                     "verify.ui", {"target": "slider", "expected": expected, "absoluteTolerance": tolerance})])
@@ -1025,8 +1000,6 @@ class JournalPythonClientCheck(unittest.TestCase):
             scenario = root / "printer_case"
             events = scenario / "events"
             events.mkdir(parents=True)
-            journal = write_journal(events / "Journal.gpjournal", [
-                JournalSystem.entry("action", {"code": "existing.action"})])
             (scenario / "metadata.json").write_text(json.dumps({
                 "applicationEnvironment": {
                     "GPLATFORM_JOURNAL_PRINTER_FIXTURE": "connected",
@@ -1043,42 +1016,6 @@ class JournalPythonClientCheck(unittest.TestCase):
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "must be an object"):
                 load_application_environment(scenario)
-
-            from journal_execution_session import JournalExecutionSession
-            result = JournalExecutionSession().run(journal, output_dir=root / "result")
-            self.assertEqual(result["error"], "Attaching to an existing app requires --port")
-
-    def test_attached_session_enters_and_leaves_application_replay(self):
-        from journal_execution_session import JournalExecutionSession
-        for explicit_output in (False, True):
-            with self.subTest(explicit_output=explicit_output), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary).resolve()
-                journal = write_journal(root / "case.gpjournal", [
-                    JournalSystem.entry("action", {"code": "existing.action"})])
-                playbacks = root / "application" / "playbacks"
-                output = root / "user" / "run"
-                client = Mock()
-                client.window_info.return_value = RunnerClient.window_info(None, {})
-                client.paths.return_value = {"recordings": str(root / "recordings"), "playbacks": str(playbacks)}
-                client.request.return_value = {"status": "ready", "replayId": "app-reservation"}
-                with patch("journal_execution_session.JournalSystem", return_value=client), \
-                        patch("journal_execution_session.subprocess.Popen") as launch, \
-                        patch("journal_execution_session.JournalRunner") as runner:
-                    def replay(_document, *, output_dir, **_):
-                        return {
-                            "journalPath": str(journal), "journalSha256": hashlib.sha256(journal.read_bytes()).hexdigest(),
-                            "totalEntries": 1, "outputPath": str(output_dir),
-                            "results": [{"index": 1, "atMs": 0, "kind": "action", "status": "passed"}]}
-                    runner.return_value.run.side_effect = replay
-                    result = JournalExecutionSession().run(journal, port=9999,
-                        startup_timeout=45, output_dir=output if explicit_output else None)
-                    self.assertTrue(result["success"])
-                    client.begin_replay.assert_called_once_with(timeout=45)
-                    client.end_replay.assert_called_once()
-                    launch.assert_not_called()
-                indexed = json.loads((playbacks / "latest-result.json").read_text())["outputPath"]
-                self.assertEqual(indexed, result["outputPath"])
-                self.assertEqual(Path(indexed).parent, output.parent if explicit_output else playbacks)
 
     def test_session_uses_existing_identity_handshake_and_only_owns_its_child(self):
         from journal_execution_session import JournalExecutionSession
@@ -1114,7 +1051,6 @@ class JournalPythonClientCheck(unittest.TestCase):
                     self.assertNotIn("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM",
                                      launch.call_args.kwargs["env"])
                 self.assertTrue(client.request.call_args.args[1]["resume"])
-                client.begin_replay.assert_not_called()
                 runner.return_value.play.assert_not_called()
                 process.terminate.assert_called_once()
                 process.kill.assert_not_called()
@@ -1228,12 +1164,15 @@ class JournalPythonClientCheck(unittest.TestCase):
             client.disconnect = Mock()
             journal = write_journal(Path(temporary) / "case.json", [
                 client.entry("capture.db", {"dbInstanceId": "42"})])
-            client.request.side_effect = [script_reply("running"),
+            client.request.side_effect = owned_replay_replies(script_reply("running"),
                 script_reply("verifying", native_result("capture.db", data=client.db_data)),
-                script_reply("running"), script_reply("passed")]
+                script_reply("running"), script_reply("passed"))
+            process = Mock(pid=123, returncode=None)
+            process.poll.return_value = None
             with patch("journal_execution_session.JournalSystem", return_value=client), \
+                    patch("journal_execution_session.subprocess.Popen", return_value=process), \
                     patch("journal_execution_session.Path.cwd", side_effect=AssertionError("must not use cwd")):
-                result = JournalExecutionSession().run(journal, port=9999)
+                result = JournalExecutionSession().run(journal, application=sys.executable)
             output = Path(result["sessionPath"])
             self.assertEqual(output.parent, client.playbacks)
             self.assertTrue(output.name.startswith("session_"))
@@ -1476,132 +1415,7 @@ class JournalPythonClientCheck(unittest.TestCase):
 
 
 
-    @unittest.skipUnless(os.environ.get("JOURNAL_RESTART_PROBE"), "requires isolated application fixture")
-    def test_application_restart_handoff(self):
-        with restart_probe_directory() as temporary:
-            evidence = Path(temporary) / "handoff.jsonl"
-            log = Path(temporary) / "application.log"
-            with log.open("w") as output:
-                process = subprocess.Popen(
-                    [os.environ["JOURNAL_RESTART_PROBE"], "--restart-probe", str(evidence), "0"],
-                    stdout=output, stderr=output)
-                client = JournalSystem()
-                try:
-                    # macOS can spend longer on library validation before the
-                    # probe starts. The replay handoff deadline applies after
-                    # the first complete ready event.
-                    started_at = time.monotonic()
-                    first = None
-                    while process.poll() is None and (
-                            sys.platform == "darwin" or time.monotonic() - started_at < 20):
-                        if evidence.exists():
-                            lines = evidence.read_text(encoding="utf-8").splitlines()
-                            if lines:
-                                try:
-                                    event = json.loads(lines[0])
-                                except json.JSONDecodeError:
-                                    pass  # The producer may still be writing.
-                                else:
-                                    if event.get('event') == 'started':
-                                        first = event
-                                        break
-                        time.sleep(0.02)
-                    self.assertIsNotNone(first,
-                        f'Restart probe did not become ready after {time.monotonic() - started_at:.2f}s; '
-                        f'exit={process.poll()}; log={log.read_text(encoding="utf-8")}')
-                    print(f'Restart probe startup: {time.monotonic() - started_at:.2f}s', flush=True)
-                    client.connect("127.0.0.1", first["port"])
-                    response = client.begin_replay(timeout=8)
-                    self.assertEqual(response["status"], "ready")
-                    journal = Path(temporary) / "Journal.gpjournal"
-                    write_journal(journal, [
-                        client.entry("action", {"code": "ui.ai.close", "params": {}}, 0, 1),
-                    ])
-                    execution = JournalRunner(client).run(load_journal(journal), Path(temporary))
-                    self.assertNotIn("error", execution, execution)
-                    self.assertEqual([(step["actionCode"], step["status"]) for step in execution["results"]],
-                                     [("ui.ai.close", "passed")])
-                    client.end_replay()
-                    self.assertEqual(process.wait(timeout=5), 0, log.read_text(encoding="utf-8"))
-                    events = [json.loads(line) for line in evidence.read_text(encoding="utf-8").splitlines()]
-                    starts = [event for event in events if event["event"] == "started"]
-                    restarts = [event for event in events if event["event"] == "restart"]
-                    actions = [event for event in events if event["event"] == "action"]
-                    self.assertEqual(len(starts), 2)
-                    self.assertEqual(len(restarts), 1)
-                    self.assertEqual(starts[0]["port"], starts[1]["port"])
-                    self.assertEqual(starts[1]["replayId"], response["replayId"])
-                    self.assertEqual(len(actions), 1)
-                    self.assertEqual(actions[0]["replayId"], response["replayId"])
-                    self.assertTrue(actions[0]["accepted"])
-                    self.assertLess(
-                        next(i for i, event in enumerate(events) if event["event"] == "exiting"),
-                        next(i for i, event in enumerate(events) if event["event"] == "started" and event["replayId"]))
-                    # Wait for the self-terminating fixture before removing its evidence.
-                    deadline = time.monotonic() + 3
-                    while time.monotonic() < deadline:
-                        events = [json.loads(line) for line in evidence.read_text(encoding="utf-8").splitlines()]
-                        if sum(event["event"] == "exiting" for event in events) == 2:
-                            break
-                        time.sleep(0.02)
-                    self.assertEqual(sum(event["event"] == "exiting" for event in events), 2)
-                    print("Restart evidence: " + json.dumps(events), flush=True)
-                finally:
-                    client.disconnect()
-                    if process.poll() is None:
-                        process.terminate()
-                        process.wait(timeout=5)
-
-    def test_replay_reconnects_with_one_identifier_without_second_restart(self):
-        client = JournalSystem()
-        client.client = FakeSocket()
-        client._address = ("127.0.0.1", 12345)
-        requests = []
-
-        def request(method, params=None, timeout=None):
-            requests.append(params)
-            return {"replayId": params["replayId"],
-                    "status": "ready" if len(requests) == 3 else "preparing"}
-
-        with patch.object(client, "request", side_effect=request), \
-                patch.object(client, "connect"), \
-                patch("journalsystem.journalsystem.time.sleep"):
-            result = client.begin_replay()
-        self.assertEqual(result["status"], "ready")
-        self.assertEqual(len({item["replayId"] for item in requests}), 1)
-        self.assertNotIn("resume", requests[0])
-        self.assertTrue(all(item["resume"] for item in requests[1:]))
-
-    def test_lost_ack_resumes_and_explicit_rejection_does_not_retry(self):
-        client = JournalSystem()
-        client.client = FakeSocket()
-        client._address = ("127.0.0.1", 12345)
-        with patch.object(client, "request", side_effect=ConnectionError("lost ack")), \
-                patch.object(client, "_reconnect_for_replay", return_value={"status": "ready"}) as reconnect:
-            self.assertEqual(client.begin_replay()["status"], "ready")
-            reconnect.assert_called_once()
-        with patch.object(client, "request", side_effect=RuntimeError("recording active")), \
-                patch.object(client, "_reconnect_for_replay") as reconnect:
-            with self.assertRaisesRegex(RuntimeError, "recording active"):
-                client.begin_replay()
-            reconnect.assert_not_called()
-
-    def test_replay_wrong_instance_fails_and_unavailable_instance_times_out(self):
-        client = JournalSystem()
-        client._address = ("127.0.0.1", 12345)
-        with patch.object(client, "connect"), \
-                patch.object(client, "request", return_value={"replayId": "wrong", "status": "ready"}), \
-                patch("journalsystem.journalsystem.time.monotonic", return_value=0):
-            with self.assertRaisesRegex(RuntimeError, "Invalid replay"):
-                client._reconnect_for_replay("expected", 1)
-        with patch.object(client, "connect", side_effect=ConnectionRefusedError()), \
-                patch("journalsystem.journalsystem.time.monotonic", side_effect=[0, 0, 0, 2]), \
-                patch("journalsystem.journalsystem.time.sleep"):
-            with self.assertRaises(TimeoutError):
-                client._reconnect_for_replay("expected", 1)
-        self.assertIsNone(client.client)
-
-    def test_clock_starts_after_preparation_and_steps_prepare_only_once(self):
+    def test_native_script_preserves_schedule_and_is_submitted_once_for_steps(self):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
             runner = JournalRunner(client)
@@ -1609,13 +1423,7 @@ class JournalPythonClientCheck(unittest.TestCase):
             write_journal(journal, [
                 client.entry("action", {"code": "existing.action"}, 100, 1),
                 client.entry("action", {"code": "existing.action"}, 200, 2)])
-            now = [0.0]
-            def prepare(**kwargs):
-                now[0] += 10.0
-                client.calls.append("begin")
-            with patch.object(client, "begin_replay", side_effect=prepare), \
-                    patch("journal_runner.time.monotonic", side_effect=lambda: now[0]), \
-                    patch("journal_runner.time.sleep") as sleep:
+            with patch("journal_runner.time.sleep") as sleep:
                 client.request.side_effect = [script_reply("running"), script_reply("running", native_result(at_ms=100)),
                     script_reply("passed", native_result(index=2, at_ms=200))]
                 self.assertTrue(runner.play(journal)["success"])
@@ -1632,19 +1440,26 @@ class JournalPythonClientCheck(unittest.TestCase):
             self.assertFalse(runner.step_journal(journal)["complete"])
             self.assertTrue(runner.step_journal(journal)["complete"])
             self.assertEqual([row["atMs"] for row in submitted_entries(client)], [100, 200])
-            self.assertEqual(client.calls.count("begin"), 1)
+            self.assertEqual([call.args[0] for call in client.request.call_args_list].count("journal.script.start"), 1)
 
-    def test_preparation_failure_never_executes_entries(self):
+    def test_wrong_startup_identity_never_dispatches_entries(self):
+        from journal_execution_session import JournalExecutionSession
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
-            runner = JournalRunner(client)
-            journal = Path(temporary) / "Journal.gpjournal"
-            write_journal(journal, [client.entry("action", {"code": "existing.action"})])
-            with patch.object(client, "begin_replay", side_effect=TimeoutError("startup")):
-                summary = runner.play(journal)
-                self.assertFalse(summary["success"])
-                self.assertEqual(summary["error"], "startup")
-            client.request.assert_not_called()
+            client.connect, client.disconnect = Mock(), Mock()
+            client.request.return_value = {"status": "ready", "replayId": "other-instance"}
+            journal = write_journal(Path(temporary) / "Journal.gpjournal", [
+                client.entry("action", {"code": "existing.action"})])
+            process = Mock(pid=123, returncode=None)
+            process.poll.return_value = None
+            with patch("journal_execution_session.JournalSystem", return_value=client), \
+                    patch("journal_execution_session.subprocess.Popen", return_value=process):
+                summary = JournalExecutionSession().run(journal, application=sys.executable,
+                                                         output_dir=Path(temporary) / "result")
+            self.assertFalse(summary["success"])
+            self.assertIn("identity/readiness mismatch", summary["error"])
+            self.assertEqual([call.args[0] for call in client.request.call_args_list], ["journal.replay.begin"])
+            process.terminate.assert_called_once()
 
     def test_fragmented_and_coalesced_frames(self):
         first = frame({"requestId": 1, "success": True, "result": {"a": 1}})
@@ -1790,7 +1605,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                 script_reply("running"), script_reply("passed")]
             summary = runner.play(journal)
             self.assertTrue(summary["success"])
-            self.assertEqual(client.calls[-3:], ["stop", "begin", "end"])
+            self.assertEqual(client.calls[-1], "stop")
             self.assertEqual([row["kind"] for row in summary["results"]], ["action", "verify.db"])
             self.assertTrue(client.request.call_args_list[-2].args[1]["verified"])
             self.assertTrue(Path(summary["reportPath"]).exists())

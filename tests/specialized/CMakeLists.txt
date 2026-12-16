@@ -11,20 +11,6 @@ target_link_libraries(AppModuleProductRegistrationCheck PRIVATE Qt6::Core Qt6::Q
 gplatform_link_registered_modules(AppModuleProductRegistrationCheck)
 add_test(NAME AppModuleProductRegistrationCheck COMMAND AppModuleProductRegistrationCheck)
 
-add_executable(JournalRestartProbe ../journal/JournalRestartProbe.cpp
-    ${GENERATED_APPLICATION_MODULE_REGISTRATION})
-target_compile_features(JournalRestartProbe PRIVATE cxx_std_17)
-target_include_directories(JournalRestartProbe PRIVATE
-    "${PROJECT_SOURCE_DIR}/src/Application/include" "${PROJECT_SOURCE_DIR}/src/core")
-target_link_libraries(JournalRestartProbe PRIVATE JournalSystem Qt6::Quick Qt6::Network)
-gplatform_link_registered_modules(JournalRestartProbe)
-add_test(NAME JournalRestartIntegrationCheck
-    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/journal/test_python_client.py"
-        JournalPythonClientCheck.test_application_restart_handoff)
-set_tests_properties(JournalRestartIntegrationCheck PROPERTIES
-    ENVIRONMENT "JOURNAL_RESTART_PROBE=$<TARGET_FILE:JournalRestartProbe>"
-    TIMEOUT "$<IF:$<PLATFORM_ID:Darwin>,0,60>")
-
 add_executable(OrcaViewNavigatorCheck OrcaViewNavigatorCheck.cpp)
 target_compile_features(OrcaViewNavigatorCheck PRIVATE cxx_std_20)
 target_link_libraries(OrcaViewNavigatorCheck PRIVATE Renderplugin Qt6::Quick Qt6::Test)

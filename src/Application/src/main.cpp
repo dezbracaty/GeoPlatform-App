@@ -508,25 +508,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                             startup.fail(StartupCoordinator::tr("Invalid Journal port"));
                             return;
                         }
-                        journal->setReplayPreparationHandler([args, journal](const QString& replayId, QString& error) {
-                            QStringList nextArguments;
-                            for (int i = 1; i < args.size(); ++i) {
-                                const QString& argument = args.at(i);
-                                if (argument == "--ghost-port" || argument == "--journal-replay-id" ||
-                                    argument == "--ghost-file") {
-                                    ++i;
-                                    continue;
-                                }
-                                if (argument == "--restart" || argument == "--ghost-play" ||
-                                    argument == "--ghost-record" ||
-                                    argument == "--ghost-verify") continue;
-                                nextArguments.append(argument);
-                            }
-                            nextArguments << "--ghost-port" << QString::number(journal->serverPort())
-                                          << "--journal-replay-id" << replayId;
-                            LOG_INFO("Journal replay {}: scheduling application restart", replayId.toStdString());
-                            return ApplicationHelper::getInstance()->scheduleRestart(nextArguments, &error);
-                        });
                         if (engine.rootObjects().isEmpty()) {
                             startup.fail(StartupCoordinator::tr("The application QML did not load"));
                             return;
