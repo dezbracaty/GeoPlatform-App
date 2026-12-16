@@ -1,4 +1,5 @@
 #pragma once
+#include <QSize>
 #include <QStringList>
 #include <QUrl>
 #include <QVector>
@@ -19,6 +20,8 @@ struct StartupInputs {
     ExternalOpenRequest desktopJournal;
     QVector<ExternalOpenRequest> requests;
     QStringList restartArguments; // Excludes executable and one-shot external inputs.
+    QSize windowSize;
+    QString windowSizeError;
     QStringList errors;
 };
 

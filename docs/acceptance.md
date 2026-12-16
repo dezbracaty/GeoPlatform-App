@@ -240,8 +240,10 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 
 文件选择和拖放通过正式 Qt 输入回放。`${inputDirectory:MODEL_ID}` 和 `${inputUri:MODEL_ID}`
 仅绑定已声明且哈希正确的仓库样本；`${exports}` 绑定保存窗口的位置字段。中断时分别报告计划、完成和未运行项。
-Journal 默认录制和回放使用 1382×954 逻辑窗口，保留系统原生 DPR；DPR 2 的整窗截图为
-2764×1908 像素。会话结束恢复原窗口大小、限制及显示状态；窗口放不下时明确失败。
+CTest 注册的正式 Journal 回归通过共享执行器使用 `--window-size 1382x954` 启动初始化、场景及复测进程。
+该尺寸为 Qt 逻辑客户区，包含自绘 AppBar。DPR 2 的整窗截图为 2764×1908 像素。
+原生边框也须放入屏幕可用工作区。启动和正式回放校验尺寸，空间不足或尺寸不符时失败。
+工作台普通录制沿用当前窗口，直接回放以录制会话保存的尺寸启动独立 App。没有尺寸的旧录制和桌面文件回放使用常规启动尺寸。Journal 会话只读取或校验窗口几何。
 默认不强制 DPR=1，也不通过缩放补偿重启程序。既有基线的 DPR 不作为启动时强制设置。
 `tools/run_acceptance.py` 为初始化、串行和并行场景、串行复测的被测进程统一设置
 `GPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。

@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 from session_repository import JOURNAL_PATH, JournalSessionRepository
-from journal_display_profile import WINDOW_PROFILE, wait_for_window
+from journal_display_profile import WINDOW_PROFILE, logical_window_size, read_window
 from journal_replay_evidence import ReplayEvidence, runtime_document
 
 
@@ -528,6 +528,7 @@ class JournalRunner:
         self._checkpoints = []
         self.recording = False
         self._recording_id = None
+        self._recording_window_size = None
         self._pending_recording = None
         self._step_state = None
         self._step_path = None
@@ -548,7 +549,7 @@ class JournalRunner:
             raise RuntimeError("应用正在录制，请使用发起录制的 GUI 窗口重新连接")
         self.client = client
 
-    def start_recording(self, record_mouse_moves=True):
+    def start_recording(self, record_mouse_moves=True, *, window_profile=None):
         if self.recording:
             raise RuntimeError("A Journal recording is already active")
         if self.has_pending_save:
@@ -559,14 +560,12 @@ class JournalRunner:
         # Prepare local storage before asking the application to record.
         (session_path / "events").mkdir(parents=True, exist_ok=False)
         (session_path / "screenshots").mkdir()
-        result = self.client.start_recording(record_mouse_moves, window_profile=WINDOW_PROFILE)
-        try:
-            wait_for_window(self.client)
-        except Exception:
-            self.client.stop_recording()
-            raise
+        info = read_window(self.client, window_profile=window_profile)
+        size = logical_window_size(info)
+        result = self.client.start_recording(record_mouse_moves, window_profile=window_profile)
         self.session_path = session_path
         self._recording_id = result["recordingId"]
+        self._recording_window_size = list(size)
         self._checkpoints = []
         self.recording = True
         return self.session_path
@@ -626,13 +625,17 @@ class JournalRunner:
         if not any("marker" not in entry for entry in entries):
             self.recording = False
             self._recording_id = None
+            self._recording_window_size = None
             raise JournalFormatError("Recording contains no operation to save")
+        session_metadata = copy.deepcopy(metadata or {})
+        session_metadata["mainWindowLogicalSize"] = self._recording_window_size
         self._pending_recording = {
             "path": session_path,
             "entries": copy.deepcopy(entries),
-            "metadata": copy.deepcopy(metadata or {}),
+            "metadata": session_metadata,
         }
         self.recording = False
+        self._recording_window_size = None
         return self._save_pending_recording()
 
     def _save_pending_recording(self):
@@ -774,9 +777,9 @@ class JournalRunner:
         actual_window = None
         try:
             if restart:
-                self.client.begin_replay(window_profile=WINDOW_PROFILE)
+                self.client.begin_replay()
                 prepared = True
-                actual_window = wait_for_window(self.client)
+                actual_window = read_window(self.client)
             summary = self.run(document, output, progress, validate)
             if actual_window is not None:
                 summary["actualWindow"] = actual_window
@@ -801,9 +804,9 @@ class JournalRunner:
         state["ownedComparisons"] = owned_comparisons
         prepared = False
         try:
-            self.client.begin_replay(window_profile=WINDOW_PROFILE)
+            self.client.begin_replay()
             prepared = True
-            state["summary"]["actualWindow"] = wait_for_window(self.client)
+            state["summary"]["actualWindow"] = read_window(self.client)
             self._submit_script(state, validate, manual=True)
         except Exception as exc:
             state["summary"]["error"] = str(exc)

@@ -34,7 +34,7 @@ class StartupCoordinator final : public QObject {
     Q_PROPERTY(QRect splashGeometry READ splashGeometry NOTIFY splashGeometryChanged)
     Q_PROPERTY(qint64 elapsedMs READ elapsedMs NOTIFY changed)
 public:
-    explicit StartupCoordinator(bool replayMode, QObject* parent = nullptr);
+    explicit StartupCoordinator(bool replayMode, QSize windowSize = {}, QObject* parent = nullptr);
     ~StartupCoordinator() override;
     QString stage() const { return m_stage; }
     QString stageText() const { return m_text; }
@@ -82,12 +82,14 @@ private:
     void initializeScene();
     void enablePrepareRenderer();
     void tick();
+    bool configureMainWindowGeometry(QQuickWindow* window);
 #ifdef Q_OS_WIN
     void watchMainScreen(QScreen* screen);
-    void fitMainWindowToWorkArea(bool center);
+    void constrainMainWindowToWorkArea();
     QMetaObject::Connection m_workAreaConnection;
     QSize m_mainMinimumSize;
 #endif
+    const QSize m_requestedWindowSize;
 #ifdef Q_OS_MACOS
     const bool m_displaySyncCompatibility;
 #endif

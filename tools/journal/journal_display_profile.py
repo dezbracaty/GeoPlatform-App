@@ -1,14 +1,26 @@
-"""The shared GPlatform recording/playback display contract."""
+"""Window checks and the fixed GPlatform scenario display profile."""
 
 import math
 import sys
-import time
 
 
 WINDOW_PROFILE = {
     "window": {"objectName": "gplatform.main"},
     "logicalSize": [1382, 954],
 }
+
+
+def logical_window_size(info):
+    size = info.get("logicalSize")
+    if (not isinstance(size, list) or len(size) != 2 or
+            any(type(value) is not int or value <= 0 for value in size)):
+        raise ValueError(f"Invalid logical window size: {size}")
+    return size
+
+
+def window_size_argument(profile):
+    width, height = logical_window_size(profile)
+    return f"{width}x{height}"
 
 
 def validate_preconditions(preconditions):
@@ -59,28 +71,32 @@ def device_pixel_ratio(info):
     return value
 
 
-def validate_window_capacity(info):
+def validate_window_capacity(info, logical_size):
     available = info.get("availableLogicalSize")
     if (not isinstance(available, list) or len(available) != 2 or
             any(isinstance(value, bool) or not isinstance(value, (int, float)) or
                 not math.isfinite(value) or value <= 0 for value in available)):
         raise RuntimeError(f"Invalid application screen area: {available}")
-    if any(actual < required for actual, required in zip(available, WINDOW_PROFILE["logicalSize"])):
-        raise RuntimeError(f"Journal requires 1382x954 logical pixels; "
-                           f"available screen area is {available[0]}x{available[1]}. "
+    margins = info.get("frameMargins", [0, 0, 0, 0])
+    if not isinstance(margins, list) or len(margins) != 4 or any(type(value) is not int for value in margins):
+        raise RuntimeError(f"Invalid native frame margins: {margins}")
+    left, top, right, bottom = (max(0, value) for value in margins)
+    outer = [logical_size[0] + left + right, logical_size[1] + top + bottom]
+    if any(actual < required for actual, required in zip(available, outer)):
+        raise RuntimeError(f"Journal requires {logical_size[0]}x{logical_size[1]} logical pixels; "
+                           f"with the native frame it requires {outer[0]}x{outer[1]}, "
+                           f"and the available work area is {available[0]}x{available[1]}. "
                            "Use a larger display or a dedicated virtual display.")
 
 
-def wait_for_window(client, timeout=3):
-    deadline = None
-    while True:
-        info = client.window_info(WINDOW_PROFILE["window"])
+def read_window(client, *, window_profile=WINDOW_PROFILE):
+    info = client.window_info((window_profile or WINDOW_PROFILE)["window"])
+    if window_profile is not None:
         device_pixel_ratio(info)
-        validate_window_capacity(info)
-        if info.get("logicalSize") == WINDOW_PROFILE["logicalSize"]:
-            return info
-        if deadline is None:
-            deadline = time.monotonic() + timeout
-        if time.monotonic() >= deadline:
-            raise RuntimeError(f"Journal window did not reach 1382x954: {info}")
-        time.sleep(0.02)
+        logical_size = window_profile["logicalSize"]
+        validate_window_capacity(info, logical_size)
+        if info.get("logicalSize") != logical_size or info.get("visibility") != 2:  # QWindow::Windowed
+            raise RuntimeError(f"Journal requires a normal {window_size_argument(window_profile)} "
+                               f"logical window; current window is {info}. Close the running instance "
+                               f"and launch with --window-size {window_size_argument(window_profile)}.")
+    return info

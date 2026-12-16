@@ -135,7 +135,7 @@ class OwnedTerminationCheck(unittest.TestCase):
                     self.assertNotIn('windowProfile', result)
                     self.assertEqual(result['actualWindow']['logicalSize'], [1200, 800])
                 elif mode != 'attach':
-                    self.assertEqual(client.request.call_args_list[0].args[1]['windowProfile'], sessions.WINDOW_PROFILE)
+                    self.assertNotIn('windowProfile', client.request.call_args_list[0].args[1])
                 if result.get('applicationLiveLogPath'): Path(result['applicationLiveLogPath']).unlink()
 
     def test_native_window_rejects_baseline_verification_and_attach_before_launch(self):

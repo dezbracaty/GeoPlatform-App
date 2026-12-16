@@ -8,7 +8,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileOpenEvent>
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -223,12 +222,10 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
 
     const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
     const auto output = data.absoluteFilePath("Journal/playbacks/session_" + requestId);
-    const QJsonObject profile{{"window", QJsonObject{{"objectName", "gplatform.main"}}},
-                              {"logicalSize", QJsonArray{1382, 954}}};
     QString error;
     m_nativeReplay = true;
     LOG_INFO("[EXTERNAL OPEN] Journal native replay request={} output={}", requestId.toStdString(), output.toStdString());
-    const bool accepted = m_journal && m_journal->startFileReplay(file, output, profile,
+    const bool accepted = m_journal && m_journal->startFileReplay(file, output, {},
         [this, output](const QJsonObject& result) {
             m_nativeReplay = false;
             LOG_INFO("[EXTERNAL OPEN] Journal result={} output={}",

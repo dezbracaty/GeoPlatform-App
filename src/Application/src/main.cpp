@@ -119,6 +119,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     // 2. Create Qt application
     Application app(argc, argv);
     const auto startupInputs = parseStartupInputs(app.arguments(), QDir::currentPath());
+    if (!startupInputs.windowSizeError.isEmpty()) {
+        LOG_ERROR("{}", startupInputs.windowSizeError.toStdString());
+        std::cerr << startupInputs.windowSizeError.toStdString() << '\n';
+        return 1;
+    }
     const bool nativeDesktopReplay = !startupInputs.desktopJournal.localPath.isEmpty();
     if (nativeDesktopReplay) {
         qputenv("GPLATFORM_JOURNAL_SESSION", "1");
@@ -137,7 +142,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             [&externalOpen](const QVector<ExternalOpenRequest>& requests, QString& error) {
                 return externalOpen.enqueue(requests, error);
             }, externalStartupError);
-        if (result == LocalInstanceEndpoint::StartResult::Forwarded) return 0;
+        if (result == LocalInstanceEndpoint::StartResult::Forwarded) {
+            if (startupInputs.windowSize.isValid())
+                LOG_INFO("--window-size applies only when launching a new main window; inputs forwarded to existing instance");
+            return 0;
+        }
         if (result == LocalInstanceEndpoint::StartResult::Primary)
             externalOpen.enqueueStartup(startupInputs.requests, externalStartupError);
         QObject::connect(&desktopEndpoint, &LocalInstanceEndpoint::activationRequested,
@@ -270,7 +279,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty());
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
 #ifdef JOURNALSYSTEM_ENABLED
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         QObject* source, const QString& event) {

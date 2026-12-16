@@ -34,7 +34,6 @@ from journal_runner import (  # noqa: E402
 )
 from journalsystem.journalsystem import JournalSystem  # noqa: E402
 from session_repository import JournalSessionRepository, discover_scenarios  # noqa: E402
-from journal_display_profile import WINDOW_PROFILE  # noqa: E402
 from test_journal_contract import native_result, screenshot_result, script_reply  # noqa: E402
 
 
@@ -173,7 +172,8 @@ class RunnerClient:
 
     def window_info(self, window):
         return {"objectName": "gplatform.main", "logicalSize": [1382, 954],
-                "devicePixelRatio": 1, "availableLogicalSize": [1920, 1080]}
+                "devicePixelRatio": 1, "availableLogicalSize": [1920, 1080],
+                "visibility": 2, "frameMargins": [0, 0, 0, 0]}
 
     def start_recording(self, record_mouse_moves=True, *, window_profile=None):
         self.calls.append(("start", record_mouse_moves))
@@ -1073,7 +1073,7 @@ class JournalPythonClientCheck(unittest.TestCase):
                     result = JournalExecutionSession().run(journal, port=9999,
                         startup_timeout=45, output_dir=output if explicit_output else None)
                     self.assertTrue(result["success"])
-                    client.begin_replay.assert_called_once_with(timeout=45, window_profile=WINDOW_PROFILE)
+                    client.begin_replay.assert_called_once_with(timeout=45)
                     client.end_replay.assert_called_once()
                     launch.assert_not_called()
                 indexed = json.loads((playbacks / "latest-result.json").read_text())["outputPath"]
@@ -1423,12 +1423,13 @@ class JournalPythonClientCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client = RunnerClient(temporary)
             runner = JournalRunner(client)
-            session = runner.start_recording()
+            with patch.object(client, "window_info", return_value={"logicalSize": [1240, 810]}):
+                session = runner.start_recording()
             checkpoint = runner.record_db(42)
             with patch.object(client, "capture_screenshot", create=True,
                               return_value={"png": b"image-evidence", "atMs": 12, "sequence": 3}):
                 screenshot = runner.record_screenshot("baseline")
-            metadata = {"description": "original", "nested": [1]}
+            metadata = {"name": "keep my name", "description": "original", "nested": [1]}
             with patch("journal_runner.write_journal", side_effect=PermissionError("disk")):
                 with self.assertRaises(PermissionError):
                     runner.stop_recording(metadata)
@@ -1446,7 +1447,8 @@ class JournalPythonClientCheck(unittest.TestCase):
             self.assertEqual(document["entries"][1:], [checkpoint, screenshot])
             self.assertNotIn("metadata", document)
             self.assertEqual(json.loads((session / "metadata.json").read_text(encoding="utf-8")),
-                             {"description": "original", "nested": [1]})
+                             {"name": "keep my name", "description": "original", "nested": [1],
+                              "mainWindowLogicalSize": [1240, 810]})
             self.assertEqual((journal.parent / screenshot["payload"]["baseline"]).read_bytes(), b"image-evidence")
             self.assertFalse(runner.has_pending_save)
             self.assertEqual(client.calls.count("stop"), 1)

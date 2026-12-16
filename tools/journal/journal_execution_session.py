@@ -15,8 +15,8 @@ from pathlib import Path
 from journalsystem import JournalSystem
 from journal_runner import JournalRunner, load_journal, finish_result
 from session_repository import JournalSessionRepository
-from journal_display_profile import (WINDOW_PROFILE, process_environment,
-                                     validate_preconditions, wait_for_window)
+from journal_display_profile import (WINDOW_PROFILE, process_environment, read_window,
+                                     validate_preconditions, window_size_argument)
 
 
 def _macos_bundle_instance(bundle, deadline, expected_pid):
@@ -187,9 +187,12 @@ class JournalExecutionSession:
     def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
             environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
+            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None,
+            window_profile=WINDOW_PROFILE):
         if native_window and (validate or not application):
             raise ValueError("native_window requires an owned application and validate=False")
+        if native_window:
+            window_profile = None
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
         journal_path = Path(journal_path).resolve()
@@ -232,6 +235,8 @@ class JournalExecutionSession:
                 replay_id = uuid.uuid4().hex
                 command = [str(executable), "--ghost-port", str(port),
                            "--journal-replay-id", replay_id]
+                if window_profile is not None:
+                    command += ["--window-size", window_size_argument(window_profile)]
                 inherited = os.environ.copy()
                 inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
                 environment = process_environment(inherited, application_environment,
@@ -277,8 +282,6 @@ class JournalExecutionSession:
                 if activation is not None:
                     emit(f"已核对本会话的 macOS 测试实例，PID {process.pid}，{activation['mechanism']}")
                 params = {"replayId": replay_id, "resume": True}
-                if not native_window:
-                    params["windowProfile"] = WINDOW_PROFILE
                 response = client.request("journal.replay.begin", params,
                     timeout=min(3.0, max(0.01, deadline-time.monotonic())))
                 if response.get("status") != "ready" or response.get("replayId") != replay_id:
@@ -288,10 +291,9 @@ class JournalExecutionSession:
                 if not port:
                     raise ValueError("Attaching to an existing app requires --port")
                 client.connect(host, port)
-                client.begin_replay(timeout=startup_timeout, window_profile=WINDOW_PROFILE)
+                client.begin_replay(timeout=startup_timeout)
                 handshake = True
-            actual_window = (client.window_info(WINDOW_PROFILE["window"]) if native_window
-                             else wait_for_window(client))
+            actual_window = read_window(client, window_profile=window_profile)
             paths = client.paths()
             output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
             output_ready = True
@@ -303,8 +305,8 @@ class JournalExecutionSession:
                 **({"timeout": replay_timeout} if replay_timeout is not None else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
-            if not native_window:
-                result["windowProfile"] = WINDOW_PROFILE
+            if window_profile is not None:
+                result["windowProfile"] = window_profile
             result["actualWindow"] = actual_window
             if activation is not None:
                 result["applicationRegistration"] = activation
@@ -319,7 +321,7 @@ class JournalExecutionSession:
                 if client.client is None and process is not None and not keep_app:
                     # An interrupted opt-in probe closes its partial stream.
                     # The owned child is still terminated/waited below; there
-                    # is no live connection on which to restore replay state.
+                    # is no live connection on which to end the replay.
                     result["replayCleanup"] = "owned-process-termination"
                 else:
                     try:

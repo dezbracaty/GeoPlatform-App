@@ -16,12 +16,8 @@ FramelessWindow {
     }
     property alias infoBarManager: infobar_manager
     readonly property var journalService: AppInfo.journalService
-    width: 1382
-    // macOS adds a 60 px native title bar, so the complete initial window is 1382x954.
-    height: 894
-    minimumWidth: 1200
-    minimumHeight: 700
-    visible: !StartupState.precomposeMainWindow
+    visible: false
+    framelessHelper.addAppBarHeight: false
     flags: Qt.Window | (Qt.platform.os === "osx" && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
     title: qsTr("GPlatform")
@@ -195,19 +191,15 @@ FramelessWindow {
 
     Connections {
         target: window.journalService
-        readonly property string replayNoticeKey: "journalReplayStarted"
         function onRecordingChanged() {
-            infobar_manager.showInfo(window.journalService.recording
-                ? qsTr("Journal recording started") : qsTr("Journal recording stopped"), 3000)
+            if (!window.journalService.recording) {
+                infobar_manager.showInfo(qsTr("Journal recording stopped"), 3000)
+            }
         }
         function onReplayingChanged() {
             if (!window.journalService.replaying) {
-                infobar_manager.dismiss(replayNoticeKey)
                 infobar_manager.showInfo(qsTr("Journal replay ended"), 3000)
             }
-        }
-        function onReplayScriptStarted() {
-            infobar_manager.showInfo(qsTr("Journal replay started"), 3000, "", null, replayNoticeKey)
         }
     }
 

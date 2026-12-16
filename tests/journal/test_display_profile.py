@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/journal"))
 
 from journal_display_profile import (WINDOW_PROFILE, process_environment,
-                                     validate_preconditions, wait_for_window)
+                                     read_window, validate_preconditions)
 from journal_execution_session import JournalExecutionSession
 from journal_runner import JournalRunner, write_journal
 from journalsystem import JournalSystem
@@ -15,7 +15,8 @@ from journalsystem import JournalSystem
 
 def window(dpr=1, size=None):
     return {"objectName": "gplatform.main", "logicalSize": size or [1382, 954],
-            "devicePixelRatio": dpr, "availableLogicalSize": [1920, 1080]}
+            "devicePixelRatio": dpr, "availableLogicalSize": [1920, 1080],
+            "visibility": 2, "frameMargins": [8, 8, 8, 8]}
 
 
 class DisplayProfileCheck(unittest.TestCase):
@@ -63,35 +64,42 @@ class DisplayProfileCheck(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises((ValueError, RuntimeError)):
                 validate_preconditions(invalid)
 
-    def test_window_settles_at_native_dpr_but_invalid_dpr_or_size_never_admits_input(self):
+    def test_window_reads_native_dpr_and_rejects_a_mismatch_immediately(self):
         client = Mock()
-        client.window_info.side_effect = [window(size=[1300, 900]), window()]
-        self.assertEqual(wait_for_window(client), window())
+        client.window_info.return_value = window(size=[1300, 900])
+        with self.assertRaisesRegex(RuntimeError, "--window-size 1382x954"):
+            read_window(client)
+        client.window_info.assert_called_once_with(WINDOW_PROFILE["window"])
         client.window_info = Mock(return_value=window(2))
-        self.assertEqual(wait_for_window(client), window(2))
+        self.assertEqual(read_window(client), window(2))
         for invalid in (window(float("nan")), window(True)):
             client.window_info = Mock(return_value=invalid)
             with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
-                wait_for_window(client)
-        client.window_info = Mock(return_value=window(size=[1300, 900]))
-        with self.assertRaisesRegex(RuntimeError, "did not reach"):
-            wait_for_window(client, timeout=0)
+                read_window(client)
+        client.window_info = Mock(return_value=dict(window(), visibility=4))
+        with self.assertRaisesRegex(RuntimeError, "requires a normal"):
+            read_window(client)
         client.request.assert_not_called()
 
     def test_screen_too_small_is_rejected_even_when_qt_reports_target_geometry(self):
         client = Mock()
-        client.window_info.return_value = dict(window(), availableLogicalSize=[1280, 660])
-        with self.assertRaisesRegex(RuntimeError, "available screen area is 1280x660"):
-            wait_for_window(client)
+        client.window_info.return_value = dict(window(), availableLogicalSize=[1382, 954])
+        with self.assertRaisesRegex(RuntimeError, "requires 1398x970, and the available work area is 1382x954"):
+            read_window(client)
+        client.window_info.return_value = dict(window(), availableLogicalSize=[1381, 953],
+                                               frameMargins=[-8, 0, -8, -8])
+        with self.assertRaisesRegex(RuntimeError, "requires 1382x954, and the available work area is 1381x953"):
+            read_window(client)
         client.request.assert_not_called()
 
-    def test_owned_instance_preserves_native_dpr_without_scaling_or_restart(self):
+    def check_owned_instance_window(self, profile):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             journal = write_journal(root / "Journal.gpjournal", [
                 JournalSystem.entry("action", {"code": "existing.action"})])
             client = Mock()
-            client.window_info.return_value = window(2)
+            size = [1398, 963] if profile is None else profile["logicalSize"]
+            client.window_info.return_value = window(2, size=size)
             client.paths.return_value = {"recordings": str(root / "recordings"),
                                          "playbacks": str(root / "playbacks")}
             def response(method, params, **kwargs):
@@ -112,17 +120,33 @@ class DisplayProfileCheck(unittest.TestCase):
             with patch("journal_execution_session.JournalSystem", return_value=client), \
                     patch("journal_execution_session._identify_owned_macos_application", return_value=None), \
                     patch("journal_execution_session.subprocess.Popen", side_effect=processes) as launch:
+                options = {} if profile is WINDOW_PROFILE else {"window_profile": profile}
                 result = JournalExecutionSession().run(journal, application=sys.executable,
-                                                       output_dir=root / "result")
+                                                       output_dir=root / "result", **options)
             self.assertTrue(result["success"], result.get("error"))
             launch.assert_called_once()
             self.assertNotIn("QT_SCALE_FACTOR", launch.call_args.kwargs["env"])
-            self.assertEqual(result["actualWindow"], window(2))
+            self.assertEqual(result["actualWindow"], client.window_info.return_value)
             self.assertEqual([call.args[0] for call in client.request.call_args_list],
                              ["journal.replay.begin", "journal.script.start", "journal.script.status"])
-            self.assertEqual(client.request.call_args_list[0].args[1]["windowProfile"], WINDOW_PROFILE)
+            command = launch.call_args.args[0]
+            self.assertNotIn("windowProfile", client.request.call_args_list[0].args[1])
+            client.window_info.assert_called_once_with(WINDOW_PROFILE["window"])
+            if profile is None:
+                self.assertNotIn("--window-size", command)
+                self.assertNotIn("windowProfile", result)
+                self.assertTrue(client.request.call_args_list[1].args[1]["validate"])
+            else:
+                self.assertEqual(command[-2:], ["--window-size", "x".join(map(str, size))])
+                self.assertEqual(result["windowProfile"], profile)
             for process in processes:
                 process.terminate.assert_called_once()
+
+    def test_owned_instance_keeps_the_fixed_scenario_profile_by_default(self):
+        self.check_owned_instance_window(WINDOW_PROFILE)
+
+    def test_owned_instance_validates_journal_at_the_current_window_size(self):
+        self.check_owned_instance_window(None)
 
     def test_existing_native_dpr_is_admitted_without_launch_or_scaling(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -142,21 +166,33 @@ class DisplayProfileCheck(unittest.TestCase):
                 result = JournalExecutionSession().run(journal, port=9999, output_dir=root / "result")
             self.assertTrue(result["success"], result.get("error"))
             launch.assert_not_called()
-            client.begin_replay.assert_called_once_with(timeout=30, window_profile=WINDOW_PROFILE)
+            client.begin_replay.assert_called_once_with(timeout=30)
             self.assertEqual([call.args[0] for call in client.request.call_args_list],
                              ["journal.script.start", "journal.script.status"])
 
-    def test_recording_checks_profile_and_stops_on_failed_window_preparation(self):
+    def test_recording_checks_profile_before_start(self):
         with tempfile.TemporaryDirectory() as temporary:
             client = Mock()
             client.paths.return_value = {"recordings": temporary}
             client.window_info.return_value = window(float("nan"))
             runner = JournalRunner(client)
             with self.assertRaisesRegex(RuntimeError, "Invalid application window DPR"):
-                runner.start_recording()
-            client.start_recording.assert_called_once_with(True, window_profile=WINDOW_PROFILE)
-            client.stop_recording.assert_called_once()
+                runner.start_recording(window_profile=WINDOW_PROFILE)
+            client.start_recording.assert_not_called()
+            client.stop_recording.assert_not_called()
             self.assertFalse(runner.recording)
+
+    def test_ordinary_recording_accepts_the_current_window_size(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client = Mock()
+            client.paths.return_value = {"recordings": temporary}
+            client.window_info.return_value = window(size=[1398, 963])
+            client.start_recording.return_value = {"recordingId": "desktop"}
+            runner = JournalRunner(client)
+            runner.start_recording()
+            client.start_recording.assert_called_once_with(True, window_profile=None)
+            client.window_info.assert_called_once_with(WINDOW_PROFILE["window"])
+            self.assertTrue(runner.recording)
 
 
 if __name__ == "__main__":

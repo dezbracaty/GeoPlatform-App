@@ -262,6 +262,37 @@ int parse(int argc, char** argv) {
         auto parsed = parseStartupInputs({"app", "中文 model.stl", "project.3mf", "--restart"}, workingDirectory.path());
         require(parsed.errors.isEmpty() && parsed.requests.size() == 2 && parsed.restartArguments == QStringList{"--restart"}, "one-shot inputs leaked to restart");
         require(parsed.requests[0].localPath == workingDirectory.absoluteFilePath("中文 model.stl"), "relative path lost sender cwd");
+        const auto sized = parseStartupInputs({"app", "project.3mf", "--window-size", "1382x954"},
+                                              workingDirectory.path());
+        require(sized.errors.isEmpty() && sized.windowSizeError.isEmpty() && !sized.dedicatedJournal &&
+            sized.requests.size() == 1 && sized.windowSize == QSize(1382, 954) &&
+            sized.restartArguments == QStringList{"--window-size", "1382x954"},
+            "startup size entered the external file queue or was lost on restart");
+        const auto sizedReplay = parseStartupInputs({"app", "--window-size=1280x800", "--ghost-port", "9999"},
+                                                    workingDirectory.path());
+        require(sizedReplay.errors.isEmpty() && sizedReplay.windowSizeError.isEmpty() &&
+            sizedReplay.dedicatedJournal && sizedReplay.windowSize == QSize(1280, 800) &&
+            sizedReplay.restartArguments == QStringList{"--window-size", "1280x800", "--ghost-port", "9999"},
+            "dedicated startup size was not normalized");
+        for (const auto& arguments : QList<QStringList>{
+                {"app", "--window-size"}, {"app", "--window-size", "--ghost-port", "9999"},
+                {"app", "--window-size", "1440x9.5"}, {"app", "--window-size", "2147483648x800"},
+                {"app", "--window-size", "1280x800", "--window-size", "1382x954"}}) {
+            require(!parseStartupInputs(arguments, workingDirectory.path()).windowSizeError.isEmpty(),
+                "invalid startup size accepted");
+        }
+        for (const auto& option : QStringList{"--ghost-port", "--journal-replay-id", "--ghost-file"}) {
+            const auto missingValue = parseStartupInputs({"app", option}, workingDirectory.path());
+            require(missingValue.errors.isEmpty() && missingValue.dedicatedJournal &&
+                missingValue.restartArguments == QStringList{option}, "legacy Journal missing-value handling changed");
+            const auto optionValue = parseStartupInputs({"app", option, "--window-size"}, workingDirectory.path());
+            require(optionValue.errors.isEmpty() && optionValue.windowSizeError.isEmpty() &&
+                !optionValue.windowSize.isValid() && optionValue.restartArguments == QStringList{option, "--window-size"},
+                "legacy Journal option no longer consumes its next argument");
+        }
+        const auto sizeFile = parseStartupInputs({"app", "--", "--window-size.3mf"}, workingDirectory.path());
+        require(!sizeFile.windowSize.isValid() && sizeFile.requests.size() == 1 &&
+            sizeFile.requests[0].inputError.isEmpty(), "option-like filename after -- was lost");
         const auto journal = parseStartupInputs({"app", "--", journalName}, workingDirectory.path());
         require(journal.requests.size() == 1 && journal.requests[0].inputError.isEmpty() &&
             journal.requests[0].localPath == journalPath && journal.restartArguments.isEmpty(),
