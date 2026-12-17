@@ -248,7 +248,13 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 该覆盖不写入渲染设置，也不改变真实首帧要求。macOS 正式回归各阶段统一使用非激活窗口，
 不按并行度切换焦点策略；手动回放和重录不受此策略影响。
 每个场景及每次串行复测均使用独立的临时配置根和临时工作目录。由候选 App 正常生成配置，
-场景明确声明 `preconditions.theme`（`light`／`dark`）时，执行器在启动前只写入对应的 App INI 主题项。
+资产 `catalog.json` 的 `initializationJournal` 指向 `initialization/<id>/events/Journal.gpjournal`。
+每批普通场景开始前，用当前候选 App 从空配置后台严格回放一次。确认退出并核对 A500 和向导状态已落盘后，
+仅将 `GPlatform.ini` 和 `slicing/selection.conf` 复制到每个场景和每次重试的独立目录。
+初始化未通过时不启动场景队列，保留 `.initialization/` 的诊断和未运行清单。配置模板不入库，也不跨批次或平台复用。
+场景明确声明 `preconditions.theme`（`light`／`dark`）时，执行器只改本次副本的主题项。
+验证首次启动状态的场景使用 `preconditions.configuration: "empty"`，既不复制模板，也不预写主题；
+若本批只选择空配置场景，则不运行初始化 Journal。后台回放不会自动弹出向导，初始化 Journal 经帮助菜单显式打开向导。
 场景保存的设置和切片临时文件使用本次工作目录，报告保留启动前和退出后的配置文件哈希。
 确认应用退出并收集证据后清理该目录。Windows 回放结束后，执行器只终止本次启动的 App。等待 5 秒仍未退场时，
 继续在同一个进程句柄上等待最多 15 秒。到期仍无法确认退出时保留该目录，报告本例清理错误，批次继续。

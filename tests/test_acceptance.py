@@ -80,7 +80,7 @@ class SessionFixture:
     def run(self, journal, *, application, output_dir, startup_timeout, environment_overrides=None,
             comparisons=None, validate=True, replay_timeout=None, scenario_directory=None):
         output_dir.mkdir(parents=True)
-        if scenario_directory != journal.parent.parent:
+        if scenario_directory != journal.parent.parent and journal.parent.parent.parent.name != 'initialization':
             raise AssertionError('Acceptance must pass the materialized scenario directory')
         self.calls += 1
         self.environments.append(environment_overrides)
@@ -425,10 +425,22 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(session.calls, 2)
         self.assertTrue(read_json(output / 'summary.json')['runComplete'])
 
-    def test_parallel_themes_and_serial_retry_start_with_fresh_configuration(self):
+    def initialization_fixture(self):
+        path = 'initialization/01-a500-guide/events/Journal.gpjournal'
+        catalog = read_json(self.assets / 'catalog.json')
+        write_json(self.assets / 'catalog.json', dict(catalog, initializationJournal=path))
+        journal = self.assets / path
+        journal.parent.mkdir(parents=True)
+        write_json(journal, dict(entries=[dict(atMs=0, kind='input.key', payload={
+            'event': 'press', 'key': 16777216, 'window': {'objectName': 'gplatform.main'},
+        })]))
+        return journal
+
+    def test_parallel_themes_and_serial_retry_copy_the_a500_configuration(self):
         import run_acceptance
         import threading
         from unittest.mock import patch
+        journal = self.initialization_fixture()
         self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
@@ -436,7 +448,19 @@ class AcceptanceCheck(unittest.TestCase):
         write_json(clone / 'metadata.json', dict(self.metadata, id='job2', preconditions={'theme': 'dark'}))
         ready = threading.Barrier(2, timeout=5)
         output = self.root / 'themed-batch'
+        selection = dict(active=dict(model='CFSYS Alpha500 Printer'))
+        def initialize():
+            root = Path(initializer.environments[-1]['GPLATFORM_CONFIG_ROOT'])
+            self.assertEqual(list(root.iterdir()), [])
+            (root / 'slicing').mkdir()
+            write_json(root / 'slicing/selection.conf', selection)
+            (root / 'GPlatform.ini').write_text('[General]\ndarkMode=0\n[printGuide]\nhandled=true\n')
+            (root / 'not-a-setting.log').touch()
+        initializer = SessionFixture(initialize, overrides=dict(acceptance='passed', totalEntries=1))
+
         def factory(name):
+            if name is None:
+                return initializer
             self.assertIn(name, ('job', 'job2'))
             retry = (output / name / 'case_result.json').exists()
             def writer():
@@ -445,9 +469,12 @@ class AcceptanceCheck(unittest.TestCase):
                 scratch = Path(environment['TMPDIR'])
                 self.assertEqual(scratch.parent, root.parent)
                 self.assertEqual(list(scratch.iterdir()), [])
-                self.assertEqual({path.name for path in root.iterdir()}, {'GPlatform.ini'})
+                self.assertEqual({path.name for path in root.iterdir()}, {'GPlatform.ini', 'slicing'})
+                self.assertEqual(read_json(root / 'slicing/selection.conf'), selection)
+                write_json(root / 'slicing/selection.conf', dict(active=dict(model='Scenario changed this')))
                 (scratch / 'libslicer-work').touch()
                 config = read_ini(root / 'GPlatform.ini')
+                self.assertTrue(config.getboolean('printGuide', 'handled'))
                 self.assertEqual(config['General']['darkMode'], '0' if name == 'job' else '1')
                 self.assertNotIn('GeneralMutation', config)
                 with (root / 'GPlatform.ini').open('a', encoding='utf-8') as stream:
@@ -464,15 +491,53 @@ class AcceptanceCheck(unittest.TestCase):
                 session_factory=factory)
         summary = read_json(output / 'summary.json')
         self.assertEqual(code, 0, summary)
+        self.assertEqual(initializer.calls, 1)
+        self.assertEqual(summary['initialization']['status'], 'passed')
         self.assertEqual(summary['recheckPassedCount'], 1)
         configs = [read_json(output / name / 'case_result.json')['configuration']
                    for name in ('job', 'job2', 'serial-recheck/job')]
         roots = [Path(config['configurationRoot']) for config in configs]
         self.assertEqual(len(set(roots)), 3)
-        self.assertFalse((output / '.initialization').exists())
+        self.assertTrue((output / '.initialization/execution_result.json').is_file())
+        self.assertTrue(all(config['initializationJournalSha256'] == digest(journal) for config in configs))
         self.assertTrue(all(config['configurationRemoved'] for config in configs))
         self.assertTrue(all(not root.parent.exists() for root in roots))
         self.assertTrue(all(config['initialFiles'] != config['finalFiles'] for config in configs))
+
+    def test_initialization_without_persisted_settings_blocks_the_dependent_queue(self):
+        import run_acceptance
+        self.initialization_fixture()
+        output = self.root / 'uninitialized-batch'
+        initializer = SessionFixture(overrides=dict(acceptance='passed', totalEntries=1))
+        def factory(name):
+            self.assertIsNone(name)
+            return initializer
+        with patch('builtins.print'):
+            code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
+                '--cases', 'all', '--output', str(output)], session_factory=factory)
+        summary = read_json(output / 'summary.json')
+        self.assertNotEqual(code, 0)
+        self.assertEqual(initializer.calls, 1)
+        self.assertEqual(summary['initialization']['status'], 'failed')
+        self.assertIn('did not write', summary['initialization']['error'])
+        self.assertEqual(summary['notRunCases'], ['job'])
+
+    def test_empty_configuration_scene_does_not_run_or_copy_the_initializer(self):
+        import run_acceptance
+        self.initialization_fixture().unlink()
+        self.metadata.update(preconditions={'configuration': 'empty'}, artifacts={}, checks=[])
+        self.save_metadata()
+        output = self.root / 'empty-batch'
+        def check_empty():
+            root = Path(instance.environments[-1]['GPLATFORM_CONFIG_ROOT'])
+            self.assertEqual(list(root.iterdir()), [])
+        instance = SessionFixture(check_empty)
+        with patch('builtins.print'):
+            code = run_acceptance.main(['--assets', str(self.assets), '--application', str(self.application),
+                '--cases', 'all', '--output', str(output)], session=instance)
+        self.assertEqual(code, 0)
+        self.assertEqual(instance.calls, 1)
+        self.assertNotIn('initialization', read_json(output / 'summary.json'))
 
     def test_cancelled_before_batch_starts_no_cases(self):
         import run_acceptance

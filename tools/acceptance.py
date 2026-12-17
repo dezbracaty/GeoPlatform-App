@@ -185,6 +185,11 @@ def load_case(root, name, journal_loader, *, verify=True):
     require(isinstance(metadata.get('inputs'), list), 'inputs must be an array')
     require(isinstance(metadata.get('unverifiedScopes'), list) and all(isinstance(s, str) for s in metadata['unverifiedScopes']),
             'unverifiedScopes must be a string array')
+    preconditions = metadata.get('preconditions', {})
+    require(isinstance(preconditions, dict) and preconditions.get('configuration', 'batch') in ('batch', 'empty'),
+            'preconditions.configuration must be batch or empty')
+    require(preconditions.get('configuration') != 'empty' or preconditions.get('theme') is None,
+            'An empty configuration cannot set a theme before launch')
     journal = directory / JOURNAL_PATH
     source = journal.read_bytes()
     authored = json.loads(source)

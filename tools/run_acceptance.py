@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import sys
 import tempfile
@@ -13,11 +14,11 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 from xml.etree import ElementTree
 
-from acceptance import (JOURNAL_PATH, application_dependencies, digest, load_case, read_json, run_case,
+from acceptance import (JOURNAL_PATH, application_dependencies, digest, inside, load_case, read_json, run_case,
                         refresh_case_comparisons, write_case_result, write_json, write_summary)
 from acceptance_configuration import (cleanup_configuration, configuration_released,
                                       configuration_environment, configuration_files,
-                                      owned_application_exited, prepare_theme)
+                                      initialization_files, owned_application_exited, prepare_theme)
 from acceptance_artifacts import settle_journal, settle_log, write_receipt
 from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
 from verification_methods import METHODS, SUPPLEMENTAL_VALIDATORS, VALIDATORS
@@ -207,6 +208,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         cancel_event = getattr(session, 'cancel_event', None)
     workspace = None
     scope = None
+    seed = None
+    seed_safe_to_remove = True
     reviews = ThreadPoolExecutor(max_workers=1, thread_name_prefix='journal-review')
     comparisons = ScreenshotComparisons()
     pending_reviews = []
@@ -288,6 +291,37 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         if cancelled():
             raise InterruptedError('Replay cancelled by caller')
 
+    def initialize_configuration(journal):
+        nonlocal seed, seed_safe_to_remove
+        evidence = summary['initialization']
+        journal_hash = digest(journal)
+        evidence.update(journal=str(journal), journalSha256=journal_hash)
+        seed = workspace / 'initialization' / 'config'
+        seed.mkdir(parents=True)
+        instance = session_factory(None) if session_factory else session
+        if instance is None:
+            instance = JournalExecutionSession(cancel_event=cancel_event)
+        overrides = configuration_environment(seed, summary['environmentOverrides'])
+        check_cancelled()
+        seed_safe_to_remove = False
+        execution = instance.run(journal, application=args.application,
+                                 output_dir=output / '.initialization', startup_timeout=120,
+                                 replay_timeout=30, environment_overrides=overrides)
+        seed_safe_to_remove = configuration_released(execution)
+        exited = owned_application_exited(execution)
+        evidence.update(journalAcceptance=execution.get('acceptance'), applicationExitConfirmed=exited,
+                        completedEntries=execution.get('completedEntries'), totalEntries=execution.get('totalEntries'))
+        if (output / '.initialization/execution_result.json').is_file():
+            evidence['result'] = '.initialization/execution_result.json'
+        check_cancelled()
+        if (not execution.get('success') or execution.get('acceptance') != 'passed' or
+                not exited or execution.get('cleanupErrors') or
+                not execution.get('totalEntries') or
+                execution.get('completedEntries') != execution['totalEntries'] or
+                execution.get('journalSha256') != journal_hash or digest(journal) != journal_hash):
+            raise RuntimeError(execution.get('error') or 'Batch initialization did not pass strict replay and exit')
+        evidence.update(files=initialization_files(seed), status='passed')
+
     def execute_case(case_index, name, stage, expected_inputs):
         check_cancelled()
         if progress:
@@ -310,7 +344,15 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 root = attempt / 'config'
                 root.mkdir()
                 config['configurationRoot'] = str(root)
-                prepare_theme(root / 'GPlatform.ini', case_theme(name))
+                preconditions = case_preconditions(name)
+                if seed is not None and preconditions.get('configuration', 'batch') == 'batch':
+                    for path in summary['initialization']['files']:
+                        destination = root / path
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(seed / path, destination)
+                    config['initializationJournalSha256'] = summary['initialization']['journalSha256']
+                if preconditions.get('configuration') != 'empty':
+                    prepare_theme(root / 'GPlatform.ini', preconditions.get('theme'))
                 config['initialFiles'] = configuration_files(root)
                 overrides = configuration_environment(root, summary['environmentOverrides'])
             except Exception as exc:
@@ -362,12 +404,12 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         write_json(case_output / 'case_result.json', result)
         return result
 
-    def case_theme(name):
+    def case_preconditions(name):
         try:
-            metadata = json.loads((args.assets / 'scenarios' / name / 'metadata.json').read_text(encoding='utf-8'))
-            return metadata.get('preconditions', {}).get('theme')
+            preconditions = read_json(args.assets / 'scenarios' / name / 'metadata.json').get('preconditions', {})
+            return preconditions if isinstance(preconditions, dict) else {}
         except (OSError, ValueError, TypeError, AttributeError):
-            return None  # run_case records preparation blockers.
+            return {}  # run_case records declaration/preflight blockers.
 
     def record_cleanup_failures():
         reviewing = {path for path, _ in pending_reviews}
@@ -480,6 +522,20 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         recover_output(root)
         scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
         workspace = scope.begin(owner='local Journal acceptance')
+        catalog = read_json(args.assets / 'catalog.json')
+        if ('initializationJournal' in catalog and
+                any(case_preconditions(name).get('configuration', 'batch') != 'empty' for name in selected)):
+            summary.update(stage='initialization', initialization=dict(status='running'))
+            write_summary(output, summary)
+            print('BEGIN initialization', flush=True)
+            journal = inside(args.assets, catalog['initializationJournal'])
+            parts = journal.relative_to(args.assets.resolve()).parts
+            if len(parts) != 4 or parts[0] != 'initialization' or '/'.join(parts[2:]) != JOURNAL_PATH:
+                raise ValueError(f'Batch initialization Journal must use initialization/<id>/{JOURNAL_PATH}')
+            initialize_configuration(journal)
+            print('END initialization: passed', flush=True)
+            summary['stage'] = 'initial'
+            write_summary(output, summary)
         run_stage(selected, args.jobs, 'initial')
         summary['initialFailedCases'] = [c['id'] for c in summary['cases'] if c['status'] == 'failed']
         if args.recheck_failed_serial and not args.capture_candidates:
@@ -506,6 +562,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         summary.update(status='failed', error=str(exc))
         if isinstance(exc, InterruptedError) or cancelled():
             summary['cancelled'] = True
+        if summary['stage'] == 'initialization':
+            summary['initialization'].update(status='cancelled' if summary.get('cancelled') else 'failed',
+                                             error=str(exc))
     finally:
         try:
             finish_comparisons(comparisons.close())
@@ -518,7 +577,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         finally:
             reviews.shutdown(wait=True)
         retained = any(a.get('cleanupError') for c in summary['cases'] for a in c['attempts'])
-        if retained:
+        if not seed_safe_to_remove:
+            summary.setdefault('cleanupError', 'Could not confirm release of the initialization configuration')
+        if retained or not seed_safe_to_remove:
             summary['retainedWorkDirectory'] = str(workspace)
         elif scope and workspace is not None and not summary.get('cleanupError'):
             try:

@@ -1,5 +1,6 @@
 """Configuration files and ownership for isolated Journal sessions."""
 import configparser
+import json
 import shutil
 import stat
 import sys
@@ -52,6 +53,21 @@ def configuration_files(root):
             raise ValueError('Configuration contains a non-regular or shared file')
     visit(root)
     return files
+
+
+def initialization_files(root):
+    """Validate and select only the settings reused by normal regression scenes."""
+    files = configuration_files(root)
+    ini = 'GPlatform.ini'
+    selection = 'slicing/selection.conf'
+    if ini not in files or selection not in files:
+        raise ValueError('Initialization did not write the guide and printer settings')
+    if not read_ini(root / ini).getboolean('printGuide', 'handled', fallback=False):
+        raise ValueError('Initialization did not dismiss the guide')
+    active = json.loads((root / selection).read_text(encoding='utf-8'))['active']
+    if active['model'] != 'CFSYS Alpha500 Printer':
+        raise ValueError('Initialization did not persist A500 as the active printer')
+    return {name: files[name] for name in (ini, selection)}
 
 
 def configuration_environment(root, environment):
