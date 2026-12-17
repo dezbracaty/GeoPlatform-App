@@ -43,7 +43,8 @@ class CaptureSession:
                 Image.new('RGBA', (2764, 1908) if self.mismatch else (1382, 954),
                           'black' if self.mismatch else 'white').save(actual)
                 row.update(status='failed' if self.mismatch else 'passed', evidence=[str(expected), str(actual)],
-                           comparison=dict(status='failed' if self.mismatch else 'passed'))
+                           comparison=dict(mode='exact', status='failed' if self.mismatch else 'passed',
+                                           differentPixels=None if self.mismatch else 0))
             elif self.fail_input:
                 row.update(status='failed', message='actual input target missing')
             rows.append(row)
@@ -104,40 +105,45 @@ class ScreenshotReviewCheck(unittest.TestCase):
         self.assertEqual(row['comparisonStatus'], 'unavailable')
         self.assertEqual(self.baseline.read_bytes(), self.original)
 
-    def test_unreviewed_images_do_not_downgrade_automatic_pass(self):
+    def test_exact_pass_does_not_request_manual_review(self):
         result = self.run_visual(CaptureSession(self.baseline))
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(result['journalAcceptance'], 'passed')
-        self.assertEqual(result['screenshotReview']['pendingCount'], 2)
+        self.assertEqual(result['screenshotReview']['pendingCount'], 0)
 
-    def test_exact_executor_result_is_presented_without_second_comparison_or_ocr(self):
-        from unittest.mock import patch
+    def test_report_reuses_exact_executor_verdict_and_original_diff(self):
         output = self.root / 'exact-result'
         output.mkdir()
-        for name in ('expected.png', 'actual.png', 'diff.png'):
+        for name in ('expected.png', 'actual.png'):
             (output / name).write_bytes(self.original)
+        Image.new('RGBA', (1382, 954), 'red').save(output / 'diff.png')
         checkpoints = [dict(index=1, kind='verify.screenshot', atMs=0, baselineBytes=self.original)]
-        execution = dict(results=[dict(index=1, kind='verify.screenshot', status='passed',
+        # The fixture images match, but the report must present the executor's failure.
+        execution = dict(results=[dict(index=1, kind='verify.screenshot', status='failed',
             evidence=['expected.png', 'actual.png', 'diff.png'],
-            comparison=dict(mode='exact', status='passed', differentPixels=0))])
-        with patch('screenshot_review.comparison_images', side_effect=AssertionError('Must reuse executor result')), \
-                patch('screenshot_review.raw_comparison_images', side_effect=AssertionError('Must not compare twice')):
-            report = collect_screenshots(checkpoints, execution, output)
+            comparison=dict(mode='exact', status='failed', differentPixels=3))])
+        report = collect_screenshots(checkpoints, execution, output)
         self.assertEqual(report['pendingCount'], 0)
         row = load_document(output / report['path'])['checkpoints'][0]
-        self.assertEqual(row['comparisonStatus'], 'identical')
-        self.assertEqual(row['differencePixelCount'], 0)
-        self.assertEqual((output / row['rawDiff']).read_bytes(), self.original)
+        self.assertEqual(row['comparisonStatus'], 'different')
+        self.assertEqual(row['differencePixelCount'], 3)
+        self.assertEqual((output / row['diff']).read_bytes(), (output / 'diff.png').read_bytes())
+        self.assertEqual(row['rawDiff'], row['diff'])
 
-    def test_optional_hint_failure_falls_back_without_changing_verdict(self):
-        from unittest.mock import patch
-        with patch('screenshot_review.comparison_images', side_effect=ImportError('optional NumPy missing')):
-            result = self.run_visual(CaptureSession(self.baseline))
-        self.assertEqual(result['status'], 'passed')
-        row = self.evidence()[0]
-        self.assertIn('rawDiff', row)
-        self.assertIn('optional NumPy', row['visualHintError'])
-        self.assertEqual(row['comparisonMetadata']['visualHintsStatus'], 'unavailable')
+    def test_report_does_not_compare_images_when_executor_has_no_comparison(self):
+        output = self.root / 'capture-only'
+        output.mkdir()
+        (output / 'expected.png').write_bytes(self.original)
+        Image.new('RGBA', (1382, 954), 'black').save(output / 'actual.png')
+        checkpoints = [dict(index=1, kind='verify.screenshot', atMs=0, baselineBytes=self.original)]
+        execution = dict(results=[dict(index=1, status='passed', evidence=['expected.png', 'actual.png'])])
+        report = collect_screenshots(checkpoints, execution, output)
+        row = load_document(output / report['path'])['checkpoints'][0]
+        self.assertEqual(report['pendingCount'], 0)
+        self.assertEqual(row['comparisonStatus'], 'diagnostic')
+        self.assertNotIn('differencePixelCount', row)
+        self.assertNotIn('diff', row)
+        self.assertTrue((output / row['actual']).is_file())
 
     def test_review_sidecar_write_failure_does_not_change_automatic_verdict(self):
         from unittest.mock import patch
@@ -198,7 +204,7 @@ class ScreenshotReviewCheck(unittest.TestCase):
         self.assertNotIn('<script>unsafe</script>', report)
         self.assertEqual(report.count('class="checkpoint"'), 4)
         self.assertEqual(len(load_document(self.root / 'run/screenshot_review.json')['checkpoints']), 4)
-        self.assertEqual(summary['screenshotReviewPendingCount'], 2)
+        self.assertEqual(summary['screenshotReviewPendingCount'], 0)
         self.assertIn('Python 回归结果窗口', report)
         self.assertEqual(load_document(self.root / 'run/summary.json')['status'], 'not_verified')
 

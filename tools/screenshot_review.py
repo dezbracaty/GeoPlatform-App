@@ -1,4 +1,4 @@
-"""Batch-owned screenshot evidence, display-only differences and human review."""
+"""Batch-owned screenshot evidence and display of executor results."""
 import hashlib
 import html
 import json
@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 from acceptance_artifacts import owned_file
-from screenshot_comparison import comparison_images, raw_comparison_images
 import uuid
 
 
@@ -145,21 +144,6 @@ def collect_screenshots(checkpoints, execution, output, *, compact=False, eviden
                             shutil.copyfile(diff, destination / 'raw-diff.png')
                             row.update(diff=(destination / 'raw-diff.png').relative_to(output).as_posix(), rawDiff=
                                        (destination / 'raw-diff.png').relative_to(output).as_posix())
-                    elif standard and compared:
-                        row.update(reviewStatus='pending')
-                        try:
-                            comparison = comparison_images(destination / 'expected.png', destination / 'actual.png',
-                                                           destination, row.get('regions'))
-                        except Exception as hint_error:
-                            comparison = raw_comparison_images(destination / 'expected.png', destination / 'actual.png',
-                                                               destination, row.get('regions'))
-                            comparison['visualHintError'] = str(hint_error)
-                        for key in ['expectedView', 'actualView', 'diff', 'rawDiff']:
-                            if key in comparison:
-                                comparison[key] = (destination / comparison[key]).relative_to(output).as_posix()
-                        row.update(comparison)
-                        if comparison['comparisonStatus'] == 'unavailable':
-                            row['reviewStatus'] = 'not_applicable'
                     else:
                         row['comparisonStatus'] = step.get('comparison', {}).get(
                             'status', 'capture_error' if step['status'] == 'failed' else 'diagnostic')

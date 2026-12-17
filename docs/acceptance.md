@@ -138,7 +138,7 @@ Journal 的顶层 metadata 时直接报错，不能静默漏项。
 <run>/<case>/checks.json
 <run>/<case>/case_result.json            场景业务结论
 <run>/<case>/case_report.html
-<run>/<case>/review/                   冻结原图与辅助派生图
+<run>/<case>/review/                   冻结的截图证据和执行器差异图
 ```
 
 内部结果引用使用相对路径。`case_result.json` 是业务结论唯一来源；HTML 与汇总引用该结论。
@@ -259,8 +259,8 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 场景保存的设置和切片临时文件使用本次工作目录，报告保留启动前和退出后的配置文件哈希。
 确认应用退出并收集证据后清理该目录。Windows 回放结束后，执行器只终止本次启动的 App。等待 5 秒仍未退场时，
 继续在同一个进程句柄上等待最多 15 秒。到期仍无法确认退出时保留该目录，报告本例清理错误，批次继续。
-正式截图验收仍比较原始图像，尺寸不同会失败；对照窗口的派生图可跨已知 DPR 展示，
-但不会代替自动验证。更新标准仍需核对独立预期、保留原始证据，并在目标环境的新进程中复跑。
+正式截图验收仍比较原始图像，尺寸不同会失败；对照窗口展示原图和执行器已有的差异图。
+更新标准仍需核对独立预期、保留原始证据，并在目标环境的新进程中复跑。
 
 App `tools/run_acceptance.py` 拥有 Windows 场景测试的启动环境策略：CLI 和网页场景
 测试均通过此入口，对新测试实例显式传入 `QT_ENABLE_HIGHDPI_SCALING=0`、

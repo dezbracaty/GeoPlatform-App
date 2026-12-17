@@ -600,9 +600,6 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         if environment_overrides is not None:
             result['provenance']['environmentOverrides'] = dict(environment_overrides)
         app_root = Path(__file__).resolve().parents[1]
-        if review_screenshots:
-            result['provenance']['screenshotComparisonSha256'] = digest(Path(__file__).with_name('screenshot_comparison.py'))
-            result['provenance']['screenshotTextSha256'] = digest(Path(__file__).with_name('screenshot_text.py'))
         result['provenance']['slicerSource'] = git_identity(app_root / 'ThirdParty/OrcaSlicer')
         result['provenance']['sdkSource'] = git_identity(app_root / 'ThirdParty/libs/GPlatformSDK')
         if (app_root.parent / 'Core').is_dir():
