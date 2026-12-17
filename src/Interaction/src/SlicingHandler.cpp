@@ -1049,10 +1049,6 @@ void SlicingHandler::performSlice() {
     m_totalTime = result.summary.estimated_time_seconds;
     m_filamentUsed = result.summary.filament_used_mm / 1000.0;
     m_layerCount = static_cast<int>(result.summary.layer_count);
-    if (!result.belt_support_debug.path.empty()) {
-        LOG_INFO("SlicingHandler: Belt support audit saved to {}",
-                 result.belt_support_debug.path);
-    }
 
     if (result.preview && result.preview->schema_version == libslicer::toolpath_schema_version) {
         for (const auto& feature : result.preview->statistics.features) {

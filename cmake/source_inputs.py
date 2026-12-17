@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -35,10 +36,20 @@ def content_digest(files):
 
 def file_hashes(directory, names):
     result = {}
+    root = directory.resolve()
     for name in sorted(names):
         relative = Path(name)
         path = directory / relative
-        if relative.is_absolute() or '..' in relative.parts or not path.is_file():
+        if relative.is_absolute() or '..' in relative.parts or not path.resolve().is_relative_to(root):
+            raise RuntimeError(f'Missing or invalid managed fork file: {path}')
+        if path.is_symlink():
+            target = os.readlink(path)
+            if Path(target).is_absolute() or not path.exists():
+                raise RuntimeError(f'Missing or invalid managed fork link: {path}')
+            # Git records the link target text. Its tracked contents are hashed separately.
+            result[name] = hashlib.sha256(os.fsencode(target)).hexdigest()
+            continue
+        if not path.is_file():
             raise RuntimeError(f'Missing or invalid managed fork file: {path}')
         result[name] = digest(path)
     return result

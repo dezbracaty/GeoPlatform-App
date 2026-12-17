@@ -20,8 +20,6 @@
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
 
-#include <QtGlobal>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -76,8 +74,6 @@ public:
     DBInstanceID printBedId;
     std::optional<std::array<double, 3>> sourceBedOffset;
     bool generateGcode3mf{true};
-    bool beltSupportDebugOnly{false};
-    std::string beltSupportDebugOutputPath;
 };
 
 namespace {
@@ -123,10 +119,6 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
     auto captured = std::make_shared<CapturedRequest>();
     captured->profile = std::move(*profile);
     captured->generateGcode3mf = request.generateGcode3mf;
-    captured->beltSupportDebugOnly =
-        qEnvironmentVariableIntValue("GPLATFORM_BELT_SUPPORT_AUDIT") != 0;
-    captured->beltSupportDebugOutputPath =
-        qEnvironmentVariable("GPLATFORM_BELT_SUPPORT_AUDIT_PATH").toStdString();
     captured->models.reserve(request.modelIds.size());
 
     bool supportTargetFound = request.supportEnforcerPaths.empty();
@@ -360,11 +352,6 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
     session->request.project_semantics = captured.plateSemantics;
     session->request.default_filament_slot = captured.defaultFilamentSlot;
     session->request.generate_gcode_3mf = captured.generateGcode3mf;
-    session->request.belt_support_debug_only = captured.beltSupportDebugOnly;
-    session->request.belt_support_debug_output_path =
-        captured.beltSupportDebugOutputPath;
-    if (session->request.belt_support_debug_only)
-        session->request.generate_gcode_3mf = false;
     session->request.center_on_build_plate = false;
     session->request.objects.reserve(captured.models.size());
     session->sources.reserve(captured.models.size());
