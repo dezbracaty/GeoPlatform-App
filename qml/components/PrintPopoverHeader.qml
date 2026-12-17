@@ -15,6 +15,7 @@ Rectangle {
     property bool expanded: false
     signal expandRequested
     property bool showBack: false
+    property string backText: ""
     property bool showIcon: false
     property var iconName: FluentIcons.graph_Info
     property real cornerRadius: PrintWorkspaceStyle.menuRadius
@@ -42,6 +43,8 @@ Rectangle {
         spacing: 8
 
         IconButton {
+            objectName: root.objectName ? root.objectName + ".back" : ""
+            Accessible.name: root.backText || qsTr("Back to Print Configuration")
             visible: root.showBack
             implicitWidth: PrintWorkspaceStyle.closeButtonSize
             implicitHeight: PrintWorkspaceStyle.closeButtonSize
@@ -54,7 +57,7 @@ Rectangle {
 
             ToolTip {
                 visible: parent.hovered
-                text: qsTr("Back to Print Configuration")
+                text: parent.Accessible.name
             }
         }
 

@@ -333,6 +333,9 @@ msgstr "平均帧率："
 msgid "Back to Print Configuration"
 msgstr "返回打印配置"
 
+msgid "Back to printing services"
+msgstr "返回打印服务"
+
 msgid "Background"
 msgstr "背景"
 
