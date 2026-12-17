@@ -53,6 +53,7 @@ QString title(libslicer::CalibMode mode) {
     case libslicer::CalibMode::Calib_Fiber_Landing: return CalibrationBridge::tr("Fiber landing calibration");
     case libslicer::CalibMode::Calib_Fiber_Temperature: return CalibrationBridge::tr("Fiber temperature calibration");
     case libslicer::CalibMode::Calib_Fiber_Turn_Radius: return QStringLiteral("纤维丝最小转弯半径");
+    case libslicer::CalibMode::Calib_Fiber_Closed_Loop: return QStringLiteral("纤维丝闭环对接");
     case libslicer::CalibMode::Calib_Fiber_Turn_Flow: return QStringLiteral("纤维丝转弯流量");
     default: return QStringLiteral("校准");
     }
@@ -116,7 +117,7 @@ QVariantMap formView(const libslicer::CalibrationParameters& form) {
         view.insert("fiberCanSlice", form.fiber_sample_count > 0 && view.value("error").toString().isEmpty());
     }
     const auto values = formValues(form);
-    const int slot = libslicer::is_fiber_calibration(form.mode) ? values.value("fiber_filament_slot").toInt() :
+    const int slot = libslicer::is_fiber_calibration(form.mode) ? (form.fiber_filament_slot ? int(*form.fiber_filament_slot) : values.value("fiber_filament_slot").toInt()) :
         form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() : 0;
     const auto material = slot >= 0 && slot < materials.size() ? materials[slot].toMap() : QVariantMap{};
     QVariant baseMaterial;
