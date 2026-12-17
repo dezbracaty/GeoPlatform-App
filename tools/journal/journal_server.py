@@ -17,7 +17,7 @@ import webbrowser
 
 from journal_workbench import JournalWorkbench, WorkbenchError, DEFAULT_PARALLELISM
 from run_acceptance import update_run_summary, write_json
-from session_repository import JOURNAL_FILENAME, discover_scenarios
+from session_repository import JOURNAL_FILENAME
 
 WEB = Path(__file__).resolve().parent / 'web'
 LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
@@ -223,8 +223,7 @@ def run_regression(workbench):
     if selected:
         request['cases'] = selected.split(',')
     try:
-        if (not selected and not workbench.cases and
-                not discover_scenarios(workbench.assets / 'scenarios')):
+        if not selected and not workbench.cases:
             output = skip_empty_regression(workbench)
             code = REGRESSION_SKIP_RETURN_CODE
         else:

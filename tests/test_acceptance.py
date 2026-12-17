@@ -1244,23 +1244,35 @@ class AcceptanceCheck(unittest.TestCase):
         self.save_metadata()
         self.assertEqual(self.run_job(SessionFixture(self.writer))['status'], 'failed')
 
-    def test_model_hash_mismatch_blocks_before_start(self):
-        model = self.assets/'models/cube.stl'
+    def test_model_input_uses_manifest_path_and_size_without_checking_sha(self):
+        model = self.assets / 'models/cube.stl'
         model.parent.mkdir()
         model.write_bytes(b'original')
-        write_json(self.assets/'models/manifest.json', dict(fixtures=[dict(id='cube', path='cube.stl', byteCount=8, sha256=digest(model))]))
-        write_json(self.assets/'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[dict(namespace='basic', path='models/manifest.json')]))
+        write_json(self.assets / 'models/manifest.json', dict(fixtures=[
+            dict(id='cube', path='cube.stl', byteCount=8, sha256=digest(model)),
+        ]))
+        write_json(self.assets / 'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios',
+            modelCatalogs=[dict(namespace='basic', path='models/manifest.json')]))
         self.metadata['inputs'] = [dict(modelId='basic/cube')]
         self.save_metadata()
+        journal = self.scenario / 'events/Journal.gpjournal'
+        document = read_json(journal)
+        document['entries'].insert(0, dict(atMs=0, kind='action',
+            payload=dict(code='file.import', params=dict(filePath='../../../models/cube.stl'))))
+        write_json(journal, document)
+
         model.write_bytes(b'changed!')
-        session = SessionFixture()
-        result = self.run_job(session)
-        self.assertEqual(result['status'], 'blocked')
-        self.assertIn('integrity mismatch', result['error'])
-        self.assertEqual(session.calls, 0)
+        case = load_case(self.assets, 'job', load_replay_journal)
+        self.assertEqual(case['modelPaths'], {'basic/cube': model})
+
+        model.write_bytes(b'short')
+        with self.assertRaisesRegex(ValueError, 'Model size differs from manifest'):
+            load_case(self.assets, 'job', load_replay_journal)
 
     def test_input_path_escape_blocks_before_start(self):
         write_json(self.assets/'catalog.json', dict(schemaVersion=1, scenarioRoot='scenarios', modelCatalogs=[dict(namespace='x', path='../outside.json')]))
+        self.metadata['inputs'] = [dict(modelId='x/cube')]
+        self.save_metadata()
         session = SessionFixture()
         self.assertEqual(self.run_job(session)['status'], 'blocked')
         self.assertEqual(session.calls, 0)

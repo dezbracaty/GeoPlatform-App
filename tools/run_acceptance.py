@@ -12,11 +12,13 @@ import tempfile
 import threading
 import uuid
 from datetime import datetime
+from functools import cache
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 from xml.etree import ElementTree
 
-from acceptance import (JOURNAL_PATH, application_dependencies, bind_shared_baselines, digest, inside, load_case,
-                        read_json, refresh_case_comparisons, run_case, verify_frozen_screenshot_baselines,
+from acceptance import (JOURNAL_PATH, application_dependencies, bind_shared_baselines, case_inputs_current,
+                        deployment_digest, digest, inside, load_case, load_catalog, read_json, refresh_case_comparisons,
+                        run_case, verify_frozen_screenshot_baselines,
                         write_case_result, write_json, write_summary)
 from acceptance_configuration import (cleanup_configuration, configuration_released,
                                       configuration_environment, configuration_files,
@@ -58,6 +60,19 @@ def select_cases(names, cases, *, exclude=''):
     if not selected or len(selected) != len(set(selected)) or set(selected) - set(names):
         raise ValueError('Select distinct existing scenario IDs')
     return selected
+
+
+def prepare_cases(root, names, journal_loader):
+    @cache
+    def model_catalog():
+        return load_catalog(root)
+
+    for name in names:
+        try:
+            case = load_case(root, name, journal_loader, model_catalog=model_catalog)
+        except Exception as exc:
+            case = str(exc)
+        yield name, case
 
 
 def update_run_summary(summary):
@@ -112,7 +127,7 @@ def write_junit(output, summary):
 
 
 def main(argv=None, *, session=None, session_factory=None, progress=None, between_cases=None,
-         pause_requested=None, cancel_event=None, compact_evidence=False, from_cli=False):
+         pause_requested=None, cancel_event=None, compact_evidence=False, from_cli=False, prepared_cases=None):
     app_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, default=app_root / 'tests/TestAssets')
@@ -150,7 +165,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     from journal_runner import ScreenshotComparisons, write_report
     from session_repository import JournalSessionRepository, discover_scenarios
     try:
-        names = [directory.name for directory in discover_scenarios(args.assets / 'scenarios')]
+        names = sorted(prepared_cases) if prepared_cases is not None else [
+            directory.name for directory in discover_scenarios(args.assets / 'scenarios')]
     except ValueError as exc:
         parser.error(str(exc))
     if not names:
@@ -162,10 +178,11 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             listed = select_cases(names, args.cases or 'all', exclude=args.exclude)
         except ValueError as exc:
             parser.error(str(exc))
-        for name in listed:
+        for name, case in prepare_cases(args.assets, listed, load_journal):
             row = dict(case=name, journal=str((args.assets / 'scenarios' / name / JOURNAL_PATH).resolve()), missingFixtures=[])
             try:
-                case = load_case(args.assets, name, load_journal)
+                if isinstance(case, str):
+                    raise ValueError(case)
                 row.update(entries=len(case['document']['entries']), durationMs=case['document']['entries'][-1]['atMs'],
                            checks=[c['id'] for c in case['metadata'].get('checks', [])], preflight='ready',
                            scope=case['metadata']['scope'], testPurpose=case['metadata']['testPurpose'],
@@ -189,6 +206,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     output = (args.output or root / 'regression' / datetime.now().strftime('local-%Y%m%d_%H%M%S_%f')).absolute()
     absolute_directory(output)
     output.mkdir(parents=True, exist_ok=False)
+    cases = dict(prepared_cases or {})
     summary = dict(schemaVersion=1, status='not_verified', plannedCases=selected, cases=[],
                    applicationPath=str(args.application.resolve()), assetsRoot=str(args.assets.resolve()),
                    selectionScope='all' if args.cases == 'all' and selected == names else 'explicit')
@@ -200,12 +218,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     summary.update(parallelism=args.jobs, stage='initial', serialRecheck=args.recheck_failed_serial,
                    applicationSha256=None)
     summary['screenshotCheckpoints'] = {}
-    for name in selected:
-        try:
-            document = read_json(args.assets / 'scenarios' / name / JOURNAL_PATH)
-            summary['screenshotCheckpoints'][name] = checkpoint_declarations(document)
-        except Exception:
-            pass  # run_case records the declaration/preflight failure.
     if cancel_event is None:
         cancel_event = getattr(session, 'cancel_event', None)
     workspace = None
@@ -331,7 +343,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         verify_frozen_screenshot_baselines(init_output, baselines)
         evidence.update(files=initialization_files(seed), status='passed')
 
-    def execute_case(case_index, name, stage, expected_inputs):
+    def execute_case(case_index, name, stage):
         check_cancelled()
         if progress:
             progress(dict(case=name, index=case_index, total=len(selected), phase='begin', stage=stage))
@@ -344,8 +356,6 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         config = dict(stage=stage)
         try:
             try:
-                if expected_inputs is not None and load_case(args.assets, name, load_journal)['hashes'] != expected_inputs:
-                    raise RuntimeError('Scenario inputs changed before serial recheck: ' + name)
                 if args.exports is not None and (len(selected) > 1 or args.recheck_failed_serial):
                     case_exports = case_directory(args.exports / output.name, name, stage)
                     case_exports.mkdir(parents=True, exist_ok=False)
@@ -382,7 +392,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                                   capture_candidates=args.capture_candidates, compact_evidence=compact,
                                   owned_exports=owned_exports,
                                   failure_dir=output / 'failures' / stage / name,
-                                  declarations=case_directory(workspace / 'declarations', name, stage))
+                                  declarations=case_directory(workspace / 'declarations', name, stage),
+                                  prepared_case=cases[name])
                 if result['executionStatus'] == 'not_started':
                     safe_to_remove = True
                 elif (case_output / 'execution_result.json').is_file():
@@ -414,6 +425,9 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         return result
 
     def case_preconditions(name):
+        case = cases[name]
+        if not isinstance(case, str):
+            return case['metadata'].get('preconditions', {})
         try:
             preconditions = read_json(args.assets / 'scenarios' / name / 'metadata.json').get('preconditions', {})
             return preconditions if isinstance(preconditions, dict) else {}
@@ -468,17 +482,14 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 while (not cancelled() and not pause_pending and
                        len(futures) < jobs and index < len(names)):
                     name = names[index]
-                    expected_inputs = None
                     if stage in SERIAL_RECHECK_STAGES:
                         first = next(c for c in summary['cases'] if c['id'] == name)['attempts'][0]
                         original = json.loads((output / first['result']).read_text(encoding='utf-8'))
-                        if (digest(args.application) != summary['applicationSha256'] or
+                        if (deployment_digest(args.application) != summary['applicationSha256'] or
                                 sorted(application_dependencies(args.application), key=lambda d: d['path']) !=
                                 sorted(original['provenance']['deployedDependencies'], key=lambda d: d['path'])):
                             raise RuntimeError('Program or deployed dependencies changed before serial recheck: ' + name)
-                        expected_inputs = original['provenance']['inputs']
-                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage,
-                                           expected_inputs)] = name
+                    futures[replays.submit(execute_case, selected.index(name) + 1, name, stage)] = name
                     index += 1
                 if not futures:
                     check_cancelled()
@@ -527,7 +538,20 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     try:
         write_summary(output, summary)
         check_cancelled()
-        summary['applicationSha256'] = digest(args.application)
+        summary['applicationSha256'] = deployment_digest(args.application)
+        refresh = [name for name in selected if name not in cases or isinstance(cases[name], str)
+                   or not case_inputs_current(cases[name])]
+        cases.update(prepare_cases(args.assets, refresh, load_journal))
+        for name in selected:
+            case = cases[name]
+            if not isinstance(case, str):
+                summary['screenshotCheckpoints'][name] = case['screenshotCheckpoints']
+                continue
+            try:
+                journal = args.assets / 'scenarios' / name / JOURNAL_PATH
+                summary['screenshotCheckpoints'][name] = checkpoint_declarations(read_json(journal))
+            except Exception:
+                pass  # The case result records the declaration or preflight error.
         recover_output(root)
         scope = WorkScope(root, 'journal-' + uuid.uuid4().hex)
         workspace = scope.begin(owner='local Journal acceptance')

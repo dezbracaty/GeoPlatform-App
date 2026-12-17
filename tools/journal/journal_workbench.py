@@ -19,9 +19,10 @@ from journalsystem import JournalSystem
 from journal_runner import JournalRunner, finish_result, load_journal
 from journal_execution_session import (JournalExecutionSession, _child_environment,
     _identify_owned_macos_application, _terminate_owned_application, connect_owned_application)
-from session_repository import JournalSessionRepository
+from session_repository import JournalSessionRepository, discover_scenarios
 from review_model import ReviewBatch
 from screenshot_review import attempt_stage_label
+from acceptance import deployment_digest
 from acceptance_configuration import configuration_environment, configuration_released
 import run_acceptance
 from output_scope import WorkScope, output_root as managed_output_root, project_root, recover_output
@@ -69,6 +70,7 @@ class JournalWorkbench:
         self.run_ids = {}
         self.cases = []
         self.case_hashes = {}
+        self.prepared_cases = {}
         self.application_hash = ''
         self.pause_requested = False
         self.closing = False
@@ -80,27 +82,25 @@ class JournalWorkbench:
         return hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()[:24]
 
     def load_cases(self):
+        paths = discover_scenarios(self.repository.scenarios)
+        prepared = dict(run_acceptance.prepare_cases(self.assets, [path.name for path in paths], load_journal))
         cases, hashes = [], {}
-        for item in self.repository.list_sessions():
-            if item['type'] != '场景':
-                continue
-            name = item['path'].name
-            row = dict(id=name, name=item['name'], description=item['metadata'].get('acceptanceTarget', ''),
-                error=item.get('error'), checkpointCount=0, method='', latestStatus=None,
-                needsExports=bool(item['metadata'].get('artifacts')))
-            try:
-                case = run_acceptance.load_case(self.assets, name, load_journal)
-                methods = case['metadata'].get('verification', {}).get('requiredMethods', [])
-                row['method'] = ' + '.join({'db': 'DB', 'screenshot': '截图'}.get(m, m) for m in methods)
-                row['checkpointCount'] = len(case['verificationPlan']['checks'])
+        for path in paths:
+            name = path.name
+            case = prepared[name]
+            failed = isinstance(case, str)
+            metadata = self.repository.describe_session(path, '场景')['metadata'] if failed else case['metadata']
+            methods = metadata.get('verification', {}).get('requiredMethods', []) if not failed else []
+            cases.append(dict(id=name, name=metadata.get('name') or name, description=metadata.get('acceptanceTarget', ''),
+                error=case if failed else None, checkpointCount=0 if failed else len(case['verificationPlan']['checks']),
+                method=' + '.join({'db': 'DB', 'screenshot': '截图'}.get(m, m) for m in methods), latestStatus=None,
+                needsExports=bool(metadata.get('artifacts'))))
+            if not failed:
                 hashes[name] = case['hashes']
-            except Exception as exc:
-                row['error'] = str(exc)
-            cases.append(row)
         with self.lock:
-            self.cases, self.case_hashes = sorted(cases, key=lambda c: c['id']), hashes
+            self.cases, self.case_hashes, self.prepared_cases = cases, hashes, prepared
             if self.application and Path(self.application).is_file():
-                self.application_hash = hashlib.sha256(Path(self.application).read_bytes()).hexdigest()
+                self.application_hash = deployment_digest(self.application)
 
     def _active_recording(self):
         return bool(self.runner and (self.runner.recording or self.runner.has_pending_save))
@@ -162,7 +162,7 @@ class JournalWorkbench:
             self.application = str(Path(application).resolve()) if application else ''
             self.exports = str(Path(exports).resolve()) if exports else ''
             self.fresh_replay_config = fresh_replay_config
-            self.application_hash = hashlib.sha256(Path(application).read_bytes()).hexdigest() if application else ''
+            self.application_hash = deployment_digest(application) if application else ''
 
     def _register_run(self, directory):
         directory = Path(directory).resolve()
@@ -368,7 +368,7 @@ class JournalWorkbench:
             if compact_evidence:
                 options['compact_evidence'] = True
             code = run_acceptance.main(run_args, session=self._session(), progress=progress,
-                                       between_cases=boundary, **options)
+                                       between_cases=boundary, prepared_cases=self.prepared_cases, **options)
             summary = json.loads((output / 'summary.json').read_text(encoding='utf8'))
             with self.lock:
                 self.task['summary'] = summary

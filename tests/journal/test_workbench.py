@@ -75,7 +75,7 @@ class WorkbenchTests(unittest.TestCase):
     def test_selected_batch_uses_formal_entry_and_browser_disconnection_does_not_cancel(self):
         self.w.configure(dict(freshReplayConfig=False))
         entered, release = threading.Event(), threading.Event()
-        def main(args, *, session, progress, between_cases, compact_evidence):
+        def main(args, *, session, progress, between_cases, compact_evidence, **kwargs):
             self.assertTrue(compact_evidence)
             self.assertEqual(args[args.index('--cases') + 1], 'b,a')
             progress(dict(case='b', index=1, total=2, phase='begin'))
@@ -151,7 +151,8 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual(self.w.repository.scenarios, assets / 'scenarios')
         self.assertEqual(self.w.state()['config']['assetsRoot'], str(assets))
         observed = []
-        def main(args, **kwargs):
+        def main(args, *, prepared_cases, **kwargs):
+            self.assertIs(prepared_cases['a'], case)
             observed.extend(args)
             self.summary(Path(args[args.index('--output') + 1]), planned=['a'], cases=[dict(id='a', status='passed')])
             return 0
@@ -175,7 +176,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_pause_refreshes_background_comparisons_and_cancel_wakes_boundary(self):
         refreshed = threading.Event()
-        def main(args, *, session, progress, between_cases):
+        def main(args, *, session, progress, between_cases, **kwargs):
             between_cases(refreshed.set)
             self.assertTrue(session.cancel_event.is_set())
             self.summary(Path(args[args.index('--output') + 1]), status='not_verified')
@@ -208,7 +209,7 @@ class WorkbenchTests(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         instances = []
         self.w.cases.append(dict(id='d', name='d', error=None, needsExports=False, latestStatus=None))
-        def main(args, *, session, session_factory, progress, between_cases, pause_requested):
+        def main(args, *, session, session_factory, progress, between_cases, pause_requested, **kwargs):
             self.assertEqual(args[args.index('--jobs') + 1], '2')
             for index, name in enumerate(('a', 'b'), 1):
                 progress(dict(case=name, index=index, total=2, phase='begin'))
@@ -344,7 +345,7 @@ class WorkbenchTests(unittest.TestCase):
 
     def test_resume_keeps_same_batch_and_boundary_only_pauses_when_requested(self):
         paused, done = threading.Event(), threading.Event()
-        def main(args, *, session, progress, between_cases):
+        def main(args, *, session, progress, between_cases, **kwargs):
             between_cases(paused.set)
             done.set()
             self.summary(Path(args[args.index('--output') + 1]))

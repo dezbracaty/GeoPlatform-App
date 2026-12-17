@@ -518,25 +518,26 @@ class FormalGateCheck(unittest.TestCase):
                     journal.parent.mkdir(parents=True)
                     journal.write_text('invalid JSON', encoding='utf8')
                 receipt = root / 'ci-journal.json'
-                workbench = JournalWorkbench(application, assets=assets, output_root=root / 'runs')
                 if problem == 'misplaced Journal':
                     journal = assets / 'scenarios/example/replay/Journal.gpjournal'
                     journal.parent.mkdir(parents=True)
                     journal.write_text('{}', encoding='utf8')
+                    with self.assertRaisesRegex(ValueError, 'Unregistered Journal scenarios'):
+                        JournalWorkbench(application, assets=assets, output_root=root / 'runs')
+                    continue
+                if problem == 'discovery error':
+                    (assets / 'scenarios').mkdir()
+                    with patch('session_repository.os.walk', side_effect=PermissionError('access denied')):
+                        with self.assertRaisesRegex(PermissionError, 'access denied'):
+                            JournalWorkbench(application, assets=assets, output_root=root / 'runs')
+                    continue
+                workbench = JournalWorkbench(application, assets=assets, output_root=root / 'runs')
                 selected = 'missing' if problem == 'unknown explicit ID' else ''
                 with patch('journal_server.sys.platform', 'darwin' if selected else sys.platform), \
                         patch('journal_server.subprocess.run', return_value=Mock(returncode=int(problem == 'deleted tracked input'))), \
                         patch.dict(os.environ, GPLATFORM_CI_JOURNAL_RECEIPT=str(receipt), GPLATFORM_REGRESSION_CASES=selected), \
                         patch('sys.stdout', new_callable=StringIO), patch('sys.stderr', new_callable=StringIO) as stderr:
-                    if problem == 'discovery error':
-                        with patch('session_repository.os.walk', side_effect=PermissionError('access denied')):
-                            (assets / 'scenarios').mkdir()
-                            with self.assertRaisesRegex(PermissionError, 'access denied'):
-                                run_regression(workbench)
-                    elif problem == 'misplaced Journal':
-                        with self.assertRaisesRegex(ValueError, 'Unregistered Journal scenarios'):
-                            run_regression(workbench)
-                    elif problem == 'Journal without catalog':
+                    if problem == 'Journal without catalog':
                         self.assertEqual(run_regression(workbench), 1)
                         self.assertIn('Missing scenario catalog', stderr.getvalue())
                     else:

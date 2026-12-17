@@ -53,7 +53,6 @@ class JournalSessionRepository:
         self.recordings = Path(recordings) if recordings else None
         self.playbacks = Path(playbacks) if playbacks else None
         self.scenarios = Path(scenarios) if scenarios else None
-        self.external_scenarios = set()
 
     @staticmethod
     def default_paths(application):
@@ -107,8 +106,6 @@ class JournalSessionRepository:
             (self.recordings, "录制"), (self.playbacks, "回放"), (self.scenarios, "场景")):
             paths = (set(discover_scenarios(root) if session_type == '场景' else root.glob('session_*'))
                      if root and root.is_dir() else set())
-            if session_type == "场景":
-                paths.update(self.external_scenarios)
             for path in sorted(paths):
                 if not path.is_dir():
                     continue
