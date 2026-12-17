@@ -2,7 +2,7 @@
 
 本目录是随 App 维护的 Journal 工具实现。正式回归通过 CTest 发起。
 下述命令从 App 仓库根目录执行，完整宿主可以先进入 `App/`。
-SDK 提供应用端 C++ Journal 服务。场景和模型通过 `cmake -P cmake/thirdparty/fetch_test_assets.cmake` 从 App 根目录准备到 `tests/TestAssets`。默认准备当前平台分支，也可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>`。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
+SDK 提供应用端 C++ Journal 服务。从 App 根目录运行 `cmake -DTEST_ASSETS_REF=main -P cmake/thirdparty/fetch_test_assets.cmake`，将共享场景和模型准备到 `tests/TestAssets`。需要固定候选时，把 `main` 换成完整提交 SHA。省略 `TEST_ASSETS_REF` 时，脚本仅检查已有检出。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
 
 Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GPlatform，电脑 B 使用浏览器访问；录制、回放、比较、输入与结果文件均保留在 A。浏览器刷新或断开不会停止任务。
 
@@ -181,10 +181,13 @@ CLI 和工作台回放均启动独立实例。桌面可直接打开 `.gpjournal`
 名称和描述只写场景/录制目录的 `metadata.json`，不在 Journal 内重复保存。
 `atMs` 必须非递减；同一毫秒按数组顺序执行，文件不再包含 `sequence`。
 录制在保存时按应用顺序号合并事件与检查点并移除顺序号。事件标记是直接放在数组中的 JSON 字符串，例如 `"#gplatform.startup.closed"`。标记不含时间，操作仍按自身 `atMs` 执行。
-C++ 把首操作前、各操作之间与末操作后的标记分组。当前组所需的名称及次数到齐、达到脚本规定的时间后，回放消费这些事件并派发下一步。同名信号按到达顺序消费，剩余信号可以留给后面的组。
-信号晚到时顺延该步，后续间隔从实际派发时刻计算。缺项会阻止下一步，`journal.script.status` 的 `waitingSignalGroup` 同时列出缺项和暂未匹配的信号。
-`signalGroups` 的 `observed` 保留各组实际收到的名称，`consumed` 记录本组消费的名称、到达组和经过时间，`pendingCounts` 列出本组匹配后剩余的次数。取消回放时，报告保留当时的等待组。
-尾组同样等待缺项。尾组到齐后连续安静 100 毫秒才结束，最终剩余的事件按名称和次数列入待复查报告。
+C++ 把首操作前、各操作之间与末操作后的标记分组。业务、窗口等非动画事件继续按名称和次数严格匹配。同名事件按到达顺序消费，剩余事件可以留给后面的组。
+
+录制保留实际收到的 `.animation.start` 和 `.animation.stop`。严格回放允许动画次数变化。当前组里的 `.animation.stop` 标记指定要等待的动画。若回放已观察到对应动画开始且仍在运行，等实际运行次数归零后再继续。同名动画同时运行多次时，要等这些动画全部结束。当前组无对应停止标记，或回放未观察到对应动画在运行时，该动画不阻塞这一步。
+
+达到脚本规定的时间、所需事件到齐且相关动画结束后，才派发下一步。后续间隔从实际派发时刻计算。`journal.script.status` 的 `waitingSignalGroup` 用 `missing` 列出缺少的非动画事件，用 `waitingAnimations` 列出仍在等待的动画及其当前运行次数。取消回放时，报告保留当时的等待组。
+
+`signalGroups` 的 `observed` 保留各组实际收到的事件，包括动画事件。`consumed` 记录本组匹配的事件、到达组和经过时间，`pendingCounts` 列出仍未匹配的非动画事件次数。尾组使用同样的等待规则，并保留 100 毫秒的收尾观察。最终剩余的非动画事件按名称和次数列入待复查报告。
 
 自动和手动回放都先一次提交完整文档，再读取原生进度。手动单步的继续请求只授权执行下一项。
 独立截图或 DB 的比较仍由 Python 工具完成，原生回放收到该检查的判定后才推进。

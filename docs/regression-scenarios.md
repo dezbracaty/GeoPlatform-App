@@ -46,6 +46,13 @@
 | 26 | 校准仅记录观察，不修改工艺 | 以转角校准为代表，输入参数、生成预览、填写观察值并完成。 | 表单、预览和本次观察记录对应；提示不误称修改工艺，活动工艺保持不变。 |
 | 27 | 连续纤维落点校准与导出 | 设定落点间距并生成样件，确认预览，然后导出 G-code 与任务包。 | 核对起始配置、样件数量和标记；实际文件中的基材层、连续纤维温度等待及包内外 G-code 一致性符合预期。 |
 
+## 场景输入与目录
+
+- 正式回归从同一个 TestAssets 提交读取场景和输入。Windows 与 macOS 默认使用 TestAssets 的 `main`。
+- 待导入的 3MF、STL、G-code 等固定原件放在 `models/`，通用小样件放在 `models/basic/`。每个输入在现有模型清单中登记，同一个文件由多个场景共用时使用同一个 `modelId`。
+- 场景的 `events/Journal.gpjournal` 和 `metadata.json` 放在 `scenarios/<id>/`。在 metadata 的 `inputs` 中声明实际用到的 `modelId`。拖放使用 `${inputUri:MODEL_ID}`，文件选择路径使用 `${inputDirectory:MODEL_ID}`。
+- 本次运行生成的 G-code、任务包、截图、DB 和报告写入运行输出目录。被用作固定导入输入的 G-code 才放入 `models/`。
+
 ## 落地与验收
 
 - 首批实现 02、06、16、20，先在 Mac mini 用真实 App 定点验证，再在 Windows 验证同一份场景；之后补齐其它场景。输入、业务预期和检查点共用；按 [验证方式与复用契约](verification-methods.md) 选用平台或公共基准。

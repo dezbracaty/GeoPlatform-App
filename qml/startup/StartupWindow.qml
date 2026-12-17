@@ -12,7 +12,8 @@ LifecycleWindow {
     height: workArea.height > 0 ? Math.min(startupContent.implicitHeight, workArea.height) : startupContent.implicitHeight
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
-           | (Qt.platform.os === "osx" && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
+           | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
+              && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
     title: "GPlatform"
     color: "transparent"
     x: Math.floor(workArea.x + (workArea.width - width) / 2)

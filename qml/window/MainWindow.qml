@@ -22,7 +22,8 @@ FramelessWindow {
     property bool journalScreenshotFrame: false
     visible: false
     framelessHelper.addAppBarHeight: false
-    flags: Qt.Window | (Qt.platform.os === "osx" && StartupState.backgroundReplay
+    flags: Qt.Window | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
+                        && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
     title: qsTr("GPlatform")
     // On Windows, reserve the app bar above the navigation/AI row.

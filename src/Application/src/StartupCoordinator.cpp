@@ -81,7 +81,9 @@ bool StartupCoordinator::backgroundReplay() const {
 }
 
 bool StartupCoordinator::precomposeMainWindow() const {
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+#if defined(Q_OS_WIN)
+    return QGuiApplication::platformName() == QStringLiteral("windows");
+#elif defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     return QGuiApplication::platformName() == QStringLiteral("cocoa");
 #else
     return false;
@@ -222,16 +224,19 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
     if (SettingsHelper::getInstance()->displaySyncCompatibilityAvailable())
         configureMacMainWindowSwapInterval(window, m_displaySyncCompatibility);
 #endif
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     if (precomposeMainWindow()) {
-        // Cocoa applies opacity to the native window. The Qt Quick scene graph
-        // can still render and swap on the same surface that will be revealed.
+        // The scene graph renders on the native surface before it becomes visible.
         window->setOpacity(0.0);
+        auto flags = window->flags() | Qt::WindowTransparentForInput;
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
         // Preserve the frameless window's full-size content area when restoring input.
-        window->setFlags(window->flags() | Qt::WindowTransparentForInput |
-                         Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
-    }
+        flags |= Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint;
+#elif defined(Q_OS_WIN)
+        // Leave activation with the splash until the prepared main window is revealed.
+        flags |= Qt::WindowDoesNotAcceptFocus;
 #endif
+        window->setFlags(flags);
+    }
     if (!configureMainWindowGeometry(window)) return;
     m_main = window;
 #ifdef Q_OS_WIN
@@ -462,7 +467,11 @@ void StartupCoordinator::checkFrame() {
         if (!m_main->isExposed()) return;
         // hasPresentedFrame comes from the current TextureNode generation
         // after Qt submits the frame that sampled the completed VTK texture.
-        m_main->setFlag(Qt::WindowTransparentForInput, false);
+        auto flags = m_main->flags() & ~Qt::WindowTransparentForInput;
+#ifdef Q_OS_WIN
+        flags.setFlag(Qt::WindowDoesNotAcceptFocus, backgroundReplay());
+#endif
+        m_main->setFlags(flags);
         m_main->setOpacity(1.0);
     }
     setStage("Ready", tr("Ready"));
