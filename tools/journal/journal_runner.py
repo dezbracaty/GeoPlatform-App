@@ -23,6 +23,7 @@ DB_SERIALIZATION_FORMAT = "transdb.cereal-portable-binary.v1"
 ENTRY_KINDS = {
     "input.mouse",
     "input.key",
+    "input.imeCommit",
     "input.pointer",
     "input.wheel",
     "input.dragDrop",
