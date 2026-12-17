@@ -1,5 +1,4 @@
 find_package(Qt6 REQUIRED COMPONENTS Test Svg)
-find_package(Python3 QUIET COMPONENTS Interpreter)
 
 if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
     add_test(NAME GPlatformJournalRegression
@@ -26,7 +25,6 @@ endif()
 
 # The full Journal and selected specialist tests still use this fixture.
 gplatform_add_test_assets_fixture("${PROJECT_SOURCE_DIR}")
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_custom_target(gplatform_basic_checks DEPENDS GPlatform)
 function(gplatform_add_basic_test name target timeout)

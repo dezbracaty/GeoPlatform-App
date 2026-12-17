@@ -27,12 +27,6 @@ if(TARGET RendererBackendFilament AND GPLATFORM_ENABLE_FILAMENT)
     add_test(NAME FilamentAppSceneRegistrationCheck COMMAND FilamentAppSceneRegistrationCheck)
 endif()
 
-if(TARGET libslicer::libslicer)
-    add_executable(OrcaGCodeRegressionProbe ../orca/OrcaGCodeRegressionProbe.cpp)
-    target_compile_features(OrcaGCodeRegressionProbe PRIVATE cxx_std_17)
-    target_link_libraries(OrcaGCodeRegressionProbe PRIVATE libslicer::libslicer Qt6::Core ${CMAKE_DL_LIBS})
-endif()
-
 # This private harness includes the production implementation, rather than linking Printer twice.
 add_executable(FlashforgePrinterAgentShutdownCheck FlashforgePrinterAgentShutdownCheck.cpp)
 target_compile_features(FlashforgePrinterAgentShutdownCheck PRIVATE cxx_std_17)
