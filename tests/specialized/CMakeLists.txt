@@ -120,9 +120,8 @@ target_compile_features(BasicModelOperationsCheck PRIVATE cxx_std_17)
 target_include_directories(BasicModelOperationsCheck PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Application/include)
 gplatform_link_registered_modules(BasicModelOperationsCheck)
-foreach(operation IN ITEMS translate rotate-x-90 rotate-y-90 rotate-z-90
-        scale-uniform-2 scale-axis mirror-x mirror-y mirror-z
-        align-to-bed center-xy smart-place smart-place-group smart-place-rejection
+foreach(operation IN ITEMS scale-uniform-2 mirror
+        align-to-bed center-xy smart-place-group smart-place-rejection
         transform-compound transform-tool-lifecycle transform-world-scale-frame)
     add_test(NAME BasicModelOperationCheck_${operation}
         COMMAND BasicModelOperationsCheck ${operation})

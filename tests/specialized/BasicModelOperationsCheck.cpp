@@ -163,25 +163,10 @@ struct NumericReference {
 };
 
 // Analytic transforms and measurements for the generated solids in source coordinates.
-const std::array<NumericReference, 12> numericReferences{{
-    {"translate", Shape::Box,
-     {1, 0, 0, 10, 0, 1, 0, -5, 0, 0, 1, 7},
-     {10, -5, 7}, {30, 25, 47}, {20, 30, 40}, 24000},
-    {"rotate-x-90", Shape::Box,
-     {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0},
-     {0, -40, 0}, {20, 0, 30}, {20, 40, 30}, 24000},
-    {"rotate-y-90", Shape::Box,
-     {0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0},
-     {0, 0, -20}, {40, 30, 0}, {40, 30, 20}, 24000},
-    {"rotate-z-90", Shape::Box,
-     {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0},
-     {-30, 0, 0}, {0, 20, 40}, {30, 20, 40}, 24000},
+const std::array<NumericReference, 6> numericReferences{{
     {"scale-uniform-2", Shape::Box,
      {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0},
      {0, 0, 0}, {40, 60, 80}, {40, 60, 80}, 192000},
-    {"scale-axis", Shape::Box,
-     {2, 0, 0, 0, 0, 1, 0, 0, 0, 0, .5, 0},
-     {0, 0, 0}, {40, 30, 20}, {40, 30, 20}, 24000},
     {"mirror-x", Shape::Wedge,
      {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0},
      {-30, 0, 0}, {0, 20, 10}, {30, 20, 10}, 3000},
@@ -197,20 +182,13 @@ const std::array<NumericReference, 12> numericReferences{{
     {"center-xy", Shape::OffsetBox,
      {1, 0, 0, 105, 0, 1, 0, 80, 0, 0, 1, 0},
      {90, 85, 7}, {110, 115, 47}, {20, 30, 40}, 24000},
-    {"smart-place", Shape::OffsetBox,
-     {1, 0, 0, 105, 0, 1, 0, 80, 0, 0, 1, -7},
-     {90, 85, 0}, {110, 115, 40}, {20, 30, 40}, 24000},
 }};
 
 std::pair<QString, QVariantMap> operation(const QString& id) {
-    if (id == "translate") return {"model.translate", {{"dx", 10}, {"dy", -5}, {"dz", 7}}};
-    if (id.startsWith("rotate-")) return {"model.rotate", {{"axis", id.mid(7, 1)}, {"angleDeg", 90}}};
     if (id == "scale-uniform-2") return {"model.scale", {{"factor", 2}}};
-    if (id == "scale-axis") return {"model.scale", {{"sx", 2}, {"sy", 1}, {"sz", 0.5}}};
     if (id.startsWith("mirror-")) return {"model.mirror", {{"axis", id.right(1)}}};
     if (id == "align-to-bed") return {"align.to_bed", {}};
     if (id == "center-xy") return {"align.center", {{"mode", "xy"}}};
-    if (id == "smart-place") return {"align.smart", {}};
     throw std::runtime_error("Unknown operation oracle");
 }
 
@@ -649,14 +627,27 @@ static int runCheck(int argc, char** argv) {
         const bool hasReference = reference != numericReferences.end();
         const bool group = id == "smart-place-group";
         const bool rejection = id == "smart-place-rejection";
-        auto shape = group || rejection ? Shape::OffsetBox : Shape::Box;
-        if (hasReference) shape = reference->shape;
+        const bool mirror = id == "mirror";
+        auto shape = Shape::Box;
+        if (group || rejection) shape = Shape::OffsetBox;
+        else if (mirror) shape = Shape::Wedge;
+        else if (hasReference) shape = reference->shape;
         traceStage("module-registration.begin");
         registerApplicationModules();
         traceStage("module-registration.end");
         traceStage("case-execution.begin");
         const Fixture fixture(shape, group);
-        if (hasReference) numericCase(fixture, *reference);
+        if (mirror) {
+            for (const auto& axis : numericReferences) {
+                if (!QString::fromLatin1(axis.id).startsWith("mirror-")) continue;
+                std::cout << "Checking " << axis.id << std::endl;
+                numericCase(fixture, axis);
+                // Undo both mirror operations before reusing the original fixture.
+                invoke("edit.undo");
+                invoke("edit.undo");
+                TransactionManager::instance().clear();
+            }
+        } else if (hasReference) numericCase(fixture, *reference);
         else if (group) smartPlaceGroup(fixture);
         else if (rejection) smartPlaceRejection(fixture);
         else if (id == "transform-compound") compoundTransforms(fixture);

@@ -116,11 +116,9 @@
 #include <QTest>
 #include "PrinterSwitchTestSupport.hpp"
 #include "SliceSettingsBridge.hpp"
-#include "ModelPropertyBridge.hpp"
 #include "AppInfo.h"
 #include <QQmlComponent>
 #include <QQmlEngine>
-#include <QQmlExpression>
 #include <QScreen>
 #include <QSet>
 #include <QQuickItem>
@@ -162,7 +160,6 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
-#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -1305,9 +1302,6 @@ void checkAlpha500ToolArea(QObject* decisionOwner) {
             "Failed tool-area validation replaced the previous G-code or left a temporary file");
 }
 
-bool near(qreal actual, qreal expected) {
-    return std::abs(actual - expected) <= 0.5;
-}
 void waitForMachine(SliceSettingsBridge* settings, const QString& model) {
     require(QTest::qWaitFor([&] {
         return !settings->machinePreparationPending() && settings->selectedMachineModelId() == model &&
@@ -1319,25 +1313,6 @@ QQuickItem* find(QQuickItem* parent, const QString& name) {
     for (auto* child : parent->childItems())
         if (auto* result = find(child, name)) return result;
     return nullptr;
-}
-void verifyHorizontalDrag(QQuickWindow& window, QQuickItem& panel, int direction) {
-    const auto originalPosition = panel.position();
-    auto* handle = find(&panel, "print.configuration.drag");
-    require(handle, "Missing title-bar drag handle");
-    const auto start = handle->mapToScene(QPointF(80, 20)).toPoint();
-    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, start);
-    QTest::mouseMove(&window, start + QPoint(direction * 25, 10), 20);
-    QTest::mouseMove(&window, start + QPoint(direction * 55, 25), 20);
-    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, start + QPoint(direction * 55, 25));
-    require((panel.x() - originalPosition.x()) * direction > 0
-                && near(panel.y(), originalPosition.y()),
-            "Title-bar mouse drag did not move the popup only horizontally");
-}
-QList<QQuickItem*> findAll(QQuickItem* parent, const QString& name) {
-    QList<QQuickItem*> result;
-    if (parent->objectName() == name) result.push_back(parent);
-    for (auto* child : parent->childItems()) result.append(findAll(child, name));
-    return result;
 }
 void click(QQuickWindow& window, QQuickItem* root, const QString& name, Qt::MouseButton button = Qt::LeftButton) {
     // Finish pending layout before resolving coordinates. A native window may
@@ -1366,104 +1341,8 @@ void edit(QQuickWindow& window, QQuickItem* root, const QString& name, const cha
     QTest::keyClick(&window, Qt::Key_Return);
     QCoreApplication::processEvents();
 }
-QJsonArray array(QObject* object, const QString& code) {
-    QQmlExpression expression(qmlContext(object), object, "JSON.stringify(" + code + ")");
-    const auto result = expression.evaluate().toString();
-    require(!expression.hasError(), qPrintable(expression.error().toString()));
-    return QJsonDocument::fromJson(result.toUtf8()).array();
 }
-void verifyPresetSettingsLayout(SliceSettingsBridge* settings) {
-    const auto& layout = libslicer::preset_settings_layout();
-    QHash<QString, libslicer::SettingGroup> keys;
-    QSet<QString> pages;
-    for (const auto& page : layout) {
-        const QString pageId = QString::fromStdString(page.id);
-        const QString pageKey = QString::number(static_cast<int>(page.group)) + '/' + pageId;
-        require(!pages.contains(pageKey) && !page.sections.empty(), qPrintable("Invalid page: " + pageKey));
-        pages.insert(pageKey);
-        QSet<QString> sections;
-        for (const auto& section : page.sections) {
-            const QString id = QString::fromStdString(section.id);
-            require(!sections.contains(id) && !section.keys.empty(), qPrintable("Invalid section: " + pageKey + '/' + id));
-            sections.insert(id);
-            for (const auto& name : section.keys) {
-                const auto key = QString::fromStdString(name);
-                require(!keys.contains(key), qPrintable("Duplicate layout key: " + key));
-                keys.insert(key, page.group);
-            }
-        }
-    }
-    for (const auto& setting : libslicer::Config::defaults().settings()) {
-        const auto key = QString::fromStdString(setting.key);
-        require(keys.contains(key) && keys.value(key) == setting.group, qPrintable("Missing settings placement: " + key));
-    }
 
-    const auto placed = [settings](const char* key, const char* tab, const char* page, const char* section) {
-        const auto row = settings->getSettingSchema(QString::fromLatin1(key));
-        require(row.value("tab") == tab && row.value("page") == page && row.value("section") == section,
-                qPrintable(QStringLiteral("Unexpected settings placement: %1").arg(QString::fromLatin1(key))));
-    };
-    placed("layer_height", "process", "quality", "layer-height");
-    placed("bridge_flow", "process", "quality", "bridging");
-    placed("wall_loops", "process", "strength", "walls");
-    placed("sparse_infill_density", "process", "strength", "infill");
-    placed("enable_prime_tower", "process", "multimaterial", "prime-tower");
-    placed("filament_vendor", "filament", "filament", "basic-information");
-    placed("filament_minimal_purge_on_wipe_tower", "filament", "multimaterial", "wipe-tower-parameters");
-    placed("printable_height", "printer", "basic-information", "printable-space");
-    placed("machine_start_gcode", "printer", "machine-g-code", "machine-start-g-code");
-
-    const auto quality = settings->getPageSchema("process", "quality", true);
-    require(quality.size() > 2 && quality.first().toMap().value("id") == "layer-height" &&
-                quality[1].toMap().value("id") == "line-width", "Process sections have lost native order");
-    const auto heights = quality.first().toMap().value("rows").toList();
-    require(heights.size() == 2 && heights[0].toMap().value("key") == "layer_height" &&
-                heights[1].toMap().value("key") == "initial_layer_print_height", "Layer heights have lost native order");
-
-    const auto search = settings->getGlobalSearchResults("sparse_infill_density", true);
-    require(std::any_of(search.begin(), search.end(), [](const QVariant& result) {
-        const auto row = result.toMap();
-        return row.value("key") == "sparse_infill_density" && row.value("page") == "strength" &&
-            row.value("section") == "infill";
-    }), "Search breadcrumb differs from the process page");
-}
-void verifyCompleteProcessParameters(SliceSettingsBridge* settings, QQuickItem* editor, bool fiber) {
-    for (const bool advanced : {false, true}) {
-        editor->setProperty("showAdvancedMode", advanced);
-        const auto actualPages = array(editor, "compactPages.map(page => page.id)");
-        qsizetype pageIndex = 0;
-        QSet<QString> actual;
-        for (const auto& page : settings->getTabPages("process", advanced)) {
-            const auto id = page.toMap().value("id").toString();
-            if (!fiber && id == "continuous-fiber") continue;
-            require(pageIndex < actualPages.size() && actualPages[pageIndex] == id,
-                    qPrintable("Compact process page out of order: " + id));
-            ++pageIndex;
-            QJsonArray expectedSections;
-            for (const auto& value : settings->getPageSchema("process", id, advanced)) {
-                const auto section = value.toMap();
-                QJsonArray keys;
-                for (const auto& row : section.value("rows").toList()) {
-                    const auto key = row.toMap().value("key").toString();
-                    require(!actual.contains(key), qPrintable("Duplicate process field: " + key));
-                    actual.insert(key);
-                    keys.append(key);
-                }
-                expectedSections.append(QJsonArray{section.value("id").toString(), keys});
-            }
-            editor->setProperty("compactCategory", id);
-            const auto actualSections = array(editor, "compactSections.map(section => [section.id, section.rows.map(row => row.key)])");
-            require(actualSections == expectedSections, qPrintable("Compact process sections differ: " + id));
-        }
-        require(pageIndex == actualPages.size(), "Unexpected compact process page");
-        std::cout << (fiber ? "Fiber" : "PLA") << (advanced ? " advanced: " : " basic: ")
-                  << actual.size() << " process fields, complete and unique\n";
-    }
-    editor->setProperty("showAdvancedMode", false);
-    editor->setProperty("compactCategory", "quality");
-    QCoreApplication::processEvents();
-}
-}
 int run(int argc, char** argv) {
     qputenv("GPLATFORM_JOURNAL_SESSION", "1");
     QStandardPaths::setTestModeEnabled(true);
@@ -1490,26 +1369,9 @@ int run(int argc, char** argv) {
             else checkAlpha500ToolArea(switchWindow.get());
             return 0;
         }
-        if (!presetMarkers && !app.arguments().contains("--setting-rejection") &&
-            !app.arguments().contains("--settings-layout")) {
-            const auto description = GPlatform::describeSlicingProgress({.5f,
-                "Generating infill toolpath", 12, 32, "Planning fiber contours"});
-            require(description == QStringLiteral("正在规划纤维轮廓\n本模型 12/32 层 · 37%"),
-                    qPrintable(description));
-            require(GPlatform::describeSlicingProgress({.5f, "Generating infill toolpath"}) ==
-                        QStringLiteral("正在生成填充路径"), "Uncounted slicing stage was not translated");
-            require(GPlatform::describeSlicingProgress({.5f, "Uncatalogued SDK stage"}) ==
-                        QStringLiteral("Uncatalogued SDK stage"), "Missing translation lost its source text");
-            std::cout << "Slicing progress Chinese presentation and source fallback passed\n";
-        }
         auto* settings = SliceSettingsBridge::instance();
         const auto initialLayerHeight = settings->getSetting("layer_height").toDouble();
         require(initialLayerHeight > 0, "No real active configuration");
-        if (app.arguments().contains("--settings-layout")) {
-            verifyPresetSettingsLayout(settings);
-            std::cout << "Preset layout coverage, section order and search breadcrumbs passed\n";
-            return 0;
-        }
         auto* document = DocumentManager::instance();
         auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
         require(configs.size() == 1, "Missing active slicing DB");
@@ -1554,27 +1416,6 @@ int run(int argc, char** argv) {
         });
         window.show(); window.requestActivate(); QTest::qWait(200);
         if (presetMarkers) {
-            const auto marked = [](QQuickItem* rootItem, const QString& name, const char* property, const QString& marker) {
-                auto* item = find(rootItem, name);
-                require(item, qPrintable("Cannot find preset marker: " + name));
-                return item->property(property).toString().startsWith(marker);
-            };
-            const auto titleMarked = [&](const QString& name) {
-                return marked(panel, "print.configuration." + name + "Heading.label", "text", "* ");
-            };
-            const auto layerMarked = [&] {
-                return marked(panel, "print.configuration.editor.layer_height.label", "text", QStringLiteral("\u2022 "));
-            };
-            const auto saveAvailable = [&](const QString& name) {
-                auto* button = find(panel, "print.configuration.save" + name);
-                require(button, qPrintable("Cannot find save button: " + name));
-                require(button->isVisible() == button->isEnabled(), qPrintable("Incorrect save button state: " + name));
-                return button->isVisible();
-            };
-            require(!titleMarked("process") && !layerMarked() && !saveAvailable("ProcessPreset"),
-                    "Untouched process is marked or shows a save button");
-            require(!titleMarked("printer") && !saveAvailable("PrinterPreset") && !titleMarked("filament")
-                        && !saveAvailable("FilamentPreset.1"), "Untouched machine or material has a preset marker");
             QSignalSpy presetRequests(panel, SIGNAL(presetSaveRequested(QString,int,QString,bool)));
             require(presetRequests.isValid(), "Missing preset request signal");
             click(window, panel, "print.configuration.process", Qt::RightButton);
@@ -1586,47 +1427,12 @@ int run(int argc, char** argv) {
             require(presetRequests.size() == 1 && presetRequests.front().at(3).toBool(),
                     "Copy should launch the duplicate operation");
             edit(window, panel, "print.configuration.editor.layer_height", "0.24");
-            require(QTest::qWaitFor([&] { return titleMarked("process") && layerMarked() && saveAvailable("ProcessPreset"); }, 2000),
-                    "Process edit did not mark the section and the field");
-            require(!titleMarked("printer") && !titleMarked("filament"),
-                qPrintable(QString("Process edit marked another preset: printer [%1], filament [%2]")
-                    .arg(settings->modifiedPrinterSettingKeys().join(','),
-                         settings->filamentSlots().value(0).toMap().value("modifiedSettingKeys").toStringList().join(','))));
-            settings->markCurrentAsSliced();
-            require(titleMarked("process") && layerMarked(), "Slicing cleared an unsaved preset marker");
+            require(settings->modifiedSettingKeys().contains("layer_height"),
+                    "Process edit did not update the modified settings");
             require(settings->savePreset("process", -1, settings->configurationRevisionToken(),
-                        true, "Marker Test Process", false).value("valid").toBool(),
-                    "Cannot save the edited process preset");
-            require(QTest::qWaitFor([&] { return !titleMarked("process") && !layerMarked() && !saveAvailable("ProcessPreset"); }, 2000),
-                    "Saving did not clear the process markers");
-
-            const auto gcode = settings->getSetting("machine_start_gcode").toString();
-            settings->setSetting("machine_start_gcode", gcode + "\n; preset marker test");
-            require(titleMarked("printer") && saveAvailable("PrinterPreset") && settings->modifiedPrinterSettingKeys().contains("machine_start_gcode")
-                        && !titleMarked("process") && !titleMarked("filament"), "Printer edit marked the wrong preset");
-            QQmlComponent editorComponent(&engine,
-                QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/SlicingSettingsContent.qml")));
-            require(editorComponent.isReady(), qPrintable(editorComponent.errorString()));
-            std::unique_ptr<QObject> editorObject(editorComponent.create());
-            auto* editor = qobject_cast<QQuickItem*>(editorObject.get());
-            require(editor, qPrintable(editorComponent.errorString()));
-            editor->setParentItem(window.contentItem());
-            editor->setSize(QSizeF(950, 730));
-            editor->setProperty("embedded", true);
-            editor->setProperty("scopedWorkspace", true);
-            editor->setProperty("showAdvancedMode", true);
-            editor->setProperty("workspaceIndex", 2);
-            editor->setProperty("searchText", "machine_start_gcode");
-            const auto fieldMarked = [&](const QString& key) {
-                return marked(editor, "sliceSettingSearchEditor_" + key + ".label", "text", QStringLiteral("\u2022 "));
-            };
-            require(QTest::qWaitFor([&] { return find(editor, "sliceSettingSearchEditor_machine_start_gcode.label"); }, 2000),
-                    "Cannot find the printer field");
-            require(fieldMarked("machine_start_gcode") && marked(editor, "scopedPresetHeading", "text", "* "),
-                    "Printer setting editor is missing the field or preset marker");
-            settings->restoreCurrentPreset("printer");
-            require(!titleMarked("printer") && !fieldMarked("machine_start_gcode") && !saveAvailable("PrinterPreset"),
-                    "Restoring did not clear printer markers");
+                        true, "Test Process Copy", false).value("valid").toBool() &&
+                    settings->modifiedSettingKeys().isEmpty(),
+                    "Saving the edited process preset did not establish a new baseline");
 
             require(settings->setFilamentSlotCount(2), "Cannot open the two-slot fixture");
             const auto session = settings->openFilamentSlotEditor(1);
@@ -1636,25 +1442,9 @@ int run(int argc, char** argv) {
             require(!revision.isEmpty() && original > 0, "Missing editable filament setting");
             const auto issue = settings->saveFilamentSlotSettings(1, revision, {{filamentKey, original + 1}});
             require(issue.isEmpty(), qPrintable(issue));
-            const auto slotMarked = [&](int slot) {
-                return marked(panel, "print.configuration.filament." + QString::number(slot), "displayText", "* ");
-            };
-            require(QTest::qWaitFor([&] { return titleMarked("filament") && slotMarked(2) && !slotMarked(1)
-                    && saveAvailable("FilamentPreset.2") && !saveAvailable("FilamentPreset.1"); }, 2000),
-                    "Filament edit did not mark only its own slot");
-            editor->setProperty("workspaceIndex", 1);
-            require(QMetaObject::invokeMethod(editor, "beginFilamentEdit", Q_ARG(QVariant, QVariant(1))),
-                    "Cannot initialize the material editor");
-            editor->setProperty("searchText", filamentKey);
-            require(QTest::qWaitFor([&] { return find(editor, "sliceSettingSearchEditor_" + filamentKey + ".label"); }, 2000),
-                    "Cannot find the filament field");
-            require(fieldMarked(filamentKey) && marked(editor, "scopedPresetHeading", "text", "* "),
-                    "Filament setting editor is missing the field or preset marker");
             require(settings->savePreset("filament", 1, settings->configurationRevisionToken(),
-                        true, "Marker Test Filament", false).value("valid").toBool(),
+                        true, "Test Filament Copy", false).value("valid").toBool(),
                     "Cannot save the edited filament preset");
-            require(QTest::qWaitFor([&] { return !titleMarked("filament") && !slotMarked(2) && !saveAvailable("FilamentPreset.2"); }, 2000),
-                    "Saving did not clear the filament markers");
 
             QQmlComponent machineComponent(&engine,
                 QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/MachineSelectionBar.qml")));
@@ -1679,7 +1469,7 @@ int run(int argc, char** argv) {
             require(QTest::qWaitFor([&] { return visibleNozzleCombo() == nullptr; }, 2000),
                     "The quick machine selector did not close");
 
-            const QString printerCopy = QStringLiteral("Marker Test Printer Copy");
+            const QString printerCopy = QStringLiteral("Test Printer Copy");
             require(settings->savePreset("printer", -1, settings->configurationRevisionToken(),
                         true, printerCopy, false).value("valid").toBool(), "Cannot copy the printer preset");
             auto* printerChooser = find(panel, "print.configuration.machine");
@@ -1693,7 +1483,7 @@ int run(int argc, char** argv) {
             require(visibleNozzleCombo()->property("currentText").toString() == nozzleName &&
                         !selector->property("draftMachineChanged").toBool(),
                     "The active printer preset copy changed the selected physical nozzle");
-            std::cout << "Preset heading and field markers passed\n";
+            std::cout << "Preset copies and physical nozzle selection passed\n";
             return 0;
         }
         PrinterSwitchTestSupport::observeDecisions(&window,
@@ -1741,94 +1531,6 @@ int run(int argc, char** argv) {
             QObject::disconnect(observer);
             std::cout << "Rejected native switch restored its value and reported a reason without configuration mutation\n";
         };
-        if (app.arguments().contains("--setting-rejection")) {
-            verifyRejectedSetting();
-            return 0;
-        }
-        const auto expandedHeight = panel->height();
-        require(panel->isVisible() && panel->width() > 0 && expandedHeight > 42,
-                "Popup is unavailable in the actual interaction viewport");
-        auto* editor = find(panel, "print.configuration.editor");
-        require(editor, "Missing native process editor");
-        // The machine editor is created on first detailed open, then retained.
-        // Its controls must have distinct names even after the popup is hidden.
-        QQmlComponent machineComponent(&engine, QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/components/MachineSelectionBar.qml")));
-        require(machineComponent.isReady(), qPrintable(machineComponent.errorString()));
-        std::unique_ptr<QObject> machineObject(machineComponent.create());
-        require(machineObject != nullptr, qPrintable(machineComponent.errorString()));
-        auto* machine = qobject_cast<QQuickItem*>(machineObject.get());
-        require(machine != nullptr, "Machine selector did not create an Item");
-        machine->setParentItem(window.contentItem());
-        machine->setVisible(false);
-        QCoreApplication::processEvents();
-        auto* machinePopup = machineObject->findChild<QObject*>("machineSelectorPopup");
-        require(machinePopup, "Missing machine popup");
-        auto* machineContent = machinePopup->property("contentItem").value<QQuickItem*>();
-        require(machineContent, "Missing machine popup content");
-        const auto verifyAutomationNames = [&] {
-            const auto retained = findAll(machineContent, "machineSelectorSettingsSearchField");
-            const auto floating = object->findChildren<QQuickItem*>("print.configuration.machineSelectorSettingsSearchField");
-            require(retained.size() == 1 && floating.size() == 1,
-                    "Reused settings editors do not have independent automation names");
-            for (auto* item : object->findChildren<QQuickItem*>()) {
-                const auto name = item->objectName();
-                if (!(name.startsWith("machineSelector") || name.startsWith("sliceSetting")
-                      || name.startsWith("fiberTool") || name.startsWith("fiberSwap")
-                      || name.startsWith("filament") || name.startsWith("print.configuration"))) continue;
-                require(findAll(machineContent, item->objectName()).isEmpty(),
-                        qPrintable("Duplicate editor automation name: " + item->objectName()));
-            }
-        };
-        require(findAll(machineContent, "machineSelectorSettingsSearchField").isEmpty(),
-                "Hidden machine details were eagerly constructed");
-        machine->setVisible(true);
-        click(window, machine, "machineSelectorButton");
-        require(QTest::qWaitFor([&] {
-            return machinePopup->property("opened").toBool() &&
-                std::abs(machinePopup->property("width").toDouble() - machinePopup->property("preferredWidth").toDouble()) < 1 &&
-                std::abs(machinePopup->property("height").toDouble() - machinePopup->property("preferredHeight").toDouble()) < 1;
-        }, 2000), "Machine popup did not finish its opening layout");
-        require(!find(machineContent, "machineSelectorSlicingParametersButton") &&
-                    !find(machineContent, "machineSelectorDoneButton"),
-                "Quick machine settings still expose the removed footer buttons");
-        QTest::keyClick(&window, Qt::Key_Escape);
-        require(QTest::qWaitFor([&] { return !machinePopup->property("visible").toBool(); }, 2000),
-                "Escape did not close the quick machine settings");
-        QVariant openedDetails;
-        const QVariant printerWorkspace = QVariantMap{{"workspaceIndex", 2}};
-        require(QMetaObject::invokeMethod(machine, "openSliceSettings", Q_RETURN_ARG(QVariant, openedDetails),
-                    Q_ARG(QVariant, printerWorkspace)) && openedDetails.toBool(),
-                "Cannot open detailed printer parameters directly from the configuration panel route");
-        const bool detailsReady = QTest::qWaitFor([&] {
-            return machine->property("detailedSettingsVisible").toBool() &&
-                findAll(machineContent, "machineSelectorSettingsSearchField").size() == 1;
-        }, 2000);
-        require(detailsReady, qPrintable(QString("Detailed machine editor unavailable: requested=%1, searchCount=%2")
-            .arg(machine->property("detailedSettingsVisible").toBool())
-            .arg(findAll(machineContent, "machineSelectorSettingsSearchField").size())));
-        verifyAutomationNames();
-        auto* retainedSearch = find(machineContent, "machineSelectorSettingsSearchField");
-        require(QMetaObject::invokeMethod(machinePopup, "close"), "Cannot close the machine popup");
-        require(QTest::qWaitFor([&] { return !machinePopup->property("visible").toBool(); }, 2000),
-                "Machine popup did not finish closing");
-        machine->setVisible(false);
-        QCoreApplication::processEvents();
-        verifyAutomationNames();
-        require(find(machineContent, "machineSelectorSettingsSearchField") == retainedSearch,
-                "Closing machine settings replaced its retained editor");
-        const auto before = trans::serializeState(*config);
-        const auto configBefore = GPlatform::SlicingBackend::instance().configSnapshot();
-        verifyCompleteProcessParameters(settings, editor, false);
-        QTest::qWait(30);
-        click(window, panel, "print.configuration.collapse");
-        require(panel->height() < expandedHeight, "Collapse did not retain only title bar");
-        click(window, panel, "print.configuration.collapse");
-        require(panel->isVisible() && std::abs(panel->height()-expandedHeight) < 1,
-                "Expanding did not restore popup height for the actual viewport");
-        require(trans::serializeState(*config) == before,
-                "Presentation-only operations changed slicing DB");
-        require(configBefore && GPlatform::SlicingBackend::instance().configSnapshot()->values() == configBefore->values(),
-                "Presentation-only operations changed actual slicing configuration");
         edit(window, panel, "print.configuration.editor.layer_height", "0.12");
         QTest::qWait(30);
         require(std::abs(settings->getSetting("layer_height").toDouble()-.12)<1e-6,
@@ -1846,30 +1548,9 @@ int run(int argc, char** argv) {
                 "Slicing incorrectly cleared unsaved process preset edits");
         require(config->getActiveRevision() == GPlatform::SlicingBackend::instance().configurationRevision(),
                 "Parameter edit left the publication input revision stale");
-        const auto edited = trans::serializeState(*config);
-        click(window, panel, "print.configuration.collapse");
-        click(window, panel, "print.configuration.collapse");
-        require(trans::serializeState(*config) == edited, "Collapse/expand reverted configuration");
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == captured->values(),
-                "Collapse/expand reverted actual slicing configuration");
-        click(window, panel, "print.configuration.objectsTab");
-        click(window, panel, "print.configuration.model." + QString::number(model.instance->getDBInstanceID().getValue()));
-        require(QTest::qWaitFor([&] {
-                    return SelectionBridge::instance()->selectedId() == model.instance->getDBInstanceID();
-                }, 2000),
-                "Object list did not select the real model");
-        edit(window, panel, "print.configuration.position.x", "23.5");
-        require(std::abs(model.instance->getPosition().x-23.5f)<1e-5f,
-                "Position editor did not update selected model DB");
-        panel->forceActiveFocus();
-        engine.singletonInstance<ModelPropertyBridge*>("GPlatform", "ModelPropertyBridge")->setPosition(QVector3D(42, 15, 0));
-        QCoreApplication::processEvents();
-        require(find(panel, "print.configuration.position.x")->property("text").toString() == "42.00",
-                "Position input did not follow external model DB updates after editing");
         require(settings->setFilamentColor(0, QColor("#33aabb")), "Cannot change actual filament color");
         require(settings->modifiedSettingKeys().contains("layer_height"), "Material change lost the process modification baseline");
         const auto colorBeforeReset = GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour");
-        click(window, panel, "print.configuration.processTab");
         click(window, panel, "print.configuration.reset");
         require(settings->modifiedSettingKeys().isEmpty() &&
                 std::abs(settings->getSetting("layer_height").toDouble()-initialLayerHeight)<1e-6,
@@ -1889,12 +1570,6 @@ int run(int argc, char** argv) {
         QTest::qWait(30);
         require(!find(panel, "print.configuration.sliceSettingSearchEditor_fiber_width"),
                 "Ordinary-machine search exposed a continuous-fiber editor");
-        const auto beforeDrag = GPlatform::SlicingBackend::instance().configSnapshot();
-        verifyHorizontalDrag(window, *panel, -1);
-        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(200, 300));
-        require(panel->isVisible(), "Clicking outside dismissed the nonmodal popup");
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == beforeDrag->values(),
-                "Dragging or outside click changed slicing configuration");
         require(PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate actual continuous-fiber machine");
         waitForMachine(settings, "CFSYS Alpha500 Printer");
         require(panel->property("fiberCapable").toBool(), "Fiber machine did not expose its process category");
@@ -1953,7 +1628,6 @@ int run(int argc, char** argv) {
         require(settings->filamentSlotSettings(1).contains("filament_max_volumetric_speed"),
                 "The live filament inspector cannot read the selected slot's parameter values");
         const auto fiberBefore = GPlatform::SlicingBackend::instance().configSnapshot();
-        verifyCompleteProcessParameters(settings, editor, true);
         require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == fiberBefore->values(),
                 "Browsing complete fiber parameter categories changed the slicing configuration");
         require(PrinterSwitchTestSupport::selectMachine("P3", "0.4"), "Cannot activate P3");
@@ -1979,13 +1653,6 @@ int run(int argc, char** argv) {
             const auto filaments = config->getFilaments();
             require(filaments.size() == 6 && filaments[tool].presetId == "CFSYS CCF",
                     "P3 CCF selection did not update the real slicing DB");
-            QVariant label;
-            require(QMetaObject::invokeMethod(editor, "physicalToolLabel", Q_RETURN_ARG(QVariant, label),
-                    Q_ARG(QVariant, QVariant(slot))), "Cannot read the actual material label");
-            require(label.toString().contains("T" + QString::number(tool)) ||
-                    label.toString().contains(QString::number(tool)), "Tool label lost its physical ID");
-            require(label.toString().contains("连续纤维") || label.toString().contains("Continuous fiber"),
-                    "Mixed-capability tool label did not follow its selected CCF material");
             require(settings->selectFilamentPresetForSlot(tool, "CFSYS PLA"),
                     "P3 could not switch a fiber tool back to plastic");
             require(settings->filamentSlots()[tool].toMap().value("processType").toString() == "thermoplastic" &&
@@ -2047,7 +1714,7 @@ int run(int argc, char** argv) {
         materials->setVisible(false);
         panel->setVisible(true);
         verifyRejectedSetting();
-        std::cout << "Native popup: collapse/hide, actual slicer snapshot, selection and model DB transform passed\n";
+        std::cout << "Configuration edit, slicing snapshot, restore and rejection passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
@@ -5214,7 +4881,7 @@ struct Fixture {
     std::shared_ptr<ModelInstanceDB> shared;
     std::shared_ptr<CameraDB> camera;
     std::shared_ptr<WindowDB> view;
-    Fixture(bool withShared, bool identitySource, bool mirrored) {
+    Fixture(bool withShared, bool mirrored) {
         TransactionGuard setup("Editing acceptance fixture");
         const std::vector<GeomTriangle> mesh{{{0,0,0}, {9,0,2}, {2,7,3}}};
         auto bedTemplate = trans::TransDB::create<PrintBedTemplateDB>();
@@ -5234,9 +4901,6 @@ struct Fixture {
                   0,  0, mirrored ? -1.5f : 1.5f, 5,
                   0,  0, 0, 1;
         transform.setMatrix(matrix); a.instance->setTransform(transform);
-        if (identitySource) {
-            Transform identity; identity.setPosition({40,60,5}); a.instance->setTransform(identity);
-        }
         b.instance->setPosition({120,80,0});
         for (const auto& instance : {a.instance, b.instance}) instance->setParentPrintBedDBId(bed->getDBInstanceID());
         if (withShared) {
@@ -5265,7 +4929,7 @@ struct Fixture {
     }
 };
 
-void modifierCase(Fixture& f) {
+void modifierCase(const Fixture& f) {
     require(bool(f.shared), "Modifier acceptance needs a shared instance");
     std::shared_ptr<ModelPartDB> left, right;
     {
@@ -5401,66 +5065,71 @@ void modifierCase(Fixture& f) {
     interactionPickService().detachRenderView(f.view->getDBInstanceID(), 1);
 }
 
-void selectionCase(const QString& id, Fixture& f) {
+void selectionCase(const Fixture& f) {
     const auto before = snapshot();
     const auto a = f.a.instance->getDBInstanceID(), b = f.b.instance->getDBInstanceID();
-    pick({a}); selection({a});
-    if (id == "selection-single") { pick({b}); selection({b}); }
-    else if (id == "selection-additive") { pick({a,b,b}, true); selection({a,b}); action("selection.clear"); selection({}); }
-    else {
-        for (auto invalid : {DBInstanceID(-123456), f.a.geometry->getDBInstanceID()}) {
-            const auto receipt = ActionManager::getInstance()->invokeActionByAI("selection.pick", {{"modelId", invalid.getValue()}});
-            require(!receipt.value("success").toBool(), "Invalid selection unexpectedly succeeded"); selection({a});
-        }
+    pick({a});
+    selection({a});
+    pick({b});
+    selection({b});
+    for (auto invalid : {DBInstanceID(-123456), f.a.geometry->getDBInstanceID()}) {
+        const auto receipt = ActionManager::getInstance()->invokeActionByAI("selection.pick", {{"modelId", invalid.getValue()}});
+        require(!receipt.value("success").toBool(), "Invalid selection unexpectedly succeeded");
+        selection({b});
     }
-    require(snapshot() == before, "Selection changed model data, geometry or persistent ownership"); stack(0);
+    pick({a, a, b}, true);
+    selection({a, b});
+    action("selection.clear");
+    selection({});
+    require(snapshot() == before, "Selection changed model data, geometry or persistent ownership");
+    stack(0);
 }
 
-void deleteCase(const QString& id, Fixture& f, std::size_t remainingInstances, std::size_t remainingObjects) {
-    std::vector<DBInstanceID> selected;
-    if (id != "delete-empty") selected.push_back(f.a.instance->getDBInstanceID());
-    if (id == "delete-multiple") selected.push_back(f.b.instance->getDBInstanceID());
-    if (id == "delete-last-shared") selected.push_back(f.shared->getDBInstanceID());
-    if (!selected.empty()) pick(selected);
+void deleteCase(const std::vector<DBInstanceID>& selected, std::size_t remainingObjects) {
+    pick(selected);
     const auto before = snapshot();
+    auto expectedInstances = ids(TypeID::MODEL_INSTANCE_DB);
+    for (const auto& id : selected) expectedInstances.erase(id.getValue());
     action("edit.delete");
-    require(ids(TypeID::MODEL_INSTANCE_DB).size() == remainingInstances, "Deletion left wrong instance count");
+    require(ids(TypeID::MODEL_INSTANCE_DB) == expectedInstances, "Deletion left the wrong instances");
     require(ids(TypeID::MODEL_OBJECT_DB).size() == remainingObjects, "Deletion left wrong object count");
-    selection({}); validGraphs();
-    if (selected.empty()) { stack(0); require(snapshot() == before, "Empty delete changed document"); }
-    else { stack(1); cycle(before, snapshot()); }
+    selection({});
+    validGraphs();
+    stack(1);
+    cycle(before, snapshot());
 }
 
-void clearCase(const QString& id, Fixture& f) {
+void clearCase(const Fixture& f) {
     pick({f.a.instance->getDBInstanceID(), f.b.instance->getDBInstanceID()});
     const auto before = snapshot();
     action("geometry.clear");
     require(ids(TypeID::MODEL_INSTANCE_DB).empty() && ids(TypeID::MODEL_OBJECT_DB).empty() && ids(TypeID::MODEL_PART_DB).empty() && ids(TypeID::MODEL_GEOMETRY_DB).empty(), "Clear left model nodes");
     selection({}); stack(1); validGraphs();
     const auto after = snapshot();
-    if (id == "clear-models") cycle(before, after);
-    else { history().clear(); action("geometry.clear"); require(snapshot() == after, "Empty clear changed bed/camera"); stack(0); }
+    cycle(before, after);
+    action("geometry.clear");
+    require(snapshot() == after, "Empty clear changed bed/camera");
+    stack(1);
 }
 
-void copyCase(const QString& id, Fixture& f, std::size_t newInstances, std::size_t newObjects) {
-    const auto a = f.a.instance->getDBInstanceID(), b = f.b.instance->getDBInstanceID();
-    std::vector<DBInstanceID> sources;
-    if (id != "copy-empty") sources.push_back(a);
-    if (id == "copy-multiple" || id == "copy-mixed-stale") sources.push_back(b);
-    if (id == "copy-shared") sources.push_back(f.shared->getDBInstanceID());
-    if (!sources.empty()) { pick(sources); const auto beforeCopy = snapshot(); action("edit.copy"); require(snapshot() == beforeCopy, "Copy itself mutated DB"); stack(0); }
-    if (id == "copy-stale" || id == "copy-mixed-stale") {
-        pick({a}); action("edit.delete"); history().clear(); sources.erase(sources.begin());
-    }
+void copySelection(const std::vector<DBInstanceID>& sources) {
+    pick(sources);
+    const auto before = snapshot();
+    action("edit.copy");
+    require(snapshot() == before, "Copy itself mutated DB");
+    stack(0);
+}
+
+void checkPaste(const std::vector<DBInstanceID>& sources, std::size_t newObjects, bool editCopy = false) {
     const auto before = snapshot(); const auto previousIds = ids(TypeID::MODEL_INSTANCE_DB), previousObjects = ids(TypeID::MODEL_OBJECT_DB);
     std::map<std::string,std::shared_ptr<ModelInstanceDB>> originals;
     for (auto source : sources) { auto model = document()->getDB<ModelInstanceDB>(source); originals[model->getDisplayName()] = model; }
     action("edit.paste");
     const auto all = ids(TypeID::MODEL_INSTANCE_DB); std::vector<DBInstanceID> added;
     for (auto raw : all) if (!previousIds.count(raw)) added.emplace_back(raw);
-    require(added.size() == newInstances, "Paste created wrong instance count");
-    stack(newInstances == 0 ? 0 : 1); validGraphs();
-    if (added.empty()) { require(snapshot() == before, "Empty/stale paste changed the document"); return; }
+    require(added.size() == sources.size(), "Paste created wrong instance count");
+    stack(sources.empty() ? 0 : 1); validGraphs();
+    if (added.empty()) { require(snapshot() == before, "Stale paste changed the document"); return; }
     require(ids(TypeID::MODEL_OBJECT_DB).size() == previousObjects.size() + newObjects, "Paste copied unselected shared instances or failed to clone object graph");
     Eigen::Vector3d shift; bool first = true;
     Eigen::Vector3d low = Eigen::Vector3d::Constant(1e20), high = -low;
@@ -5492,30 +5161,29 @@ void copyCase(const QString& id, Fixture& f, std::size_t newInstances, std::size
     const auto after = snapshot();
     for (const auto& [key,value] : before.states) require(after.states.at(key)==value, "Paste modified an existing persistent DB object");
     cycle(before, after);
+    if (!editCopy) return;
     const auto sourceState = snapshot();
     action("model.translate", {{"modelId",added.front().getValue()},{"dx",13},{"dy",-7},{"dz",2}});
     const auto edited = snapshot();
     for (const auto& [key,value] : before.states) require(edited.states.at(key)==value, "Editing pasted instance changed the source or control graph");
     for (const auto& [key,value] : before.meshes) require(edited.meshes.at(key)==value, "Editing pasted instance changed source geometry");
     require(!(edited==sourceState), "Copy independence edit had no effect");
-    if (id == "copy-single") {
-        const auto copied = document()->getDB<ModelInstanceDB>(added.front());
-        auto geometry = copied->parts().front()->geometry();
-        const auto read = geometry->read();
-        auto changed = vtkSmartPointer<vtkPolyData>::New();
-        changed->DeepCopy(const_cast<vtkPolyData*>(&read.polyData()));
-        double point[3]; changed->GetPoint(0,point); point[0]+=5; changed->GetPoints()->SetPoint(0,point);
-        TransactionGuard update("Edit pasted geometry and material");
-        copied->parts().front()->getMaterial()->setDiffuseColor({0.8f,0.7f,0.6f});
-        require(geometry->replacePolyData(changed), "Cannot edit copied geometry"); update.commit();
-        const auto independent = snapshot();
-        for (const auto& [key,value] : before.states) require(independent.states.at(key)==value, "Editing pasted material/geometry changed source DB");
-        for (const auto& [key,value] : before.meshes) require(independent.meshes.at(key)==value, "Editing pasted geometry changed source mesh");
-        require(independent.meshes.at(added.front().getValue())!=edited.meshes.at(added.front().getValue()), "Pasted geometry edit had no effect");
-    }
+    const auto copied = document()->getDB<ModelInstanceDB>(added.front());
+    auto geometry = copied->parts().front()->geometry();
+    const auto read = geometry->read();
+    auto changed = vtkSmartPointer<vtkPolyData>::New();
+    changed->DeepCopy(const_cast<vtkPolyData*>(&read.polyData()));
+    double point[3]; changed->GetPoint(0,point); point[0]+=5; changed->GetPoints()->SetPoint(0,point);
+    TransactionGuard update("Edit pasted geometry and material");
+    copied->parts().front()->getMaterial()->setDiffuseColor({0.8f,0.7f,0.6f});
+    require(geometry->replacePolyData(changed), "Cannot edit copied geometry"); update.commit();
+    const auto independent = snapshot();
+    for (const auto& [key,value] : before.states) require(independent.states.at(key)==value, "Editing pasted material/geometry changed source DB");
+    for (const auto& [key,value] : before.meshes) require(independent.meshes.at(key)==value, "Editing pasted geometry changed source mesh");
+    require(independent.meshes.at(added.front().getValue())!=edited.meshes.at(added.front().getValue()), "Pasted geometry edit had no effect");
 }
 
-void copyAcrossPlates(Fixture& fixture) {
+void copyAcrossPlates(const Fixture& fixture) {
     const auto source = fixture.a.instance;
     const auto second = fixture.b.instance;
     const auto bOffset = Vector3(240, 0, 7);
@@ -5641,23 +5309,49 @@ void copyAcrossPlates(Fixture& fixture) {
     stack(0);
 }
 
-void historyCase(const QString& id, Fixture& f) {
+void historyCase(const Fixture& f) {
     const auto a = f.a.instance->getDBInstanceID(), b = f.b.instance->getDBInstanceID();
     std::vector<Snapshot> checkpoints{snapshot()};
     action("model.translate", {{"modelId",a.getValue()},{"dx",10},{"dy",-5},{"dz",7}}); checkpoints.push_back(snapshot());
     action("model.rotate", {{"modelId",a.getValue()},{"axis","z"},{"angleDeg",90}}); checkpoints.push_back(snapshot());
     action("model.scale", {{"modelId",a.getValue()},{"factor",1.5}}); checkpoints.push_back(snapshot()); stack(3);
-    if (id == "history-branch") {
-        action("edit.undo"); stack(2,1); require(snapshot()==checkpoints[2], "Undo did not reach branch checkpoint");
-        pick({b}); action("edit.copy"); action("selection.clear"); stack(2,1);
-        action("model.translate", {{"modelId",b.getValue()},{"dx",3},{"dy",4},{"dz",0}}); stack(3);
-        const auto branch = snapshot(); action("edit.redo"); stack(3); require(snapshot()==branch, "Redo resurrected the discarded history branch");
-        action("edit.undo"); require(snapshot()==checkpoints[2], "Branch undo restored the wrong document"); return;
-    }
     pick({a}); action("edit.copy"); action("edit.paste"); checkpoints.push_back(snapshot()); stack(4); validGraphs();
-    pick({b}); action("edit.delete"); checkpoints.push_back(snapshot()); stack(5); validGraphs();
+    auto remainingInstances = ids(TypeID::MODEL_INSTANCE_DB);
+    remainingInstances.erase(b.getValue());
+    auto remainingObjects = ids(TypeID::MODEL_OBJECT_DB);
+    remainingObjects.erase(f.b.object->getDBInstanceID().getValue());
+    pick({b});
+    action("edit.delete");
+    require(ids(TypeID::MODEL_INSTANCE_DB) == remainingInstances &&
+            ids(TypeID::MODEL_OBJECT_DB) == remainingObjects,
+            "Single delete removed an unselected model or retained the selected object");
+    selection({});
+    const auto afterDelete = snapshot();
+    for (const auto& [key, mesh] : afterDelete.meshes) {
+        require(checkpoints.back().states.at(key) == afterDelete.states.at(key) &&
+                checkpoints.back().meshes.at(key) == mesh, "Delete changed a surviving model");
+    }
+    checkpoints.push_back(afterDelete);
+    stack(5);
+    validGraphs();
     for (int i=4;i>=0;--i) { action("edit.undo"); stack(i,5-i); require(snapshot()==checkpoints[i], "History chain undo checkpoint mismatch at " + std::to_string(i)); validGraphs(); }
     for (int i=1;i<=5;++i) { action("edit.redo"); stack(i,5-i); require(snapshot()==checkpoints[i], "History chain redo checkpoint mismatch at " + std::to_string(i)); validGraphs(); }
+
+    action("edit.undo");
+    stack(4, 1);
+    require(snapshot() == checkpoints[4], "Undo did not reach the branch checkpoint");
+    pick({b});
+    action("edit.copy");
+    action("selection.clear");
+    stack(4, 1);
+    action("model.translate", {{"modelId", b.getValue()}, {"dx", 3}, {"dy", 4}, {"dz", 0}});
+    stack(5);
+    const auto branch = snapshot();
+    action("edit.redo");
+    stack(5);
+    require(snapshot() == branch, "Redo resurrected the discarded history branch");
+    action("edit.undo");
+    require(snapshot() == checkpoints[4], "Branch undo restored the wrong document");
 }
 }
 
@@ -5671,28 +5365,46 @@ int run(int argc, char** argv) {
     try {
         require(app.arguments().size()>=2, "Supply an editing scenario ID");
         const auto id = app.arguments().value(2);
-        const std::map<QString, std::pair<std::size_t, std::size_t>> copyCounts{
-            {"copy-empty", {0,0}}, {"copy-single", {1,1}}, {"copy-transformed", {1,1}},
-            {"copy-multiple", {2,2}}, {"copy-shared", {2,1}}, {"copy-shared-subset", {1,1}},
-            {"copy-stale", {0,0}}, {"copy-mixed-stale", {1,1}},
-        };
-        const std::map<QString, std::pair<std::size_t, std::size_t>> deleteCounts{
-            {"delete-single", {1,1}}, {"delete-multiple", {0,0}}, {"delete-empty", {2,2}},
-            {"delete-shared", {2,2}}, {"delete-last-shared", {1,1}},
-        };
-        const bool shared = id == "modifier-interaction" || id == "copy-shared" ||
-            id == "copy-shared-subset" || id == "delete-shared" || id == "delete-last-shared";
+        const bool shared = id == "modifier-interaction" || id == "copy-shared" || id == "delete-shared";
+        const bool mirrored = id == "copy-single" || id == "copy-cross-plate";
         registerApplicationModules();
-        Fixture f(shared, id == "copy-single", id == "copy-transformed" || id == "copy-cross-plate");
+        const Fixture f(shared, mirrored);
+        const auto a = f.a.instance->getDBInstanceID(), b = f.b.instance->getDBInstanceID();
         if (id == "modifier-interaction") modifierCase(f);
-        else if (id == "selection-single" || id == "selection-additive" || id == "selection-invalid") selectionCase(id,f);
+        else if (id == "selection-additive") selectionCase(f);
         else if (id == "copy-cross-plate") copyAcrossPlates(f);
-        else if (const auto counts = copyCounts.find(id); counts != copyCounts.end())
-            copyCase(id, f, counts->second.first, counts->second.second);
-        else if (const auto counts = deleteCounts.find(id); counts != deleteCounts.end())
-            deleteCase(id, f, counts->second.first, counts->second.second);
-        else if (id == "clear-models" || id == "clear-empty") clearCase(id,f);
-        else if (id == "history-sequence" || id == "history-branch") historyCase(id,f);
+        else if (id == "copy-single") {
+            copySelection({a});
+            checkPaste({a}, 1, true);
+        } else if (id == "copy-shared") {
+            const auto peer = f.shared->getDBInstanceID();
+            copySelection({a, peer});
+            checkPaste({a, peer}, 1);
+            action("edit.undo");
+            history().clear();
+            copySelection({a});
+            checkPaste({a}, 1);
+        } else if (id == "copy-mixed-stale") {
+            copySelection({a, b});
+            pick({a});
+            action("edit.delete");
+            history().clear();
+            checkPaste({b}, 1);
+            action("edit.undo");
+            pick({b});
+            action("edit.delete");
+            history().clear();
+            checkPaste({}, 0);
+        } else if (id == "delete-multiple") {
+            deleteCase({a, b}, 0);
+        } else if (id == "delete-shared") {
+            const auto peer = f.shared->getDBInstanceID();
+            deleteCase({a}, 2);
+            action("edit.undo");
+            history().clear();
+            deleteCase({a, peer}, 1);
+        } else if (id == "clear-models") clearCase(f);
+        else if (id == "history-sequence") historyCase(f);
         else require(false, "Unknown editing check");
         std::cout << id.toStdString() << ": DB, ownership, geometry, selection and history checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; result=1; }

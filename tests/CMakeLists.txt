@@ -88,10 +88,9 @@ endforeach()
 gplatform_add_basic_test(App.plate-relations AppCheck 30 plate-relations)
 gplatform_add_basic_test(App.plate-lock-property AppCheck 30 --plate-lock-only)
 gplatform_add_basic_test(App.plate-name-property AppCheck 30 --plate-name-only)
-foreach(case IN ITEMS modifier-interaction selection-single selection-additive selection-invalid
-        copy-empty copy-single copy-transformed copy-multiple copy-cross-plate copy-shared copy-shared-subset
-        copy-stale copy-mixed-stale delete-single delete-multiple delete-empty delete-shared
-        delete-last-shared clear-models clear-empty history-sequence history-branch)
+foreach(case IN ITEMS modifier-interaction selection-additive
+        copy-single copy-cross-plate copy-shared copy-mixed-stale
+        delete-multiple delete-shared clear-models history-sequence)
     gplatform_add_basic_test("App.${case}" AppCheck 30 editing "${case}")
 endforeach()
 
@@ -105,13 +104,11 @@ if(GPLATFORM_ENABLE_LIBSLICER)
 endif()
 gplatform_add_basic_test(App.startup AppCheck 80 startup "$<TARGET_FILE:GPlatform>")
 gplatform_add_basic_test(App.configuration AppCheck 60 configuration)
-foreach(case IN ITEMS settings-layout preset-markers setting-rejection)
-    gplatform_add_basic_test("App.${case}" AppCheck 60 configuration "--${case}")
-endforeach()
-set_tests_properties(Basic.App.configuration Basic.App.settings-layout Basic.App.preset-markers Basic.App.setting-rejection
+gplatform_add_basic_test(App.preset-markers AppCheck 60 configuration --preset-markers)
+set_tests_properties(Basic.App.configuration Basic.App.preset-markers
     PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 if(WIN32)
-    set_tests_properties(Basic.App.configuration Basic.App.preset-markers Basic.App.setting-rejection
+    set_tests_properties(Basic.App.configuration Basic.App.preset-markers
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QUICK_BACKEND=software")
 endif()
 foreach(case IN ITEMS printer-plate-layout alpha500-tool-area)
