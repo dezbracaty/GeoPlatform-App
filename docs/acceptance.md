@@ -251,6 +251,7 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 资产 `catalog.json` 的 `initializationJournal` 指向 `initialization/<id>/events/Journal.gpjournal`。
 每批普通场景开始前，用当前候选 App 从空配置后台严格回放一次。确认退出并核对 A500 和向导状态已落盘后，
 仅将 `GPlatform.ini` 和 `slicing/selection.conf` 复制到每个场景和每次重试的独立目录。
+初始化 Journal 的截图检查点走同一套基准解析和整图逐像素比较，按初始化 ID 先查平台基准，再查 `common/`。
 初始化未通过时不启动场景队列，保留 `.initialization/` 的诊断和未运行清单。配置模板不入库，也不跨批次或平台复用。
 场景明确声明 `preconditions.theme`（`light`／`dark`）时，执行器只改本次副本的主题项。
 验证首次启动状态的场景使用 `preconditions.configuration: "empty"`，既不复制模板，也不预写主题；

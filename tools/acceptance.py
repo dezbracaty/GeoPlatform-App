@@ -173,6 +173,27 @@ def resolve_shared_baselines(root, name, document):
     return selected
 
 
+def bind_shared_baselines(root, name, authored):
+    needs_baselines = any(
+        entry['kind'] in ('verify.db', 'verify.screenshot') or 'baselineId' in entry['payload'] or
+        (entry['kind'] == 'action' and entry['payload'].get('code') == 'screenshot.capture' and
+         'baseline' in entry['payload'])
+        for entry in authored['entries'] if isinstance(entry, dict))
+    if not needs_baselines:
+        return None, []
+    selected = resolve_shared_baselines(root, name, authored)
+    return json.dumps(authored, ensure_ascii=False).encode('utf-8'), selected
+
+
+def verify_frozen_screenshot_baselines(output, selected):
+    for baseline in selected:
+        if baseline['path'].startswith('baselines/screenshots/'):
+            expected = output / 'screenshots' / f"screenshot_{baseline['entryIndex']:03d}_expected.png"
+            if expected.is_file():
+                require(digest(expected) == baseline['sha256'],
+                        f"Frozen screenshot standard changed after preflight: {baseline['path']}")
+
+
 def load_case(root, name, journal_loader, *, verify=True):
     root = Path(root).resolve()
     require(re.fullmatch('[a-z0-9][a-z0-9_-]*', name) is not None, f'Invalid scenario ID: {name}')
@@ -193,15 +214,7 @@ def load_case(root, name, journal_loader, *, verify=True):
     journal = directory / JOURNAL_PATH
     source = journal.read_bytes()
     authored = json.loads(source)
-    runtime_source, selected_baselines = None, []
-    needs_baselines = any(
-        entry['kind'] in ('verify.db', 'verify.screenshot') or 'baselineId' in entry['payload'] or
-        (entry['kind'] == 'action' and entry['payload'].get('code') == 'screenshot.capture' and
-         'baseline' in entry['payload'])
-        for entry in authored['entries'] if isinstance(entry, dict))
-    if verify and needs_baselines:
-        selected_baselines = resolve_shared_baselines(root, name, authored)
-        runtime_source = json.dumps(authored, ensure_ascii=False).encode('utf-8')
+    runtime_source, selected_baselines = bind_shared_baselines(root, name, authored) if verify else (None, [])
     document = journal_loader(journal, source=runtime_source) if runtime_source is not None else journal_loader(journal)
     models = load_catalog(root)
     inputs, declared_paths, input_hashes = metadata.get('inputs', []), set(), {}
@@ -648,12 +661,7 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         result['completedEntries'] = execution.get('completedEntries', 0)
         checks.extend(journal_checks(case['verificationPlan'], execution))
         require(execution.get('outputPath') and Path(execution['outputPath']).resolve() == output, 'Journal output directory differs from requested run')
-        for baseline in case['selectedBaselines']:
-            if baseline['path'].startswith('baselines/screenshots/'):
-                expected = output / 'screenshots' / f"screenshot_{baseline['entryIndex']:03d}_expected.png"
-                if expected.is_file():
-                    require(digest(expected) == baseline['sha256'],
-                            f"Frozen screenshot standard changed after preflight: {baseline['path']}")
+        verify_frozen_screenshot_baselines(output, case['selectedBaselines'])
         failed_step = next((step for step in execution.get('results', []) if step.get('status') == 'failed'), None)
         reason = (execution.get('error') or (failed_step or {}).get('message') or
                   '; '.join(execution.get('cleanupErrors', [])) or 'Journal execution or cleanup failed')

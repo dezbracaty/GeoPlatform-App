@@ -70,15 +70,16 @@ class SessionFixture:
         self.environments = []
 
     @staticmethod
-    def execution(journal, output_dir):
-        entries = [entry for entry in read_json(journal)['entries'] if not isinstance(entry, str)]
+    def execution(journal, output_dir, journal_source=None):
+        source = journal.read_bytes() if journal_source is None else journal_source
+        entries = [entry for entry in json.loads(source)['entries'] if not isinstance(entry, str)]
         return dict(success=True, acceptance='passed' if any(e['kind'].startswith('verify.') for e in entries) else 'not_verified',
                     results=[dict(index=i, kind=e['kind'], status='passed') for i, e in enumerate(entries, 1)],
-                    outputPath=str(output_dir), completedEntries=len(entries), journalSha256=digest(journal),
+                    outputPath=str(output_dir), completedEntries=len(entries), journalSha256=hashlib.sha256(source).hexdigest(),
                     applicationPid=123, applicationExitCode=-15, applicationKeptOpen=False)
 
     def run(self, journal, *, application, output_dir, startup_timeout, environment_overrides=None,
-            comparisons=None, validate=True, replay_timeout=None, scenario_directory=None):
+            comparisons=None, validate=True, replay_timeout=None, scenario_directory=None, journal_source=None):
         output_dir.mkdir(parents=True)
         if scenario_directory != journal.parent.parent and journal.parent.parent.parent.name != 'initialization':
             raise AssertionError('Acceptance must pass the materialized scenario directory')
@@ -86,7 +87,7 @@ class SessionFixture:
         self.environments.append(environment_overrides)
         if self.writer:
             self.writer()
-        result = self.execution(journal, output_dir)
+        result = self.execution(journal, output_dir, journal_source)
         result.update(self.overrides)
         write_json(output_dir / 'execution_result.json', result)
         return result
@@ -439,8 +440,15 @@ class AcceptanceCheck(unittest.TestCase):
     def test_parallel_themes_and_serial_retry_copy_the_a500_configuration(self):
         import run_acceptance
         import threading
+        from PIL import Image
         from unittest.mock import patch
         journal = self.initialization_fixture()
+        screenshot = self.root / 'guide.png'
+        Image.new('RGB', (2, 2), 'green').save(screenshot)
+        baseline = register_test_baseline(self.assets, '01-a500-guide', 'screenshots', screenshot)
+        write_json(journal, dict(entries=[
+            dict(atMs=0, kind='action', payload=dict(code='screenshot.capture', baselineId='guide.png')),
+        ]))
         self.metadata.update(artifacts={}, checks=[], preconditions={'theme': 'light'})
         self.save_metadata()
         clone = self.assets / 'scenarios/job2'
@@ -493,6 +501,9 @@ class AcceptanceCheck(unittest.TestCase):
         self.assertEqual(code, 0, summary)
         self.assertEqual(initializer.calls, 1)
         self.assertEqual(summary['initialization']['status'], 'passed')
+        self.assertEqual(summary['initialization']['selectedBaselines'][0]['path'],
+                         baseline.relative_to(self.assets).as_posix())
+        self.assertNotEqual(summary['initialization']['runtimeJournalSha256'], digest(journal))
         self.assertEqual(summary['recheckPassedCount'], 1)
         configs = [read_json(output / name / 'case_result.json')['configuration']
                    for name in ('job', 'job2', 'serial-recheck/job')]

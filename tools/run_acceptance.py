@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run versioned App acceptance assets through JournalSystem and business checks."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,8 +15,9 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 from xml.etree import ElementTree
 
-from acceptance import (JOURNAL_PATH, application_dependencies, digest, inside, load_case, read_json, run_case,
-                        refresh_case_comparisons, write_case_result, write_json, write_summary)
+from acceptance import (JOURNAL_PATH, application_dependencies, bind_shared_baselines, digest, inside, load_case,
+                        read_json, refresh_case_comparisons, run_case, verify_frozen_screenshot_baselines,
+                        write_case_result, write_json, write_summary)
 from acceptance_configuration import (cleanup_configuration, configuration_released,
                                       configuration_environment, configuration_files,
                                       initialization_files, owned_application_exited, prepare_theme)
@@ -294,8 +296,12 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
     def initialize_configuration(journal):
         nonlocal seed, seed_safe_to_remove
         evidence = summary['initialization']
-        journal_hash = digest(journal)
-        evidence.update(journal=str(journal), journalSha256=journal_hash)
+        source = journal.read_bytes()
+        journal_hash = hashlib.sha256(source).hexdigest()
+        runtime_source, baselines = bind_shared_baselines(args.assets, journal.parent.parent.name, json.loads(source))
+        runtime_hash = hashlib.sha256(runtime_source or source).hexdigest()
+        evidence.update(journal=str(journal), journalSha256=journal_hash,
+                        runtimeJournalSha256=runtime_hash, selectedBaselines=baselines)
         seed = workspace / 'initialization' / 'config'
         seed.mkdir(parents=True)
         instance = session_factory(None) if session_factory else session
@@ -304,22 +310,25 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         overrides = configuration_environment(seed, summary['environmentOverrides'])
         check_cancelled()
         seed_safe_to_remove = False
+        init_output = output / '.initialization'
         execution = instance.run(journal, application=args.application,
-                                 output_dir=output / '.initialization', startup_timeout=120,
-                                 replay_timeout=30, environment_overrides=overrides)
+                                 output_dir=init_output, startup_timeout=120,
+                                 replay_timeout=30, environment_overrides=overrides,
+                                 **({'journal_source': runtime_source} if runtime_source is not None else {}))
         seed_safe_to_remove = configuration_released(execution)
         exited = owned_application_exited(execution)
         evidence.update(journalAcceptance=execution.get('acceptance'), applicationExitConfirmed=exited,
                         completedEntries=execution.get('completedEntries'), totalEntries=execution.get('totalEntries'))
-        if (output / '.initialization/execution_result.json').is_file():
+        if (init_output / 'execution_result.json').is_file():
             evidence['result'] = '.initialization/execution_result.json'
         check_cancelled()
         if (not execution.get('success') or execution.get('acceptance') != 'passed' or
                 not exited or execution.get('cleanupErrors') or
                 not execution.get('totalEntries') or
                 execution.get('completedEntries') != execution['totalEntries'] or
-                execution.get('journalSha256') != journal_hash or digest(journal) != journal_hash):
+                execution.get('journalSha256') != runtime_hash or digest(journal) != journal_hash):
             raise RuntimeError(execution.get('error') or 'Batch initialization did not pass strict replay and exit')
+        verify_frozen_screenshot_baselines(init_output, baselines)
         evidence.update(files=initialization_files(seed), status='passed')
 
     def execute_case(case_index, name, stage, expected_inputs):
