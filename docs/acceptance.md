@@ -9,7 +9,7 @@ App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `A
 
 App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/acceptance_checks.py` 拥有产物检查。
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
-执行报告的唯一实现，相关 Python 测试位于 `tests/journal/`，与 App 提交一起版本化。
+执行报告的实现随 App 一起版本化。正式测试通过 CTest 发起。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
 Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server。默认选择全部场景，macOS 可显式选择场景。Server 使用自动分配的本机端口，结束后关闭，结果保存在 `output/regression/`。原生测试全部通过且 Journal 通过或符合零场景跳过条件时，CMake 返回 0。任一阶段失败时在汇总后返回非零。
 

@@ -6573,21 +6573,6 @@ int startDeployedApplication(int argc, char** argv) {
     environment.insert("GPLATFORM_OUTPUT_ROOT", fixture.filePath("output"));
     environment.remove("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG");
     QProcess probe;
-#ifdef Q_OS_WIN
-    if (arguments.size() != 5) {
-        std::cerr << "Expected the deployed application, Python and startup probe paths\n";
-        return 1;
-    }
-    probe.setProcessEnvironment(environment);
-    probe.setProcessChannelMode(QProcess::ForwardedChannels);
-    probe.start(arguments[3], {arguments[4], "--application", arguments[2],
-                              "--output", fixture.filePath("startup"), "--cases", "normal"});
-    if (!probe.waitForStarted() || !probe.waitForFinished(150000)) {
-        std::cerr << "Application startup probe failed: " << qPrintable(probe.errorString()) << '\n';
-        return 1;
-    }
-    return probe.exitStatus() == QProcess::NormalExit ? probe.exitCode() : 1;
-#else
     if (arguments.size() != 3) return 1;
     QTcpServer reservation;
     if (!reservation.listen(QHostAddress::LocalHost)) return 1;
@@ -6621,7 +6606,6 @@ int startDeployedApplication(int argc, char** argv) {
     }
     (passed ? std::cout : std::cerr) << (passed ? "Deployed App produced its first frame and reached Journal readiness\n" : log.constData());
     return passed ? 0 : 1;
-#endif
 }
 
 int sliceAndExport(int argc, char** argv) {

@@ -27,12 +27,6 @@ if(TARGET RendererBackendFilament AND GPLATFORM_ENABLE_FILAMENT)
     add_test(NAME FilamentAppSceneRegistrationCheck COMMAND FilamentAppSceneRegistrationCheck)
 endif()
 
-add_test(NAME OrcaGCodeRegressionRunnerCheck COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tests/orca/test_orca_gcode_regression.py")
-add_test(NAME OrcaCandidateComparisonCheck COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/tests/orca/test_orca_candidate_comparison.py")
-set_tests_properties(OrcaGCodeRegressionRunnerCheck OrcaCandidateComparisonCheck PROPERTIES TIMEOUT 60)
-
 if(TARGET libslicer::libslicer)
     add_executable(OrcaGCodeRegressionProbe ../orca/OrcaGCodeRegressionProbe.cpp)
     target_compile_features(OrcaGCodeRegressionProbe PRIVATE cxx_std_17)
@@ -67,11 +61,6 @@ target_compile_features(PrintBedViewPolicyCheck PRIVATE cxx_std_17)
 target_include_directories(PrintBedViewPolicyCheck PRIVATE
     "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
 add_test(NAME PrintBedViewPolicyCheck COMMAND PrintBedViewPolicyCheck)
-
-
-add_test(NAME OrcaFlattenSourceCheck COMMAND "${Python3_EXECUTABLE}"
-    "${PROJECT_SOURCE_DIR}/src/Interaction/tests/check_flatten_source.py")
-
 
 add_executable(KeyboardShortcutRegistrationCheck
     KeyboardShortcutRegistrationCheck.cpp

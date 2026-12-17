@@ -142,10 +142,3 @@ and packaging only. The runtime gap with the old SDK remains unresolved;
 successful packaging does not establish App startup, business behavior or a
 passing full regression. Installer installation/upgrade/uninstall, Developer ID
 signing and notarization remain separate validation scopes.
-
-Run receipt/cleanup tests locally with:
-
-```sh
-python3 -B -m unittest discover -s tests -p test_mac_installer_ci.py -v
-python3 -B -m unittest discover -s tests -p test_mac_artifact_retry.py -v
-```

@@ -1,6 +1,6 @@
 # Journal 场景测试与录制
 
-本目录是随 App 维护的唯一 Python 工具实现，相关测试在 `tests/journal/`。
+本目录是随 App 维护的 Journal 工具实现。正式回归通过 CTest 发起。
 下述命令从 App 仓库根目录执行，完整宿主可以先进入 `App/`。
 SDK 提供应用端 C++ Journal 服务。场景和模型通过 `cmake -P cmake/thirdparty/fetch_test_assets.cmake` 从 App 根目录准备到 `tests/TestAssets`。默认准备当前平台分支，也可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>`。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
 

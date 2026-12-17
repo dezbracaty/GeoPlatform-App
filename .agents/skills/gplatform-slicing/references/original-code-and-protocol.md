@@ -61,7 +61,6 @@ git show <reference-commit>:src/slic3r/GUI/<file>.cpp
 - 同一提交的 `src/slic3r/GUI/calib_dlg.cpp` 与 `Tab.cpp`：参数解析、默认值、失焦和相关选项来源。温度表单失焦行为与直接提交的数值契约应分别核对。
 - `src/libslicer_api/orca/PlaterCalibration.original.inc`：未编译的原始函数参考；`PlaterCalibration.inc` 是去 GUI 访问后的生产实现。
 - `src/libslicer_api/Plater.hpp/.cpp`：所需模型/配置/盘操作上下文；`OrcaCalibrationApi.cpp` 将公开请求和表单协议接到原始能力。
-- `tests/libslicer_api/check_plater_source.py`：检查固定来源、原始算法摘要及允许的 GUI 适配；不通过重写来源摘要掩盖额外算法改动。
 - `tests/libslicer_api/test_orca_plater.cpp`：比较公开封装与直接原始 Plater 调用的有效模型、配置和可执行 G-code，并检查表单规则。
 
 ## 6. 验证与改动审查

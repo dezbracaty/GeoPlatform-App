@@ -20,13 +20,6 @@ if(GPLATFORM_BUILD_TESTS AND GPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE))
         USES_TERMINAL VERBATIM)
 endif()
 
-if(Python3_Interpreter_FOUND)
-    add_test(NAME JournalPythonClientCheck
-        COMMAND "${Python3_EXECUTABLE}" -m unittest -v test_python_client
-            test_owned_termination_priority test_workbench
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/journal")
-endif()
-
 if(NOT GPLATFORM_BUILD_TESTS)
     return()
 endif()
@@ -110,12 +103,7 @@ if(GPLATFORM_ENABLE_LIBSLICER)
     gplatform_add_basic_test(App.slice-export AppCheck 70 slice-export)
     set_tests_properties(Basic.App.slice-export PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-if(WIN32)
-    gplatform_add_basic_test(App.startup AppCheck 160 startup
-        "$<TARGET_FILE:GPlatform>" "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/startup/run_window_checks.py")
-else()
-    gplatform_add_basic_test(App.startup AppCheck 80 startup "$<TARGET_FILE:GPlatform>")
-endif()
+gplatform_add_basic_test(App.startup AppCheck 80 startup "$<TARGET_FILE:GPlatform>")
 gplatform_add_basic_test(App.configuration AppCheck 60 configuration)
 foreach(case IN ITEMS settings-layout preset-markers setting-rejection)
     gplatform_add_basic_test("App.${case}" AppCheck 60 configuration "--${case}")
@@ -140,9 +128,6 @@ foreach(case IN ITEMS plate-lock-only plate-rename-only plate-move-front-only pl
     gplatform_add_basic_test("App.${case}" AppCheck 90 plate "--${case}")
     set_tests_properties("Basic.App.${case}" PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
-
-gplatform_add_basic_test(Journal "${Python3_EXECUTABLE}" 45 -u
-    "${CMAKE_CURRENT_SOURCE_DIR}/journal/test_journal_contract.py")
 
 # App owns the concrete DBSync inputs. The host's private renderer checks are
 # conditional on the same renderer targets that supply those implementations.

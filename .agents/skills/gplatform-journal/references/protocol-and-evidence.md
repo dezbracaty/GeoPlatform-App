@@ -13,7 +13,7 @@
 ## 先复用场景、资产和执行能力
 
 从现有场景核对真实输入入口、前置配置、对象生命周期、可观察终态与独立预期。复用操作片段时重新确认 objectName、坐标与时序适用于当前界面，不将旧场景中的 opaque DB ID 或当前输出当成新真值。
-资产子模块 `APP_ROOT/tests/TestAssets/models/basic/manifest.json` 与 `operations.json` 包含受控模型、几何/路径参考及用途；资产仓库 `tools/generate_basic_test_data.py` 是生成/检查入口，宿主保留兼容转发。先检查是否覆盖当前需求，再补确实缺少的最小资产，不为每个操作复制一个模型目录。共享资产变更需检查依赖它的场景和预期。
+资产仓库 `APP_ROOT/tests/TestAssets/models/basic/manifest.json` 与 `operations.json` 包含受控模型、几何/路径参考及用途。先检查是否覆盖当前需求，再补确实缺少的最小资产，不为每个操作复制一个模型目录。共享资产变更需检查依赖它的场景和预期。
 `journal_runner.py` 已有 `load_journal()`、比较器、`finish_result()`；`JournalExecutionSession` 负责进程/握手/清理，`session_repository.py` 负责会话目录和文件管理。只增加场景时直接使用这些能力，不再实现手工发送/调度、截图比较或报告汇总。
 测试资产需要来源、单位和独立预期即可，不添加与现有协议平行的业务查询/断言系统。扩展正式观测能力前先判断现有原生检查或断言是否足够；缺少能力时明确缺口，不能用注入状态或绕过生产入口补出“通过”。
 
