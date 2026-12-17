@@ -231,13 +231,10 @@ def compare_serialized_data(expected_base64, actual_base64):
     return details, expected, actual
 
 
-def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=None,
-                        *, regions=None, max_channel_difference=0, blur_radius=0, details=None):
-    rectangles = _screenshot_regions(region, regions)
-    channel_limit = _max_channel_difference(max_channel_difference)
-    radius = _blur_radius(blur_radius)
+def compare_screenshots(expected_path, actual_png, diff_path, *, details=None):
+    """Compare every pixel of two equally sized RGBA images exactly."""
     try:
-        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        from PIL import Image, ImageChops
     except ImportError as exc:
         raise RuntimeError(
             "Screenshot validation requires Pillow: python3 -m pip install Pillow") from exc
@@ -256,49 +253,19 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
         actual.save(diff_path)
         return False, 0.0, f"size mismatch: {expected.size} != {actual.size}"
 
-    # Compare the union in one captured frame. Overlaps count once; pixels
-    # outside the declared regions never dilute the matching fraction.
-    selected = Image.new("L", expected.size, 0)
-    painter = ImageDraw.Draw(selected)
-    for x, y, width, height in rectangles or [(0, 0, *expected.size)]:
-        if x + width > expected.width or y + height > expected.height:
-            raise ValueError(f"screenshot region {[x, y, width, height]} exceeds image size {expected.size}")
-        painter.rectangle((x, y, x + width - 1, y + height - 1), fill=255)
-    total = selected.histogram()[255]
-    if not total:
-        raise ValueError('Screenshot comparison has no selected pixels')
-    if details is not None:
-        details.update(excludedRegions=[], comparedPixels=total)
-
-    # Filter only the comparison inputs, never the saved expected/actual evidence.
-    # The explicit physical-pixel radius bounds the spatial loss of detail.
-    reference = expected
-    if radius:
-        expected = expected.filter(ImageFilter.GaussianBlur(radius))
-        actual = actual.filter(ImageFilter.GaussianBlur(radius))
+    total = expected.width * expected.height
     channels = ImageChops.difference(expected, actual).split()
     changed = channels[0]
     for channel in channels[1:]:
         changed = ImageChops.lighter(changed, channel)
-    changed_mask = ImageChops.multiply(
-        changed.point(lambda value: 255 if value > channel_limit else 0), selected)
-    different = changed_mask.histogram()[255]
+    different = total - changed.histogram()[0]
     similarity = (total - different) / total
     if details is not None:
-        details['differentPixels'] = different
+        details.update(differentPixels=different, comparedPixels=total, excludedRegions=[])
     Image.composite(
         Image.new("RGBA", expected.size, (255, 0, 0, 255)),
-        reference, changed_mask).save(diff_path)
-    reason = "pixel similarity"
-    if regions is not None:
-        reason += f" in regions {[list(value) for value in rectangles]}"
-    elif region is not None:
-        reason += f" in region {list(rectangles[0])}"
-    if channel_limit:
-        reason += f" with maxChannelDifference={channel_limit}"
-    if radius:
-        reason += f" with blurRadius={radius}"
-    return (different == 0 if tolerance == 1 else similarity >= tolerance), similarity, reason
+        expected, changed.point(lambda value: 255 if value else 0)).save(diff_path)
+    return different == 0, similarity, "pixel similarity"
 
 
 class ScreenshotComparisons:
@@ -320,7 +287,7 @@ class ScreenshotComparisons:
                 raise ValueError(preparation_error)
             evidence = [expected, actual]
             passed, similarity, reason = compare_screenshots(
-                expected, actual.read_bytes(), 1.0, diff, details=comparison)
+                expected, actual.read_bytes(), diff, details=comparison)
             comparison.update(status="passed" if passed else "failed", similarity=similarity)
             evidence.append(diff)
             message = f"Full-image exact comparison: {reason}; differentPixels={comparison['differentPixels']}"
