@@ -158,29 +158,12 @@ target_link_libraries(EnvironmentHandlerRoutingCheck PRIVATE
 )
 add_test(NAME EnvironmentHandlerRoutingCheck COMMAND EnvironmentHandlerRoutingCheck)
 
-add_executable(EnvironmentSceneIsolationCheck
-    EnvironmentSceneIsolationCheck.cpp
-    # The production module finalizer also initializes shortcut configuration.
-    # Keep this private source-subset harness consistent with that dependency.
-    ${PROJECT_SOURCE_DIR}/src/Interaction/include/KeyboardShortcutManager.hpp
-    ${PROJECT_SOURCE_DIR}/src/Interaction/src/KeyboardShortcutManager.cpp
-    ${PROJECT_SOURCE_DIR}/src/Interaction/include/EnvironmentSwitchHandler.hpp
-    ${PROJECT_SOURCE_DIR}/src/Interaction/include/StandardActionHandler.hpp
-    ${PROJECT_SOURCE_DIR}/src/Interaction/src/EnvironmentSwitchHandler.cpp
-    ${PROJECT_SOURCE_DIR}/src/Interaction/src/InteractionRegistration.cpp
-)
+add_executable(EnvironmentSceneIsolationCheck EnvironmentSceneIsolationCheck.cpp)
 target_compile_features(EnvironmentSceneIsolationCheck PRIVATE cxx_std_17)
-target_include_directories(EnvironmentSceneIsolationCheck PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/Interaction/include
-)
 target_link_libraries(EnvironmentSceneIsolationCheck PRIVATE
-    BaseInteraction
-    AppDB
+    Interaction
     Document
     DBRelations
-    Foundation
-    SmoothUIImpl
-    Qt6::Core
 )
 add_test(NAME EnvironmentSceneIsolationCheck COMMAND EnvironmentSceneIsolationCheck)
 
@@ -416,9 +399,12 @@ endforeach()
 
 add_executable(CameraViewAnimationCheck CameraViewAnimationCheck.cpp)
 target_compile_features(CameraViewAnimationCheck PRIVATE cxx_std_17)
-target_compile_definitions(CameraViewAnimationCheck PRIVATE
-    CAMERA_ANIMATION_QML="${PROJECT_SOURCE_DIR}/qml/components/CameraViewAnimation.qml")
-target_link_libraries(CameraViewAnimationCheck PRIVATE Bridge Qt6::Test Qt6::Quick)
+target_link_libraries(CameraViewAnimationCheck PRIVATE Interaction Qt6::Test Qt6::Quick)
+gplatform_link_registered_modules(CameraViewAnimationCheck AppDB Interaction)
+qt_add_resources(CameraViewAnimationCheck "camera_shortcut_defaults"
+    PREFIX "/qt/qml/GPlatform"
+    BASE "${PROJECT_SOURCE_DIR}"
+    FILES "${PROJECT_SOURCE_DIR}/config/default_shortcuts.json")
 add_test(NAME CameraViewAnimationCheck COMMAND CameraViewAnimationCheck)
 set_tests_properties(CameraViewAnimationCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
 

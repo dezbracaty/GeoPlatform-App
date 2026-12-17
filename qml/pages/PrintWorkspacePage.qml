@@ -63,6 +63,10 @@ Item {
                 anchors.fill: parent
                 rendererRole: root.rendererRole
                 renderActive: root.renderActive
+                function activateCameraInput() {
+                    activateView()
+                    mouseControl.forceActiveFocus(Qt.MouseFocusReason)
+                }
                 onRenderActiveChanged: {
                     if (!renderActive && plateButtons)
                         plateButtons.leaveButtonHover()

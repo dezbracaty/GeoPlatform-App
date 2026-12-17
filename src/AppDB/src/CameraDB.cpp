@@ -164,6 +164,13 @@ void CameraDB::pan(const Vector3& delta) {
     }
 }
 
+void CameraDB::setViewPose(const Vector3& position, const Vector3& up) {
+    beginCameraBatch();
+    setPosition(position);
+    setUpVector(up);
+    endCameraBatch();
+}
+
 void CameraDB::updateOrbitParameters(const Vector3& center,
                                      float horizontalAngle,
                                      float verticalAngle,

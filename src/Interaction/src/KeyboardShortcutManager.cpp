@@ -1,4 +1,5 @@
 #include "KeyboardShortcutManager.hpp"
+#include "CameraNavigationActionHandler.hpp"
 #include "InteractionRegistration.hpp"
 #include "../../AppConfigPaths.hpp"
 #include "../../core/SettingsMigration.hpp"
@@ -43,6 +44,12 @@ bool KeyboardShortcutManager::handleKeyEvent(int key, int modifiers) {
     }
 
     QString actionCode = it.value();
+    if (CameraNavigationController::presetFromAction(actionCode) &&
+        CameraNavigationActionHandler::isDirectionAnimating()) {
+        // Consume mapped view shortcuts so they do not fall through to Quick Action.
+        return true;
+    }
+
     LOG_INFO("Requesting action '{}' for shortcut '{}'",
              actionCode.toStdString(), keySequence.toStdString());
 

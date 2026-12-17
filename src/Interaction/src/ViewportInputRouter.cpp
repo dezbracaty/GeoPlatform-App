@@ -4,6 +4,7 @@
 REGISTER_INTERACTION_QML_SINGLETON(ViewportInputRouter, "ViewportInputRouter")
 
 #include "ActionManager.hpp"
+#include "CameraNavigationActionHandler.hpp"
 #include "InteractionInputEvent.hpp"
 #include "KeyboardShortcutManager.hpp"
 #include "QuickActionController.hpp"
@@ -16,6 +17,10 @@ REGISTER_INTERACTION_QML_SINGLETON(ViewportInputRouter, "ViewportInputRouter")
 ViewportInputRouter::ViewportInputRouter(QObject* parent)
     : QObject(parent),
       m_keyboardShortcutManager(KeyboardShortcutManager::getInstance()) {
+}
+
+bool ViewportInputRouter::cameraDirectionAnimating() const {
+    return CameraNavigationActionHandler::isDirectionAnimating();
 }
 
 void ViewportInputRouter::rememberPointer(

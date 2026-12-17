@@ -1,6 +1,8 @@
 #pragma once
 
 #include "StandardActionHandler.hpp"
+#include <CameraNavigationController.hpp>
+#include <QVariantAnimation>
 
 /**
  * One-shot camera navigation actions.
@@ -17,6 +19,9 @@ public:
         return HandlerType::Middleware;
     }
     void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    void onExit() override;
+    static bool isDirectionAnimating();
+    static void cancelTransitionForGesture(const std::shared_ptr<CameraDB>& camera);
 
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
@@ -24,4 +29,13 @@ protected:
 
 private:
     bool performAction(std::shared_ptr<ActionContext> context);
+    bool startDirectionTransition(const std::shared_ptr<ActionContext>& context);
+    std::shared_ptr<CameraDB> transitionCamera() const;
+    void finishTransition(bool cancelled);
+
+    QVariantAnimation m_animation;
+    DBInstanceID m_transitionView;
+    std::weak_ptr<CameraDB> m_transitionCamera;
+    CameraViewPose m_startPose;
+    CameraViewPose m_targetPose;
 };

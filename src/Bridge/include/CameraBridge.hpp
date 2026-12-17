@@ -8,22 +8,14 @@
 #include "PropertyBridgeBase.hpp"
 #include <CameraDB.hpp>
 
-/**
- * @brief Bridge class to expose CameraDB properties to QML for animation
- *
- * This class provides a QML-friendly interface to CameraDB, enabling smooth
- * camera animations through QML's animation system.
- */
+// Read-only QML projection of the active view's camera.
 class CameraBridge : public PropertyBridgeBase {
     Q_OBJECT
 
     // Camera position - using Q_OBJECT_BINDABLE_PROPERTY
-    Q_PROPERTY(qreal cameraX READ cameraX WRITE setCameraX
-                   BINDABLE bindableCameraX NOTIFY cameraXChanged)
-    Q_PROPERTY(qreal cameraY READ cameraY WRITE setCameraY
-                   BINDABLE bindableCameraY NOTIFY cameraYChanged)
-    Q_PROPERTY(qreal cameraZ READ cameraZ WRITE setCameraZ
-                   BINDABLE bindableCameraZ NOTIFY cameraZChanged)
+    Q_PROPERTY(qreal cameraX READ cameraX NOTIFY cameraXChanged)
+    Q_PROPERTY(qreal cameraY READ cameraY NOTIFY cameraYChanged)
+    Q_PROPERTY(qreal cameraZ READ cameraZ NOTIFY cameraZChanged)
 
     // Focal point (read-only)
     Q_PROPERTY(qreal focalX READ focalX NOTIFY focalXChanged)
@@ -31,12 +23,9 @@ class CameraBridge : public PropertyBridgeBase {
     Q_PROPERTY(qreal focalZ READ focalZ NOTIFY focalZChanged)
 
     // Up vector
-    Q_PROPERTY(qreal upX READ upX WRITE setUpX
-                   BINDABLE bindableUpX NOTIFY upXChanged)
-    Q_PROPERTY(qreal upY READ upY WRITE setUpY
-                   BINDABLE bindableUpY NOTIFY upYChanged)
-    Q_PROPERTY(qreal upZ READ upZ WRITE setUpZ
-                   BINDABLE bindableUpZ NOTIFY upZChanged)
+    Q_PROPERTY(qreal upX READ upX NOTIFY upXChanged)
+    Q_PROPERTY(qreal upY READ upY NOTIFY upYChanged)
+    Q_PROPERTY(qreal upZ READ upZ NOTIFY upZChanged)
 
     // Animation helper properties
     Q_PROPERTY(qreal cameraDistance READ cameraDistance NOTIFY cameraDistanceChanged)
@@ -98,43 +87,6 @@ public:
     }
     qreal cameraDistance() const;
 
-    // Setters - update CameraDB within transactions
-    void setCameraX(qreal x);
-    void setCameraY(qreal y);
-    void setCameraZ(qreal z);
-    void setUpX(qreal x);
-    void setUpY(qreal y);
-    void setUpZ(qreal z);
-
-    // Bindables
-    QBindable<qreal> bindableCameraX() {
-        return &m_cameraX;
-    }
-    QBindable<qreal> bindableCameraY() {
-        return &m_cameraY;
-    }
-    QBindable<qreal> bindableCameraZ() {
-        return &m_cameraZ;
-    }
-    QBindable<qreal> bindableUpX() {
-        return &m_upX;
-    }
-    QBindable<qreal> bindableUpY() {
-        return &m_upY;
-    }
-    QBindable<qreal> bindableUpZ() {
-        return &m_upZ;
-    }
-
-    // Stateless target pose for the navigator's face, edge and corner directions.
-    Q_INVOKABLE QVariantMap calculateTargetPose(const QVector3D& direction) const;
-
-    // Switch to specific view using CameraDB methods
-    Q_INVOKABLE void switchToView(const QString& viewName);
-
-    // Sync orbit parameters after animation
-    Q_INVOKABLE void syncOrbitParameters();
-
     // Get current camera for coordinate transformation
     std::shared_ptr<CameraDB> getCurrentCamera() const { return findMainCamera(); }
 
@@ -152,11 +104,6 @@ private:
     std::shared_ptr<CameraDB> findMainCamera() const;
     void updateFromCamera();
 
-    // Flag to control whether property changes should immediately update CameraDB
-    // Set to false during animations to allow smooth transitions
-    bool m_immediateUpdate = true;
-
-private:
     // Using Q_OBJECT_BINDABLE_PROPERTY
     Q_OBJECT_BINDABLE_PROPERTY(CameraBridge, qreal, m_cameraX, &CameraBridge::cameraXChanged)
     Q_OBJECT_BINDABLE_PROPERTY(CameraBridge, qreal, m_cameraY, &CameraBridge::cameraYChanged)

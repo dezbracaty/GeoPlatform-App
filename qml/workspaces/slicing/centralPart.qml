@@ -408,13 +408,6 @@ Item {
         target: SliceSettingsBridge
     }
 
-    CameraViewAnimation {
-        id: cameraAnimator
-        active: threadRenderer ? threadRenderer.renderActive : false
-        viewport: threadRenderer
-    }
-
-    // The Qt overlay hit-tests locally and delegates transitions to QML.
     OrcaViewNavigator {
         objectName: "print.viewport.slicing.navigator"
         anchors.left: leftPrintToolbar.right
@@ -427,7 +420,13 @@ Item {
                                    CameraBridge.cameraY - CameraBridge.focalY,
                                    CameraBridge.cameraZ - CameraBridge.focalZ)
         viewUp: Qt.vector3d(CameraBridge.upX, CameraBridge.upY, CameraBridge.upZ)
-        onDirectionActivated: function(direction) { cameraAnimator.animateToDirection(direction) }
+        onDirectionActivated: function(direction) {
+            if (!threadRenderer || !threadRenderer.renderActive || !threadRenderer.viewId
+                    || ViewportInputRouter.cameraDirectionAnimating())
+                return
+            threadRenderer.activateCameraInput()
+            ActionManager.triggerAction("camera.view.direction", { direction: [direction.x, direction.y, direction.z] })
+        }
     }
 
     FPSDisplay {

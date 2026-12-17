@@ -190,6 +190,8 @@ public:
      */
     void syncOrbitParametersFromPosition();
 
+    void setViewPose(const Vector3& position, const Vector3& up);
+
     /**
      * @brief 更新轨道参数（批量更新）
      */

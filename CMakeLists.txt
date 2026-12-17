@@ -144,7 +144,6 @@ set(QML_FILES
     qml/components/AppPopup.qml
     qml/components/PanelSurface.qml
     qml/components/FloatingSettingsPanel.qml
-    qml/components/CameraViewAnimation.qml
     qml/components/SceneSettingsPanel.qml
     qml/components/AIAssistantPanel.qml
     qml/components/AIAssistantToggleButton.qml
