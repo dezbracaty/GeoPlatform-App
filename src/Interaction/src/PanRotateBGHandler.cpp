@@ -89,10 +89,11 @@ PanRotateBGHandler::PanRotateBGHandler(QObject* parent)
 
 PanRotateBGHandler::~PanRotateBGHandler() = default;
 
-void PanRotateBGHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState PanRotateBGHandler::onEnter(std::shared_ptr<ActionContext> context) {
     Q_UNUSED(context)
     setActive(true);
     LOG_DEBUG("PanRotateBGHandler activated (Background mode)");
+    return ActionState::FinishedAndKeepActive;
 }
 
 void PanRotateBGHandler::onExit() {

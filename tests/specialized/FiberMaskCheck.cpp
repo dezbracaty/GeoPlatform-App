@@ -57,7 +57,7 @@ class EditTransitionProbe final : public IActionHandlerBase {
 public:
     explicit EditTransitionProbe(std::function<void()> entered) : m_entered(std::move(entered)) {}
     HandlerType getHandlerType() const override { return HandlerType::Exclusive; }
-    void onEnter(std::shared_ptr<ActionContext>) override { m_entered(); }
+    ActionState onEnter(std::shared_ptr<ActionContext>) override { m_entered(); return ActionState::FinishedAndExit; }
     void onExit() override {}
 private:
     std::function<void()> m_entered;

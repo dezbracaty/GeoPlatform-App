@@ -11,7 +11,7 @@ public:
     explicit ToolpathInspectHandler(QObject* parent = nullptr);
     ~ToolpathInspectHandler() override;
     HandlerType getHandlerType() const override { return HandlerType::Background; }
-    void onEnter(std::shared_ptr<ActionContext>) override;
+    ActionState onEnter(std::shared_ptr<ActionContext>) override;
     void onExit() override;
     void onSuspend() override;
     void onResume() override;

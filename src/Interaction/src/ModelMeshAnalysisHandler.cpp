@@ -11,8 +11,8 @@ bool ModelMeshAnalysisHandler::supportsEnvironment(const QString& environment) c
     return environment == QStringLiteral("normal");
 }
 
-void ModelMeshAnalysisHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ModelMeshAnalysisHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     bool validId = false;
     const auto modelId = context->getParam(QStringLiteral("modelId")).toULongLong(&validId);
@@ -21,6 +21,5 @@ void ModelMeshAnalysisHandler::onEnter(std::shared_ptr<ActionContext> context) {
     } else if (!DocumentManager::instance()->getDB<ModelInstanceDB>(DBInstanceID(modelId))) {
         context->setError(ActionErrorCode::TargetNotFound);
     }
-
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }

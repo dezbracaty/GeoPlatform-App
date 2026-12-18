@@ -124,18 +124,20 @@ bool ModelInteractionHandler::supportsEnvironment(
            environment == QStringLiteral("editing");
 }
 
-void ModelInteractionHandler::onEnter(
+ActionState ModelInteractionHandler::onEnter(
     std::shared_ptr<ActionContext> context) {
     setActive(true);
     restoreSelectionVisuals();
     handleAction(context);
+    return ActionState::FinishedAndKeepActive;
 }
 
-void ModelInteractionHandler::onEnterForAI(
+ActionState ModelInteractionHandler::onEnterForAI(
     std::shared_ptr<ActionContext> context) {
     setActive(true);
     restoreSelectionVisuals();
     handleAction(context);
+    return ActionState::FinishedAndKeepActive;
 }
 
 void ModelInteractionHandler::handleAction(

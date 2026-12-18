@@ -13,8 +13,8 @@ public:
         return HandlerType::Exclusive;
     }
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
 
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;

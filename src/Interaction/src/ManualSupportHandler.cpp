@@ -1360,26 +1360,26 @@ void ManualSupportHandler::handleSupportStateChange(const DBInstanceID& id,
     QMetaObject::invokeMethod(this, &ManualSupportHandler::handleSettledPose, Qt::QueuedConnection);
 }
 
-void ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     if (!context) {
         LOG_WARN("ManualSupportHandler::onEnter with null context");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QString actionCode = getActionCode();
 
     if (actionCode == "support.manual.enter") {
-        handleEnterAction();
+        return handleEnterAction();
     } else if (actionCode == "support.manual.leave") {
         handleLeaveAction();
+        return ActionState::FinishedAndExit;
     } else {
         context->setError(ActionErrorCode::InvalidParams, QString("Unsupported manual support action: %1").arg(actionCode));
         LOG_WARN("ManualSupportHandler::onEnter unsupported action '{}'",
                  actionCode.toStdString());
-        onExit();
+        return ActionState::FinishedAndExit;
     }
 }
 
@@ -1768,7 +1768,7 @@ void ManualSupportHandler::handleSettledPose() {
     m_verifyCurrentPosePicks = true;
 
     if (!support || support != m_manualSupportDB || !sourceMatches(*source, false)) {
-        onExit();
+        emit requestExit();
         return;
     }
     const auto oldFacets = std::move(m_partPrimitiveToScaffoldFacet);
@@ -1777,13 +1777,13 @@ void ManualSupportHandler::handleSettledPose() {
     if (!loadScaffold(source->model, &error) ||
         oldFacets != m_partPrimitiveToScaffoldFacet || oldTriangles != m_targetMeshTriangles) {
         LOG_WARN("Manual support source changed during plate pose replay: {}", error.toStdString());
-        onExit();
+        emit requestExit();
         return;
     }
     syncScaffoldOverhangFilter();
     m_orcaScaffold.set_cursor_radius(static_cast<float>(m_brushSizeMm));
     if (revisionPending || (hadPendingStroke && !restoreBeforeStroke)) {
-        if (!applySupportStateFromDb(true, true)) onExit();
+        if (!applySupportStateFromDb(true, true)) emit requestExit();
         return;
     }
     m_orcaScaffold.restore_state_snapshot(selection);
@@ -1791,7 +1791,7 @@ void ManualSupportHandler::handleSettledPose() {
     updateDebugSelectionLayer(true, !support->hasGeneratedGeometry());
 }
 
-void ManualSupportHandler::handleEnterAction() {
+ActionState ManualSupportHandler::handleEnterAction() {
     m_targetModelId = parseTargetModelId(getParam("modelId"));
     m_switchEnvironmentOnStart = getParam("switchEnvironment", true).toBool();
     m_returnEnvironment = getParam("returnEnvironment", "slicing").toString();
@@ -1806,8 +1806,7 @@ void ManualSupportHandler::handleEnterAction() {
             m_context->setError(ActionErrorCode::Internal, error);
         }
         LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const bool resetSession = getParam("resetSession", true).toBool();
@@ -1845,8 +1844,7 @@ void ManualSupportHandler::handleEnterAction() {
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
             m_orcaScaffold.clear_mesh();
             m_targetFacetNormals.clear();
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
 
         auto model = docManager->getDB<ModelInstanceDB>(m_targetModelId);
@@ -1859,8 +1857,7 @@ void ManualSupportHandler::handleEnterAction() {
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
             m_orcaScaffold.clear_mesh();
             m_targetFacetNormals.clear();
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
 
         if (auto* bridge = SlicingHandlerBridge::instance()) {
@@ -1874,8 +1871,7 @@ void ManualSupportHandler::handleEnterAction() {
                 .arg(m_targetModelId.getValue()).arg(buildError);
             if (m_context) m_context->setError(ActionErrorCode::Internal, error);
             LOG_WARN("{}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
 
@@ -1888,8 +1884,7 @@ void ManualSupportHandler::handleEnterAction() {
         LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
         m_orcaScaffold.clear_mesh();
         m_targetFacetNormals.clear();
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     if (!getParams().contains("overhangThresholdDeg")) {
@@ -1900,8 +1895,7 @@ void ManualSupportHandler::handleEnterAction() {
                 m_context->setError(ActionErrorCode::Internal, error);
             }
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
         m_overhangThresholdDeg = resolvedThresholdDeg;
     }
@@ -1917,8 +1911,7 @@ void ManualSupportHandler::handleEnterAction() {
                 ActionErrorCode::SystemUnavailable,
                 QStringLiteral("ActionManager unavailable"));
         }
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     const QString environment = actionManager->currentEnvironment();
     const bool modelInputCanRun =
@@ -1934,8 +1927,7 @@ void ManualSupportHandler::handleEnterAction() {
                 m_context->setError(ActionErrorCode::SystemUnavailable, error);
             }
             LOG_ERROR("ManualSupportHandler: {}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
 
@@ -2003,6 +1995,7 @@ void ManualSupportHandler::handleEnterAction() {
 
     LOG_INFO("ManualSupportHandler entered: targetModelId={}, resetSession={}",
              m_targetModelId.getValue(), resetSession);
+    return ActionState::FinishedAndKeepActive;
 }
 
 void ManualSupportHandler::handleLeaveAction() {
@@ -2015,8 +2008,6 @@ void ManualSupportHandler::handleLeaveAction() {
         result.insert("state", "inactive");
         m_context->setResult(result);
     }
-    onExit();
-
     LOG_INFO("ManualSupportHandler left");
 }
 

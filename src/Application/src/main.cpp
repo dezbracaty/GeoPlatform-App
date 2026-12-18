@@ -286,6 +286,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         [&startup](QSize size, QString& error) {
             return startup.applyJournalWindowSize(size, error);
         });
+    journal->setRenderFrameRequester(GPlatform::Rendering::requestActiveViewFrame);
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         const QString& source, const QString& event) {
         if (journal)

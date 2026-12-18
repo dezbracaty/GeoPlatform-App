@@ -259,7 +259,7 @@ void ModelFileExportHandler::onBackgroundStarted() {
         }
     }));
 }
-void ModelFileExportHandler::onBackgroundCompleted() {
+ActionState ModelFileExportHandler::onBackgroundCompleted() {
     m_result=m_worker.result();
     m_context->setResult(m_result);
     if(m_result.value("success").toBool()) {
@@ -270,4 +270,5 @@ void ModelFileExportHandler::onBackgroundCompleted() {
         m_context->setError(ActionErrorCode::Internal,m_result.value("errorMessage").toString());
         NotificationManager::instance()->showWarning(tr("Export models"),m_result.value("errorMessage").toString());
     }
+    return ActionState::FinishedAndExit;
 }

@@ -9,7 +9,7 @@ class ModelLibraryActionHandler final : public StandardActionHandler {
 public:
     explicit ModelLibraryActionHandler(QObject* parent = nullptr);
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
 
 protected:

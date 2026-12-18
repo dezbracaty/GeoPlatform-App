@@ -91,8 +91,8 @@ MirrorHandler::MirrorHandler(QObject* parent)
 MirrorHandler::~MirrorHandler() {
 }
 
-void MirrorHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState MirrorHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     // 检查 action code
     if (context) {
@@ -109,17 +109,17 @@ void MirrorHandler::onEnter(std::shared_ptr<ActionContext> context) {
             performMirrorOperation(actionCode, context->getParams());
         }
     }
+    return ActionState::FinishedAndExit;
 }
 
-void MirrorHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState MirrorHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     const bool ok = executeAIMirror(context);
     if (!ok && context && !context->hasError()) {
         context->setError(ActionErrorCode::Internal, "AI mirror failed");
     }
-
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& MirrorHandler::aiDescriptorTable() const {
@@ -208,6 +208,7 @@ void MirrorHandler::performMirrorOperation(const QString& actionCode, const QVar
     auto actors = getSelectedActors();
 
     if (actors.empty()) {
+        m_context->setResult(QVariantMap{{"applied", false}});
         LOG_WARN("MirrorHandler::performMirrorOperation - No actors selected");
         return;
     }
@@ -258,6 +259,7 @@ void MirrorHandler::executeMirror(const std::vector<std::shared_ptr<ActorDB>>& a
                 if (copy) {
                     LOG_DEBUG("MirrorHandler::executeMirror - Created mirrored copy");
                 } else {
+                    m_context->setError(ActionErrorCode::Internal, "Failed to create mirrored copy");
                     LOG_WARN("MirrorHandler::executeMirror - Failed to create mirrored copy");
                 }
             }
@@ -267,6 +269,7 @@ void MirrorHandler::executeMirror(const std::vector<std::shared_ptr<ActorDB>>& a
             LOG_DEBUG("MirrorHandler::executeMirror - Applied mirror to {} actors", actors.size());
         }
     } catch (const std::exception& e) {
+        m_context->setError(ActionErrorCode::Internal, QString::fromUtf8(e.what()));
         LOG_ERROR("MirrorHandler::executeMirror - Exception: {}", e.what());
     }
 }

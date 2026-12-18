@@ -33,6 +33,8 @@ GPLATFORM_ADD_MODULE_REGISTRATION(
 #include "TaskStateNotifier.hpp"
 
 #include <QFileInfo>
+#include <QPointer>
+#include <QUuid>
 #include <limits>
 #include <QCoreApplication>
 #include <QStandardPaths>
@@ -117,15 +119,15 @@ SceneHandler::SceneHandler(QObject* parent, HandlerType handlerType)
                      Qt::QueuedConnection);
 }
 
-void SceneHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState SceneHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     QString actionCode = context->getActionCode();
     QVariantMap params = context->getParams();
 
     // 根据 actionCode 执行不同的场景操作
     if (actionCode == "scene.init") {
-        initScene(params);
+        return initScene(params);
     } else if (actionCode == "scene.skybox.preset") {
         setSkyboxPreset(params);
     } else if (actionCode == "scene.skybox.colors") {
@@ -136,8 +138,7 @@ void SceneHandler::onEnter(std::shared_ptr<ActionContext> context) {
         LOG_WARN("SceneHandler: Unknown action code: {}", actionCode.toStdString());
     }
 
-    // 场景操作是同步的，立即调用 onExit 清理 Handler 状态
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 void SceneHandler::setTheme(const QVariantMap& params) {
@@ -165,7 +166,7 @@ void SceneHandler::setTheme(const QVariantMap& params) {
 
 // === 场景初始化 ===
 
-void SceneHandler::initScene(const QVariantMap& params) {
+ActionState SceneHandler::initScene(const QVariantMap& params) {
     QVariantMap bedParams = params.value("printBed").toMap();
     for (const auto* key : {"width", "height", "printHeight"}) {
         if (!bedParams.contains(key)) bedParams.insert(key, 200.0);
@@ -178,21 +179,21 @@ void SceneHandler::initScene(const QVariantMap& params) {
     if (!positive("width", 200) || !positive("height", 200) ||
         !positive("printHeight", 200) || !positive("thickness", .08)) {
         m_context->setError(ActionErrorCode::InvalidParams, tr("Invalid printable volume"));
-        return;
+        return ActionState::FinishedAndExit;
     }
     for (const auto* coordinate : {"x", "y", "z"}) {
         bool ok = false;
         const double value = bedParams.value(coordinate, 0).toDouble(&ok);
         if (!ok || !std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
             m_context->setError(ActionErrorCode::InvalidParams, tr("Invalid print origin"));
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
     const auto area = bedParams.value("printableArea").toList();
     if (bedParams.contains("printableArea")) {
         if (area.size() < 3) {
             m_context->setError(ActionErrorCode::InvalidParams, tr("Invalid printable polygon"));
-            return;
+            return ActionState::FinishedAndExit;
         }
         double twiceArea = 0;
         for (qsizetype index = 0; index < area.size(); ++index) {
@@ -203,7 +204,7 @@ void SceneHandler::initScene(const QVariantMap& params) {
                 const double value = coordinates.value(axis).toDouble(&ok);
                 if (!ok || !std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max()) {
                     m_context->setError(ActionErrorCode::InvalidParams, tr("Invalid printable polygon coordinate"));
-                    return;
+                    return ActionState::FinishedAndExit;
                 }
             }
             const auto next = area[(index + 1) % area.size()].toMap();
@@ -212,14 +213,14 @@ void SceneHandler::initScene(const QVariantMap& params) {
         }
         if (!std::isfinite(twiceArea) || std::abs(twiceArea) < 1e-6) {
             m_context->setError(ActionErrorCode::InvalidParams, tr("Printable polygon has no area"));
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
     auto* document = DocumentManager::instance();
     if (!document || TransactionManager::instance().isInTransaction()) {
         m_context->setError(ActionErrorCode::SystemUnavailable,
                             tr("Scene initialization requires an idle document"));
-        return;
+        return ActionState::FinishedAndExit;
     }
     TransactionGuard transaction("Initialize print scene");
     try {
@@ -238,7 +239,7 @@ void SceneHandler::initScene(const QVariantMap& params) {
             transaction.rollback();
             m_context->setError(ActionErrorCode::Internal,
                                 tr("Print scene initialization is incomplete or does not match the machine"));
-            return;
+            return ActionState::FinishedAndExit;
         }
         transaction.commit();
         m_context->setResult(QVariantMap{{"sceneReady", true},
@@ -251,10 +252,18 @@ void SceneHandler::initScene(const QVariantMap& params) {
         transaction.rollback();
         throw;
     }
-    // Optional STL scenery is independent from the core print scene contract.
+    // Core scene readiness is available immediately; explicitly requested
+    // printer scenery belongs to the invocation until its publication.
     const auto printer = params.value("printerModel").toMap();
     if (params.value("enablePrinterModel", printer.value("enabled", false)).toBool() &&
-        !printer.value("filePath").toString().isEmpty()) createPrinterModel(printer);
+        !printer.value("filePath").toString().isEmpty()) {
+        if (createPrinterModel(printer)) {
+            reportInvocationState(m_context, "running");
+            return ActionState::Pending;
+        }
+        m_context->setError(ActionErrorCode::Internal, "Could not start loading printer scenery");
+    }
+    return ActionState::FinishedAndExit;
 }
 
 bool SceneHandler::createSkybox(const QVariantMap& params) {
@@ -467,11 +476,13 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
 
     // 注册任务到 TaskStateNotifier
     QString taskId = TaskStateNotifier::instance()->beginTask(
-        "printer_model_load",
+        QStringLiteral("printer_model_load_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces)),
         QString("正在加载打印机模型..."));
 
     // 使用 QtConcurrent 在后台线程加载 STL
-    (void)QtConcurrent::run([filePath, modelName, position, color, zOffset, taskId]() {
+    const auto context = m_context;
+    const QPointer<SceneHandler> handler(this);
+    (void)QtConcurrent::run([filePath, modelName, position, color, zOffset, taskId, handler, context]() {
         LOG_INFO("SceneHandler::createPrinterModel - Loading STL in background thread");
 
         // 进度更新辅助函数（跨线程安全）
@@ -486,13 +497,18 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
 
         // 后台线程：加载 STL 数据
         STLLoader loader;
-        auto polyData = loader.loadSTLSyncPolyData(filePath);
+        vtkSmartPointer<vtkPolyData> polyData;
+        try { polyData = loader.loadSTLSyncPolyData(filePath); }
+        catch (const std::exception& error) { LOG_ERROR("Printer scenery load failed: {}", error.what()); }
 
         if (!polyData || polyData->GetNumberOfCells() <= 0) {
             LOG_ERROR("SceneHandler::createPrinterModel - Failed to load model: {}", filePath.toStdString());
             // 返回主线程清理任务
-            QMetaObject::invokeMethod(qApp, [taskId]() {
+            QMetaObject::invokeMethod(qApp, [taskId, handler, context]() {
                 TaskStateNotifier::instance()->endTask(taskId);
+                if (!handler || context->invocationFinished()) return;
+                context->setError(ActionErrorCode::Internal, "Failed to load printer scenery");
+                handler->completeInvocation(context, CompletionDisposition::Exit);
             });
             return;
         }
@@ -506,81 +522,97 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
         // Return to the main thread to publish the non-printable printer model.
         QMetaObject::invokeMethod(
             qApp,
-            [polyData = std::move(polyData), modelName, filePath, position, color, zOffset, taskId]() mutable {
+            [polyData = std::move(polyData), modelName, filePath, position, color, zOffset, taskId, handler, context]() mutable {
+            if (!handler || context->invocationFinished()) {
+                TaskStateNotifier::instance()->endTask(taskId);
+                return;
+            }
             // 50% - begin publishing the model graph
             TaskStateNotifier::instance()->updateProgress(taskId, 0.5f);
 
             TransactionGuard guard("Create Printer Model");
-            ModelGraphUtil::InstanceCreateInfo instanceInfo;
-            instanceInfo.printable = false;
-            auto graph = ModelGraphUtil::createSinglePartObject(
-                {modelName.toStdString(), filePath.toStdString(), "stl", false},
-                polyData, instanceInfo);
-            if (!graph || !graph.instance || graph.parts.empty()) {
-                LOG_ERROR("SceneHandler::createPrinterModel - Failed to create model graph: {}",
-                          graph.error);
-                TaskStateNotifier::instance()->endTask(taskId);
-                return;
+            try {
+                ModelGraphUtil::InstanceCreateInfo instanceInfo;
+                instanceInfo.printable = false;
+                auto graph = ModelGraphUtil::createSinglePartObject(
+                    {modelName.toStdString(), filePath.toStdString(), "stl", false},
+                    polyData, instanceInfo);
+                if (!graph || !graph.instance || graph.parts.empty()) {
+                    LOG_ERROR("SceneHandler::createPrinterModel - Failed to create model graph: {}",
+                              graph.error);
+                    guard.rollback();
+                    TaskStateNotifier::instance()->endTask(taskId);
+                    context->setError(ActionErrorCode::Internal, QString::fromStdString(graph.error));
+                    handler->completeInvocation(context, CompletionDisposition::Exit);
+                    return;
+                }
+                const auto& model = graph.instance;
+                const auto& part = graph.parts.front();
+
+                // 60% - 网格数据设置完成
+                TaskStateNotifier::instance()->updateProgress(taskId, 0.6f);
+
+                // 设置位置
+                Vector3 finalPosition = position;
+                Vector3 boundingBoxMin = model->localBounds().min;
+                float minZ = boundingBoxMin.z;
+                if (minZ < 0) {
+                    finalPosition.z += -minZ;
+                }
+                finalPosition.z += zOffset;
+
+                Transform transform = model->getTransform();
+                transform.setPosition(finalPosition);
+                model->setTransform(transform);
+
+                // 70% - 基本属性设置完成
+                TaskStateNotifier::instance()->updateProgress(taskId, 0.7f);
+
+                // 设置为不可选择
+                model->setPickable(false);
+                model->setDragable(false);
+
+                // 设置材质
+                auto material = part->getMaterial();
+                if (material) {
+                    material->setDiffuseColor(color);
+                    material->setColor(color);
+                    material->setRenderingMode(static_cast<int>(MaterialDB::RenderingMode::PBR));
+                    material->setMetallic(0.85f);
+                    material->setRoughness(0.35f);
+                    material->setDiffuse(0.8f);
+                }
+
+                // 80% - 材质设置完成
+                TaskStateNotifier::instance()->updateProgress(taskId, 0.8f);
+
+                LOG_INFO("SceneHandler::createPrinterModel - Created printer model '{}' at ({:.2f},{:.2f},{:.2f})",
+                         modelName.toStdString(), finalPosition.x, finalPosition.y, finalPosition.z);
+
+                // 相机看向原点 (0, 0, 0)
+                if (auto cameraDB = CameraNavigationController::currentCamera()) {
+                    // 设置轨道中心为原点（相机围绕原点旋转）
+                    cameraDB->setOrbitCenter(Vector3(0, 0, 0));
+                    // 设置目标点为原点
+                    cameraDB->setTarget(Vector3(0, 0, 0));
+                    // 智能适应场景
+                    CameraNavigationController::fitScene(cameraDB);
+                    LOG_INFO("SceneHandler::createPrinterModel - Camera focused on origin (0, 0, 0)");
+                }
+
+                // 95% - 相机调整完成
+                TaskStateNotifier::instance()->updateProgress(taskId, 0.95f);
+
+                guard.commit();
+                auto result = context->getResult().toMap();
+                result.insert("printerModelId", model->getDBInstanceID().toQString());
+                context->setResult(result);
+            } catch (const std::exception& error) {
+                guard.rollback();
+                context->setError(ActionErrorCode::Internal, QString::fromUtf8(error.what()));
             }
-            const auto& model = graph.instance;
-            const auto& part = graph.parts.front();
-
-            // 60% - 网格数据设置完成
-            TaskStateNotifier::instance()->updateProgress(taskId, 0.6f);
-
-            // 设置位置
-            Vector3 finalPosition = position;
-            Vector3 boundingBoxMin = model->localBounds().min;
-            float minZ = boundingBoxMin.z;
-            if (minZ < 0) {
-                finalPosition.z += -minZ;
-            }
-            finalPosition.z += zOffset;
-
-            Transform transform = model->getTransform();
-            transform.setPosition(finalPosition);
-            model->setTransform(transform);
-
-            // 70% - 基本属性设置完成
-            TaskStateNotifier::instance()->updateProgress(taskId, 0.7f);
-
-            // 设置为不可选择
-            model->setPickable(false);
-            model->setDragable(false);
-
-            // 设置材质
-            auto material = part->getMaterial();
-            if (material) {
-                material->setDiffuseColor(color);
-                material->setColor(color);
-                material->setRenderingMode(static_cast<int>(MaterialDB::RenderingMode::PBR));
-                material->setMetallic(0.85f);
-                material->setRoughness(0.35f);
-                material->setDiffuse(0.8f);
-            }
-
-            // 80% - 材质设置完成
-            TaskStateNotifier::instance()->updateProgress(taskId, 0.8f);
-
-            LOG_INFO("SceneHandler::createPrinterModel - Created printer model '{}' at ({:.2f},{:.2f},{:.2f})",
-                     modelName.toStdString(), finalPosition.x, finalPosition.y, finalPosition.z);
-
-            // 相机看向原点 (0, 0, 0)
-            if (auto cameraDB = CameraNavigationController::currentCamera()) {
-                // 设置轨道中心为原点（相机围绕原点旋转）
-                cameraDB->setOrbitCenter(Vector3(0, 0, 0));
-                // 设置目标点为原点
-                cameraDB->setTarget(Vector3(0, 0, 0));
-                // 智能适应场景
-                CameraNavigationController::fitScene(cameraDB);
-                LOG_INFO("SceneHandler::createPrinterModel - Camera focused on origin (0, 0, 0)");
-            }
-
-            // 95% - 相机调整完成
-            TaskStateNotifier::instance()->updateProgress(taskId, 0.95f);
-
-            // 结束任务
             TaskStateNotifier::instance()->endTask(taskId);
+            handler->completeInvocation(context, CompletionDisposition::Exit);
         });
     });
 
@@ -642,18 +674,20 @@ bool SceneHandler::createDefaultLights() {
 void SceneHandler::setSkyboxPreset(const QVariantMap& params) {
     auto docManager = DocumentManager::instance();
     if (!docManager) {
+        m_context->setError(ActionErrorCode::SystemUnavailable, "DocumentManager not available");
         LOG_ERROR("SceneHandler::setSkyboxPreset - DocumentManager not available");
         return;
     }
 
     auto skyboxes = docManager->getDBInstancesByType(TypeID::SKYBOX_DB);
     if (skyboxes.empty()) {
-        createSkybox(params);
+        if (!createSkybox(params)) m_context->setError(ActionErrorCode::Internal, "Could not create skybox");
         return;
     }
 
     auto skyboxDB = std::dynamic_pointer_cast<SkyboxDB>(skyboxes.front());
     if (!skyboxDB) {
+        m_context->setError(ActionErrorCode::TargetNotFound, "Invalid skybox");
         LOG_ERROR("SceneHandler::setSkyboxPreset - Invalid SkyboxDB");
         return;
     }
@@ -683,18 +717,21 @@ void SceneHandler::setSkyboxPreset(const QVariantMap& params) {
 void SceneHandler::setSkyboxColors(const QVariantMap& params) {
     auto docManager = DocumentManager::instance();
     if (!docManager) {
+        m_context->setError(ActionErrorCode::SystemUnavailable, "DocumentManager not available");
         LOG_ERROR("SceneHandler::setSkyboxColors - DocumentManager not available");
         return;
     }
 
     auto skyboxes = docManager->getDBInstancesByType(TypeID::SKYBOX_DB);
     if (skyboxes.empty()) {
+        m_context->setError(ActionErrorCode::TargetNotFound, "No skybox found");
         LOG_WARN("SceneHandler::setSkyboxColors - No SkyboxDB found");
         return;
     }
 
     auto skyboxDB = std::dynamic_pointer_cast<SkyboxDB>(skyboxes.front());
     if (!skyboxDB) {
+        m_context->setError(ActionErrorCode::TargetNotFound, "Invalid skybox");
         LOG_ERROR("SceneHandler::setSkyboxColors - Invalid SkyboxDB");
         return;
     }

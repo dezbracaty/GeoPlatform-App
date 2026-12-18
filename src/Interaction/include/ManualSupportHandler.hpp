@@ -50,7 +50,8 @@ public:
 
     bool isPersistent() const override { return true; }
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    bool reuseActivation(const QString& actionCode) const override { return actionCode == "support.manual.leave"; }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
 
     bool onMousePressEvent(QMouseEvent* event) override;
@@ -162,7 +163,7 @@ private:
     using Stroke = std::vector<StrokePoint>;
 
     // Action dispatchers
-    void handleEnterAction();
+    ActionState handleEnterAction();
     void handleLeaveAction();
 
     // Stroke helpers

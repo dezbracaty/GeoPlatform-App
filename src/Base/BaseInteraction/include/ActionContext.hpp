@@ -8,6 +8,8 @@
 #include "ActionError.hpp"
 
 // Action执行上下文
+enum class CompletionDisposition { Exit, KeepActive };
+
 class ActionContext {
 public:
     using SPtr = std::shared_ptr<ActionContext>;
@@ -95,12 +97,15 @@ public:
                                   : success ? QStringLiteral("completed") : QStringLiteral("failed"));
     }
 
-    void deferCompletionEvent() { m_completionDeferred = true; }
-    bool completionEventDeferred() const { return m_completionDeferred; }
-
-    void setInvocationPending(const QString& state) { m_completionDeferred = true; m_invocationState = state; }
+    void setInvocationPending(const QString& state) { m_invocationState = state; }
     QString invocationState() const { return m_invocationState; }
-    bool finishInvocation() { if (m_invocationFinished) return false; m_invocationFinished = true; return true; }
+    bool finishInvocation(CompletionDisposition disposition) {
+        if (m_invocationFinished) return false;
+        m_invocationFinished = true;
+        m_completionDisposition = disposition;
+        return true;
+    }
+    CompletionDisposition completionDisposition() const { return m_completionDisposition; }
     bool invocationFinished() const { return m_invocationFinished; }
 private:
     bool m_invocationFinished{false};
@@ -108,7 +113,7 @@ private:
     const EventReporter m_eventReporter;
     QSet<QString> m_reportedEvents;
     bool m_terminalReported = false;
-    bool m_completionDeferred = false;
+    CompletionDisposition m_completionDisposition{CompletionDisposition::Exit};
     QString m_actionCode;
     QVariantMap m_params;
     QString m_invocationId;

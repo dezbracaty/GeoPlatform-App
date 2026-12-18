@@ -12,13 +12,13 @@ public:
     HandlerType getHandlerType() const override {
         return HandlerType::Middleware;
     }
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
 
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
 
 protected:
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     void performUndo();

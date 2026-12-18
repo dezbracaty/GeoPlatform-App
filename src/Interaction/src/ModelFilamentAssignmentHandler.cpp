@@ -21,11 +21,11 @@ REGISTER_INTERACTION_ACTION(
 ModelFilamentAssignmentHandler::ModelFilamentAssignmentHandler(QObject* parent)
     : StandardActionHandler(parent) {}
 
-void ModelFilamentAssignmentHandler::onEnter(
+ActionState ModelFilamentAssignmentHandler::onEnter(
     std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     apply(context);
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 bool ModelFilamentAssignmentHandler::apply(

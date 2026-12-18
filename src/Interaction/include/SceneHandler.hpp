@@ -28,7 +28,7 @@ public:
     virtual ~SceneHandler() = default;
 
     HandlerType getHandlerType() const override { return m_handlerType; }
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     const HandlerType m_handlerType;
@@ -40,7 +40,7 @@ private:
      * @brief 初始化完整场景
      * @param params 包含 skybox 和 printBed 的配置参数
      */
-    void initScene(const QVariantMap& params);
+    ActionState initScene(const QVariantMap& params);
 
     /**
      * @brief 创建天空盒

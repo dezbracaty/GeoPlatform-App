@@ -12,7 +12,7 @@ public:
     virtual ~CreateGeometryHandler() = default;
 
     // 重写onEnter，在这里执行创建逻辑
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 protected:
     // AI 描述符静态表

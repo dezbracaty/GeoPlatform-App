@@ -13,8 +13,8 @@ UndoRedoHandler::UndoRedoHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void UndoRedoHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState UndoRedoHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     QString actionCode = context->getActionCode();
 
@@ -28,19 +28,18 @@ void UndoRedoHandler::onEnter(std::shared_ptr<ActionContext> context) {
     } else {
         LOG_WARN("Unknown undo/redo action: {}", actionCode.toStdString());
     }
+    return ActionState::FinishedAndExit;
 }
 
-void UndoRedoHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState UndoRedoHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
-    bool handled = true;
     const QString actionCode = getActionCode();
     if (actionCode == "edit.undo") {
         performUndo();
     } else if (actionCode == "edit.redo") {
         performRedo();
     } else {
-        handled = false;
         if (context) {
             context->setError(ActionErrorCode::InvalidParams, 
                 QString("AI invoke not supported for action '%1'. Allowed: edit.undo/edit.redo")
@@ -50,14 +49,7 @@ void UndoRedoHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
                  actionCode.toStdString());
     }
 
-    if (handled && context && !context->hasError()) {
-        context->setResult(QVariantMap{
-            {"actionCode", actionCode},
-            {"applied", true}
-        });
-    }
-
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& UndoRedoHandler::aiDescriptorTable() const {
@@ -88,9 +80,12 @@ void UndoRedoHandler::performUndo() {
         if (docManager->canUndo()) {
             const std::string desc = TransactionManager::instance().getNextUndoDescription();
             LOG_INFO("UndoRedoHandler::performUndo executing: '{}'", desc);
-            docManager->undo();
+            const bool applied = docManager->undo();
+            m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", applied}});
+            if (!applied) m_context->setError(ActionErrorCode::ContractValidation, "Could not undo the transaction");
         } else {
             LOG_DEBUG("Nothing to undo");
+            m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", false}});
         }
     }
 }
@@ -101,9 +96,12 @@ void UndoRedoHandler::performRedo() {
         if (docManager->canRedo()) {
             const std::string desc = TransactionManager::instance().getNextRedoDescription();
             LOG_INFO("UndoRedoHandler::performRedo executing: '{}'", desc);
-            docManager->redo();
+            const bool applied = docManager->redo();
+            m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", applied}});
+            if (!applied) m_context->setError(ActionErrorCode::ContractValidation, "Could not redo the transaction");
         } else {
             LOG_DEBUG("Nothing to redo");
+            m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", false}});
         }
     }
 }

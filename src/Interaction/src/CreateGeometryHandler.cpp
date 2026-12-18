@@ -197,13 +197,12 @@ const QHash<QString, QVariantMap>& CreateGeometryHandler::aiDescriptorTable() co
     return table;
 }
 
-void CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     if (!context) {
         LOG_WARN("CreateGeometryHandler::onEnter called with null context");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     QString actionCode = context->getActionCode();
@@ -234,9 +233,7 @@ void CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
         context->setError(ActionErrorCode::InvalidParams, QString("Unknown geometry action: %1").arg(actionCode));
     }
 
-    // 创建操作是同步的，需要立即调用onExit来清理Handler状态
-    // 这样避免异步清理导致的并发问题
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 void CreateGeometryHandler::createPrimitive(const QString& actionCode, const QVariantMap& params) {

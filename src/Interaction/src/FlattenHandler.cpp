@@ -202,11 +202,10 @@ DBInstanceID FlattenHandler::requestedModelId(const QVariantMap& params) {
     return SelectionBridge::instance()->selectedId();
 }
 
-void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     if (getActionCode() == QStringLiteral("model.remove_flatten")) {
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const DBInstanceID modelId = requestedModelId(getParams());
@@ -222,8 +221,7 @@ void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
         LOG_ERROR("FlattenHandler: model {} is not a valid printable mesh",
                   modelId.getValue());
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     auto* actionManager = ActionManager::getInstance();
@@ -236,12 +234,12 @@ void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 QStringLiteral("无法暂停模型拖动，手动贴面未启动"));
         }
         LOG_ERROR("FlattenHandler: failed to suspend model interaction");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     m_pendingGroup = getParams().value(QStringLiteral("groupIndex"), -1).toInt();
     startCandidateBuild(instance);
+    return ActionState::FinishedAndKeepActive;
 }
 
 void FlattenHandler::onExit() {

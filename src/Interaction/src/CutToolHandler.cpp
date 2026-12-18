@@ -265,12 +265,12 @@ bool CutToolHandler::supportsEnvironment(const QString& environment) const {
            environment == QStringLiteral("editing");
 }
 
-void CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    if (!context) return;
+ActionState CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    if (!context) return ActionState::FinishedAndExit;
     if (m_cutInProgress) {
         context->setError(ActionErrorCode::SystemUnavailable,
                           QStringLiteral("切割任务仍在运行"));
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     bool idOk = false;
@@ -284,18 +284,17 @@ void CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
         !model->worldBounds().valid) {
         context->setError(ActionErrorCode::TargetRequired,
                           QStringLiteral("请选择一个有效网格模型"));
-        return;
+        return ActionState::FinishedAndExit;
     }
 
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     auto* actions = ActionManager::getInstance();
     m_modelInputSuspended = actions && actions->triggerAction(
         QStringLiteral("modelInteraction.suspendSelectionInput"));
     if (!m_modelInputSuspended || !createSession(model)) {
         context->setError(ActionErrorCode::SystemUnavailable,
                           QStringLiteral("无法创建切割平面控件"));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     ++m_sessionRevision;
@@ -311,6 +310,7 @@ void CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
         {QStringLiteral("widgetId"),
          QVariant::fromValue<qulonglong>(
              m_widget->getDBInstanceID().getValue())}});
+    return ActionState::FinishedAndKeepActive;
 }
 
 bool CutToolHandler::createSession(

@@ -95,17 +95,17 @@ SceneQueryHandler::SceneQueryHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void SceneQueryHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    onEnterForAI(context);
+ActionState SceneQueryHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    return onEnterForAI(context);
 }
 
-void SceneQueryHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState SceneQueryHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     const bool ok = executeQuery(context);
     if (!ok && context && !context->hasError()) {
         context->setError(ActionErrorCode::Internal, "query.objects failed");
     }
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& SceneQueryHandler::aiDescriptorTable() const {

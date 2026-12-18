@@ -73,14 +73,14 @@ CameraNavigationActionHandler::CameraNavigationActionHandler(QObject* parent)
     connect(&m_animation, &QVariantAnimation::finished, this, [this] { finishTransition(false); });
 }
 
-void CameraNavigationActionHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState CameraNavigationActionHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     if (context && context->getActionCode() == directionAction) {
-        if (startDirectionTransition(context)) return;
+        if (startDirectionTransition(context)) return ActionState::Pending;
     } else {
         performAction(context);
     }
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 void CameraNavigationActionHandler::onExit() {
@@ -141,18 +141,17 @@ void CameraNavigationActionHandler::finishTransition(bool cancelled) {
     const auto camera = cancelled ? nullptr : transitionCamera();
     m_animation.stop();
     m_transitionCamera.reset();
-    setActive(false);
     if (camera) {
         CameraNavigationController::applyDirectionTransition(*camera, m_startPose, m_targetPose, 1.0f);
         CameraNavigationController::syncOrbitFromPosition(camera);
     }
     context->reportEvent(QStringLiteral("animation.stop"));
-    completeInvocation(context, QVariantMap{{QStringLiteral("cancelled"), !camera}});
+    completeInvocation(context, CompletionDisposition::Exit, QVariantMap{{QStringLiteral("cancelled"), !camera}});
 }
 
-void CameraNavigationActionHandler::onEnterForAI(
+ActionState CameraNavigationActionHandler::onEnterForAI(
     std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     const bool ok = performAction(context);
     if (ok && context && !context->hasError()) {
         context->setResult(QVariantMap{
@@ -160,7 +159,7 @@ void CameraNavigationActionHandler::onEnterForAI(
             {"success", true}
         });
     }
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>&

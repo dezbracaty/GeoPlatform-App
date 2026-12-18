@@ -523,21 +523,21 @@ public:
     std::function<void()> cleaned;
     std::shared_ptr<ActionContext> current;
     HandlerType getHandlerType() const override { return HandlerType::Exclusive; }
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
         current = context;
         if (context->getParams().value("immediate").toBool()) {
             context->setResult(QVariantMap{{"success", true}});
-            completeInvocation(context);
-            setActive(false);
-            return;
+            completeInvocation(context, CompletionDisposition::Exit);
+            return ActionState::FinishedAndExit;
         }
         if (context->getParams().value("syncFail").toBool()) {
             context->setError(ActionErrorCode::InvalidParams, "unreadable");
-            setActive(false);
-            return;
+            return ActionState::FinishedAndExit;
         }
         setActive(true);
+        reportInvocationState(context, "running");
         emit requestBackgroundExecution();
+        return ActionState::Pending;
     }
     void onSuspend() override { setActive(false); }
     void onResume() override {
@@ -546,14 +546,14 @@ public:
         const auto complete = [this, context] {
             context->setResult(QVariantMap{{"success", !context->getParams().value("cancel").toBool() && !context->getParams().value("failure").toBool()},
                 {"cancelled", context->getParams().value("cancel")}, {"diagnostics", "preserve me"}});
-            completeInvocation(context);
+            completeInvocation(context, CompletionDisposition::Exit);
             setActive(false);
         };
         if (context->getParams().value("inlineFinish").toBool()) complete();
         else QTimer::singleShot(0, this, complete);
     }
     void finish() { emit requestResume(); }
-    void lateFinish(const std::shared_ptr<ActionContext>& context) { completeInvocation(context); }
+    void lateFinish(const std::shared_ptr<ActionContext>& context) { completeInvocation(context, CompletionDisposition::Exit); }
     void onExit() override {
         ++exits;
         cleanupReentryRejected &= !ActionManager::getInstance()->invokeTrackedAction("test.native.import").value("accepted").toBool();
@@ -566,24 +566,28 @@ public:
 class WaitingOperation final : public IActionHandlerBase {
 public:
     std::shared_ptr<ActionContext> current;
+    int exits{0};
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
         current = context; setActive(true);
+        if (context->getParam("retain").toBool()) return ActionState::FinishedAndKeepActive;
         reportInvocationState(context, "running");
         if (context->getParams().value("unchanged").toBool()) {
             context->setResult(QVariantMap{{"changed", false}});
-            setActive(false); completeInvocation(context); return;
+            completeInvocation(context, CompletionDisposition::Exit); return ActionState::FinishedAndExit;
         }
         reportInvocationState(context, "waiting");
+        return ActionState::Pending;
     }
-    void onExit() override { setActive(false); current.reset(); }
+    void onExit() override { ++exits; setActive(false); current.reset(); }
+    void exit() { emit requestExit(); }
     QVariantMap respond(const std::shared_ptr<ActionContext>& context, const QVariantMap& value) {
         if (context != current || context->invocationFinished()) return {{"accepted", false}};
         context->setResult(QVariantMap{{"cancelled", value.value("cancel").toBool()}});
-        setActive(false); completeInvocation(context); completeInvocation(context);
+        setActive(false); completeInvocation(context, CompletionDisposition::Exit); completeInvocation(context, CompletionDisposition::Exit);
         return {{"accepted", true}};
     }
-    void late(const std::shared_ptr<ActionContext>& context) { completeInvocation(context); }
+    void late(const std::shared_ptr<ActionContext>& context) { completeInvocation(context, CompletionDisposition::Exit); }
 };
 
 int track(int argc, char** argv) {
@@ -625,6 +629,16 @@ int track(int argc, char** argv) {
             !unchanged.value("result").toMap().value("changed").toBool(), "unchanged did not complete");
         QCoreApplication::processEvents();
         require(terminal == 2 && journalTerminal == 2, "unchanged terminal duplicated");
+        const auto retained = manager->invokeActionWithReceipt("test.waiting", {{"retain", true}});
+        const auto repeated = manager->invokeActionWithReceipt("test.waiting", {{"retain", true}});
+        require(!retained.value("pending").toBool() && !repeated.value("pending").toBool() &&
+            retained.value("status") == "completed" && repeated.value("status") == "completed" &&
+            retained.value("invocationId") != repeated.value("invocationId") && waiting->isActive() &&
+            waiting->exits == 2 && terminal == 4 && journalTerminal == 4,
+            "Retained activation did not independently complete both invocations");
+        waiting->exit();
+        require(!waiting->isActive() && waiting->exits == 3 && terminal == 4 && journalTerminal == 4,
+            "Resident exit repeated a terminal notification or failed to release routing");
         QObject::disconnect(terminalConnection); QObject::disconnect(stateConnection);
         manager->setActionEventFactory({});
         const auto failed = manager->invokeTrackedAction("test.native.import", {{"syncFail", true}});
@@ -683,7 +697,7 @@ int track(int argc, char** argv) {
             });
         QTimer::singleShot(3000, &oldCallback, &QEventLoop::quit);
         oldCallback.exec();
-        require(oldCompletions == 1 && handler->current == newerContext && handler->exits == 4,
+        require(oldCompletions == 1 && handler->current == newerContext && handler->exits == 5,
                 "old callback cleaned the registry's newer context");
         QObject::disconnect(late);
         QEventLoop cleanup;
@@ -692,7 +706,7 @@ int track(int argc, char** argv) {
         QTimer::singleShot(3000, &cleanup, &QEventLoop::quit);
         cleanup.exec();
         handler->cleaned = {};
-        require(handler->exits == 5, "legacy cleanup contract changed");
+        require(handler->exits == 6, "legacy cleanup contract changed");
         manager->cleanupBeforeShutdown();
         std::cout << "PASS native completion identity, rejection, cancellation, cleanup and immediate next import\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
@@ -713,23 +727,25 @@ public:
     bool suspended = false;
     QVariantMap params;
 
-    void onEnter(std::shared_ptr<ActionContext> context) override {
-        StandardActionHandler::onEnter(context);
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        StandardActionHandler::activate(context);
         ++calls;
         params = context->getParams();
         if (reject) {
             context->setError(ActionErrorCode::InvalidParams, "Importer rejected file");
-            setActive(false);
-        } else {
-            emit requestBackgroundExecution();
+            return ActionState::FinishedAndExit;
         }
+        reportInvocationState(context, "running");
+        emit requestBackgroundExecution();
+        return ActionState::Pending;
     }
     void onSuspend() override { suspended = true; setActive(false); }
     void onResume() override { suspended = false; setActive(true); }
     void onExit() override { ++exits; StandardActionHandler::onExit(); }
     void finish() {
         emit requestResume();
-        ActionManager::getInstance()->deactivateActiveHandler();
+        completeInvocation(m_context, CompletionDisposition::Exit, QVariantMap{{"success", true}});
+        QCoreApplication::processEvents();
     }
 };
 
@@ -806,7 +822,15 @@ int dispatch(int argc, char* argv[]) {
         valid &= require(!invoke(path), "Concurrent import accepted");
         valid &= require(manager->lastActionOutcome().value("error_code") == "ERR_SYSTEM_UNAVAILABLE",
                          "Nested importer error code lost");
+        valid &= require(manager->lastActionOutcome().value("result").toMap()
+                             .value("importOutcome").toMap().value("accepted") == false,
+                         "The dispatcher did not reach the busy concrete importer");
+        const auto parentId = receipt.value("invocationId");
         gcode->finish();
+        const auto final = manager->lastActionOutcome();
+        valid &= require(final.value("invocationId") == parentId && final.value("status") == "completed" &&
+            !final.value("pending").toBool() && final.value("result").toMap().value("importOutcome").toMap().value("status") == "completed",
+            "Delegated parent did not receive the concrete terminal result");
     }
 
     EnvironmentSwitchHandler::switchEnvironment("normal");
@@ -939,9 +963,7 @@ QString importAndWait(const QString& filename, const QString& intent,
     int completions=0;
     const auto connection=QObject::connect(actions, &ActionManager::actionCompleted,
         actions, [&](const QString& action, bool) {
-            // This observes cleanup, not success. The independently checked
-            // published graph below owns the business success assertion.
-            if (action=="ProjectImportHandler") ++completions;
+            if (action == "project.import" || action == "project.open") ++completions;
         });
     const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
     QVariantMap params{{"filePath",path},{"confirmReplace",true},
@@ -956,11 +978,20 @@ QString importAndWait(const QString& filename, const QString& intent,
         params.insert("libraryItemId",libraryId);
     }
     const auto receipt=actions->invokeActionWithReceipt(action, params);
-    require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),
-            "Common file.import rejected controlled 3MF input");
+    require(receipt.value("accepted").toBool(), "Common file.import rejected controlled 3MF dispatch");
+    // Without a window, an undecided import immediately reaches a real
+    // rejection. The receipt must reflect that terminal result.
+    if (intent.isEmpty()) {
+        require(!receipt.value("success").toBool() && !receipt.value("pending").toBool() &&
+                receipt.value("status") == "failed", "Undecided import reported a successful or pending receipt");
+    } else {
+        require(receipt.value("success").toBool(), "Common file.import rejected controlled 3MF input");
+    }
     if (!action.startsWith("project.")) {
         const auto routed=receipt.value("result").toMap();
-        require(routed.value("importAction").toString()=="project.import" && routed.value("importAccepted").toBool(),
+        require(routed.value("importAction").toString()=="project.import" &&
+                routed.value("importOutcome").toMap().value("accepted").toBool() &&
+                routed.value("importAccepted").toBool() == !intent.isEmpty(),
                 "3MF did not route to the real ProjectImportHandler");
     }
     require(QTest::qWaitFor([&]{return completions==1 && !TaskStateNotifier::instance()->isBusy();},20000),

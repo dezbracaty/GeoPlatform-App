@@ -22,7 +22,7 @@ public:
     ~CopyPasteHandler() override = default;
 
 protected:
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     // 核心操作方法

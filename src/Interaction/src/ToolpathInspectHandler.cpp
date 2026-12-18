@@ -68,16 +68,21 @@ void ToolpathInspectHandler::syncEnabled() {
     setModifiers(m_modifiers);
     if (canQuery()) requestRefresh(); else clearSnap();
 }
-void ToolpathInspectHandler::onEnter(std::shared_ptr<ActionContext>) {
+ActionState ToolpathInspectHandler::onEnter(std::shared_ptr<ActionContext>) {
     setActive(true);
     syncEnabled();
+    return ActionState::FinishedAndKeepActive;
 }
 void ToolpathInspectHandler::onExit() {
     setActive(false);
     syncEnabled();
     leave();
 }
-void ToolpathInspectHandler::onSuspend() { onExit(); }
+void ToolpathInspectHandler::onSuspend() {
+    setActive(false);
+    syncEnabled();
+    leave();
+}
 void ToolpathInspectHandler::onResume() {
     setActive(true);
     syncEnabled();

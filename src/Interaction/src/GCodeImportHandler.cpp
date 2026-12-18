@@ -153,16 +153,18 @@ const QHash<QString, QVariantMap>& GCodeImportHandler::aiDescriptorTable() const
         QVariantList{"filepath"}
     };
 
-    static const QHash<QString, QVariantMap> table = {
-        {"load_gcode_file", makeDescriptor(
+    static const QHash<QString, QVariantMap> table = [&] {
+        auto descriptor = makeDescriptor(
             "load_gcode_file",
             "Import GCode",
             "Load a local .gcode file from allowed paths.",
             "write",
             gcodeSchema,
             {"import", "gcode", "slicing"}
-        )}
-    };
+        );
+        descriptor.insert("async", true);
+        return QHash<QString, QVariantMap>{{"load_gcode_file", descriptor}};
+    }();
     return table;
 }
 
@@ -308,7 +310,7 @@ void GCodeImportHandler::createToolpathPreviewDB() {
     QTimer::singleShot(0, this, [this]() { requestResumeFromBackground(); });
 }
 
-void GCodeImportHandler::onBackgroundCompleted() {
+ActionState GCodeImportHandler::onBackgroundCompleted() {
     LOG_INFO("GCode import background task completed");
 
     auto* bridge = SlicingPreviewBridge::instance();
@@ -339,6 +341,7 @@ void GCodeImportHandler::onBackgroundCompleted() {
             m_context->setError(ActionErrorCode::Internal, m_errorMessage);
         }
     }
+    return ActionState::FinishedAndExit;
 }
 
 void GCodeImportHandler::onCleanup() {
@@ -355,6 +358,7 @@ void GCodeImportHandler::onCleanup() {
 QVariant GCodeImportHandler::getCompletionResult() const {
     QVariantMap result;
     result["success"] = m_success;
+    result["cancelled"] = m_cancelled;
     result["objectId"] = m_createdObjectId;
     result["errorMessage"] = m_errorMessage;
     result["layerCount"] = m_layerCount;

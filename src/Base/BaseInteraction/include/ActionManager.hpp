@@ -16,6 +16,7 @@
 #include <QHash>
 #include <functional>
 #include "InteractionInputEvent.hpp"
+#include "IActionHandlerBase.hpp"
 
 // 前向声明
 class IActionHandlerBase;
@@ -51,7 +52,8 @@ public:
     QVariantMap invokeTrackedAction(const QString& actionCode,
                                     const QVariantMap& params = {},
                                     const QVariantMap& metadata = {},
-                                    const std::shared_ptr<ActionContext>& completionOwner = {});
+                                    const std::shared_ptr<ActionContext>& completionOwner = {},
+                                    CompletionDisposition ownerDisposition = CompletionDisposition::Exit);
 
 
     // AI-facing APIs
@@ -112,9 +114,6 @@ private slots:
     void onHandlerInvocationCompleted(const QString& invocationId,
                                       const QVariantMap& outcome);
 
-    // 检查活跃Handler是否完成
-    void checkActiveHandlerCompletion();
-
 private:
     // 私有构造函数（单例）
     explicit ActionManager(QObject* parent = nullptr);
@@ -129,18 +128,12 @@ private:
                         const QVariantMap& metadata = {});
     AdmissionPolicy m_admissionPolicy;
     ActionEventFactory m_actionEventFactory;
-    // 注册Handler（由Registry调用）
-    void registerHandler(const QString& actionCode, HandlerPtr handler);
-
     // Handler管理（内部使用）
-    void addBackgroundHandler(HandlerPtr handler);
-    void addMiddlewareHandler(HandlerPtr handler);
-    void setActiveHandler(HandlerPtr handler);
-    HandlerPtr getActiveHandler() const { return m_activeHandler; }
+    bool hasActivation(const HandlerPtr& handler) const;
+    void exitHandler(const HandlerPtr& handler);
+    void resumeSuspendedHandler();
+    QVariantMap finishInvocation(const QString& id, CompletionDisposition disposition, bool async);
     bool canRunHandler(const HandlerPtr& handler) const;
-
-    // Handler存储
-    std::unordered_map<QString, HandlerPtr> m_handlers;
 
     // 分层Handler管理
     std::vector<HandlerPtr> m_backgroundHandlers; // 后台层（始终活跃）
@@ -162,9 +155,13 @@ private:
         HandlerPtr handler;
         std::shared_ptr<ActionContext> context;
         std::shared_ptr<ActionContext> completionOwner;
+        CompletionDisposition ownerDisposition{CompletionDisposition::Exit};
         quint64 generation{0};
-        bool native{false};
+        bool entering{true};
     };
     QHash<QString, PendingInvocation> m_pendingInvocations;
     QHash<IActionHandlerBase*, quint64> m_handlerGenerations;
+    std::unordered_set<IActionHandlerBase*> m_retainedHandlers;
+    std::unordered_set<IActionHandlerBase*> m_exitingHandlers;
+    bool m_resumeRequested{false};
 };

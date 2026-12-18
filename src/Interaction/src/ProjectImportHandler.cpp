@@ -1154,8 +1154,7 @@ void ProjectImportHandler::onBackgroundStarted() {
     if (m_intent.isEmpty()) {
         if (!showDecision("mode")) {
             finish("rejected","project.decision_required",tr("Choose whether to open this 3MF as a project or import its models."));
-            // ActionManager installs its suspended slot after onSuspend returns.
-            QTimer::singleShot(0,this,[this] { requestResumeFromBackground(); });
+            requestResumeFromBackground();
         }
     } else startRead();
 }
@@ -1221,7 +1220,12 @@ void ProjectImportHandler::workerFinished() {
     if (getState() == State::Background) requestResumeFromBackground();
     else if (!m_terminal) consumeCandidate();
 }
-void ProjectImportHandler::onBackgroundCompleted() { m_resuming = true; if (!m_terminal) consumeCandidate(); m_resuming = false; }
+ActionState ProjectImportHandler::onBackgroundCompleted() {
+    m_resuming = true;
+    if (!m_terminal) consumeCandidate();
+    m_resuming = false;
+    return m_pending ? ActionState::Pending : ActionState::FinishedAndExit;
+}
 void ProjectImportHandler::consumeCandidate() {
     if (m_cancelled->load() || m_candidate.cancelled) { finish("cancelled","project.cancelled",tr("Project import cancelled.")); return; }
     if (!m_candidate || !m_candidate.scene) {
@@ -1514,6 +1518,7 @@ bool ProjectImportHandler::showDecision(const QString& stage, const QString& que
     dialog->setParent(this); QQmlEngine::setObjectOwnership(dialog,QQmlEngine::CppOwnership); m_dialog = dialog;
     connect(dialog,SIGNAL(decision(QVariant)),this,SLOT(resolveDecision(QVariant)));
     connect(window,&QObject::destroyed,dialog,[this] { resolveDecision(QVariantMap{{"action","cancel"}}); });
+    reportInvocationState(m_context, "waiting");
     QMetaObject::invokeMethod(dialog,"open"); return true;
 }
 void ProjectImportHandler::closeDecision() {
@@ -1526,6 +1531,7 @@ void ProjectImportHandler::resolveDecision(QVariant decision) {
     if (m_terminal || !m_dialog) return;
     const auto values = decision.toMap(); const auto action = values.value("action").toString();
     const auto stage = m_dialogStage; closeDecision();
+    reportInvocationState(m_context, "running");
     if (stage == "native") {
         if (action == "cancel") cancelImport();
         else {
@@ -1582,8 +1588,7 @@ void ProjectImportHandler::finish(QString status,QString code,QString message) {
     m_completion.insert("diagnostics",report.toVariantList()); m_completion.insert("errorMessage",message);
     if (m_context) m_context->setResult(m_completion);
     if (getState() == State::Active && !m_resuming) {
-        completeInvocation(m_context,m_completion);
-        setActive(false);
+        completeInvocation(m_context, CompletionDisposition::Exit, m_completion);
     }
 }
 void ProjectImportHandler::onCleanup() {
@@ -1611,38 +1616,38 @@ const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() con
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
 }
-void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context); setActive(false);
+ActionState ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     try {
         if (context->getActionCode()=="project.cancel") {
             if (runtime().importer && runtime().busy) runtime().importer->cancelImport();
-            context->setResult(QVariantMap{{"cancelRequested",true}}); return;
+            context->setResult(QVariantMap{{"cancelRequested",true}}); return ActionState::FinishedAndExit;
         }
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
         if (context->getActionCode()=="plate.add") {
             context->setResult(addPrintBed(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.delete") {
             context->setResult(deletePrintBed(requiredPrintBedId(context->getParams().value("printBedId"))));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.move_to_front") {
             context->setResult(movePrintBedToFront(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="model.autoOrient") {
             context->setResult(autoOrientPrintBed(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.toggle_lock") {
             context->setResult(togglePrintBedLock(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.rename") {
             const auto params = context->getParams();
             context->setResult(renamePrintBed(params.value("printBedId"), params.value("name")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.activate") {
             const auto params = context->getParams();
@@ -1663,7 +1668,7 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 ActionManager::getInstance()->currentEnvironment() != "normal")
                 preview->selectPrintBed(bedId);
             SelectionBridge::instance()->clearSelection();
-            context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
+            context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return ActionState::FinishedAndExit;
         }
     } catch (const std::exception& error) {
         if (context->getActionCode() == "plate.delete")
@@ -1671,4 +1676,5 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         else
             context->setError(ActionErrorCode::ContractValidation, QString::fromUtf8(error.what()));
     }
+    return ActionState::FinishedAndExit;
 }

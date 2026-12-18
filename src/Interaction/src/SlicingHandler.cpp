@@ -165,34 +165,49 @@ const QHash<QString, QVariantMap>& SlicingHandler::aiDescriptorTable() const {
     return table;
 }
 
-void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    if (!context) return;
+ActionState SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    if (!context) return ActionState::FinishedAndExit;
+    const auto previousState = m_state;
+    const auto previousMode = m_mode;
+    const auto retainedState = previousState == State::Inactive
+        ? ActionState::FinishedAndExit : ActionState::FinishedAndKeepActive;
     auto* publication = SlicingPreviewBridge::instance();
     if (!publication->acceptsPublication(publication->publicationEpoch())) {
         context->setError(ActionErrorCode::Internal, QStringLiteral("Application is shutting down"));
-        return;
+        return retainedState;
     }
 
     if (m_clearingSlice) {
         context->setError(ActionErrorCode::Internal, QStringLiteral("Slice cleanup is in progress"));
-        return;
+        return retainedState;
     }
     const QString actionCode = context->getActionCode();
     LOG_INFO("SlicingHandler: onEnter with actionCode={}", actionCode.toStdString());
 
     // The running slice keeps its ActionContext until the worker has finished.
     if (actionCode == "slicing.exit") {
+        if (m_exitContext) {
+            context->setError(ActionErrorCode::SystemUnavailable, "Slice cancellation is already pending");
+            return ActionState::FinishedAndKeepActive;
+        }
         if (m_batch) {
+            m_exitContext = context;
+            reportInvocationState(context, "running");
             m_batch->control->cancelled.store(true);
             if (m_slicePending) {
                 m_taskWatcher->cancel();
                 queueWaitingSliceCompletion();
             }
             TaskStateNotifier::instance()->updateDescription(m_taskId, tr("Cancelling plate slicing…"));
-            return;
+            return ActionState::Pending;
         }
-        if (m_state == State::Cancelling) return;
+        if (m_state == State::Cancelling) {
+            context->setError(ActionErrorCode::SystemUnavailable, "Slice cancellation is already pending");
+            return ActionState::FinishedAndKeepActive;
+        }
         if (m_slicePending && m_taskWatcher->isRunning()) {
+            m_exitContext = context;
+            reportInvocationState(context, "running");
             m_state = State::Cancelling;
             m_taskWatcher->cancel();
             LOG_INFO("SlicingHandler: Requested cancellation of running slice");
@@ -200,10 +215,10 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 TaskStateNotifier::instance()->updateDescription(
                     m_taskId, QStringLiteral("正在取消切片，等待当前操作结束…"));
             }
-        } else {
-            finishSlicingExit();
+            return ActionState::Pending;
         }
-        return;
+        finishSlicingExit();
+        return ActionState::FinishedAndExit;
     }
 
     const bool startsSlice = actionCode == "model.slice" ||
@@ -217,12 +232,17 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         const QString message = QStringLiteral("A slicing task is already running");
         context->setError(ActionErrorCode::Internal, message);
         LOG_WARN("SlicingHandler: {}", message.toStdString());
-        return;
+        return retainedState;
     }
 
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     if (startsBatch) {
         startPlateBatch();
+        if (m_batch) {
+            reportInvocationState(context, "running");
+            return ActionState::Pending;
+        }
+        return context->invocationFinished() ? ActionState::FinishedAndKeepActive : retainedState;
     } else if (startsSlice) {
         // 切片模式
         m_mode = Mode::Slice;
@@ -242,7 +262,9 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                         ActionErrorCode::TargetRequired, targetError);
                 }
                 LOG_ERROR("SlicingHandler: {}", targetError.toStdString());
-                return;
+                m_state = previousState;
+                m_mode = previousMode;
+                return retainedState;
             }
         } else {
             m_sliceAllMode = (actionCode == "model.sliceAll");
@@ -265,7 +287,9 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 m_context->setError(ActionErrorCode::TargetRequired, message);
             }
             LOG_ERROR("SlicingHandler: {}", message.toStdString());
-            return;
+            m_state = previousState;
+            m_mode = previousMode;
+            return retainedState;
         }
 
         // Reslicing resolves its source model/bed from the old preview above.
@@ -287,7 +311,11 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
             }
         }
 
-        if (!started) {
+        if (started) {
+            reportInvocationState(context, "running");
+            return ActionState::Pending;
+        }
+        {
             const QString message = startError.isEmpty()
                 ? QString("Failed to start slice task")
                 : startError;
@@ -302,16 +330,14 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 EnvironmentSwitchHandler::switchEnvironment("normal");
             }
         }
+        m_state = previousState;
+        m_mode = previousMode;
+        return retainedState;
 
     } else if (actionCode == "model.importGCode") {
         // GCode 导入模式：调用 GCodeImportHandler
         // The importer supersedes through the shared publication epoch. Keep
         // an outstanding slice's state until its own completion settles it.
-        if (!m_slicePending) {
-            m_mode = Mode::Import;
-            m_state = State::Ready;
-        }
-
         // 获取文件路径
         auto filePath = getParam("filePath");
         if (!filePath.isValid() || filePath.toString().isEmpty()) {
@@ -323,7 +349,7 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 m_context->setError(ActionErrorCode::InvalidParams, "No file path provided");
             }
             LOG_ERROR("SlicingHandler: No file path provided for GCode import");
-            return;
+            return retainedState;
         }
 
         m_importFilePath = filePath.toString();
@@ -337,16 +363,20 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                                    tr("Unsupported file format: %1. Only G-code (*.gcode) files are supported.")
                                        .arg(fileInfo.suffix()));
             }
-            return;
+            return retainedState;
         }
         if (!fileInfo.exists()) {
             if (m_context) {
                 m_context->setError(ActionErrorCode::TargetNotFound, QString("File not found: %1").arg(m_importFilePath));
             }
             LOG_ERROR("SlicingHandler: GCode file not found: {}", m_importFilePath.toStdString());
-            return;
+            return retainedState;
         }
 
+        if (!m_slicePending) {
+            m_mode = Mode::Import;
+            m_state = State::Ready;
+        }
         // 先切换到 slicing 环境
         EnvironmentSwitchHandler::switchEnvironment("slicing");
 
@@ -358,21 +388,34 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         importParams["filePath"] = m_importFilePath;
         importParams["confirm"] = true;
 
-        bool importTriggered = ActionManager::getInstance()->triggerAction("load_gcode_file", importParams);
+        const auto receipt = ActionManager::getInstance()->invokeTrackedAction("load_gcode_file", importParams, {}, context, CompletionDisposition::KeepActive);
+        const bool importTriggered = receipt.value("success").toBool();
+        context->setResult(QVariantMap{{"importOutcome", receipt}});
         LOG_INFO("SlicingHandler: Triggered load_gcode_file, result: {}", importTriggered ? "success" : "failed");
 
+        if (receipt.value("pending").toBool()) {
+            reportInvocationState(context, receipt.value("status").toString());
+            return ActionState::Pending;
+        }
         if (!importTriggered) {
             if (m_context) {
-                m_context->setError(ActionErrorCode::Internal, "Failed to trigger GCode import handler");
+                m_context->setError(ActionErrorCode::Internal, receipt.value("error").toString());
             }
+            m_state = previousState;
+            m_mode = previousMode;
+            return retainedState;
         }
+        return ActionState::FinishedAndKeepActive;
 
     } else if (actionCode == "slicing.clearAllSliceData") {
         LOG_INFO("SlicingHandler: Clear all slice data");
         clearAllSliceData();
+        return retainedState;
     } else {
+        context->setError(ActionErrorCode::InvalidParams, "Unknown slicing action");
         LOG_WARN("SlicingHandler: Unknown actionCode: {}", actionCode.toStdString());
     }
+    return retainedState;
 }
 
 void SlicingHandler::startPlateBatch() {
@@ -519,8 +562,9 @@ void SlicingHandler::finishPlateBatch(BatchEnd end) {
         {"skipped", batch.skipped}, {"unprocessed", int(total - batch.next)}};
     batch.context->setResult(result);
     if (!success) batch.context->setError(ActionErrorCode::Internal, summary);
-    if (!finished) batch.context->reportCompletion(false, true);
-    completeInvocation(batch.context, result);
+    completeInvocation(batch.context, CompletionDisposition::KeepActive, result);
+    if (auto context = std::exchange(m_exitContext, {}))
+        completeInvocation(context, CompletionDisposition::KeepActive);
     if (end != BatchEnd::Superseded) {
         auto* notifications = NotificationManager::instance();
         if (success) notifications->showSuccess(tr("Slice All"), summary);
@@ -893,7 +937,7 @@ void SlicingHandler::startSliceWorker() {
     auto* bridge = SlicingPreviewBridge::instance();
     m_publicationEpoch = bridge->beginOutputTask();
     m_outputAtStart = bridge->outputOnPrintBed(m_slicePrintBedId);
-    m_sliceContext = m_context;
+    m_sliceContext = m_batch ? m_batch->context : m_context;
     m_slicePending = true;
     m_waitingForDocument = false;
     disconnect(m_sliceFinished);
@@ -908,6 +952,7 @@ void SlicingHandler::onExit() {
     LOG_INFO("SlicingHandler: onExit");
     const QScopedValueRollback<bool> clearing(m_clearingSlice, true);
     cancelSliceTask();
+    m_exitContext.reset();
 
     // 清理资源
     m_currentModelInstance.reset();
@@ -1162,6 +1207,8 @@ void SlicingHandler::onTaskCompleted() {
     }
     if (m_state == State::Cancelling) {
         finishSlicingExit();
+        if (auto context = std::exchange(m_exitContext, {}))
+            completeInvocation(context, CompletionDisposition::Exit);
         return;
     }
     if (m_taskWatcher->isCanceled() ||
@@ -1300,7 +1347,7 @@ void SlicingHandler::onTaskCompleted() {
         m_sliceAllTotalCount = 0;
         m_pendingModelIds.clear();
         m_slicePending = false;
-        completeInvocation(taskContext, completionResult);
+        completeInvocation(taskContext, CompletionDisposition::KeepActive, completionResult);
     } else {
         m_slicePending = false;
     }
@@ -1321,7 +1368,6 @@ void SlicingHandler::finishSlicingExit() {
     m_mode = Mode::Slice;
     if (!bridge->currentOutput() && !bridge->isLoading())
         EnvironmentSwitchHandler::switchEnvironment("normal");
-    onExit();
 }
 
 void SlicingHandler::cleanupUnownedTemporaryPrintOutputs() {
@@ -1360,7 +1406,7 @@ void SlicingHandler::cancelSliceTask() {
         result.insert("cancelled", true);
         context->setResult(result);
     }
-    completeInvocation(context);
+    completeInvocation(context, CompletionDisposition::KeepActive);
 }
 
 void SlicingHandler::clearAllSliceData() {

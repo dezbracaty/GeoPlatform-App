@@ -32,9 +32,9 @@ ScreenshotHandler::ScreenshotHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
     // 调用父类的onEnter设置基本状态
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
 
     // 获取参数
     QString description = getParam("description", "manual_screenshot").toString();
@@ -61,8 +61,7 @@ void ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
     }
 
-    // 截图是即时操作，完成后立即退出
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& ScreenshotHandler::aiDescriptorTable() const {

@@ -213,18 +213,17 @@ ModelScaleWidgetHandler::ModelScaleWidgetHandler(QObject* parent)
 ModelScaleWidgetHandler::~ModelScaleWidgetHandler() {
 }
 
-void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!context) {
         LOG_ERROR("ModelScaleWidgetHandler::onEnter - Missing action context");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QString actionCode = context->getActionCode();
 
     // 如果是删除操作，执行删除逻辑
     if (actionCode == "model.remove_scale_widget") {
-        deleteModelScaleWidget();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QVariantMap params = context->getParams();
@@ -242,11 +241,12 @@ void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
             : nullptr;
         if (!widget || handleId < HANDLE_X_MIN || handleId > HANDLE_UNIFORM_XMIN_YMAX ||
             handleId == HANDLE_Z_MIN) {
+            context->setError(ActionErrorCode::InvalidParams, "Invalid widget activation");
             LOG_ERROR("ModelScaleWidgetHandler::onEnter - Invalid direct activation");
-            return;
+            return ActionState::FinishedAndExit;
         }
 
-        StandardActionHandler::onEnter(context);
+        StandardActionHandler::activate(context);
         m_activeModelId = widget->getLinkedActorID();
         m_widgetId = widgetId;
 
@@ -257,9 +257,10 @@ void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
         const QPoint mousePos(params.value("mouseX", 0).toInt(),
                               params.value("mouseY", 0).toInt());
         if (!startDrag(m_widgetId, handleId, mousePos, QGuiApplication::keyboardModifiers())) {
-            onExit();
+            context->setError(ActionErrorCode::Internal, "Could not start widget drag");
+            return ActionState::FinishedAndExit;
         }
-        return;
+        return ActionState::FinishedAndKeepActive;
     }
 
     auto* docManager = DocumentManager::instance();
@@ -267,10 +268,10 @@ void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
         !std::dynamic_pointer_cast<ActorDB>(docManager->getDBInstance(DBInstanceID(modelId)))) {
         LOG_WARN("ModelScaleWidgetHandler::onEnter - Invalid model ID: {}", modelId);
         context->setError(ActionErrorCode::InvalidParams, "model.scale requires a valid modelId or selected model");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     m_activeModelId = DBInstanceID(modelId);
 
     if (auto* actionManager = ActionManager::getInstance()) {
@@ -282,15 +283,15 @@ void ModelScaleWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
             actionManager && actionManager->isAcceptingActions()) {
             actionManager->triggerAction(QStringLiteral("modelInteraction.resumeSelectionInput"));
         }
-        m_activeModelId = DBInstanceID();
-        StandardActionHandler::onExit();
-        return;
+        context->setError(ActionErrorCode::Internal, "Could not create transform widget");
+        return ActionState::FinishedAndExit;
     }
     ModelTransformBridge::instance()->openSession(ModelTransformBridge::Scale, m_activeModelId);
+    return ActionState::FinishedAndKeepActive;
 }
 
-void ModelScaleWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ModelScaleWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     bool ok = false;
     const QString actionCode = getActionCode();
@@ -309,7 +310,7 @@ void ModelScaleWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> contex
     }
 
     // AI one-shot call should not keep this persistent handler active.
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& ModelScaleWidgetHandler::aiDescriptorTable() const {

@@ -5,8 +5,14 @@
 ## 执行与完成
 
 入口是 `src/Base/BaseInteraction/src/ActionManager.cpp` 的 `triggerActionInternal()`，配套 `ActionContext.hpp`、`IActionHandlerBase.hpp` 和 `ActionHandlerRegistry`。先检查 admission、当前 environment、HandlerType、参数和既有 active handler。
-`src/Interaction/include/StandardActionHandler.hpp` 默认是 Exclusive；Background、Middleware、persistent 和显式异步 Handler 的调度及清理路径不同。不能只把任务丢进 worker 后依赖基类默认清理。
-结果包含 `accepted/success/pending/result/error/error_code` 等字段。对异步调用追踪 completion 或 invocation 结果，不能将一次布尔返回或 actionCompleted 信号不加分析地作为全部后台工作完成的证据。
+`src/Interaction/include/StandardActionHandler.hpp` 默认是 Exclusive，提供 `activate(context)` 和 `onExit()` 的上下文管理。具体 Handler 的 `onEnter()` 和 AI 入口返回 `ActionState`，由每条业务路径声明完成时机和激活状态：
+
+- `FinishedAndExit`：业务操作已经结束，ActionManager 调用一次 `onExit()` 并释放路由层。
+- `FinishedAndKeepActive`：本次操作已经结束，Handler 继续接收交互输入或后续 Action。
+- `Pending`：实际业务尚在运行或等待用户，使用 `reportInvocationState()` 报告状态，并在真实结束点调用 `completeInvocation(context, CompletionDisposition::Exit/KeepActive, result)`。
+
+Background、Middleware 和 Exclusive 的路由规则独立于 invocation 终态。常驻输入 Handler 可以连续完成多个 Action，实际退出时才调用 `onExit()`。有限导入、导出任务使用 Exclusive 的挂起和恢复协议；后台工作完成后发布结果并明确退出。异步回调使用当次 `ActionContext`，共享缓存实例的后续激活不受旧回调清理影响。委托导入通过 `invokeTrackedAction()` 传递父上下文与退出决策，子业务终态沿该关系传回父 invocation。
+结果包含 `accepted/success/pending/result/error/error_code/invocationId/status` 等字段。UI、AI 与 Journal 使用实际 invocation 状态，AI descriptor 的 `async` 属性提供能力说明。终态由 ActionManager 统一发布，`actionCompleted` 使用 Action ID 和业务成功状态，异步调用还通过 `invocationCompleted` 交付最终回执。Journal 通过 `ActionContext::reportCompletion()` 记录一次真实终态。
 标准 Esc 仅对活跃 Exclusive 工具默认请求退出，后台/中间件不应因此吞掉 Esc。修改取消行为需核对工具自身 onExit、任务取消、资源释放和重新进入。
 
 ## 正常入口与 AI 契约

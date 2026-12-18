@@ -29,7 +29,8 @@ public:
     ~ModelColorPaintHandler() override;
 
     bool isPersistent() const override { return true; }
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    bool reuseActivation(const QString& actionCode) const override { return actionCode == "model.color.paint.leave"; }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     bool onMousePressEvent(QMouseEvent* event) override;
     bool onMouseMoveEvent(QMouseEvent* event) override;
@@ -45,6 +46,7 @@ public:
     bool requestFinish();
 
 private:
+    ActionContext::SPtr m_finishContext;
     enum class State { Inactive, Ready, Drawing, Finishing };
 
     struct QueuedStroke {

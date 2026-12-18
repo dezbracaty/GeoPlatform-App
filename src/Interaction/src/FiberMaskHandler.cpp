@@ -263,8 +263,8 @@ std::shared_ptr<ModelInstanceDB> FiberMaskHandler::model() const {
     auto* doc = DocumentManager::instance();
     return doc ? doc->getDB<ModelInstanceDB>(m_modelId) : nullptr;
 }
-void FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     ++m_sessionGeneration;
     m_modelId =
         DBInstanceID(getParams()
@@ -273,13 +273,11 @@ void FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!model() || !model()->isValid() || model()->isTempDB()) {
         context->setError(ActionErrorCode::TargetRequired,
                           tr("Select a model before creating a fiber mask."));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     if (!ActionManager::getInstance()->triggerAction("interaction.model")) {
         context->setError(ActionErrorCode::SystemUnavailable, tr("Cannot start the fiber mask tool."));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     synchronizePreviews();
     rebuildSnapTargets();
@@ -340,6 +338,7 @@ void FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
     const DBInstanceID maskId(getParams().value("maskId").toULongLong());
     if (maskId.isValid())
         selectMask(maskId);
+    return ActionState::FinishedAndKeepActive;
 }
 void FiberMaskHandler::orientTopView() {
     auto camera = CameraNavigationController::currentCamera();

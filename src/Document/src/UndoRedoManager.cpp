@@ -82,9 +82,9 @@ QString UndoRedoManager::redoDescription() const {
     return m_redoDescription;
 }
 
-void UndoRedoManager::undo() {
+bool UndoRedoManager::undo() {
     if (!TransactionManager::instance().canUndo()) {
-        return;
+        return false;
     }
 
     QString description = m_undoDescription;
@@ -95,12 +95,14 @@ void UndoRedoManager::undo() {
 
         emit undoExecuted(description);
         updateState();
+        return true;
     }
+    return false;
 }
 
-void UndoRedoManager::redo() {
+bool UndoRedoManager::redo() {
     if (!TransactionManager::instance().canRedo()) {
-        return;
+        return false;
     }
 
     QString description = m_redoDescription;
@@ -111,7 +113,9 @@ void UndoRedoManager::redo() {
 
         emit redoExecuted(description);
         updateState();
+        return true;
     }
+    return false;
 }
 
 void UndoRedoManager::clear() {

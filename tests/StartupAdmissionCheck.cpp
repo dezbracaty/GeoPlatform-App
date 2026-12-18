@@ -10,10 +10,10 @@
 class Probe final : public IActionHandlerBase {
 public:
     HandlerType getHandlerType() const override { return HandlerType::Exclusive; }
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
         if (context->getActionCode() == "test.throw") throw std::runtime_error("expected failure");
         context->setResult(context->getActionCode());
-        setActive(false);
+        return ActionState::FinishedAndExit;
     }
     void onExit() override { setActive(false); }
 };

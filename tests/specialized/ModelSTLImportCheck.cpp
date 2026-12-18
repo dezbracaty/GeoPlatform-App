@@ -153,9 +153,8 @@ ImportResult importAndWait(const QString& path) {
         });
     const auto cleanup = QObject::connect(actions, &ActionManager::actionCompleted,
         &loop, [&](const QString& name, bool) {
-            // This signal observes actual onExit/cleanup. The importer signal
-            // above owns success; ActionManager's cleanup boolean is not an oracle.
-            if (name == "UnifiedModelImportHandler") {
+            // Terminal notification follows concrete importer cleanup.
+            if (name == "import_mesh") {
                 cleaned = true;
                 loop.quit();
             }

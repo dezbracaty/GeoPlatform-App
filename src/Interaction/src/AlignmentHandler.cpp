@@ -63,8 +63,8 @@ AlignmentHandler::AlignmentHandler(QObject* parent)
 
 AlignmentHandler::~AlignmentHandler() = default;
 
-void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     QString actionCode = getActionCode();
     auto params = getParams();
@@ -75,8 +75,9 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (actionCode == "align.to_bed") {
             auto selectedIds = getSelectedModelIds();
             if (selectedIds.empty()) {
+                context->setError(ActionErrorCode::TargetRequired, "No models selected");
                 showError("Align to Bed", "No models selected. Please select one or more models first.");
-                return;
+                return ActionState::FinishedAndExit;
             }
 
             bool preserveRelative = params.value("preserveRelative", false).toBool();
@@ -85,14 +86,16 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
             if (result.success) {
                 showSuccess("Align to Bed", result.processedCount);
             } else {
+                context->setError(ActionErrorCode::Internal, result.errorMessage);
                 showError("Align to Bed", result.errorMessage);
             }
 
         } else if (actionCode == "align.center") {
             auto selectedIds = getSelectedModelIds();
             if (selectedIds.empty()) {
+                context->setError(ActionErrorCode::TargetRequired, "No models selected");
                 showError("Center", "No models selected. Please select one or more models first.");
-                return;
+                return ActionState::FinishedAndExit;
             }
 
             auto bed = getBedDimensions(selectedIds);
@@ -106,14 +109,16 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
             if (result.success) {
                 showSuccess("Center", result.processedCount);
             } else {
+                context->setError(ActionErrorCode::Internal, result.errorMessage);
                 showError("Center", result.errorMessage);
             }
 
         } else if (actionCode == "align.smart") {
             auto selectedIds = getSelectedModelIds();
             if (selectedIds.empty()) {
+                context->setError(ActionErrorCode::TargetRequired, "No models selected");
                 showError("Smart Place", "No models selected. Please select one or more models first.");
-                return;
+                return ActionState::FinishedAndExit;
             }
 
             auto bed = getBedDimensions(selectedIds);
@@ -122,14 +127,16 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
             if (result.success) {
                 showSuccess("Smart Place", result.processedCount);
             } else {
+                context->setError(ActionErrorCode::Internal, result.errorMessage);
                 showError("Smart Place", result.errorMessage);
             }
 
         } else if (actionCode == "align.axis") {
             auto selectedIds = getSelectedModelIds();
             if (selectedIds.empty()) {
+                context->setError(ActionErrorCode::TargetRequired, "No models selected");
                 showError("Axis Alignment", "No models selected. Please select one or more models first.");
-                return;
+                return ActionState::FinishedAndExit;
             }
 
             QString axisStr = params.value("axis").isValid() ? params.value("axis").toString() : "x";
@@ -150,6 +157,7 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
             if (result.success) {
                 showSuccess("Axis Alignment", result.processedCount);
             } else {
+                context->setError(ActionErrorCode::Internal, result.errorMessage);
                 showError("Axis Alignment", result.errorMessage);
             }
 
@@ -159,16 +167,17 @@ void AlignmentHandler::onEnter(std::shared_ptr<ActionContext> context) {
 
     } catch (const std::exception& e) {
         LOG_ERROR("AlignmentHandler exception: {}", e.what());
+        context->setError(ActionErrorCode::Internal, QString::fromUtf8(e.what()));
         showError("Alignment Operation", QString("Unexpected error: %1").arg(e.what()));
     }
+    return ActionState::FinishedAndExit;
 }
 
-void AlignmentHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState AlignmentHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     if (!context) {
-        StandardActionHandler::onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QString actionCode = getActionCode();
@@ -181,8 +190,7 @@ void AlignmentHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
     if (targetIds.empty()) {
         context->setError(ActionErrorCode::TargetRequired, "No target model ids and no current selection");
         showError("AI Alignment", context->getError());
-        StandardActionHandler::onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     AlignmentResult result;
@@ -254,15 +262,13 @@ void AlignmentHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
 
     if (!handled) {
         showError("AI Alignment", context->getError());
-        StandardActionHandler::onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     if (!result.success) {
         context->setError(ActionErrorCode::Internal, result.errorMessage.isEmpty() ? "Alignment failed" : result.errorMessage);
         showError("AI Alignment", context->getError());
-        StandardActionHandler::onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     context->setResult(QVariantMap{
@@ -270,7 +276,7 @@ void AlignmentHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
         {"processedCount", result.processedCount}
     });
     showSuccess("AI Alignment", result.processedCount);
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& AlignmentHandler::aiDescriptorTable() const {

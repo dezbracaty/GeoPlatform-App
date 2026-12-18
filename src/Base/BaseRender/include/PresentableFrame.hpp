@@ -23,6 +23,9 @@ struct PresentableFrame {
     FrameId frameId{0};
     quintptr nativeTexture{0};
     QSize pixelSize;
+    // Monotonic time taken before a complete DB synchronization batch for
+    // this texture. Zero means the frame cannot establish that boundary.
+    qint64 sceneSyncStartedNs{0};
 
     [[nodiscard]] bool hasTexture() const noexcept {
         return api != GraphicsApi::Unknown && deviceIdentity != 0 &&

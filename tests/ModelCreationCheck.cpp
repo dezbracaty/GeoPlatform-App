@@ -38,7 +38,8 @@ auto create(const QString& shape, QVariantMap params = {}) {
     context->setActionCode("geometry.create." + shape);
     context->setParams(params);
     CreateGeometryHandler handler;
-    handler.onEnter(context);
+    require(handler.onEnter(context) == ActionState::FinishedAndExit, "Geometry action did not finish synchronously");
+    handler.onExit();
     return context;
 }
 }
@@ -118,7 +119,8 @@ int main(int argc, char** argv) {
             query->setActionCode("query.objects");
             query->setParams({{"type", shape}});
             SceneQueryHandler queryHandler;
-            queryHandler.onEnter(query);
+            require(queryHandler.onEnter(query) == ActionState::FinishedAndExit, "Scene query did not finish synchronously");
+            queryHandler.onExit();
             const auto matches = query->getResult().toMap().value("objects").toList();
             require(!query->hasError() && matches.size() == 1 &&
                         matches.front().toMap().value("modelId").toLongLong() == id.getValue(),

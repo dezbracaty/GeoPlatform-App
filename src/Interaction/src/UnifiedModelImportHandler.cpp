@@ -343,7 +343,7 @@ void UnifiedModelImportHandler::loadModelInBackground() {
     }
 }
 
-void UnifiedModelImportHandler::onBackgroundCompleted() {
+ActionState UnifiedModelImportHandler::onBackgroundCompleted() {
     LOG_INFO("Model import background task completed");
 
     if (m_loadResult.success &&
@@ -359,7 +359,7 @@ void UnifiedModelImportHandler::onBackgroundCompleted() {
                         {"needsUnitConfirmation", true}, {"suggestedScale", m_suggestedUnitScale}});
                     emit importCompleted({}, false, m_loadResult.errorMessage);
                 }
-                return;
+                return m_unitDialog ? ActionState::Pending : ActionState::FinishedAndExit;
             }
         }
         // 更新进度：正在创建对象
@@ -390,6 +390,7 @@ void UnifiedModelImportHandler::onBackgroundCompleted() {
         emit importCompleted("", false, m_loadResult.errorMessage);
         LOG_ERROR("Model import failed: {}", m_loadResult.errorMessage.toStdString());
     }
+    return ActionState::FinishedAndExit;
 }
 
 void UnifiedModelImportHandler::createModelFromResult() {
@@ -497,9 +498,8 @@ void UnifiedModelImportHandler::resolveUnitChoice(int choice) {
         onBackgroundCompleted();
         m_context->setResult(getCompletionResult());
     }
-    completeInvocation(m_context);
+    completeInvocation(m_context, CompletionDisposition::Exit);
     m_loadResult.triangles.clear();
-    setActive(false);
 }
 
 void UnifiedModelImportHandler::onCleanup() {

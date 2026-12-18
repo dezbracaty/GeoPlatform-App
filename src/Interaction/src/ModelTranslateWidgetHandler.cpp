@@ -52,18 +52,17 @@ ModelTranslateWidgetHandler::~ModelTranslateWidgetHandler() {
     LOG_DEBUG("ModelTranslateWidgetHandler::~ModelTranslateWidgetHandler - Destructor");
 }
 
-void ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
     LOG_INFO("🚀 ModelTranslateWidgetHandler::onEnter - Entering translate mode");
 
     const QString actionCode = context ? context->getActionCode() : QString();
     if (actionCode == "model.remove_translate_widget") {
-        deleteModelTranslateWidget();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     if (!context) {
         LOG_ERROR("ModelTranslateWidgetHandler::onEnter - Missing action context");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     // 获取当前选中的Actor
@@ -75,7 +74,7 @@ void ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context
     if (modelId <= 0) {
         context->setError(ActionErrorCode::InvalidParams, "model.translate requires a modelId or selected model");
         LOG_ERROR("ModelTranslateWidgetHandler::onEnter - Invalid model ID: {}", modelId);
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     auto* docManager = DocumentManager::instance();
@@ -83,10 +82,10 @@ void ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context
                            docManager->getDBInstance(DBInstanceID(modelId)))) {
         LOG_ERROR("ModelTranslateWidgetHandler::onEnter - Actor {} is not available", modelId);
         context->setError(ActionErrorCode::TargetNotFound, "Selected model is unavailable");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     m_activeModelId = DBInstanceID(modelId);
     LOG_DEBUG("ModelTranslateWidgetHandler::onEnter - Active model ID: {}", m_activeModelId.getValue());
 
@@ -100,17 +99,17 @@ void ModelTranslateWidgetHandler::onEnter(std::shared_ptr<ActionContext> context
             actionManager && actionManager->isAcceptingActions()) {
             actionManager->triggerAction(QStringLiteral("modelInteraction.resumeSelectionInput"));
         }
-        m_activeModelId = DBInstanceID();
-        StandardActionHandler::onExit();
-        return;
+        context->setError(ActionErrorCode::Internal, "Could not create transform widget");
+        return ActionState::FinishedAndExit;
     }
 
     ModelTransformBridge::instance()->openSession(ModelTransformBridge::Move, m_activeModelId);
     LOG_DEBUG("ModelTranslateWidgetHandler::onEnter - Translation mode activated");
+    return ActionState::FinishedAndKeepActive;
 }
 
-void ModelTranslateWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ModelTranslateWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     bool ok = false;
     const QString actionCode = getActionCode();
@@ -129,7 +128,7 @@ void ModelTranslateWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> co
     }
 
     // AI one-shot call should not keep this persistent handler active.
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& ModelTranslateWidgetHandler::aiDescriptorTable() const {

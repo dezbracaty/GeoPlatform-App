@@ -114,9 +114,11 @@ public:
     std::shared_ptr<SliceOutputRecord> output;
     std::atomic_bool* started = nullptr;
     std::atomic_bool* exited = nullptr;
-    void onEnter(std::shared_ptr<ActionContext> context) override {
-        StandardActionHandler::onEnter(context);
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        StandardActionHandler::activate(context);
         ToolpathHandlerTestAccess::start(*this, std::move(output), {}, 1, true, started, exited);
+        reportInvocationState(context, "running");
+        return ActionState::Pending;
     }
 };
 

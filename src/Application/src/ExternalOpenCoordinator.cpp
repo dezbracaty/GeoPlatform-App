@@ -188,13 +188,12 @@ void ExternalOpenCoordinator::pump() {
 
 void ExternalOpenCoordinator::importFile(const QString& file) {
     const auto receipt = ActionManager::getInstance()->invokeActionWithReceipt("file.import", {{"filePath", file}});
-    const auto imported = receipt.value("result").toMap().value("importOutcome").toMap();
-    if (!receipt.value("accepted").toBool() || !receipt.value("success").toBool() || !imported.value("success").toBool()) {
-        const auto error = receipt.value("error").toString();
-        finish(error.isEmpty() ? imported.value("error").toString() : error);
-    } else if (imported.value("pending").toBool()) {
-        m_invocation = imported.value("invocationId").toString();
-    } else finish();
+    if (receipt.value("accepted").toBool() && receipt.value("pending").toBool()) {
+        m_invocation = receipt.value("invocationId").toString();
+    } else {
+        finish(receipt.value("success").toBool() || receipt.value("status") == "cancelled"
+            ? QString() : receipt.value("error").toString());
+    }
 }
 
 void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& startupError) {

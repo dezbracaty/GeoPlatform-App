@@ -21,12 +21,14 @@ public:
     }
 
     // 默认生命周期实现
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+protected:
+    void activate(std::shared_ptr<ActionContext> context) {
         m_context = context;
         setActive(true);
         LOG_DEBUG("Handler activated: {}", metaObject()->className());
     }
 
+public:
     void onExit() override {
         setActive(false);
         m_context.reset();

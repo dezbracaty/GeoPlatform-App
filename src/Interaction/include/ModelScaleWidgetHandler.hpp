@@ -35,10 +35,11 @@ public:
     }
 
     // Handler生命周期
-    void onEnter(std::shared_ptr<ActionContext> context) override;
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    bool reuseActivation(const QString& actionCode) const override { return actionCode == "model.remove_scale_widget"; }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
-    void onSuspend() override { onExit(); }
+    void onSuspend() override { emit requestExit(); }
 
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;

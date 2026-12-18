@@ -25,5 +25,5 @@ public:
     static void switchEnvironment(const QString& environment);
 
 protected:
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 };

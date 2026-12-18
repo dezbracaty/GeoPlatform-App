@@ -82,7 +82,10 @@ Q_SIGNALS:
 
 protected:
     // StandardActionHandler 接口实现
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    bool acceptsWhilePending(const QString& actionCode) const override {
+        return !m_exitContext && (actionCode == "slicing.exit" || actionCode == "slicing.clearAllSliceData" || actionCode == "model.importGCode");
+    }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
 
@@ -180,6 +183,7 @@ private:
     // TaskStateNotifier 任务ID
     QString m_taskId;
     ActionContext::SPtr m_sliceContext;
+    ActionContext::SPtr m_exitContext;
 
     // 时间追踪（用于性能分析）
     std::chrono::steady_clock::time_point m_taskStartTime;

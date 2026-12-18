@@ -480,6 +480,10 @@ namespace sceneTheme {
 namespace {
 class PersistentTool final : public StandardActionHandler {
 public:
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        activate(context);
+        return ActionState::FinishedAndKeepActive;
+    }
     bool isPersistent() const override { return true; }
     void onExit() override {
         ++exitCount;
@@ -496,7 +500,8 @@ ActionContext::SPtr setTheme(SceneHandler& handler, const QVariantMap& params) {
     auto context = std::make_shared<ActionContext>();
     context->setActionCode(QStringLiteral("scene.theme.set"));
     context->setParams(params);
-    handler.onEnter(context);
+    require(handler.onEnter(context) == ActionState::FinishedAndExit, "Theme must finish synchronously");
+    handler.onExit();
     return context;
 }
 

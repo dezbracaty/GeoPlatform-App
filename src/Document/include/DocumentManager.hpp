@@ -262,12 +262,12 @@ public:
     /**
      * @brief 执行撤销操作
      */
-    void undo();
+    bool undo();
 
     /**
      * @brief 执行重做操作
      */
-    void redo();
+    bool redo();
 
     /**
      * @brief 检查是否可以撤销

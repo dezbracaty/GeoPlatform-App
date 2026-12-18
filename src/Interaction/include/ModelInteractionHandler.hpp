@@ -53,8 +53,8 @@ public:
 
     bool supportsEnvironment(const QString& environment) const override;
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     void onSuspend() override;
     void onResume() override;

@@ -1,3 +1,4 @@
+#include <utility>
 #include "ModelColorPaintHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -309,38 +310,39 @@ DBInstanceID ModelColorPaintHandler::parseModelId(const QVariant& value) {
     return ok && id != 0 ? DBInstanceID(id) : DBInstanceID();
 }
 
-void ModelColorPaintHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ModelColorPaintHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!context) {
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
-    if (getActionCode() == QStringLiteral("model.color.paint.leave")) {
+    if (context->getActionCode() == QStringLiteral("model.color.paint.leave")) {
+        m_finishContext = context;
         if (!requestFinish()) {
-            context->setError(
-                ActionErrorCode::SystemUnavailable,
+            context->setError(ActionErrorCode::SystemUnavailable,
                 QStringLiteral("Model surface color painting is not active"));
+            m_finishContext.reset();
+            return ActionState::FinishedAndExit;
         }
-        return;
+        if (context->invocationFinished()) return ActionState::FinishedAndExit;
+        reportInvocationState(context, "running");
+        return ActionState::Pending;
     }
     if (m_state == State::Finishing || !m_queuedStrokes.empty()) {
         context->setError(
             ActionErrorCode::SystemUnavailable,
             QStringLiteral("Model surface colors are still being committed"));
-        return;
+        return ActionState::FinishedAndExit;
     }
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     if (getActionCode() != QStringLiteral("model.color.paint.enter")) {
         context->setError(ActionErrorCode::InvalidParams, QStringLiteral("Unsupported model color paint action"));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     m_targetModelId = parseModelId(getParam(QStringLiteral("modelId")));
     m_targetPartId = parseModelId(getParam(QStringLiteral("partId")));
     if (!m_targetModelId.isValid() || !startSession()) {
         context->setError(ActionErrorCode::Internal, QStringLiteral("Unable to start model surface color painting"));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     syncPaletteFromActiveFilaments();
     auto* actionManager = ActionManager::getInstance();
@@ -348,8 +350,7 @@ void ModelColorPaintHandler::onEnter(std::shared_ptr<ActionContext> context) {
         context->setError(
             ActionErrorCode::SystemUnavailable,
             QStringLiteral("ActionManager unavailable"));
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     const QString environment = actionManager->currentEnvironment();
     const bool modelInputCanRun =
@@ -362,8 +363,7 @@ void ModelColorPaintHandler::onEnter(std::shared_ptr<ActionContext> context) {
             context->setError(
                 ActionErrorCode::SystemUnavailable,
                 QStringLiteral("Unable to suspend direct model interaction"));
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
     applySettingsCommand(getParams());
@@ -381,6 +381,7 @@ void ModelColorPaintHandler::onEnter(std::shared_ptr<ActionContext> context) {
     context->setResult(QVariantMap{
         {QStringLiteral("active"), true},
         {QStringLiteral("modelId"), QVariant::fromValue<qulonglong>(m_targetModelId.getValue())}});
+    return ActionState::FinishedAndKeepActive;
 }
 
 bool ModelColorPaintHandler::startSession() {
@@ -530,6 +531,7 @@ void ModelColorPaintHandler::onExit() {
                 QStringLiteral("modelInteraction.resumeSelectionInput"));
         }
     }
+    m_finishContext.reset();
     StandardActionHandler::onExit();
 }
 
@@ -560,7 +562,9 @@ void ModelColorPaintHandler::finishAfterPendingCommits() {
     if (m_finishRequested && isActive()) {
         LOG_INFO("ModelColorPaintHandler: all accepted strokes committed; exiting model={}",
                  m_targetModelId.getValue());
-        emit requestExit();
+        if (auto context = std::exchange(m_finishContext, {}))
+            completeInvocation(context, CompletionDisposition::Exit);
+        else emit requestExit();
         return;
     }
 
@@ -1241,6 +1245,15 @@ bool ModelColorPaintHandler::submitNextStroke() {
         LOG_ERROR("ModelColorPaintHandler: unable to submit queued stroke model={} pending={}",
                   m_targetModelId.getValue(), m_queuedStrokes.size());
         clearStrokePreview();
+        if (m_finishRequested && isActive()) {
+            m_finishRequested = false;
+            m_state = State::Ready;
+            ModelColorPaintBridge::instance()->setCommitState(false, false);
+            if (auto context = std::exchange(m_finishContext, {})) {
+                context->setError(ActionErrorCode::Internal, "Could not submit queued surface color stroke");
+                completeInvocation(context, CompletionDisposition::KeepActive);
+            }
+        }
         return false;
     }
     queued.token = token;
@@ -1290,6 +1303,10 @@ void ModelColorPaintHandler::handleStrokeFinished(
         m_state = State::Ready;
         ModelColorPaintBridge::instance()->setCommitState(false, false);
         refreshToolCursor();
+        if (auto context = std::exchange(m_finishContext, {})) {
+            context->setError(ActionErrorCode::Internal, result->error);
+            completeInvocation(context, CompletionDisposition::KeepActive);
+        }
         LOG_ERROR(
             "ModelColorPaintHandler: finish aborted because the pending stroke failed model={} error={}",
             m_targetModelId.getValue(), result->error.toStdString());
@@ -1530,6 +1547,14 @@ void ModelColorPaintHandler::handleCommittedModelDataChanged(qulonglong modelVal
     if (stateStillCurrent && meshStillCurrent) return;
     ModelColorPaintComputeCoordinator::instance()->invalidateModel(m_targetModelId);
 
+    if (m_finishRequested) {
+        m_finishRequested = false;
+        ModelColorPaintBridge::instance()->setCommitState(false, false);
+        if (auto context = std::exchange(m_finishContext, {})) {
+            context->setError(ActionErrorCode::ContractValidation, "Model changed before surface colors could be committed");
+            completeInvocation(context, CompletionDisposition::KeepActive);
+        }
+    }
     // Undo/redo and external model edits replace the document truth. Never let
     // an in-progress working snapshot overwrite that newer committed state.
     m_pointerDown = false;
@@ -1544,7 +1569,7 @@ void ModelColorPaintHandler::handleCommittedModelDataChanged(qulonglong modelVal
         ? document->getDB<ModelInstanceDB>(m_targetModelId)
         : nullptr;
     if (!m_targetMesh) {
-        onExit();
+        emit requestExit();
         return;
     }
 
@@ -1563,7 +1588,7 @@ void ModelColorPaintHandler::handleCommittedModelDataChanged(qulonglong modelVal
         m_loadedMeshRevision == reloadedPart->geometry()->revision() &&
         m_loadedTransform.isApprox(transform, 0.0f) && m_engine.has_mesh();
     if (!topologyStillLoaded && !loadTargetMesh(m_targetMesh)) {
-        onExit();
+        emit requestExit();
         return;
     }
 

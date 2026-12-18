@@ -23,8 +23,8 @@ PrinterSwitchHandler::PrinterSwitchHandler(QObject* parent)
 
 PrinterSwitchHandler::~PrinterSwitchHandler() { stop(); }
 
-void PrinterSwitchHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState PrinterSwitchHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     reportInvocationState(context, "running");
     const auto params = context->getParams();
     try {
@@ -33,10 +33,12 @@ void PrinterSwitchHandler::onEnter(std::shared_ptr<ActionContext> context) {
             [this, context](Status status, const QString& error) {
                 if (m_context == context && !context->invocationFinished()) finish(status, error);
             });
-        if (status != Status::Pending) finish(status);
+        if (status == Status::Pending) return ActionState::Pending;
+        finish(status);
     } catch (const std::exception& error) {
         finish(Status::Failed, QString::fromUtf8(error.what()));
     }
+    return ActionState::FinishedAndExit;
 }
 
 void PrinterSwitchHandler::finish(Status status, const QString& error) {
@@ -50,8 +52,7 @@ void PrinterSwitchHandler::finish(Status status, const QString& error) {
     if (status == Status::Failed)
         m_context->setError(ActionErrorCode::ContractValidation,
             error.isEmpty() ? tr("Could not apply machine configuration") : error);
-    setActive(false);
-    completeInvocation(m_context);
+    completeInvocation(m_context, CompletionDisposition::Exit);
 }
 
 void PrinterSwitchHandler::onExit() {

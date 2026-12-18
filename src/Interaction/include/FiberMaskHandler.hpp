@@ -22,11 +22,11 @@ public:
         return true;
     }
     bool supportsEnvironment(const QString& environment) const override;
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     bool prepareForAction(const QString& actionCode, HandlerType incomingType) override;
     void onSuspend() override {
-        onExit();
+        emit requestExit();
     }
     bool onMousePressEvent(QMouseEvent*) override;
     bool onMouseMoveEvent(QMouseEvent*) override;
