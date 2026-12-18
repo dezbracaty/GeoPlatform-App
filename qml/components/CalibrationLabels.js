@@ -2,36 +2,6 @@
 
 // Presentation and translation only. Field values, options, units, edit rules
 // and validation are supplied by libslicer through CalibrationBridge.
-function label(source) {
-    return ({"Fiber landing parameter":"扫描参数","Fiber landing height":"落点高度",
-        "Fiber landing length":"落点长度","Fiber landing speed":"落点速度","Fiber extra prefeed":"额外出丝量",
-        "Fiber trial spacing":"试线间距",
-        "Return radius":"回头半径","Alternate base and fiber layers":"基材与纤维隔层交替",
-        "Start deposition speed":"起始铺纤速度","End deposition speed":"结束铺纤速度",
-        "Deposition speed step":"铺纤速度步长","Speed band height":"每档高度",
-        "Fixed bend radius":"固定转弯半径","Parallel-leg center distance":"折返中心距",
-        "Radius group spacing":"组间距","Start radius":"起始半径","End radius":"结束半径",
-        "Base material":"基材","Fiber material":"纤维丝","Fiber calibration material":"耗材",
-        "Start temperature":"起始温度","End temperature":"结束温度","Temperature step":"步进",
-        "Calibration material":"校准材料","Calibration flow baseline":"本轮流量基准",
-        "Extruder type":"挤出机类型","Method":"方法","Calibration type":"校准类型",
-        "Top surface pattern":"顶面图案","Material temperature range":"材料快捷范围",
-        "Test model":"测试模型","Shaper type":"整形器类型","Print numbers":"打印数值",
-        "Start PA":"起始 PA","End PA":"结束 PA","PA step":"PA 步长",
-        "Start value":"起始值","End value":"结束值","Step":"步长",
-        "Accelerations":"加速度列表","Speeds":"速度列表",
-        "X start frequency":"X 轴起始频率","X end frequency":"X 轴结束频率",
-        "Y start frequency":"Y 轴起始频率","Y end frequency":"Y 轴结束频率",
-        "X fixed frequency":"X 轴固定频率","Y fixed frequency":"Y 轴固定频率",
-        "Fixed damping":"固定阻尼","Start damping":"起始阻尼","End damping":"结束阻尼"})[source] || source
-}
-function choiceLabel(source) {
-    return ({"Pass 1":"Pass 1（粗调）","Pass 2":"Pass 2（精调）",
-        "Fiber landing height":"落点高度","Fiber landing length":"落点长度",
-        "Fiber landing speed":"落点速度","Fiber extra prefeed":"额外出丝量",
-        "YOLO (Recommended)":"YOLO（推荐）","YOLO (Perfectionist)":"YOLO（Perfectionist）",
-        "Custom":"自定义"})[source] || source
-}
 function message(source) {
     if(!source)return ""
     const spacingPrefix="Minimum fiber trial spacing: "
@@ -84,9 +54,6 @@ function message(source) {
         "Invalid cornering range":"转角范围无效，请核对起始值与结束值。",
         "High cornering values may cause layer shifts":"较高的转角值可能导致层移。",
         "Supported temperature range: 155-500 C":"支持温度范围为 155–500 ℃，已按原版规则处理输入。"})[source] || source
-}
-function title(mode) {
-    return ({1:"压力提前",2:"压力提前",3:"压力提前",5:"流量比例",6:"温度",7:"最大体积流量",8:"VFA",9:"回抽",10:"输入整形 · 频率",11:"输入整形 · 阻尼",12:"转角",13:"公差测试模型",14:"纤维丝落点",15:"纤维丝温度",16:"最小转弯半径",17:"转弯流量",18:"纤维丝闭环对接",19:"五臂 VFA 铺纤速度"})[mode] || "校准"
 }
 function guidance(mode) {
     if (mode === 19) return "每档固定回头半径，逐层单笔闭合。隔层开启时主体基材与纤维交替。";

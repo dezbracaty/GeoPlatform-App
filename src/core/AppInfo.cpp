@@ -111,6 +111,7 @@ void AppInfo::initTranslator() {
             basePath + QStringLiteral("gplatform.mo"));
         const bool libslicerLoaded = gettext_bridge::loadCatalogFromResource(
             basePath + QStringLiteral("libslicer.mo"), "libslicer");
+        gettext_bridge::loadCatalogFromResource(basePath + QStringLiteral("calibration.mo"), "calibration");
         if (appLoaded && libslicerLoaded) {
             LOG_DEBUG("Chinese gettext catalogs loaded");
         } else {

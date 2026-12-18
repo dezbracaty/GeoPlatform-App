@@ -48,6 +48,7 @@ using Application = QGuiApplication;
 #include "ActionManager.hpp"
 #include "ActionContext.hpp"
 #include "MenuData.hpp"
+#include "CalibrationBridge.hpp"
 
 #include <exception>
 #include <iostream>
@@ -461,6 +462,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         // Load application menus before QML captures groups from MenuData.
                         LOG_INFO("Loading application menu configuration...");
                         MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GPlatform/config/app_menus.json");
+                        CalibrationBridge::installMenu();
                         LOG_INFO("Application menu configuration loaded successfully");
                         logElapsed("Menu configuration loaded");
 

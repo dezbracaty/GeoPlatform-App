@@ -16,9 +16,14 @@ QString GettextBridge::translate(const char* context, const char* sourceText,
     if (sourceText == nullptr) {
         return QString();
     }
+    std::string out;
+    if (context && std::strcmp(context, "Calibration") == 0) {
+        if (tr::Translator::instance().find(sourceText, out, "calibration") ||
+            tr::Translator::instance().find(sourceText, out, "libslicer"))
+            return QString::fromStdString(out);
+    }
     const char* domain = context != nullptr && std::strcmp(context, "LibSlicerSettings") == 0
                        ? "libslicer" : "";
-    std::string out;
     if (tr::Translator::instance().find(sourceText, out, domain)) {
         return QString::fromStdString(out);
     }

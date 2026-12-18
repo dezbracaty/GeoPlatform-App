@@ -39,30 +39,8 @@
             },
             {
               "text": "Calibration", "isMenu": true,
-              "displayMode": "TextOnly",
-              "items": [
-                {"text": "温度…", "actionCode": "calibration.temperature", "enabled": true},
-                {"text": "最大体积流量…", "actionCode": "calibration.volumetric", "enabled": true},
-                {"text": "压力提前…", "actionCode": "calibration.pa", "enabled": true},
-                {"text": "流量比例…", "actionCode": "calibration.flow", "enabled": true},
-                {"text": "回抽…", "actionCode": "calibration.retraction", "enabled": true},
-                {"text": "转角…", "actionCode": "calibration.cornering", "enabled": true},
-                {"text": "输入整形", "isMenu": true, "items": [
-                  {"text": "频率…", "actionCode": "calibration.frequency", "enabled": true},
-                  {"text": "阻尼…", "actionCode": "calibration.damping", "enabled": true}
-                ]},
-                {"text": "VFA…", "actionCode": "calibration.vfa", "enabled": true},
-                {"separator": true},
-                {"text": "公差测试模型", "actionCode": "calibration.tolerance", "enabled": true},
-                {"text": "纤维丝校准", "isMenu": true, "items": [
-                  {"text": "落点校准…", "actionCode": "calibration.fiber.landing", "enabled": true},
-                  {"text": "温度校准…", "actionCode": "calibration.fiber.temperature", "enabled": true},
-                  {"text": "最小转弯半径校准…", "actionCode": "calibration.fiber.turn_radius", "enabled": true},
-                  {"text": "转弯流量校准…", "actionCode": "calibration.fiber.turn_flow", "enabled": true},
-                  {"text": "纤维丝闭环对接校准…", "actionCode": "calibration.fiber.closed_loop", "enabled": true},
-                  {"text": "五臂 VFA 铺纤速度校准…", "actionCode": "calibration.fiber.vfa", "enabled": true}
-                ]}
-              ]
+              "displayMode": "TextOnly", "actionCode": "menu.calibration",
+              "items": []
             },
             {
               "text": "Help", "isMenu": true,

@@ -21,7 +21,11 @@ Item {
     property bool resultSubmitted: false
     property bool formContextValid: true
     property bool updatingForm: false
-    property bool fiberForm: [14,15,16,17,18,19].indexOf(form.mode) >= 0
+    property bool fiberForm: sampleLabel.length > 0
+    property string formTitle: ""
+    property string guidance: ""
+    property string guideSlug: ""
+    property string sampleLabel: ""
     property int fiberSampleCount: 0
     property bool fiberCanSlice: false
 
@@ -31,13 +35,15 @@ Item {
         updatingForm=true
         var fields={},keys=[]
         view.fields.forEach(function(field) {
-            field.label=Calib.label(field.label)
-            field.choices=field.choices.map(function(choice) {choice.label=Calib.choiceLabel(choice.label);return choice})
             const previous=fieldDefinitions[field.key]
             fields[field.key]=JSON.stringify(previous)===JSON.stringify(field)?previous:field
             keys.push(field.key)
         })
         form=view.values
+        formTitle = view.title || ""
+        guidance = view.guidance || ""
+        guideSlug = view.guideSlug || ""
+        sampleLabel = view.sampleLabel || ""
         fiberSampleCount = view.fiberSampleCount || 0
         fiberCanSlice = !!view.fiberCanSlice
         if(view.context)context=view.context
@@ -118,9 +124,8 @@ Item {
         objectName:"calibrationParametersPopup"
         parent:QtControls.Overlay.overlay
         preferredWidth:600
-        preferredHeight:Math.min(parent?parent.height-32:680,
-            root.form.mode===14?700:root.form.mode===15?360:[1,2,3].indexOf(root.form.mode)>=0?(root.form.mode===2?674:558):root.form.mode===5?590:[10,11].indexOf(root.form.mode)>=0?650:root.form.mode===13?320:560)
-        title:Calib.title(root.form.mode)+"校准"
+        preferredHeight:Math.min(parent?parent.height-32:680, 680)
+        title:root.formTitle
         windowEscapeEnabled:true
         ScrollView {
             anchors.fill:parent;anchors.margins:Theme.space16
@@ -133,12 +138,7 @@ Item {
                     Layout.fillWidth:true
                     text: {
                         const printer = root.context.printer || SliceSettingsBridge.selectedMachineModelId
-                        if (root.form.mode === 18)
-                            return [printer, root.context.baseMaterial, root.context.material].filter(Boolean).join(" · ")
-                        if (root.form.mode === 15)
-                            return root.context.baseMaterial ? printer + " · " + Calib.label("Base material") + " " + root.context.baseMaterial : printer
-                        return printer + " / " + (root.context.material || SliceSettingsBridge.selectedFilamentPresetName) +
-                            " · 材料槽 " + (Number(root.context.slot || 0) + 1)
+                        return [printer, root.context.baseMaterial, root.context.material].filter(Boolean).join(" · ")
                     }
                     font:Typography.caption;color:Theme.res.textFillColorSecondary;wrapMode:Text.Wrap
                 }
@@ -148,47 +148,16 @@ Item {
                         id:fieldRow
                         required property var modelData
                         readonly property var definition:root.fieldDefinitions[modelData]
-                        readonly property bool horizontalRadio:["extruder_type","pa_method"].indexOf(modelData)>=0
-                        readonly property bool verticalRadio:modelData==="flow_type"
-                        readonly property bool radio:horizontalRadio||verticalRadio
                         Layout.fillWidth:true
                         visible:definition.visible
                         enabled:definition.enabled
                         spacing:8
-                        Label {visible:fieldRow.radio;text:fieldRow.definition.label;font:Typography.bodyStrong}
                         RowLayout {
-                            visible:fieldRow.horizontalRadio
-                            Repeater {
-                                model:fieldRow.horizontalRadio?fieldRow.definition.choices:[]
-                                RadioButton {
-                                    required property var modelData
-                                    objectName:fieldRow.definition.key==="extruder_type"?(modelData.value==="0"?"calibrationDDE":"calibrationBowden"):
-                                        "calibrationPA"+modelData.label.replace("PA ","")
-                                    text:modelData.label
-                                    checked:String(root.form[fieldRow.definition.key])===modelData.value
-                                    onClicked:root.setValue(fieldRow.definition.key,modelData.value)
-                                }
-                            }
-                        }
-                        ColumnLayout {
-                            visible:fieldRow.verticalRadio
-                            Repeater {
-                                model:fieldRow.verticalRadio?fieldRow.definition.choices:[]
-                                RadioButton {
-                                    required property var modelData
-                                    objectName:"calibrationFlowType"+modelData.value
-                                    text:modelData.label
-                                    checked:String(root.form[fieldRow.definition.key])===modelData.value
-                                    onClicked:root.setValue(fieldRow.definition.key,modelData.value)
-                                }
-                            }
-                        }
-                        RowLayout {
-                            visible:!fieldRow.radio
                             Layout.fillWidth:true
                             Label {visible:fieldRow.definition.type!=="boolean";text:fieldRow.definition.label;Layout.fillWidth:true}
                             ComboBox {
                                 visible:fieldRow.definition.type==="enum"
+                                enabled:!fieldRow.definition.readOnly
                                 objectName:"calibrationChoice_"+fieldRow.definition.key
                                 Layout.preferredWidth:220
                                 model:fieldRow.definition.choices
@@ -199,18 +168,21 @@ Item {
                                 }
                                 currentIndex:formIndex()
                                 onActivated:{
-                                    root.setValue(fieldRow.definition.key,fieldRow.definition.choices[currentIndex].value)
+                                    const choice=fieldRow.definition.choices[currentIndex]
+                                    if (!choice) return
+                                    root.setValue(fieldRow.definition.key,choice.value)
                                     // The shared ComboBox assigns currentIndex on selection.
                                     // Rebind it so reopening/refining reflects the library form.
                                     currentIndex=Qt.binding(function(){return formIndex()})
                                 }
                             }
                             TextField {
-                                visible:fieldRow.definition.type==="text"
+                                visible:fieldRow.definition.type!=="enum" && fieldRow.definition.type!=="boolean"
                                 objectName:"calibrationField_"+fieldRow.definition.key
-                                Layout.preferredWidth:["speeds","accelerations"].indexOf(fieldRow.definition.key)>=0?220:150
+                                Layout.preferredWidth:220
                                 horizontalAlignment:Text.AlignRight
-                                placeholderText:["trial_spacing","turn_pitch"].indexOf(fieldRow.definition.key)>=0?qsTr("Auto"):""
+                                readOnly:fieldRow.definition.readOnly
+                                placeholderText:fieldRow.definition.nullable?qsTr("Auto"):""
                                 text:String(root.form[fieldRow.definition.key]===undefined?"":root.form[fieldRow.definition.key])
                                 onTextEdited:root.setValue(fieldRow.definition.key,text)
                                 onActiveFocusChanged:{
@@ -220,18 +192,19 @@ Item {
                             }
                             CheckBox {
                                 visible:fieldRow.definition.type==="boolean"
+                                enabled:!fieldRow.definition.readOnly
                                 objectName:"calibrationCheck_"+fieldRow.definition.key
                                 text:fieldRow.definition.label
                                 checked:!!root.form[fieldRow.definition.key]
                                 onClicked:root.setValue(fieldRow.definition.key,checked)
                             }
-                            Label {visible:fieldRow.definition.type==="text";text:fieldRow.definition.unit;Layout.preferredWidth:48}
+                            Label {visible:fieldRow.definition.type!=="enum" && fieldRow.definition.type!=="boolean";text:fieldRow.definition.unit;Layout.preferredWidth:48}
                         }
                     }
                 }
                 Label {
-                    visible:root.form.mode!==15||text.length>0;Layout.fillWidth:true;wrapMode:Text.Wrap
-                    text:Calib.guidance(root.form.mode)
+                    visible:text.length>0;Layout.fillWidth:true;wrapMode:Text.Wrap
+                    text:root.guidance
                     font:Typography.caption;color:Theme.res.textFillColorSecondary
                 }
                 Label {
@@ -242,8 +215,8 @@ Item {
         }
         footerData:RowLayout {
             anchors.fill:parent;anchors.leftMargin:16;anchors.rightMargin:16
-            Button {visible:!root.fiberForm;flat:true;text:"校准指南";onClicked:Qt.openUrlExternally("https://www.orcaslicer.com/wiki/"+({1:"pressure_advance_calib",2:"pressure_advance_calib",3:"pressure_advance_calib",5:"flow_ratio_calib",6:"temp_calib",7:"volumetric_speed_calib",8:"vfa_calib",9:"retraction_calib",10:"input_shaping_calib",11:"input_shaping_calib",12:"cornering_calib"}[root.form.mode]||"calibration_guide"))}
-            Label { visible: root.fiberForm && root.fiberSampleCount > 0; text: root.form.mode === 19 ? "%1 个铺纤层".arg(root.fiberSampleCount) : root.form.mode === 18 ? "%1 个圆环".arg(root.fiberSampleCount) : qsTr("%1 fiber test lines").arg(root.fiberSampleCount) }
+            Button {visible:root.guideSlug.length>0;flat:true;text:"校准指南";onClicked:Qt.openUrlExternally("https://www.orcaslicer.com/wiki/"+root.guideSlug)}
+            Label { visible: root.fiberForm && root.fiberSampleCount > 0; text: root.sampleLabel.length>0 ? root.sampleLabel.arg(root.fiberSampleCount) : "" }
             Item {Layout.fillWidth:true}
             Button {visible:!root.formContextValid;text:"重新载入配置";onClicked:root.open(root.form.mode)}
             Button {text:"取消";onClicked:parametersPopup.close()}

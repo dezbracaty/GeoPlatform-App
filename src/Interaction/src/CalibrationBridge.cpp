@@ -1,4 +1,5 @@
 #include "CalibrationBridge.hpp"
+#include "MenuData.hpp"
 #include "InteractionRegistration.hpp"
 #include "SlicingBackend.hpp"
 #include "SliceSettingsBridge.hpp"
@@ -89,34 +90,49 @@ QVariantMap formDiagnostics(const std::vector<libslicer::SliceDiagnostic>& diagn
     }
     return {{"error", errors.join('\n')}, {"warnings", warnings}};
 }
+QString typeName(libslicer::SettingType type) {
+    using T = libslicer::SettingType;
+    switch (type) {
+    case T::Boolean: return "boolean";
+    case T::Integer: return "integer";
+    case T::Float: return "float";
+    case T::Percent: return "percent";
+    case T::FloatOrPercent: return "floatOrPercent";
+    case T::Enum: return "enum";
+    case T::String: return "string";
+    case T::Point2: return "point2";
+    case T::Point3: return "point3";
+    case T::List: return "list";
+    }
+    return {};
+}
 QVariantMap formView(const libslicer::CalibrationParameters& form) {
     QVariantList fields;
     const auto materials = SliceSettingsBridge::instance()->filamentSlots();
     for (const auto& f : form.fields) {
         QVariantList choices;
-        for (const auto& choice : f.enum_items) {
-            auto label = QString::fromStdString(choice.label);
-            if (f.key == "flow_filament_slot" || f.key == "base_filament_slot" || f.key == "fiber_filament_slot") {
-                const auto index = QString::fromStdString(choice.value).toInt();
-                if (index >= 0 && index < materials.size()) {
-                    const auto material = materials[index].toMap();
-                    label = QStringLiteral("%1 · %2 · %3").arg(index + 1).arg(material.value("presetName").toString(), material.value("physicalToolName").toString());
-                }
-            }
-            choices << QVariantMap{{"value", QString::fromStdString(choice.value)}, {"label", label}};
-        }
-        fields << QVariantMap{{"key", QString::fromStdString(f.key)}, {"label", QString::fromStdString(f.label)},
-            {"unit", QString::fromStdString(f.unit)}, {"enabled", f.enabled && !f.read_only}, {"choices", choices},
-            {"visible", f.visible},
-            {"type", f.type == libslicer::SettingType::Enum ? "enum" : f.type == libslicer::SettingType::Boolean ? "boolean" : "text"},
-            {"minimum", f.minimum ? QVariant(*f.minimum) : QVariant()}, {"maximum", f.maximum ? QVariant(*f.maximum) : QVariant()}};
+        for (const auto& choice : f.enum_items)
+            choices << QVariantMap{{"value", QString::fromStdString(choice.value)},
+                {"label", QCoreApplication::translate("Calibration", choice.label.c_str())}};
+        fields << QVariantMap{{"key", QString::fromStdString(f.key)},
+            {"label", QCoreApplication::translate("Calibration", f.label.c_str())},
+            {"description", f.description.empty() ? QString() : QCoreApplication::translate("Calibration", f.description.c_str())},
+            {"unit", QString::fromStdString(f.unit)}, {"enabled", f.enabled}, {"readOnly", f.read_only},
+            {"choices", choices}, {"visible", f.visible}, {"type", typeName(f.type)}, {"nullable", f.nullable},
+            {"minimum", f.minimum ? QVariant(*f.minimum) : QVariant()},
+            {"maximum", f.maximum ? QVariant(*f.maximum) : QVariant()},
+            {"step", f.step ? QVariant(*f.step) : QVariant()},
+            {"precision", f.precision ? QVariant(*f.precision) : QVariant()}};
     }
     auto view = formDiagnostics(form.diagnostics);
     view.insert("values", formValues(form)); view.insert("fields", fields); view.insert("canRefine", form.can_refine);
-    if (libslicer::is_fiber_calibration(form.mode)) {
-        view.insert("fiberSampleCount", qulonglong(form.fiber_sample_count));
-        view.insert("fiberCanSlice", form.fiber_sample_count > 0 && view.value("error").toString().isEmpty());
-    }
+    const auto entry = libslicer::calibration_entry(form.mode);
+    view.insert("title", QCoreApplication::translate("Calibration", entry.label.c_str()));
+    view.insert("guidance", entry.guidance.empty() ? QString() : QCoreApplication::translate("Calibration", entry.guidance.c_str()));
+    view.insert("guideSlug", QString::fromStdString(entry.guide_slug));
+    view.insert("sampleLabel", entry.sample_label.empty() ? QString() : QCoreApplication::translate("Calibration", entry.sample_label.c_str()));
+    view.insert("fiberSampleCount", qulonglong(form.fiber_sample_count));
+    view.insert("fiberCanSlice", form.fiber_sample_count > 0 && view.value("error").toString().isEmpty());
     const auto values = formValues(form);
     const int slot = libslicer::is_fiber_calibration(form.mode) ? (form.fiber_filament_slot ? int(*form.fiber_filament_slot) : values.value("fiber_filament_slot").toInt()) :
         form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() : 0;
@@ -181,6 +197,44 @@ struct CalibrationBridge::Session {
     GPlatform::PreparedToolpathPreview prepared;
 };
 
+void CalibrationBridge::installMenu() {
+    const auto* group = MenuData::getInstance()->getGroup("Menu", "normal");
+    if (!group) return;
+    for (auto* root : group->items()) {
+        if (root->actionCode() != "menu.calibration") continue;
+        QMap<QString, TMenuItem*> groups;
+        for (const auto& entry : libslicer::calibration_catalog()) {
+            auto* parent = root;
+            if (!entry.group.empty()) {
+                const auto key = QString::fromStdString(entry.group);
+                if (!groups.contains(key)) {
+                    auto* child = TMenuItem::Create::SimpleItem(
+                        QCoreApplication::translate("Calibration", entry.group.c_str()), false, true);
+                    child->enabled(true);
+                    root->add(child);
+                    groups.insert(key, child);
+                }
+                parent = groups.value(key);
+            }
+            auto* item = TMenuItem::Create::SimpleItem(
+                QCoreApplication::translate("Calibration", entry.label.c_str()) + QStringLiteral("…"));
+            item->actionCode(QString::fromStdString(entry.id));
+            item->enabled(true);
+            parent->add(item);
+        }
+        break;
+    }
+}
+
+void CalibrationBridge::openEntry(const QString& id) {
+    const auto entries = libslicer::calibration_catalog();
+    const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& row) {
+        return QString::fromStdString(row.id) == id;
+    });
+    if (entry != entries.end())
+        openParameters(static_cast<int>(entry->initial_mode));
+}
+
 CalibrationBridge* CalibrationBridge::instance() {
     static auto* bridge = new CalibrationBridge(QCoreApplication::instance());
     return bridge;
@@ -216,6 +270,7 @@ QVariantMap CalibrationBridge::refinementForm() {
         auto form = libslicer::calibration_parameters(session->request.mode, profile->config, parameterValues(m_parameters));
         form = libslicer::update_calibration_parameters(std::move(form), "next_pass", "");
         m_form = std::move(form);
+        m_formRevision = profile->revision;
         return formView(*m_form);
     } catch (const std::exception& e) { return {{"error", QString::fromUtf8(e.what())}}; }
 }
@@ -240,6 +295,7 @@ QVariantMap CalibrationBridge::parameterForm(int mode, const QVariantMap& values
         const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
         if (!profile) throw std::runtime_error("Calibration has no configuration");
         m_form = libslicer::calibration_parameters(static_cast<libslicer::CalibMode>(mode), profile->config, parameterValues(values));
+        m_formRevision = profile->revision;
         return formView(*m_form);
     } catch (const std::exception& e) {
         m_form.reset(); return {{"error", QString::fromUtf8(e.what())}};
@@ -270,6 +326,9 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
     if (!profile || !profile->valid() || !session->bed.isValid()) {
         m_error = QStringLiteral("请先选择有效的打印配置并打开准备工作区。"); emit changed(); return false;
     }
+    if (m_form && parameters == formValues(*m_form) && m_formRevision != profile->revision) {
+        m_error = QStringLiteral("打印配置已改变，请重新载入配置后核对参数。"); emit changed(); return false;
+    }
     session->profile = *profile;
     try {
         const auto form = libslicer::calibration_parameters(static_cast<libslicer::CalibMode>(parameters.value("mode").toInt()),
@@ -279,6 +338,7 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
         session->request = std::move(validation.request);
         session->canRefine = form.can_refine;
         m_form = form;
+        m_formRevision = profile->revision;
     } catch (const std::exception& e) { m_error = QString::fromUtf8(e.what()); emit changed(); return false; }
     const auto materials = SliceSettingsBridge::instance()->filamentSlots();
     const auto slot = session->request.fiber ? session->request.fiber->fiber_filament_slot :
