@@ -4,6 +4,10 @@
     "#scene.init.completed",
     "#gplatform.startup.closed",
     "#gplatform.main.opened",
+    "#camera.panRotate.completed",
+    "#interaction.model.completed",
+    "#preview.inspect.completed",
+    "#scene.theme.set.completed",
     {
       "atMs": 2000,
       "kind": "action",
