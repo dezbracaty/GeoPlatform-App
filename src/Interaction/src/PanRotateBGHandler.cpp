@@ -1,4 +1,5 @@
 #include "PanRotateBGHandler.hpp"
+#include "CameraNavigationActionHandler.hpp"
 #include "QuickActionController.hpp"
 #include <QGuiApplication>
 #include "InteractionRegistration.hpp"
@@ -219,8 +220,11 @@ bool PanRotateBGHandler::onWheelEvent(QWheelEvent* event) {
         return false;
     }
 
+    const float units = scrollUnits(*event);
+    if (units == 0.0f) return false;
+    CameraNavigationActionHandler::cancelTransitionForGesture(camera);
     return CameraNavigationController::zoomFromScroll(
-        scrollUnits(*event), m_zoomSensitivity, camera);
+        units, m_zoomSensitivity, camera);
 }
 
 void PanRotateBGHandler::startRotation() {
@@ -237,6 +241,7 @@ void PanRotateBGHandler::startRotation() {
         return;
     }
 
+    CameraNavigationActionHandler::cancelTransitionForGesture(camera);
     m_gesture->orbit = CameraNavigationController::beginOrbitGesture(
         m_gesture->pointerStart,
         coordinateSystem->getLogicalViewportSize(),
@@ -280,6 +285,7 @@ void PanRotateBGHandler::startPanning() {
         m_currentMode = InteractionMode::NONE;
         return;
     }
+    CameraNavigationActionHandler::cancelTransitionForGesture(m_inputCamera);
     m_gesture->panAnchor = m_inputCamera->getOrbitMode()
         ? m_inputCamera->getOrbitCenter()
         : m_inputCamera->getTarget();

@@ -3,39 +3,48 @@
 ## 仓库与所有权
 
 测试资产唯一来源为 [GeoPlatform-TestAssets](https://github.com/dezbracaty/GeoPlatform-TestAssets)。
-App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `App/tests/TestAssets`。原生测试的 CMake configure 会自动准备，单独运行 Journal 时可用同一个 CMake 模块的脚本模式准备。
+App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `App/tests/TestAssets`。通过同一个 CMake 模块显式传入 `TEST_ASSETS_REF` 准备资产，原生测试和 Journal 使用就绪的检出。
 普通构建和仅启用 `GPLATFORM_BUILD_SDK_CHECKS` 的构建无需获取测试资产。
 资产仓库只拥有模型、Journal、metadata、预期、基线、格式和确定性生成器。
 
 App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/acceptance_checks.py` 拥有产物检查。
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
-执行报告的唯一实现，相关 Python 测试位于 `tests/journal/`，与 App 提交一起版本化。
+执行报告的实现随 App 一起版本化。正式测试通过 CTest 发起。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
-主仓库 `scripts/run_journals.py` 只是共享入口的兼容转发，不再在内存中替换执行器源码。
-App 的浮动参数面板、参数拒绝、底部任务栏布局，以及本批迁移的四项模型关系和
-VTK／Filament 业务集成检查由 `App/tests` 维护。两个渲染集成检查使用宿主后端私有实现，
-仅在完整宿主提供对应后端时注册；其余检查沿用 App 的测试入口。
+Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server。默认选择全部场景，macOS 可显式选择场景。Server 使用自动分配的本机端口，结束后关闭，结果保存在 `output/regression/`。原生测试全部通过且 Journal 通过或符合零场景跳过条件时，CMake 返回 0。任一阶段失败时在汇总后返回非零。
+
+回归与普通 Release 构建共用所选源码根目录下的 `build-Release/`。同一工作区内顺序执行，回到普通构建前重新运行 `cmake --preset release` 恢复测试开关。
+App 的文档、模型、切片及界面基础检查由 `App/tests/AppCheck.cpp` 和
+`App/tests/DesktopCheck.cpp` 维护。产品盘面和 Filament 拾取通过公开渲染会话验证，
+按可用后端注册。Navigator 检查通过公开 Render QML 模块验证真实输入。
 共享模型夹具 `TestModelGraphFixture.hpp` 也随 App 维护；
 宿主测试引用该文件，不保留副本。宿主实现的私有检查仍由 `Core/tests` 维护。
-Journal、模型和已批准的 DB／截图基线仍统一放在 TestAssets。
-原生切片回归的 catalog、模型、配置和三平台 G-code 基线由资产仓库 `slicing_regression/` 维护，
-直接算法调用与比较实现仍在宿主 `scripts/`；它们沿用原生回归格式，不转换为 GUI Journal。
-确定性模型生成器随资产维护，宿主旧生成入口仅转发。Journal 状态提示场景也统一从
-`scenarios/journal_status/` 读取。历史记录位于资产仓库 `docs/legacy-host/`，不参与当前通过判定。
+TestAssets `main` 当前提供原始模型和测试夹具。用于正式验收的场景、输入及基准由选中的资产提交提供。
 
 场景验收只提供 DB 对比和标准截图对比两种方式，具体约定见
 [验证方式与复用契约](verification-methods.md)。注册表由 App `tools/verification_methods.py` 唯一维护。
 CTest、Python、Journal 是执行入口；资产预检与操作回放成功不单独构成业务正确性证明。
 
+## 默认业务回归范围
+
+[Journal 业务回归场景](regression-scenarios.md) 是默认场景的设计清单，集中维护用户操作和可观察的业务检查点。
+一条场景围绕一项可独立执行的用户任务组织，可包含多个检查点；互斥结果分别运行。
+文档规划不等于场景已入库或验收通过：实际范围由所选 TestAssets 提交中的活动场景决定，
+正式通过以对应候选的报告为准。Journal 跳过零场景时，应报告计划与执行均为 0，不能称业务回放通过。
+
 ## 输入与场景契约
 
 `catalog.json` 引用模型清单；模型清单记录稳定 ID、来源、单位、字节数、SHA-256 和独立预期。
 迁移保留原始模型字节；大型导入 STL 使用 LFS，检查时必须是真实文件。
-每个场景固定为 `scenarios/<id>/events/Journal.json` 和同级 `metadata.json`。
-Journal 仍使用现有 v2 协议，不引入新 RPC、输入调度或业务查询 kind。
+每个场景固定为 `scenarios/<id>/events/Journal.gpjournal` 及 `scenarios/<id>/metadata.json`。
+CTest 按这个文件名发现场景。`.gpjournal` 的内容沿用 Journal JSON 格式。
+共用源 Journal 保留平台无关的操作、等待信号和检查点，以基准标识引用截图和 DB 标准。
+正式验收入口在运行前解析这些引用并生成运行时 Journal，保留原有事件标记，
+沿用现有 RPC、输入调度和业务检查。共用源 Journal 属于场景资产声明。应用原生打开的 `.gpjournal` 属于可直接
+回放的运行时格式，继续由原生入口处理。正式回归从场景 `metadata.json` 读取进程设置，并从批次初始化配置复制独立的配置根。
 
 metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verification.requiredMethods/acceptanceTarget`；
-有自动产物检查的场景还声明 `artifacts/checks/expected`，格式见资产仓库 `schemas/scenario.schema.json`。
+有自动产物检查的场景还声明 `artifacts/checks/expected`，字段由验收执行器校验。
 
 校准的保存/采纳结果可声明必需的 `calibration-observation` 补充检查，`artifacts` 为 `[]`，
 独立预期放在 `expected.calibrationObservations`。执行器按记录和执行结果中的 `applicationPid`
@@ -50,21 +59,26 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
 
 ## 跨平台场景迁移
 
-1. **Mac mini 新增并验收。** 在 TestAssets 的 `main` 维护新场景。固定本轮 App 和资产，
-   通过 Mac mini 的 Journal 工作台执行新场景，核对声明的 DB、截图及导出检查后提交。交接时记录 Mac
-   来源提交、场景 ID、依赖的模型和验收结果，供 Windows 迁入时核对。
-2. **Windows 按场景适配。** 按 Mac 来源提交选择这批场景及其实际依赖。保持相同的场景 ID、
-   业务目的及断言，复用共用步骤、模型和独立预期。依赖新增模型时同步相关清单条目及 LFS 实体。
-3. **验证 Windows 差异后纳入回归。** 在 Windows Journal 工作台逐项回放。确有平台差异时，
-   调整对应的真实输入或界面观察点，用独立预期审核本平台的截图、DB 和声明产物。
-   需要采集新基线时按 [Windows 基准采集](#windows-基准采集) 执行，通过正式回放后纳入
-   `main`，并记录两平台实际资产 SHA、改动理由和报告。
+1. **先在 Mac mini 验收。** 新增场景先在 Mac mini 建立。迁移既有场景时保留场景 ID、业务目标、操作、等待信号和检查点。
+   将经核对仍适用的原 Mac 基准按 [共用 Journal 的基准解析](verification-methods.md#共用-journal-的基准解析)
+   放到 `common/`，保留原字节、来源和哈希。固定 App 与资产，通过 Mac mini 的工作台核对 DB、截图和声明产物。
+2. **在对应真实平台验证动作和信号。** 在一份源 Journal 中统一可复用的真实输入、等待信号和观察点，
+   保持原业务断言。已有平台动作或信号不同的场景，需在对应平台工作台实际回放并验证统一后的动作与终态，
+   才能标记为共用。仅调整基准目录不能证明该平台回放通过。
+3. **按检查点维护基准。** 使用独立预期核实截图或 DB 的平台差异，仅把确需覆盖的文件放入该平台目录。
+   如需采集，按 [Windows 基准采集](#windows-基准采集) 核对原始文件，再以正式比较复跑。
+   同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
+   按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-原生测试 configure 在未指定 SHA 时选择 TestAssets 的 `main`。已有检出只在 HEAD 与本地记录的 `origin/main` 提交匹配时复用。传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。已有工作台可继续使用默认目录或通过 `--assets` 指向已经准备好的资产检出。[平台 CI](ci.md#固定分支与候选身份) 为每个平台独立冻结资产 SHA。
+依赖资产的 CTest 在启动前校验就绪检出的 Git SHA 和已登记的 LFS 文件。准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。工作流默认选择 `main`。正式回归默认选择全部场景时，已就绪的 TestAssets 经发现确认没有活动场景，CTest 将 Journal 标为跳过，`summary.json` 记录 `status=skipped`、`skipReason=no_scenarios`、计划 0 项和执行 0 项。此时无需场景 catalog。显式场景选择仍要求所选 ID 存在。只要发现了场景，就仍须满足源 Journal、metadata、catalog 和基准等执行条件。工作台可对已有目录录制及查看结果。
+
+Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence: true` 启用精简证据。每轮尝试结算后保留结果和检查记录，清理已通过检查的临时截图、DB 文件和完成验证的导出副本。Windows 在清理已通过的截图前完整解码实际 PNG，并核对图像尺寸、哈希和显示配置。失败检查已有的附件按尝试保存在 `<run>/failures/<stage>/<id>/`，复测通过后仍可查看首轮失败的报告及附件。
+
+直接运行 `tools/run_acceptance.py` 时使用常规结果布局，保留回放图像、DB 证据和已归档的声明产物。需要串行复测时传入 `--recheck-failed-serial`。主动录制、基准采集和显式导出继续使用各自入口。
 
 每个平台的全量范围由冻结后的 TestAssets 提交和 `discover_scenarios()` 决定。
-Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖；
-新增场景的通过记录来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。
+迁移期间，各平台的活动清单可以不同。分别以计划场景和实际验收结果核对覆盖。新增或迁移场景的通过记录
+来自包含该场景的固定候选，历史通过结果按原资产 SHA 保留。Windows 场景迁移及复跑待相应阶段执行。
 
 ## 统一入口与处理顺序
 
@@ -74,9 +88,8 @@ Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不�
 默认配置开始，切机时也不读取用户记忆的该机型配置。用户日常保留A500不会成为此入口的起始机型。
 场景中的P3、A500或项目自带机型由原有真实操作／工程导入建立，不能把最终目标机型统一提前到所有场景开头。
 
-这层保护只在正式执行器启动的新进程中建立；手动在普通程序内回放或连接已有进程，
-不能假设已忽略当前机型。此类场景必须先通过已有业务输入建立并核对其声明的起始状态。
-声明 `applicationEnvironment` 的场景不允许仅连接已有程序；metadata中的说明文字本身不是切机动作。
+这层保护只在独立回放进程中建立；手动打开 `.gpjournal` 时不能假设已忽略当前机型。
+需要特定起始状态时，应先通过业务输入建立并核对。场景的 `applicationEnvironment` 由正式执行器应用于独立进程；metadata 中的说明文字本身不是切机动作。
 机型、喷嘴和预设下拉优先按控件objectName定位，键入完整显示名称并用Return确认，随后以已有DB／截图检查实际选择。
 具名鼠标输入可不写position，由执行器取控件中心；不得用列表第N行的屏幕坐标代替具体选项身份。
 既有P3等场景已采用文字＋Return。3D视口拾取及不能文字检索的虚拟图例，应按各自真实交互处理，不混同为机型下拉。
@@ -85,17 +98,19 @@ Mac 先新增、Windows 仍在适配期间，两平台的活动清单可以不�
 
 `tools/run_acceptance.py` 同时支持完整宿主和独立 App，默认加载本 App 的 `tools/journal/`，
 不依赖完整宿主或另外配置工具目录。`--journal-tools` 仅用于显式选择开发中的另一份工具，
-实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；CLI、工作台和候选采集共用实现。
+实际工具来源仍写入报告。工作台默认 App 根目录由自身位置确定；正式 CLI 与 Web 工作台共用同一验收入口。
+共用 Journal 迁移在该入口统一加载源声明、预检基准并生成运行时 Journal，沿用现有 Session 与比较器。
 宿主旧 `ThirdParty/JournalSystem/tools` 仅保留命令行转发，不再维护一套模块。
 
-1. 校验场景格式、模型实体/哈希、输入对应关系、检查器和输出声明。
-2. 记录资产、App、Journal、metadata、模型、执行/验证代码与程序/已部署库的来源。
+1. 校验场景格式、模型文件可用性和字节数、输入对应关系、检查器和输出声明。
+2. 解析每个检查点的标准，记录资产、App、源 Journal、metadata、模型清单中的声明、执行/验证代码与程序/已部署库的来源。
+   共用场景的报告还记录源 Journal、实际选中的每项基准及生成的运行时 Journal 的路径与 SHA-256。
 3. 调用正式 `JournalExecutionSession` 启动独立实例并完成回放与清理。
 4. 核对全部步骤和输入哈希；检查声明产物是本次运行生成，归档并核对复制前后哈希。
 5. 按固定注册表调用公共检查器，并汇总每类必需方法的结果；metadata 不能提供任意脚本或 shell 命令。
 6. 输出每项检查、场景最终结论与批次汇总。每次输出目录必须是新目录。
 
-Journal Web Server 默认并行数为3，可通过`--parallelism`或批次启动前的网页输入配置正整数。首轮全部回放、比较、清理完成后，对失败场景最多串行复测两轮。第二轮仅复测第一轮仍失败的项。三次尝试分别保存在`<run>/<id>`、`<run>/serial-recheck/<id>`和`<run>/serial-recheck-2/<id>`，汇总中的`attempts`保留每轮原始结果，`result`指向最后一次结果。复测通过仍保留首轮失败，另标`outcome=passed_after_recheck`；`recheckPassedCount`独立统计。准备阻塞、pending、取消不作为复测失败项，清理失败或程序、部署依赖、输入/标准变化时停止后续执行。CLI 定点默认仍为串行，需显式`--recheck-failed-serial`启用复测。
+Journal Web Server 默认并行数为 3，可通过 `--parallelism` 或批次启动前的网页输入配置。单例失败仍继续队列；清理未确认时保留涉及的暂存目录并记录位置。首轮结算后，只有待复查用例进入最多两轮串行复查，第二轮只处理仍未清项；首轮硬失败、pending、取消和清理失败不加入复查。各次结果保存到 `<run>/<id>`、`<run>/serial-recheck/<id>` 和 `<run>/serial-recheck-2/<id>`，`attempts` 保留原始结果。复查通过另标 `outcome=passed_after_recheck`。共享程序或部署依赖变化会阻止基于不同候选继续复查。CLI 定点默认串行，传入 `--recheck-failed-serial` 才启用复查。
 
 公共检查器 `gcode-job` 参数化检查层数、立方体尺寸、喷头高度段、耗材、多喷头配置、裙边/擦料塔、
 打印区、温度等待、挤出截面积和包内外 G-code 一致性，作为既有专项检查单独记录，不满足 DB 或截图验收。
@@ -104,10 +119,10 @@ DB 与截图验收分别复用正式 `verify.db` 与 `verify.screenshot`，入�
 
 ## 结果目录与判定
 
-所有活动场景统一放在 `scenarios/<id>/events/Journal.json`，旁边必须有正式 metadata。
-CLI、工作台和 CI 共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
-Journal 的顶层 metadata 时直接报错，不能静默漏项。已登记场景的 `windows/events/Journal.json`
-仅保留为历史平台版本，不作为 Mac mini 的另一个入口。输入文件放入模型目录并登记目录清单。
+所有活动场景统一放在 `scenarios/<id>/events/Journal.gpjournal`，旁边必须有正式 metadata。
+CLI 和工作台共用 `session_repository.discover_scenarios()`；发现其他位置的 Journal 或缺少
+Journal 的顶层 metadata 时直接报错，不能静默漏项。
+共用场景只登记一份源 Journal。输入文件放入模型目录并登记目录清单。
 
 ```text
 <run>/summary.json
@@ -123,7 +138,7 @@ Journal 的顶层 metadata 时直接报错，不能静默漏项。已登记场�
 <run>/<case>/checks.json
 <run>/<case>/case_result.json            场景业务结论
 <run>/<case>/case_report.html
-<run>/<case>/review/                   冻结原图与辅助派生图
+<run>/<case>/review/                   冻结的截图证据和执行器差异图
 ```
 
 内部结果引用使用相对路径。`case_result.json` 是业务结论唯一来源；HTML 与汇总引用该结论。
@@ -134,21 +149,28 @@ v3 结果用 `verificationPlan` 和 `methodResults` 记录所选的 DB/截图验
 | 状态 | 条件 |
 | --- | --- |
 | `passed` | 执行及清理成功、步骤完整、全部必需方法均有对应必需检查且全部通过 |
-| `failed` | 执行/清理失败、运行后缺产物、使用旧产物、收集时变化或必需检查不符 |
+| `failed` | 执行/清理失败、运行后缺产物、使用旧产物、收集时变化、取数异常或专项产物检查失败 |
+| `needs_review` | 完整执行及清理成功，但有效 DB/实拍比较仍有差异，或尾部有未消费额外信号 |
 | `blocked` | 启动前缺资产/实体、输入损坏、场景声明错误、未知检查器或缺程序/输出目录配置 |
 | `not_verified` | 已执行但缺少任一必需方法的检查，或必需检查未完成 |
 
 Journal `acceptance` 原样保留。只有对应的正式 DB 或截图检查完成后，场景才能通过；专项文件检查不能补出通过。
 无断言的老场景迁移后仍为 `not_verified`，不能因 JSON 存在、截图保存或程序退出正常判通过。
-批次任一失败则失败，其次为阻塞、未验证，全部通过才通过。退出码依次为 1、1、2、0。
+批次任一执行失败则失败，其次为阻塞、未完成比较、未验证、待复查，全部验证通过才为 passed。退出码按执行和严格验证入口分别解释，见下文。
 
 ## 使用与扩展
 
+完成有效实拍或 DB 取数并实际比较后的差异使用 `needs_review`（待复查），保留原始失败比较和全部证据并继续执行。全部操作及必需信号完成后的额外尾信号同样待复查，记录名称、次数和到达组；输入、必需信号超时、取数、通信及清理错误仍为执行失败。`pending` 仅表示比较未完成，取消和未验证不计执行通过。
+
+正式队列首轮并行后，最多对首轮待复查的整个用例串行复查两轮。仅未清项进入下一轮；第一轮复查执行失败且清理安全的原待复查用例仍可进入第二轮。每轮保存独立结果并检查程序及输入冻结，完全通过标记为复查通过。JSON 同时列出首轮完全通过、待复查、实际执行通过、硬失败和未运行，以及最终完全通过、待复查未清、执行失败、最终未完全通过和各复查轮统计。
+
+执行器退出码 0 表示执行通过（包括已完成但待复查），1 表示硬失败，2 表示未完成验证。JUnit 将待复查列为验证失败；CMake 正式门禁和合并仍要求最终 `status=passed`，执行退出码 0 不等于全部验收或允许发布。
+
 ```powershell
-cmake -P App/cmake/thirdparty/fetch_test_assets.cmake
+cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P App/cmake/thirdparty/fetch_test_assets.cmake
 python App/tools/run_acceptance.py --list
 python App/tools/run_acceptance.py --list-methods
-python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases p3_height_color_export --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
+python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases <scenario-id> --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
 ```
 
 网页默认场景目录也指向资产仓库。勾选回放通过上述共享入口执行指定场景；
@@ -158,8 +180,9 @@ python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatfo
 
 工作台默认将结果保存在所选可执行文件旁的 `Journal/playbacks/session_…/`；macOS 即
 `GPlatform.app/Contents/MacOS/Journal/playbacks/`。CLI 的 `--output` 覆盖本次保存位置。
-批量结果在批次目录下按场景 ID 分目录。标准图片不从历史回放目录选择，而由每个检查点的
-`payload.baseline` 相对源 Journal 解析；正式场景通常引用 `baselines/screenshots/<case>/`。
+批量结果在批次目录下按场景 ID 分目录。迁移后的标准图片按检查点的基准标识从资产仓库解析，
+路径规则见 [共用 Journal 的基准解析](verification-methods.md#共用-journal-的基准解析)。
+未迁移的场景仍按 `payload.baseline` 相对源 Journal 读取。历史回放目录用于查看已冻结的证据。
 比较器先冻结为本次 `screenshots/screenshot_<序号>_expected.png`，再与同目录
 `screenshot_<序号>_actual.png` 比较并生成 `screenshot_<序号>_diff.png`。
 
@@ -167,14 +190,14 @@ python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatfo
 多场景导出自动隔离到 `<exports>/<批次目录名>/<case>/`，避免相同文件名相互覆盖；
 单场景仍直接使用传入的导出目录。结果目录必须新建，不能复用上次目录。
 
-录制、场景与批次结果统一由 Journal 网页工作台查看：
+录制、场景与批次结果统一由 Journal 网页工作台查看。从 App 根目录执行：
 
 ```sh
-python -m pip install -r App/tools/requirements.txt
-python App/tools/journal/journal_server.py --application /path/to/GPlatform
+python3 -m pip install -r tools/requirements.txt
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
-服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机；局域网启动可加 `--listen 0.0.0.0`，使用服务启动时显示的6位数字连接码登录。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
+服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机。可信局域网访问可通过 `--listen` 指定服务电脑的局域网 IPv4 地址，浏览器直接进入工作台。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
 
 CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 记录位置；该文件只用于定位，结论仍读取原始结果。最近结果包含单场景、整批和直接回放。网页支持截图原尺寸同步缩放拖动、原始差异、DB完整字节及文件证据；缺图、比较中、未运行和清理失败保留真实状态。严格结果不能人工改通过。候选人工意见另存 `review-decisions.json`，绑定原始图像哈希。
 
@@ -188,7 +211,7 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 不同状态或重复观察同一区域的时序检查保持独立。
 正式截图报告直接复用执行器的标准图、实际图、差异图及结果，不再重复执行感知比较或 OCR。
 批量回归在后台串行生成截图辅助报告，前台继续下一场景；退出批次前收齐后台任务并更新最终报告。截图像素比较在独立后台线程池执行，前台截图落盘后继续回放和启动下一场景；只有整批结束才等待剩余比较。结果直接回填原步骤，pending 不能算通过。
-调整时序或移除重复采集后，保持原标准图与 DB 预期，核对 `dbBaselines.entryIndex`，并实际回放验证。
+调整时序或移除重复采集后，保持原标准图与 DB 预期，核对各检查点的基准标识，并实际回放验证。
 
 ## 3MF 的业务验收与样本回归
 
@@ -197,11 +220,6 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 “打开 3MF”按钮只筛选文件，不预选工程模式。脚本显式 `intent` 原样传递；
 `project.open` 保留为显式打开工程的 API 别名，调用者提供 `intent` 时以该值为准。
 
-3MF 保留 16 个业务场景，复用同一 catalog、metadata v3、正式 Journal 和共享执行入口。
-文件选择器、中文路径、拖放、工程替换、原生确认、取消重试、耗材槽、实例、撤销重做和视觉恢复按独立行为组织，
-统一导入场景 `three_mf_unified_import_workflow` 在同一进程连续验证取消、拖放追加和文件选择器打开工程，逐阶段比较 DB；
-不为每个输入文件生成一套 GUI 场景。覆盖矩阵见资产仓库 `docs/3mf-scenarios.md`。
-
 56 个官方原件（22,248,071 字节，51 种内容）位于 `models/three_mf_official/`，原始字节与重复来源路径均保留。
 manifest 固定上游提交、下载链接、大小和 SHA-256，许可来源另存 `licenses.json`。
 批量读取使用已有 `libslicer_api_tests` 的 `[project-corpus]`，原生行为对照使用
@@ -209,44 +227,46 @@ manifest 固定上游提交、下载链接、大小和 SHA-256，许可来源另
 分别遍历 Geometry/Project 入口。前者允许原生拒绝并检查活动配置不被读取污染，后者对照原生读取成功/拒绝、
 有效配置及几何转换；这两项不能替代真实 App 的文件选择、交互与视口验收。
 
-每个业务场景声明 DB 或截图作为主要目标；所有截图都附加强制整图比较，默认仅排除统一 FPS 按钮区域；另有3张原生导入询问图按明确批准的局部动画例外处理，规则见 `verification-methods.md`。`capture.db` 只是原始数据采集。
-`verify.screenshot` 和 `screenshot.capture` 必须绑定独立标准，不能仅凭保存图片满足门禁。单个配置 DB 不代表文档对象图、实例数、角色、
-历史或完整 Backend 配置；这些范围必须由实际对应对象的比较或原生专项分别证明。
-尚缺断言的场景保持 `not_verified`，不能因操作完成或输出文件检查通过而升级。
-
-App 的注册 CTest `Model3MFIntegrationCheck` 经实际 `file.import`、`import_model`、模型库和导入 Handler
-核对属性序列化之外的所有权、共享关系、VTK 网格及部件局部矩阵，并检查工程替换、
-追加图的撤销重做、有效切片输入和 Backend 层高编辑／重开恢复。
-这是 App 原生集成补充，不替代 Journal 门禁、真实输入或视口检查。
-两个工程回归测试的源码和注册位于 `tests/`；完整宿主通过 `GPLATFORM_BUILD_TESTS`、
-独立 App 通过 `GPLATFORM_BUILD_SDK_CHECKS` 构建同一目标。
-Python 验收合同测试的依赖用 `python -m pip install -r App/tests/requirements.txt` 安装
-（独立 App 根目录使用 `tests/requirements.txt`），其中包含真实 metadata 的 JSON Schema 校验。
+`Basic.App.import-3mf` 生成包含两个共享实例的小型 3MF，经 `file.import`、`import_model` 和模型库验证决策，并核对几何导入、独立对象和几何所有权、尺寸、相对位置及撤销重做。正式 GUI 场景和完整工程配置、导出与往返覆盖仍需用现行输入重新建立。
 
 ```sh
 # 查看场景 ID 和标准准备状态
 python App/tools/run_acceptance.py --list
 # 按明确的 ID 列表执行，使用新结果目录和实际程序
-python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <actual-executable> --output <new-run-directory> --exports <new-export-directory> --settings-file <actual-App-INI>
+python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <actual-executable> --output <new-run-directory> --exports <new-export-directory>
 ```
 
 文件选择和拖放通过正式 Qt 输入回放。`${inputDirectory:MODEL_ID}` 和 `${inputUri:MODEL_ID}`
 仅绑定已声明且哈希正确的仓库样本；`${exports}` 绑定保存窗口的位置字段。中断时分别报告计划、完成和未运行项。
-Journal 默认录制和回放使用 1382×954 逻辑窗口，保留系统原生 DPR；DPR 2 的整窗截图为
-2764×1908 像素。会话结束恢复原窗口大小、限制及显示状态；窗口放不下时明确失败。
+正式回归、工作台、CLI 和桌面文件回放统一由 App 从 `.gpjournal` 读取起始窗口尺寸，
+即 `gplatform.main` 含自绘 AppBar 的 Qt 逻辑客户区。App 不接受工具额外指定的回放尺寸。
+文件未记录尺寸时用 App 默认设置（目标 1440×960，普通启动按工作区适配）。
+文件指定尺寸时还须为原生边框预留工作区。App 在首步前同步设置并核对实际客户区尺寸；尺寸不符则失败，不等待渲染帧。
 默认不强制 DPR=1，也不通过缩放补偿重启程序。既有基线的 DPR 不作为启动时强制设置。
-批次入口在每个场景启动前按 `preconditions.theme`（`light`／`dark`）准备现有 App INI 的
-`darkMode` 配置；已有相同值时不重写。执行器不备份、恢复或删除 INI，应用保存的配置继续保留。
-Windows/macOS 自动定位该 INI，其他平台使用 `--settings-file`。这是 App 验收侧的环境准备，
-不增加 Journal 主题协议，也不修改系统主题。
-正式截图验收仍比较原始图像，尺寸不同会失败；对照窗口的派生图可跨已知 DPR 展示，
-但不会代替自动验证。更新标准仍需核对独立预期、保留原始证据，并在目标环境的新进程中复跑。
+`tools/run_acceptance.py` 为串行和并行场景、串行复测的被测进程统一设置
+`GPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。
+该覆盖不写入渲染设置，也不改变真实首帧要求。macOS 正式回归各阶段统一使用非激活窗口，
+不按并行度切换焦点策略；手动回放和重录不受此策略影响。
+每个场景及每次串行复测均使用独立的临时配置根和临时工作目录。由候选 App 正常生成配置，
+资产 `catalog.json` 的 `initializationJournal` 指向 `initialization/<id>/events/Journal.gpjournal`。
+每批普通场景开始前，用当前候选 App 从空配置后台严格回放一次。确认退出并核对 A500 和向导状态已落盘后，
+仅将 `GPlatform.ini` 和 `slicing/selection.conf` 复制到每个场景和每次重试的独立目录。
+初始化 Journal 的截图检查点走同一套基准解析和整图逐像素比较，按初始化 ID 先查平台基准，再查 `common/`。
+初始化未通过时不启动场景队列，保留 `.initialization/` 的诊断和未运行清单。配置模板不入库，也不跨批次或平台复用。
+场景明确声明 `preconditions.theme`（`light`／`dark`）时，执行器只改本次副本的主题项。
+验证首次启动状态的场景使用 `preconditions.configuration: "empty"`，既不复制模板，也不预写主题；
+若本批只选择空配置场景，则不运行初始化 Journal。后台回放不会自动弹出向导，初始化 Journal 经帮助菜单显式打开向导。
+场景保存的设置和切片临时文件使用本次工作目录，报告保留启动前和退出后的配置文件哈希。
+确认应用退出并收集证据后清理该目录。Windows 回放结束后，执行器只终止本次启动的 App。等待 5 秒仍未退场时，
+继续在同一个进程句柄上等待最多 15 秒。到期仍无法确认退出时保留该目录，报告本例清理错误，批次继续。
+正式截图验收仍比较原始图像，尺寸不同会失败；对照窗口展示原图和执行器已有的差异图。
+更新标准仍需核对独立预期、保留原始证据，并在目标环境的新进程中复跑。
 
 App `tools/run_acceptance.py` 拥有 Windows 场景测试的启动环境策略：CLI 和网页场景
 测试均通过此入口，对新测试实例显式传入 `QT_ENABLE_HIGHDPI_SCALING=0`、
 `QT_SCALE_FACTOR=1`、`QT_FONT_DPI=96`，用于建立 DPR 1 的 Windows 标准。
 候选采集也走同一入口。桌面缩放、注册表和用户环境变量不变。
-macOS/Linux 不传覆盖参数，保持原来的原生 DPR 行为。
+macOS/Linux 保持原生 DPR 行为。
 
 JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不包含 Windows
 或 DPR 专属策略。优先级为：继承环境、既有场景环境、默认缩放清理、显式覆盖；
@@ -256,12 +276,6 @@ JournalSystem 的 `environment_overrides` 是通用子进程环境参数，不�
 不对原始图像做缩放补偿，也不把截图采集成功当作业务验收通过。
 
 ### G-code 与文件包补充检查
-
-`three_mf_complete_workflow` 保留受控双盘工程的编辑、逐盘切片和导出，使用 `project-gcode`
-核对实际沉积、源盘局部范围、层数、声明的包内配置、包内外精确 G-code 字节及必需 MD5。
-盘切换使用正式 `plate.activate` Action；参数编辑和导出仍走真实输入，不宣称覆盖盘选择界面。
-这是补充门禁，不重复验证对象图、配置恢复或撤销重做，也不能满足缺失的 DB/截图门禁。
-其他任务原有的 `gcode-job` 同样仅作补充；官方原始样本不再各自维护 GUI 导出长链。
 
 输出检查支持原生 XY 平面、相对 I/J 圆心的 G2/G3，核对端点及内部圆弧极值；不支持的
 P/K/R、其他平面、绝对圆心和非平面沉积明确拒绝。均匀层的最少层数与 Z 格点由独立源事实、
@@ -277,12 +291,12 @@ P/K/R、其他平面、绝对圆心和非平面沉积明确拒绝。均匀层的
 DB 使用已有 capture.db，截图使用已有 screenshot.capture，并进入同一截图复核报告。
 执行失败仍报 failed，候选完成报 not_verified，不会自动更新标准。
 
-逐检查点核对业务目标后，将审核通过的原始文件写入所选资产 checkout 的 `baselines/db/<case>/`
-或 `baselines/screenshots/<case>/`，同步 `scenarios/<case>/` 的标准引用、来源、哈希和审核依据，
-再用原有 verify.db/verify.screenshot 完整回放。不另建顶层 `TestAssets/windows` 验收入口；
-历史 `macmini` 资产提交中各场景的 `windows/` 保留原字节。候选目录不能作为通过结果，CI 拒绝 candidateCollection。
+逐检查点核对业务目标。对于迁移后的场景，确需 Windows 覆盖的经审核原始文件放入
+`baselines/db/<case>/windows/` 或 `baselines/screenshots/<case>/windows/`，记录基准标识、来源、哈希及审核依据，
+再用原有 `verify.db`、`verify.screenshot` 完整回放。既有 `windows/` 场景子目录是保留原字节的历史资产。
+候选目录仅用于审查，报告标为 `candidateCollection`，不能作为回归通过结果。
 
-包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA256 的映射），
-并在 `preconditions.applicationDirectory` 保留采集目录。物化时先验证当前应用资源哈希，再绑定标准中
-唯一对应的 `string.utf8` 路径及长度；其他字节保持原样，实际 DB 始终完整比较。原始标准及运行 JSON
-分别保留哈希。资源缺失、内容变化、未引用或重复路径都报错；未声明此字段的场景行为不变。
+包含部署资源路径的 DB 场景可声明 `deploymentResources`（`resources/...` 相对路径到 SHA-256 的映射），
+并在 `preconditions.applicationDirectory` 保留采集目录。共用场景从选中的 `.bin` 装载预期字节。物化时先验证
+当前应用资源哈希，再绑定标准中唯一对应的 `string.utf8` 路径及长度。实际 DB 与绑定后的完整预期逐字节比较，
+除绑定部分外的字节保持原样。原始标准及运行 JSON 分别保留哈希。资源缺失、内容变化、未引用或重复路径都报错。

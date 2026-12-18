@@ -10,13 +10,13 @@ App 路径相对 `APP_ROOT`；完整源码宿主用 `HOST_ROOT` 明示。
 | 独立 App | `CMakeLists.txt` 和 presets | 无 Foundation target 时进入 `cmake/GPlatformSDKConsumer.cmake`；编译应用与 Orca 源码，消费 SDK |
 | Orca 单独 | `ThirdParty/OrcaSlicer/CMakeLists.txt` 和自身 presets | 公共 libslicer 库和按需测试；没有原版 wx GUI |
 
-独立 App 的 SDK 使用 `<架构>/<配置>/sdk-build.json`；本地与 CI 都必须通过 `GPLATFORM_SDK_ROOT` 显式选择 checkout 或文件包 SDK 目录，没有 SDK 子模块默认路径。仓库地址由 cmake/sdk-repository.json 声明，平台流程见 docs/ci.md。先核对真实槽位、LFS 是否已物化及元数据，不靠文件夹名推断兼容。
+独立 App 的 SDK 使用 `<架构>/<配置>/sdk-build.json`；必须通过 `GPLATFORM_SDK_ROOT` 显式选择 checkout 或文件包 SDK 目录，没有 SDK 子模块默认路径。先核对真实槽位、LFS 是否已物化及元数据，不靠文件夹名推断兼容。
 
 ## 现有入口的职责
 
 - `CMakePresets.json` 与构建目标拥有项目级构建选择；先确认它们能否直接表达本次任务。
 - `cmake/GPlatformBuildInputs.cmake` 处理标准输入，`cmake/GPlatformThirdParty.cmake` 组合生产/消费共用的依赖 recipe，`cmake/GPlatformCacheContract.cmake` 检查缓存约定。
-- `scripts/build.sh` 是 preset configure/build 的兼容入口；宿主 `scripts/build.sh` 转发到 App 实现并传入宿主 source-dir，不是另一份独立构建逻辑。
+- 配置和编译从所选源码根目录执行该项目的 CMake configure/build presets。
 - `cmake/GPlatformUniversal.cmake` 调用现有 universal 脚本组合薄架构；部署使用当前 CMake 和 App 脚本入口。
 
 先区分命令/机器选择错误与共享构建逻辑缺陷。个人路径沿既有本机配置表达；确需 recipe 修复时检查直接受影响的生产与消费模式。避免复制 recipe、新建另一套 PATH/Qt 探测、手工拼链接命令，或为一次排错加入永久全局开关。

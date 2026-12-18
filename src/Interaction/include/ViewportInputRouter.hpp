@@ -17,6 +17,8 @@ class ViewportInputRouter final : public QObject {
 public:
     SINGLETON(ViewportInputRouter)
 
+    Q_INVOKABLE bool cameraDirectionAnimating() const;
+
     Q_INVOKABLE void pushMouseEvent(
         qulonglong viewId,
         const QString& type,

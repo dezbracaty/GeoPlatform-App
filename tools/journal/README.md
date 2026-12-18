@@ -1,8 +1,8 @@
 # Journal 场景测试与录制
 
-本目录是随 App 维护的唯一 Python 工具实现，相关测试在 `tests/journal/`。
+本目录是随 App 维护的 Journal 工具实现。正式回归通过 CTest 发起。
 下述命令从 App 仓库根目录执行，完整宿主可以先进入 `App/`。
-SDK 提供应用端 C++ Journal 服务。场景和模型通过 `cmake -P cmake/thirdparty/fetch_test_assets.cmake` 从 App 根目录准备到 `tests/TestAssets`。默认准备当前平台分支，也可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>`。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
+SDK 提供应用端 C++ Journal 服务。从 App 根目录运行 `cmake -DTEST_ASSETS_REF=main -P cmake/thirdparty/fetch_test_assets.cmake`，将共享场景和模型准备到 `tests/TestAssets`。需要固定候选时，把 `main` 换成完整提交 SHA。省略 `TEST_ASSETS_REF` 时，脚本仅检查已有检出。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
 
 Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GPlatform，电脑 B 使用浏览器访问；录制、回放、比较、输入与结果文件均保留在 A。浏览器刷新或断开不会停止任务。
 
@@ -10,45 +10,73 @@ Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GPl
 
 ```bash
 python3 -m pip install -r tools/requirements.txt
-python3 tools/journal/journal_server.py --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
-启动后显示本机地址与随机6位数字连接码，并打开浏览器。Python 无需 Tk。局域网使用：
+启动后显示本机地址并打开浏览器。Python 无需 Tk。局域网访问时指定受信任网络中的本机 IPv4 地址：
 
 ```bash
-python3 tools/journal/journal_server.py --application /path/to/GPlatform --listen 0.0.0.0
+bash tools/journal/run_gui.sh --application /path/to/GPlatform --listen 192.168.1.10
 ```
 
-B 打开 `http://A的局域网IP:8765` 并输入 A 终端显示的连接码。服务端口默认8765，应用 Journal 端口默认9999，两者独立。所有页面使用同一个 A 端工作台。只在可信局域网使用 HTTP；跨不可信网络时通过 SSH 隧道或受保护的 HTTPS 入口访问，不直接公开端口。连接码不写入 URL 或网页本地存储。登录后使用独立的长随机会话凭证，刷新网页保持登录；同一IP连续输错5次暂停登录60秒，已登录会话不受影响。短连接码只用于登录，不作为Bearer凭证。默认每次启动重新生成，也可通过 `GPLATFORM_WORKBENCH_TOKEN` 指定6位数字连接码（保留前导零）。
+B 直接打开 A 的局域网地址即可进入工作台。`--port` 设置工作台的 HTTP 端口（默认 8765），与应用的 Journal RPC 端口（默认 9999）独立。具备该地址访问权限的设备可以查看证据并控制本机回放，请只在本机或受信任的局域网内提供服务。旧脚本的 `--token` 参数和 `/api/login` 请求仍可使用，参数值已无实际作用。
 
 工作台提供“场景库”“回放记录”“录制”。设置中的程序与导出目录均为 A 上的路径。场景默认来源为服务启动指定的 App `tests/TestAssets`；需要使用独立平台资产时，通过 `--assets <目录>` 显式指定，实际目录显示在服务状态并写入正式报告的 `assetsRoot`。网页不编辑标准。勾选决定本次批次，搜索只筛选显示，启动后队列固定。
 
 导出目录默认无需配置：工作台使用执行电脑 A 的 Python `tempfile` 系统临时目录（macOS 通常为 `$TMPDIR`，Windows 为 `%TEMP%`，Linux 通常为 `/tmp`），为每次需要导出的回放创建独立的 `gplatform-journal-exports-*` 目录，具体路径记录在本次任务日志中。批次内的同名文件继续由正式执行器按场景隔离。可用 `--exports` 或网页设置显式指定 A 上已有的目录；清空设置即恢复默认临时目录。正式报告照常归档声明产物；原始临时导出文件保留供诊断，也可能被系统临时文件清理机制清除。
 
-服务调用唯一正式入口 `tools/run_acceptance.py`，复用独立实例启动、业务验收、后台整图比较和进程清理。场景共用既有数据；执行器仅准备声明的主题，不备份、恢复或删除 App INI，不覆盖应用正常保存的配置。 Server通过`--parallelism`设置默认并行数，默认3；网页从服务读取该默认值，可在启动批次前指定正整数，批次启动后固定。每个实例复用同一套资产，独立连接、进程及结果目录。不按窗口名称或对话框类型强制串行。首轮全部回放、比较和清理完成后，对失败场景最多串行复测两轮，第二轮仅复测第一轮仍失败的项；准备阻塞、pending与取消不当作可重试失败，清理失败阻止后续启动。首轮保留原场景目录，两轮复测分别存入`serial-recheck/<场景>`和`serial-recheck-2/<场景>`，每个场景的`attempts`保留实际执行的各轮结果路径；最终状态来自实际最后一次结果，串行通过另标“复测通过”，不覆盖首轮失败。程序、场景输入或标准发生变化时停止复测。逐项暂停查看使用串行；同主题场景有空位即补充下一个；并行时暂停会停止补位并等待当前运行实例结束，取消会通知当前各实例并阻止后续任务。逐项暂停发生在应用清理后的场景边界；暂停时后台比较继续，点击继续执行下一项。停止保留已完成结果，未运行及未完成项不能通过。录制、待重试保存、回放和配置修改互斥。
+服务通过 `tools/run_acceptance.py` 复用独立实例启动、业务验收、后台整图比较和进程清理。每个批次先用候选程序回放一次初始化 Journal，核对落盘配置并确认应用退出，然后为每个场景和每次复测复制独立配置根。主题写入本次副本，应用退出并收集证据后清理该副本。初始化失败时结果保留诊断和未运行清单，队列不会启动。
 
-回放记录统一展示截图、完整原始 DB 字节比较和产物证据；图片支持并排、本次、原始差异及原尺寸同步缩放拖动。自动结论直接读取正式报告，人工备注单独保存为 `review-decisions.json`，不能改写自动通过或失败。历史记录按当前程序路径与资产目录筛选；场景列表中的最近结果还核对实际程序哈希及场景输入哈希。
+Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批次启动前指定正整数。各实例共用资产，各自持有连接、进程及结果目录。有空位即补充下一场景。暂停停止补位并等待当前实例结束，取消通知当前各实例并阻止后续任务。逐项暂停使用串行，在应用清理后的场景边界生效，暂停时后台比较继续。
+
+单个场景失败后记录结果并继续下一项。清理失败记到对应场景，并保留涉及的暂存数据。首轮结算后，对符合条件的失败场景最多串行复测两轮。准备阻塞、pending、取消和清理失败的场景跳过复测。共享程序或部署依赖变化时停止复测。首轮保留原场景目录，两轮复测分别写入 `serial-recheck/<场景>` 和 `serial-recheck-2/<场景>`。`attempts` 保留各轮结果路径，串行通过另标“复测通过”。录制、待重试保存、回放和配置修改互斥。
+
+回放记录统一展示截图、完整原始 DB 字节比较和产物证据；图片支持并排、本次、原始差异及原尺寸同步缩放拖动。自动结论直接读取正式报告，人工备注单独保存为 `review-decisions.json`，不能改写自动通过或失败。历史记录按当前程序路径与资产目录筛选。场景库的最近回归结果按实际程序及场景输入哈希匹配全量批次。手工选择部分场景或点击“重跑失败项”会生成独立的排查批次，原批次仍显示原结论。正式批次按每个场景的最新已完成尝试计数，各轮证据均可查看。
 
 回放记录页的“打开已有结果”接受 A 上的结果目录，读取原始报告且不移动或重写它。
 已有结果位于默认回放目录或 `--output-root`。CLI 的显式输出通过 `latest-result.json` 登记后同样可以查看。单次回放使用 `execution_result.json`，批次使用 `summary.json` 与 `screenshot_review.json`，不生成替代判定。
 
 关闭网页不影响 A 的任务。停止服务前先停止并保存录制；终端 Ctrl+C 会请求取消回放并等待清理，未保存录制会阻止正常关闭。此能力不包含服务崩溃或机器断电后的录制内存恢复。
 
-`run_gui.sh` 是同一服务的便捷入口，可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
+`run_gui.sh` 可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-CLI 使用同一个中间层，例如从仓库根目录：
+Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
+同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
+批量验收的单例回放上限为录制时长加 120 秒。到时取消当前用例，记录仍在等待的事件组，并继续其它用例。
+共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
+生成现有格式的运行时 Journal，并记录源 Journal 与实际选中基准的路径和 SHA-256。
+参见 [场景与基准契约](../../docs/acceptance.md#输入与场景契约)。
+
+用正式 CLI 按场景 ID 定点回放。
+
+```bash
+python3 tools/run_acceptance.py \
+  --application /path/to/GPlatform.app/Contents/MacOS/GPlatform \
+  --cases gcode_layer_slider \
+  --output /tmp/gcode-acceptance-result
+```
+
+翻录时，`tools/journal/journal_rerecord.py --run <源.gpjournal> --app <可执行文件> --output <新目录>` 启动独立 App 实例，去掉源文档的 `#` 标记，保留完整操作及原 `atMs`，按原顺序执行一遍。App 在同一遍回放中采集真实信号，输出 `events/Journal.gpjournal` 和 `capture/` 下的排程、实际派发时间及运行日志。对于 TestAssets 场景，另传 `--assets <TestAssets根目录>` 以应用主题和输入输出绑定。检查点声明随候选保留，截图、DB 和严格信号验收由正式回归执行。
+
+翻录默认使用正式回归的后台环境：在 macOS 仅核对独立实例身份，不激活它；需要原来的前台行为时显式传 `--foreground`。定点回放生成的 Journal 时，可用 `tools/journal/journal_runner.py --run <Journal> --app <可执行文件> --output <新目录> --background` 复用同一后台环境及独立配置。此选项不改变严格信号或验收规则。
+
+诊断录制文件或已有的运行时 Journal 时，可直接调用同一回放 Session。
 
 ```bash
 python3 tools/journal/journal_runner.py \
   --app /path/to/GPlatform.app/Contents/MacOS/GPlatform \
-  --run tests/TestAssets/scenarios/gcode_layer_slider/events/Journal.json \
+  --run /path/to/recording/events/Journal.gpjournal \
   --output /tmp/gcode-journal-result
 ```
 
-输出目录必须不存在；省略 --app 则仅连接已有实例，默认端口 9999，不负责其退出。
+输出目录必须不存在。`--app` 必填；CLI 只启动独立回放实例。可用 `--port` 指定该实例使用的本机监听端口，默认自动选择。
+录制导出的 `.gpjournal` 是应用原生打开的回放文件，使用现有运行时格式。场景资产的共用源 Journal
+须经正式验收入口物化，平台基准解析属于该入口的资产加载过程。
 macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServices 注册，核对本会话
-子 PID、bundle 和可执行路径，从同 bundle 的注册实例中精确识别本会话 PID；仅核对身份，不调用 `setfront` 改变前台。它不会用 `open -a` 启动替代实例；身份不符、子进程退出或注册超时按普通启动失败保存诊断。
-实例仍须通过应用原有 Ready 和 replayId 握手；连接已有应用及 Windows/Linux 启动流程保持不变。
+子 PID、bundle 和可执行路径，从同 bundle 的注册实例中精确识别本会话 PID。正式回归仅核对身份，
+不调用 `setfront`；手动启动回放保留原有激活行为，只激活已验证的子 PID。它不会用 `open -a` 启动替代实例；
+身份不符、子进程退出或注册超时按普通启动失败保存诊断。
+实例须通过 Ready 和 replayId 握手，避免将回放命令发给其他进程。
 省略 `--output` 时，从应用的 `journal.paths` 读取 `playbacks`，保存到该目录下的
 `session_<时间>_<唯一标识>/`，不依赖运行脚本时的工作目录，也不写入源码目录。
 `journal.paths` 的目录规则：录制使用系统应用数据目录；回放不分 Debug/Release，统一使用
@@ -57,15 +85,15 @@ macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServ
 显式 `--output` 可覆盖本次结果目录；默认目录不可写时明确失败，不静默切换到系统数据目录。
 `application.log`、`execution_result.json`、
 `verification_report.html`、`reports/` 和 `screenshots/` 均位于同一个会话目录。
-回放目录保存执行结果和本次证据，不复制输入 `Journal.json`。
-`execution_result.json` 中的 `journalPath`、`journalSha256` 标识源脚本；截图验证从源脚本引用的位置
-读取基线并冻结为本次 expected 副本，与该副本比较，原始证据随结果保留。
+回放目录保存执行结果和本次证据。`execution_result.json` 中的 `journalPath`、`journalSha256` 标识
+实际传给 Session 的回放文件，直接诊断回放时即为输入脚本。共用场景的正式验收报告另记录源声明与选中的标准。
+截图验证按运行时文件的引用读取基准并冻结为本次 expected 副本，与该副本比较，原始证据随结果保留。
 结果 JSON 的内部路径（reportPath、applicationLogPath、results[].evidence 等）相对该 JSON 所在目录，
 outputPath/sessionPath 写为 `.`；读取时用结果文件所在目录解析，不依赖当前工作目录。
 HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个会话重命名、移动或复制时无需修改文件内容。
 外部源脚本、基线和保留实例的临时实时日志仍保留外部路径，报告将外部证据标记为 external；
 这些外部资源不随结果目录迁移。运行期返回给 GUI/CLI 的绝对路径不变，仅持久化内部引用使用相对路径。
-网页将场景结果保留在回放记录内；CLI 显式 `--output` 可用于 CI 自定义位置。
+网页将场景结果保留在回放记录内；CLI 显式 `--output` 可指定本次结果的位置。
 应用启动输出先临时保存，连接后才取得正式目录；若启动失败、尚无法取得目录，
 诊断保存在系统临时目录 `journal-startup-failed-*`，并输出实际路径（系统可能清理临时文件）。
 `application.log` 是截至测试结束的日志；使用 `--keep-app` 时，后续输出仍写临时日志，
@@ -74,12 +102,17 @@ HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个�
 返回码：验证通过 0，执行或验证失败 1，仅执行/取数无验证 2。
 应用日志的 error 行另行提示；JSON 检查通过不代表未覆盖的导入/渲染能力也通过。
 
-### 连接已有应用进行录制/回放
+### 录制与回放的窗口尺寸
 
-录制和回放统一使用 `gplatform.main` 的 **1382×954 逻辑尺寸**，保留系统原生 DPR。
-会话开始时转为普通窗口并固定尺寸，结束时恢复原来的窗口大小、尺寸限制与显示状态。
-独立测试进程默认清理 Qt 缩放覆盖，不为改变 DPR 缩小或重启程序。执行输入前核对真实窗口尺寸、
-有效 DPR 和屏幕可用区域；窗口放不下或尺寸不符仍失败。
+普通录制在 `.gpjournal` 文件内保存开始时 `gplatform.main` 的实际 Qt 逻辑客户区尺寸（含自绘 AppBar）。
+录制期间窗口尺寸或状态改变时，不保存成可按固定尺寸严格回放的脚本。
+CLI、工作台和桌面打开文件使用同一 C++ 脚本执行器：App 在首步前同步恢复并核对文件记录的客户区尺寸。
+文件未记录尺寸时使用 App 的默认设置（目标 1440×960，普通启动按工作区适配）。
+文件明确记录的尺寸无法容纳或应用时，回放失败，不缩小后继续。
+运行设置中的「回放使用新配置」默认开启。每次直接回放录制时为独立进程创建新的配置根和临时目录，
+确认应用退出后清理，报告和截图继续保存到回放目录。关闭时继承工作台运行环境。
+正式全量回归和工作台所选正式场景始终使用独立的新配置。
+独立测试进程默认清理 Qt 缩放覆盖。
 
 调用方若有明确的测试环境要求，可向 `JournalExecutionSession.run()` 显式传入
 `environment_overrides` 字符串字典。该参数在默认清理后应用，仅传给新启动的
@@ -87,29 +120,20 @@ HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个�
 未传参数时保留原有行为。通用执行器不决定平台的 DPR 策略，Windows 场景测试的
 具体变量由 App `tools/run_acceptance.py` 维护，网页场景测试复用同一入口。
 
-macOS 上由正式执行器启动的回放实例将渲染设置保存到应用数据目录下的 `JournalRender.plist`。
-验证设置持久化时，可在 `environment_overrides` 中为连续几次启动指定相同的独立
-`HOME` 和 `CFFIXED_USER_HOME`，并设置 `QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1` 进行后台回放。
+macOS 正式场景批次将渲染设置保存在本次配置根的 `render.ini`。用独立回放验证持久化时，
+可在 `environment_overrides` 中对连续几次启动显式指定同一个临时 `GPLATFORM_CONFIG_ROOT`。
 
-录制检查点保存系统原生 DPR 的原始 PNG，例如 DPR 2 的整窗图为 **2764×1908** 像素。
-不在每份新录制 metadata 重复保存窗口/DPR。旧 metadata 中的 DPR/imageSize 作为基线说明接受，
-逻辑窗口尺寸仍须符合公共约定；不按旧 DPR 强制缩放、补偿或重启应用。
+录制检查点保存系统原生 DPR 的原始 PNG，例如主窗实际为 1440×960 逻辑像素且 DPR 为 2 时，整窗图为 **2880×1920** 像素。
+旧场景 metadata 中的 DPR/imageSize 仍作为基线说明，正式场景的逻辑窗口尺寸须符合公共约定。
 
-正式 `verify.screenshot` 保留原有自动比较：尺寸不同仍失败，region/regions 与 blurRadius
-仍使用基线的物理像素，容差和通道差不变。跨 DPR 图片不会因为辅助窗口能展示而自动通过。
-历史辅助报告可把已知整窗 DPR 1/2/3/4 图片生成 1382×954 的派生视图，并提示差异区域；网页优先展示原始图与严格差异。
+正式 `verify.screenshot` 严格比较原尺寸整图；尺寸不同即失败，不做缩放、遮罩或容差补偿。
+历史辅助报告也保留各自原图尺寸，仅当图片尺寸相同时生成差异提示；网页优先展示原始图与严格差异。
 原始 expected/actual 和正式 diff 均保留。详情见 App 的 `docs/verification-methods.md`。
 
-先用项目原有方式启动应用，仅在需要不同端口时传 `--ghost-port`：
+启动工作台服务：
 
 ```bash
-./build-Release/GPlatform/GPlatform.app/Contents/MacOS/GPlatform --ghost-port 9999
-```
-
-再启动工作台服务，并在网页录制页连接9999端口：
-
-```bash
-python3 tools/journal/journal_server.py --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GPlatform
 ```
 
 截图验证依赖 Pillow：
@@ -118,13 +142,12 @@ python3 tools/journal/journal_server.py --application /path/to/GPlatform
 python3 -m pip install Pillow
 ```
 
-录制页连接用户已经启动的本地应用，端口放在“连接设置”内。
+录制页的“开始录制”启动独立应用。连接确认 PID 后开始采集鼠标和键盘，应用启动期间已上报的事件排在第一条操作之前。录制文件保存在工作台的录制目录中。
 录制默认保留原有鼠标移动规则，支持悬停和拖动；可填写录制名称。
 建议从选择机型、导入模型等初始步骤开始录制；独立回放不会继承当前应用未保存的工程或机型状态。截图候选中的录制提示也可能与回放不同，需审核，不能自动纳入正式标准。
 截图与 DB 检查点按需在弹窗中采集，均为候选数据，需人工核对后再纳入正式标准资产。
 
-停止并保存后，可选择录制进行完整诊断回放。回放通过共享 Session 启动独立实例，
-不重启当前录制连接中的程序。诊断报告与 App 正式场景验收分开显示。
+停止并保存后，可选择录制进行完整诊断回放。回放通过共享 Session 启动独立实例。诊断报告与 App 正式场景验收分开显示。
 网页不提供单步、手动 Action、关闭验证、保留测试实例或目录重命名/删除入口；
 底层协议和 CLI 原有能力仍由各自入口维护。
 
@@ -134,16 +157,14 @@ python3 -m pip install Pillow
 断线也能重试，不会再次请求 App 停止。保存成功前不能开始新录制；关闭时提示未保存内容。
 此能力不包含服务崩溃或进程退出后的持久化恢复。
 
-CLI 连接已有实例回放时，仍使用 `journal.replay.begin` 及 replayId 重启/就绪协议；
-应只对专门用于测试、没有未保存工作的应用实例执行。网页录制诊断使用独立实例。
+CLI 和工作台回放均启动独立实例。桌面可直接打开 `.gpjournal`。
 
-## Journal v2
+## Journal 文档
 
 普通录制或场景使用以下结构：
 
 ```json
 {
-  "formatVersion": 2,
   "entries": [
     {
       "atMs": 0,
@@ -156,16 +177,17 @@ CLI 连接已有实例回放时，仍使用 `journal.replay.begin` 及 replayId 
 
 旧 `m_events` Journal 和旧文本命令不再支持，也不会自动转换。
 
-文件顶层只有 `formatVersion`、`entries`。操作对象只有 `atMs`、`kind`、`payload`。
+文件顶层有 `entries` 和可选的 `mainWindowLogicalSize`。操作对象有 `atMs`、`kind`、`payload`。
 名称和描述只写场景/录制目录的 `metadata.json`，不在 Journal 内重复保存。
 `atMs` 必须非递减；同一毫秒按数组顺序执行，文件不再包含 `sequence`。
-录制在保存时按应用顺序号合并事件与检查点并移除顺序号。含旧 `metadata`/`sequence` 字段的文件拒绝加载，
-历史 v2 文件继续使用原结构。含 Journal 标记的录制使用 v3，标记是直接放在数组中的
-JSON 字符串，例如 `"#gplatform.main.ready"`。标记不含时间，操作仍按自身 `atMs` 执行。
-v3 拒绝对象式标记，旧工具也会拒绝含字符串标记的文件。
-C++ 把首操作前、各操作之间与末操作后的标记分组，等待全部名称及次数吻合。脚本中的标记只表达期望。
-多发立刻失败。缺项会阻止下一步并持续等待，`journal.script.status` 的 `waitingSignalGroup` 会列出当前等待组。
-取消回放时，报告的 `signalGroups` 保留该等待组。尾组还需连续安静 100 毫秒才封存。
+录制在保存时按应用顺序号合并事件与检查点并移除顺序号。事件标记是直接放在数组中的 JSON 字符串，例如 `"#gplatform.startup.closed"`。标记不含时间，操作仍按自身 `atMs` 执行。
+C++ 把首操作前、各操作之间与末操作后的标记分组。业务、窗口等非动画事件继续按名称和次数严格匹配。同名事件按到达顺序消费，剩余事件可以留给后面的组。
+
+录制保留实际收到的 `.animation.start` 和 `.animation.stop`。严格回放允许动画次数变化。当前组里的 `.animation.stop` 标记指定要等待的动画。若回放已观察到对应动画开始且仍在运行，等实际运行次数归零后再继续。同名动画同时运行多次时，要等这些动画全部结束。当前组无对应停止标记，或回放未观察到对应动画在运行时，该动画不阻塞这一步。
+
+达到脚本规定的时间、所需事件到齐且相关动画结束后，才派发下一步。后续间隔从实际派发时刻计算。`journal.script.status` 的 `waitingSignalGroup` 用 `missing` 列出缺少的非动画事件，用 `waitingAnimations` 列出仍在等待的动画及其当前运行次数。取消回放时，报告保留当时的等待组。
+
+`signalGroups` 的 `observed` 保留各组实际收到的事件，包括动画事件。`consumed` 记录本组匹配的事件、到达组和经过时间，`pendingCounts` 列出仍未匹配的非动画事件次数。尾组使用同样的等待规则，并保留 100 毫秒的收尾观察。最终剩余的非动画事件按名称和次数列入待复查报告。
 
 自动和手动回放都先一次提交完整文档，再读取原生进度。手动单步的继续请求只授权执行下一项。
 独立截图或 DB 的比较仍由 Python 工具完成，原生回放收到该检查的判定后才推进。
@@ -174,36 +196,18 @@ C++ 把首操作前、各操作之间与末操作后的标记分组，等待全�
 主动编写的场景统一放在 `tests/TestAssets/scenarios/`，不再给每个场景配专用 Python 脚本。
 `capture.db`（dbInstanceId）只保存原始完整序列化字节，不作为验证 Action 发给 C++。
 UI 操作不使用业务属性断言或查询接口；默认命名目标找不到或输入派发失败，该条目直接失败并停止执行。
-无验证条目的场景明确标为 not_verified，不把“取到了数据”当作业务正确。
+严格回放在全部操作通过且无待复查项时，即使没有截图或 DB 比较也判为 `passed`，比较数量仍为零。翻录和仅采集 DB 的运行保持 `not_verified`。正式场景继续按声明的验证方法验收。
 
-异步界面就绪可由组件在真实生命周期上报。例如文件浏览器首次呈现并可交互时上报
-`#smoothui.fileBrowser.ready`。从实际录制获得的标记放在相关操作之间，由原生回放等待。
+窗口、弹窗和异步界面从真实生命周期上报事件。将录制得到的标记放在触发操作与依赖它的下一步之间，例如 `#smoothui.fileBrowser.ready`。窗口实际可交互时上报打开完成，关闭或淡出完成时上报 `closed`。每次生命周期各上报一次。App 的业务完成事件由对应的 Action 或页面上报。
+路径预览在首帧已经显示、加载遮罩实际退出后上报 `#print.workspace.loading.preview.ready`。需要检查预览画面的场景使用该次加载的实际完成事件。
+切片通知层由 SmoothUI 记录 `#gplatform.notificationOverlay.opened` 和 `#gplatform.notificationOverlay.closed`。退出事件以通知淡出后的实际可见状态为准。
+顶部成功提示通过 `#gplatform.infoBarOverlay.success.opened` 和 `#gplatform.infoBarOverlay.success.closed` 记录，关闭事件在退出动画完成、提示移除时上报。
 
-需要等待明确的观察前置条件时，仅 `verify.screenshot` 和 `verify.db` 可显式添加：
+生命周期和业务事件使用同一套信号组。场景应把同一组依赖的异步事件标记连续放在依赖它们的输入、截图或 DB 比较之前。
 
-```json
-"uiReady": {
-  "timeoutMs": 60000,
-  "targets": [
-    {"target": "slicing.preview.viewSelector", "state": "input-ready"},
-    {"target": "gplatform.notificationOverlay", "state": "hidden"}
-  ]
-}
-```
-
-`timeoutMs` 同样为 1–300000 的整数；可指定 `window:{"objectName":"..."}`，默认使用统一回放主窗口。
-原生执行器在每轮核对全部目标。`hidden` 要求目标存在且不可见，禁用和空几何不算隐藏。
-`hidden` 的目标缺失、歧义和非法描述不能通过。达到全部前置条件后只捕获一次，交给现有独立比较规则。
-该例只表示预览控件可输入及指定 Overlay 隐藏，不表示切片业务成功、没有警告或其他通知全部消失。
-未标注的截图和其他场景保持原语义。
-
-正常用户提交会卸载控件时，可显式选择第三种状态 `absent`（控件不再存在，
-隐藏或禁用但仍存在均不满足）。文件必须在该观察之前含有同一明确
-`window.objectName`、同一 `target` 的真实命名 mouse/key/wheel 输入；缺少该依据、
-不同窗口或未限定窗口的输入均拒绝加载。共享执行器遇到该输入失败会立即停止，
-因此不能以拼错从未出现的目标作为完成条件。该条件仅表示控件生命周期结束，
-不保证业务成功；随后 `verify.db` 只读取一次完整原始字节并照原标准比较，
-取消或到期会阻止该检查点读取 DB。
+窗口和弹窗的 `objectName` 是标记来源。App 使用 SmoothUI 的窗口、弹窗和 Qt 对话框组件，事件由库统一上报。窗口在首帧和隐藏时上报，弹窗在打开和退出过渡完成时上报，Qt 对话框按平台对话框的可见状态上报。Journal 从进程启动时接收事件，首个会话取走暂存事件并继续接收实时上报。截图和 DB 继续沿用原有比较规则。
+SmoothUI 取色控件的内嵌弹窗使用控件名加 `.dialog`，区分打开取色和取色完成后退出弹窗。
+SmoothUI 组合框的下拉层使用控件名加 `.popup`，打开事件在下拉动画完成后上报。
 
 只需要保存截图时，JSON 直接使用已有 `action`，code 为 `screenshot.capture`，
 params 例如 `{"filepath":"screenshots/all.png","notify":false}`，不新增截图 Action 或条目类型。
@@ -260,7 +264,7 @@ image = client.capture_screenshot()
 Journal/
 ├── recordings/
 │   └── session_YYYYMMDD_HHMMSS_mmm/
-│       ├── events/Journal.json
+│       ├── events/Journal.gpjournal
 │       ├── screenshots/baseline_*.png
 │       └── metadata.json
 └── playbacks/
@@ -277,8 +281,8 @@ App 正式场景还在执行结果外生成 `case_result.json`、`case_report.ht
 本轮开始时读取并计算源文件哈希。路径物化使用这份输入，执行中修改源文件不改变本轮文档。
 中间层先完成连接清理、进程处理及日志收集，再调用公共结果函数生成 JSON/HTML；步骤通过但清理失败，最终结果仍失败。
 结果目录命名和创建、普通与外部会话的信息读取均由现有 SessionRepository 统一负责。
-只识别会话目录中的 `events/Journal.json`，不回退读取根目录 Journal；回放结果无需包含 Journal。
-录制产生的 `events/Journal.json` 和截图基线保留在录制会话中。
+只识别会话目录中的 `events/Journal.gpjournal`，不回退读取根目录 Journal；回放结果无需包含 Journal。
+录制产生的 `events/Journal.gpjournal` 和截图基线保留在录制会话中。
 
 ## 工作台命令行参数
 
@@ -288,8 +292,8 @@ App 正式场景还在执行结果外生成 `case_result.json`、`case_report.ht
 --assets DIR         显式测试资产目录，默认使用 App 的 tests/TestAssets
 --exports DIR        A 电脑上 App 实际导出目录
 --output-root DIR    回放结果保存目录，默认沿用应用目录
---listen ADDRESS     网页监听地址，默认127.0.0.1；局域网用0.0.0.0
---port PORT          网页端口，默认8765；录制连接端口在网页中设置
+--listen ADDRESS     网页监听地址，默认127.0.0.1；局域网指定受信任网卡的 IPv4 地址
+--port PORT          网页端口，默认 8765
 --no-browser         启动后不自动打开本机浏览器
 ```
 

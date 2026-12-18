@@ -20,13 +20,30 @@
 #include <QFutureWatcher>
 #include <Foundation/Log.h>
 #include <exception>
+#include <iostream>
+#include <utility>
+
+namespace {
+constexpr QSize defaultMainWindowSize(1440, 960);
+constexpr QSize minimumMainWindowSize(1200, 700);
+#ifdef Q_OS_WIN
+constexpr int workAreaInset = 16;
+#endif
+
+QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
+    // Extended client hit-test regions can report negative frame margins on Windows.
+    // They never increase the area available for the rendered client.
+    return workArea.size().shrunkBy(frame | QMargins()).expandedTo(QSize(0, 0));
+}
+}
 
 #ifdef Q_OS_MACOS
 void configureMacMainWindowSwapInterval(QQuickWindow* window, bool compatibility);
 #endif
 
-StartupCoordinator::StartupCoordinator(bool replayMode, QObject* parent)
+StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, QObject* parent)
     : QObject(parent)
+    , m_requestedWindowSize(windowSize)
 #ifdef Q_OS_MACOS
     , m_displaySyncCompatibility(SettingsHelper::getInstance()->displaySyncCompatibility())
 #endif
@@ -60,12 +77,13 @@ StartupCoordinator::~StartupCoordinator() {
     try { if (m_presetsScheduled) m_presetTask.waitForFinished(); } catch (...) {}
 }
 bool StartupCoordinator::backgroundReplay() const {
-    return m_replayMode &&
-        qEnvironmentVariableIntValue("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == 1;
+    return m_replayMode;
 }
 
 bool StartupCoordinator::precomposeMainWindow() const {
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+#if defined(Q_OS_WIN)
+    return QGuiApplication::platformName() == QStringLiteral("windows");
+#elif defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     return QGuiApplication::platformName() == QStringLiteral("cocoa");
 #else
     return false;
@@ -201,35 +219,36 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
         previousUs = profileTimer.nsecsElapsed() / 1000;
     };
     auto* window = qobject_cast<QQuickWindow*>(object);
-    if (!window || stopped() || (m_main && m_main != window)) return;
+    if (!window || stopped() || m_main) return;
 #ifdef Q_OS_MACOS
-    if (!m_main && SettingsHelper::getInstance()->displaySyncCompatibilityAvailable())
+    if (SettingsHelper::getInstance()->displaySyncCompatibilityAvailable())
         configureMacMainWindowSwapInterval(window, m_displaySyncCompatibility);
 #endif
-#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-    if (!m_main && precomposeMainWindow()) {
-        // Cocoa applies opacity to the native window. The Qt Quick scene graph
-        // can still render and swap on the same surface that will be revealed.
+    if (precomposeMainWindow()) {
+        // The scene graph renders on the native surface before it becomes visible.
         window->setOpacity(0.0);
+        auto flags = window->flags() | Qt::WindowTransparentForInput;
+#if defined(Q_OS_MACOS) && QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
         // Preserve the frameless window's full-size content area when restoring input.
-        window->setFlags(window->flags() | Qt::WindowTransparentForInput |
-                         Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
-    }
+        flags |= Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint;
+#elif defined(Q_OS_WIN)
+        // Leave activation with the splash until the prepared main window is revealed.
+        flags |= Qt::WindowDoesNotAcceptFocus;
 #endif
+        window->setFlags(flags);
+    }
+    if (!configureMainWindowGeometry(window)) return;
     m_main = window;
 #ifdef Q_OS_WIN
-    // FramelessWindow has already added its app bar by this point. Use the
-    // actual native frame and this monitor's work area, in Qt logical pixels.
-    m_mainMinimumSize = window->minimumSize();
-    connect(window, &QWindow::screenChanged, this,
-            [this](QScreen* screen) { watchMainScreen(screen); });
-    connect(window, &QWindow::windowStateChanged, this,
-            [this](Qt::WindowState state) {
-                if (state == Qt::WindowNoState)
-                    QTimer::singleShot(0, this, [this] { fitMainWindowToWorkArea(false); });
-            });
+    connect(window, &QWindow::screenChanged, this, [this](QScreen* screen) {
+        watchMainScreen(screen);
+        constrainMainWindowToWorkArea();
+    });
+    connect(window, &QWindow::windowStateChanged, this, [this](Qt::WindowState state) {
+        if (state == Qt::WindowNoState)
+            QTimer::singleShot(0, this, &StartupCoordinator::constrainMainWindowToWorkArea);
+    });
     watchMainScreen(window->screen());
-    QTimer::singleShot(0, this, [this] { fitMainWindowToWorkArea(true); });
 #endif
     profilePhase("bind-main-window");
     connect(window, &QQuickWindow::sceneGraphError, this,
@@ -237,6 +256,81 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
         Qt::QueuedConnection);
     profilePhase("connect-scenegraph-error");
     emit changed();
+    if (!precomposeMainWindow() && !stopped()) window->show();
+}
+
+bool StartupCoordinator::configureMainWindowGeometry(QQuickWindow* window) {
+    if (m_splash && m_splash->screen() && window->screen() != m_splash->screen())
+        window->setScreen(m_splash->screen());
+    window->create();
+    const auto* screen = window->screen();
+    const QRect workArea = screen ? screen->availableGeometry() : QRect();
+    const QMargins frame = window->frameMargins();
+    const QSize capacity = availableClientSize(workArea, frame);
+    const bool explicitSize = m_requestedWindowSize.isValid();
+    const QSize requested = explicitSize ? m_requestedWindowSize : defaultMainWindowSize;
+    if (explicitSize && requested.boundedTo(capacity) != requested) {
+        const auto message = tr("--window-size requires a %1x%2 logical client area. "
+                                "The screen work area is %3x%4 and fits %5x%6 after the native frame.")
+            .arg(requested.width()).arg(requested.height())
+            .arg(workArea.width()).arg(workArea.height()).arg(capacity.width()).arg(capacity.height());
+        std::cerr << message.toStdString() << '\n';
+        fail(message);
+        QCoreApplication::exit(1);
+        return false;
+    }
+
+    const auto size = workArea.isEmpty() ? requested : requested.boundedTo(capacity.expandedTo(QSize(1, 1)));
+    // QWindow size is the complete Qt client, including the in-app AppBar.
+    // Platform frame margins matter only for fitting and positioning it.
+    window->resize(size);
+    const QSize minimum = minimumMainWindowSize.boundedTo(requested);
+    window->setMinimumSize(minimum.boundedTo(window->size()));
+#ifdef Q_OS_WIN
+    m_mainMinimumSize = minimum;
+#endif
+    // Creating the native window can auto-position it using a temporary size.
+    // Center the final window before its first show.
+    if (!workArea.isEmpty()) {
+        const QMargins outerMargins = frame | QMargins();
+        const QSize outer = size.grownBy(outerMargins);
+        window->setPosition(workArea.topLeft() + QPoint((workArea.width() - outer.width()) / 2 + outerMargins.left(),
+                                                        (workArea.height() - outer.height()) / 2 + outerMargins.top()));
+    }
+    LOG_INFO("[STARTUP WINDOW] explicit={} requested={}x{} client={}x{} workArea={}x{} frameMargins=({},{},{},{}) dpr={}",
+             explicitSize, requested.width(), requested.height(), window->width(), window->height(),
+             workArea.width(), workArea.height(), frame.left(), frame.top(), frame.right(), frame.bottom(),
+             window->devicePixelRatio());
+    return true;
+}
+
+bool StartupCoordinator::applyJournalWindowSize(QSize recordedSize, QString& error) {
+    auto* window = mainWindow();
+    if (!ready() || !window || window->visibility() != QWindow::Windowed || !window->screen()) {
+        error = tr("Journal requires a ready main window in its normal window state.");
+        return false;
+    }
+    const QRect workArea = window->screen()->availableGeometry();
+    const QSize capacity = availableClientSize(workArea, window->frameMargins());
+    const QSize target = recordedSize.isValid() ? recordedSize :
+        (workArea.isEmpty() ? defaultMainWindowSize
+                            : defaultMainWindowSize.boundedTo(capacity.expandedTo(QSize(1, 1))));
+    if (recordedSize.isValid() && target.boundedTo(capacity) != target) {
+        error = tr("Journal requires a %1x%2 logical client area; the work area fits %3x%4 after the native frame.")
+                    .arg(target.width()).arg(target.height()).arg(capacity.width()).arg(capacity.height());
+        return false;
+    }
+    if (window->size() == target) return true;
+    if (target.expandedTo(window->minimumSize()) != target || target.boundedTo(window->maximumSize()) != target) {
+        error = tr("Journal window size %1x%2 is outside the main window's size limits.")
+                    .arg(target.width()).arg(target.height());
+        return false;
+    }
+    window->resize(target);
+    if (window->size() == target) return true;
+    error = tr("Journal requires a %1x%2 logical client area; the current size is %3x%4.")
+                .arg(target.width()).arg(target.height()).arg(window->width()).arg(window->height());
+    return false;
 }
 
 #ifdef Q_OS_WIN
@@ -244,33 +338,27 @@ void StartupCoordinator::watchMainScreen(QScreen* screen) {
     disconnect(m_workAreaConnection);
     if (screen) {
         m_workAreaConnection = connect(screen, &QScreen::availableGeometryChanged,
-                this, [this] { fitMainWindowToWorkArea(false); });
+                this, &StartupCoordinator::constrainMainWindowToWorkArea);
     }
-    fitMainWindowToWorkArea(false);
 }
 
-void StartupCoordinator::fitMainWindowToWorkArea(bool center) {
+void StartupCoordinator::constrainMainWindowToWorkArea() {
     if (!m_main || !m_main->screen() || m_main->windowState() != Qt::WindowNoState)
         return;
     const QRect available = m_main->screen()->availableGeometry();
     if (available.isEmpty()) return;
-    const int inset = 16;
-    const QRect bounds = available.adjusted(inset, inset, -inset, -inset);
+    const QRect bounds = available.adjusted(workAreaInset, workAreaInset, -workAreaInset, -workAreaInset);
     const QMargins frame = m_main->frameMargins();
     const QSize maximumClient(qMax(1, bounds.width() - frame.left() - frame.right()),
                               qMax(1, bounds.height() - frame.top() - frame.bottom()));
-    // A fixed 1200x700 minimum must not force a window beyond a small/high-DPI
-    // work area. Keep the normal minimum whenever this screen can accommodate it.
-    m_main->setMinimumSize(m_mainMinimumSize.boundedTo(maximumClient));
-    m_main->resize(m_main->size().boundedTo(maximumClient));
+    // Raising the minimum must not resize the current client.
+    m_main->setMinimumSize(m_mainMinimumSize.boundedTo(maximumClient).boundedTo(m_main->size()));
     const QSize frameSize = m_main->frameGeometry().size();
     const QPoint old = m_main->framePosition();
-    const QPoint position = center
-        ? QPoint(bounds.x() + (bounds.width() - frameSize.width()) / 2,
-                 bounds.y() + (bounds.height() - frameSize.height()) / 2)
-        : QPoint(qBound(bounds.left(), old.x(), qMax(bounds.left(), bounds.right() - frameSize.width() + 1)),
-                 qBound(bounds.top(), old.y(), qMax(bounds.top(), bounds.bottom() - frameSize.height() + 1)));
-    m_main->setFramePosition(position);
+    const QPoint position(
+        qBound(bounds.left(), old.x(), qMax(bounds.left(), bounds.right() - frameSize.width() + 1)),
+        qBound(bounds.top(), old.y(), qMax(bounds.top(), bounds.bottom() - frameSize.height() + 1)));
+    if (position != old) m_main->setFramePosition(position);
 }
 #endif
 
@@ -379,7 +467,11 @@ void StartupCoordinator::checkFrame() {
         if (!m_main->isExposed()) return;
         // hasPresentedFrame comes from the current TextureNode generation
         // after Qt submits the frame that sampled the completed VTK texture.
-        m_main->setFlag(Qt::WindowTransparentForInput, false);
+        auto flags = m_main->flags() & ~Qt::WindowTransparentForInput;
+#ifdef Q_OS_WIN
+        flags.setFlag(Qt::WindowDoesNotAcceptFocus, backgroundReplay());
+#endif
+        m_main->setFlags(flags);
         m_main->setOpacity(1.0);
     }
     setStage("Ready", tr("Ready"));

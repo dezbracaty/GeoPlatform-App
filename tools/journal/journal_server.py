@@ -2,69 +2,37 @@
 """Serve the Journal workbench on the computer that runs GPlatform."""
 import argparse
 from collections import OrderedDict
-from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address, IPv4Network
 import json
-import math
 import mimetypes
 import os
 from pathlib import Path
-import re
-import secrets
 import socket
+import subprocess
 import sys
 import threading
-import time
 from urllib.parse import parse_qs, quote, urlsplit
 import webbrowser
 
 from journal_workbench import JournalWorkbench, WorkbenchError, DEFAULT_PARALLELISM
+from run_acceptance import update_run_summary, write_json
+from session_repository import JOURNAL_FILENAME
 
 WEB = Path(__file__).resolve().parent / 'web'
-
-
-def connection_code(value=None):
-    if value is None:
-        return f'{secrets.randbelow(1_000_000):06d}'
-    if not isinstance(value, str) or re.fullmatch(r'[0-9]{6}', value) is None:
-        raise ValueError('连接码必须为6位数字')
-    return value
+LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+REGRESSION_SKIP_RETURN_CODE = 77  # GPlatformJournalRegression SKIP_RETURN_CODE
 
 
 class WorkbenchServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, workbench, token):
+    def __init__(self, address, workbench):
         self.workbench = workbench
-        self.token = connection_code(token)
-        self.session_token = secrets.token_urlsafe(32)
-        self.auth_lock = threading.Lock()
-        self.login_attempts = OrderedDict()
+        self.listen_host = address[0].lower()
         self.command_lock = threading.Lock()
         self.commands = OrderedDict()
         super().__init__(address, WorkbenchHandler)
-
-    def login(self, token, address):
-        """Return (accepted, retry seconds); existing sessions remain independent."""
-        with self.auth_lock:
-            now = time.monotonic()
-            failures, blocked_until = self.login_attempts.get(address, (0, 0))
-            if blocked_until > now:
-                return False, math.ceil(blocked_until - now)
-            if blocked_until:
-                failures = 0
-            if (isinstance(token, str) and re.fullmatch(r'[0-9]{6}', token) is not None and
-                    secrets.compare_digest(token, self.token)):
-                self.login_attempts.pop(address, None)
-                return True, 0
-            failures += 1
-            self.login_attempts[address] = (failures, now + 60 if failures >= 5 else 0)
-            self.login_attempts.move_to_end(address)
-            while len(self.login_attempts) > 1024:
-                self.login_attempts.popitem(last=False)
-            return False, 60 if failures >= 5 else 0
-
 
 class WorkbenchHandler(BaseHTTPRequestHandler):
     server_version = 'JournalWorkbench/1'
@@ -99,23 +67,26 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass  # Closing a browser never cancels a machine-owned task.
 
-    def _authorized(self):
-        authorization = self.headers.get('Authorization', '')
-        if authorization.startswith('Bearer ') and secrets.compare_digest(authorization[7:].encode(), self.server.session_token.encode()):
-            return True
-        cookie = SimpleCookie()
-        try:
-            cookie.load(self.headers.get('Cookie', ''))
-            value = cookie.get('journal_session')
-            return bool(value and secrets.compare_digest(value.value.encode(), self.server.session_token.encode()))
-        except Exception:
+    def _local_request(self):
+        peer = IPv4Address(self.client_address[0])
+        if not peer.is_loopback and not any(peer in network for network in LOCAL_NETWORKS):
             return False
+        # Validate the HTTP name as well as the socket peer to reject DNS rebinding.
+        local_ip, port = self.connection.getsockname()
+        hosts = {local_ip, self.server.listen_host} - {'', '0.0.0.0'}
+        if IPv4Address(local_ip).is_loopback:
+            hosts.add('localhost')
+        host = self.headers.get('Host', '').lower()
+        return host in hosts or host in {f'{name}:{port}' for name in hosts}
 
     def _origin_allowed(self):
         origin = self.headers.get('Origin')
         return origin is None or origin == 'http://' + self.headers.get('Host', '')
 
     def do_GET(self):
+        if not self._local_request():
+            self._send(403, dict(error='请通过本机或受信任的局域网地址访问工作台'))
+            return
         parsed = urlsplit(self.path)
         if not parsed.path.startswith('/api/'):
             files = {'/': ('index.html', 'text/html; charset=utf-8'),
@@ -130,9 +101,6 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._send(200, (WEB / entry[0]).read_bytes(), entry[1])
             except OSError:
                 self._send(503, dict(error='网页资源未安装'))
-            return
-        if not self._authorized():
-            self._send(401, dict(error='请输入 A 电脑显示的6位连接码'))
             return
         args = parse_qs(parsed.query)
         value = lambda key: args.get(key, [''])[0]
@@ -161,7 +129,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send(400, dict(error=str(exc)))
 
     def do_POST(self):
-        if not self._origin_allowed():
+        if not self._local_request() or not self._origin_allowed():
             self._send(403, dict(error='请求来源与工作台不一致'))
             self.close_connection = True
             return
@@ -180,23 +148,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         if path == '/api/login':
-            accepted, retry = self.server.login(data.get('token'), self.client_address[0])
-            if retry:
-                self._send(429, dict(error=f'尝试过多，请{retry}秒后重试'), headers={'Retry-After': str(retry)})
-                return
-            if not accepted:
-                self._send(401, dict(error='连接码不正确，请输入6位数字'))
-                return
+            # Older scripts may still call this endpoint and read a cookie.
             self._send(200, dict(ok=True), headers={'Set-Cookie':
-                'journal_session=' + self.server.session_token + '; HttpOnly; SameSite=Strict; Path=/'})
-            return
-        if not self._authorized():
-            self._send(401, dict(error='请先登录工作台'))
+                'journal_session=local; HttpOnly; SameSite=Strict; Path=/'})
             return
         w = self.server.workbench
         operations = {'/api/config': lambda: w.configure(data), '/api/run': lambda: w.run(data),
             '/api/pause': w.pause, '/api/resume': w.resume, '/api/cancel': w.cancel,
-            '/api/connect': lambda: w.connect(data), '/api/record/start': lambda: w.record_start(data),
+            '/api/record/reconnect': w.reconnect_recording, '/api/record/start': lambda: w.record_start(data),
             '/api/record/checkpoint': lambda: w.record_checkpoint(data),
             '/api/record/stop': lambda: w.record_stop(data),
             '/api/record/replay': lambda: w.record_replay(data), '/api/review': lambda: w.review(data),
@@ -228,6 +187,68 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             self._send(code, response)
 
 
+def skip_empty_regression(workbench):
+    application = workbench.application
+    if not application or not Path(application).is_file() or not os.access(application, os.X_OK):
+        raise WorkbenchError('Regression requires an executable App file')
+    if os.name == 'nt':
+        import ctypes
+        binary_type = ctypes.c_uint32()
+        if (not ctypes.windll.kernel32.GetBinaryTypeW(ctypes.c_wchar_p(application), ctypes.byref(binary_type))
+                or binary_type.value not in (0, 6)):  # SCS_32BIT_BINARY, SCS_64BIT_BINARY
+            raise WorkbenchError('Regression requires a Windows executable App file')
+    # The CTest fixture verifies the checkout. An apparent empty selection must
+    # also never hide tracked scene inputs missing from its working directory.
+    assets = workbench.assets
+    if not (assets / '.git').exists() or subprocess.run([
+            'git', '-C', str(assets), 'diff', '--quiet', 'HEAD', '--',
+            f':(glob)scenarios/**/{JOURNAL_FILENAME}', ':(glob)scenarios/*/metadata.json',
+    ]).returncode:
+        raise WorkbenchError('Cannot verify empty regression selection against the TestAssets checkout')
+    _, output = workbench._allocate_result()
+    output.mkdir(parents=True, exist_ok=False)
+    summary = dict(schemaVersion=1, applicationPath=application, assetsRoot=str(assets),
+                   selectionScope='all', plannedCases=[], cases=[])
+    update_run_summary(summary)
+    summary.update(status='skipped', executionStatus='skipped', skipReason='no_scenarios')
+    write_json(output / 'summary.json', summary)
+    print(f'Journal skipped (no_scenarios): no active scenarios in {assets / "scenarios"}; '
+          'planned=0, executed=0', flush=True)
+    return output
+
+
+def run_regression(workbench):
+    selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
+    request = {'compactEvidence': True}
+    if selected:
+        request['cases'] = selected.split(',')
+    try:
+        if not selected and not workbench.cases:
+            output = skip_empty_regression(workbench)
+            code = REGRESSION_SKIP_RETURN_CODE
+        else:
+            workbench.run(request, full_regression=not bool(selected))
+            while workbench.worker.is_alive():
+                workbench.worker.join(.25)
+            task = workbench.task
+            output = task['output']
+            if task.get('error'):
+                print(task['error'], flush=True)
+            summary = task.get('summary', {})
+            code = 0 if (task['state'] == 'completed' and summary.get('status') == 'passed'
+                         and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
+    finally:
+        workbench.close()
+    if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
+        path = Path(receipt)
+        temporary = path.with_suffix('.json.tmp')
+        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(output)}
+        temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
+        temporary.replace(path)
+    print('Journal report: ' + str(output), flush=True)
+    return code
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--application', type=Path, help='A 电脑上的 GPlatform 可执行文件')
@@ -236,27 +257,17 @@ def main(argv=None):
     parser.add_argument('--exports', type=Path, help='可选导出目录；默认在执行电脑的系统临时目录中为每次回放创建独立目录')
     parser.add_argument('--output-root', type=Path, help='回放结果保存目录')
     parser.add_argument('--parallelism', type=int, default=DEFAULT_PARALLELISM, help='默认同时回放的场景数（正整数，默认3）')
-    parser.add_argument('--listen', default='127.0.0.1', help='本机默认127.0.0.1；局域网访问使用0.0.0.0')
+    parser.add_argument('--listen', default='127.0.0.1', help='本机默认127.0.0.1；局域网访问指定受信任网卡的 IPv4 地址')
     parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GPlatform 的 Journal 端口')
-    parser.add_argument('--token', default=os.environ.get('GPLATFORM_WORKBENCH_TOKEN'), help='6位数字连接码，默认每次随机生成')
+    parser.add_argument('--token', help=argparse.SUPPRESS)  # Legacy launch scripts.
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--regression', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    try:
-        token = connection_code(args.token)
-    except ValueError as exc:
-        parser.error(str(exc))
     if args.parallelism < 1:
         parser.error('并行数量必须为正整数')
-    archive = None
-    shared_lock = Path.home() / 'GPlatformCI/machine-build.lock'
-    lock = Path(os.environ.get('GPLATFORM_MACHINE_BUILD_LOCK', str(shared_lock)))
-    if (sys.platform == 'darwin' and args.output_root is None and lock == shared_lock and lock.is_file()
-            and (WEB.parents[2] / 'scripts/ci/run_results.py').is_file()):
-        from journal_archive import JournalArchive
-        archive = JournalArchive(Path.home() / 'GPlatformCI/results', lock)
     try:
         workbench = JournalWorkbench(args.application, args.app_root, args.exports, assets=args.assets,
-                                     output_root=args.output_root, parallelism=args.parallelism, archive=archive)
+                                     output_root=args.output_root, parallelism=args.parallelism)
     except WorkbenchError as exc:
         parser.error(str(exc))
     # Only one workbench may own this application/session repository at a time.
@@ -276,9 +287,23 @@ def main(argv=None):
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         parser.error('此电脑已经启动 Journal 工作台，请使用现有服务')
-    server = WorkbenchServer((args.listen, args.port), workbench, token)
+    server = WorkbenchServer((args.listen, args.port), workbench)
     port = server.server_address[1]
     local = f'http://{args.listen if args.listen not in ("0.0.0.0", "") else "127.0.0.1"}:{port}'
+    if args.regression:
+        # CTest on Windows may decode child output with the local code page.
+        print('Journal Server: ' + local, flush=True)
+        serving = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .25})
+        serving.start()
+        try:
+            return run_regression(workbench)
+        except WorkbenchError as exc:
+            parser.error(str(exc))
+        finally:
+            server.shutdown()
+            serving.join()
+            server.server_close()
+            lock_file.close()
     print('Journal 工作台（执行电脑：' + socket.gethostname() + '）', flush=True)
     print('本机访问：' + local, flush=True)
     if args.listen != '127.0.0.1':
@@ -291,7 +316,6 @@ def main(argv=None):
             print(f'其他电脑访问：http://{address}:{port}', flush=True)
         if not addresses:
             print(f'其他电脑访问：http://<此电脑局域网IP>:{port}', flush=True)
-    print('连接码：' + token, flush=True)
     print('关闭网页不会停止任务。结束录制后按 Ctrl+C 停止服务。', flush=True)
     if not args.no_browser:
         webbrowser.open(local)
@@ -310,4 +334,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

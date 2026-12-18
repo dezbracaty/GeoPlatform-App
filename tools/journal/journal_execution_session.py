@@ -15,8 +15,6 @@ from pathlib import Path
 from journalsystem import JournalSystem
 from journal_runner import JournalRunner, load_journal, finish_result
 from session_repository import JournalSessionRepository
-from journal_display_profile import (WINDOW_PROFILE, process_environment,
-                                     validate_preconditions, wait_for_window)
 
 
 def _macos_bundle_instance(bundle, deadline, expected_pid):
@@ -59,7 +57,7 @@ def _macos_bundle_instance(bundle, deadline, expected_pid):
 
 
 def _identify_owned_macos_application(process, executable, deadline, *, activate=False):
-    """Verify the owned child; only serial replay may activate its exact PID."""
+    """Verify the owned child; foreground replay may activate only its exact PID."""
     if (sys.platform != "darwin" or executable.parent.name != "MacOS" or
             executable.parent.parent.name != "Contents" or
             executable.parent.parent.parent.suffix != ".app"):
@@ -92,17 +90,39 @@ def _identify_owned_macos_application(process, executable, deadline, *, activate
             "bundlePath": str(bundle)}
 
 
-def load_application_environment(journal_path):
-    """Load optional process setup from the scenario sidecar, not Journal v2."""
-    journal_path = Path(journal_path).resolve()
-    if journal_path.parent.name != "events":
+def _child_environment(inherited, scenario, *, environment_overrides=None):
+    environment = dict(inherited)
+    environment.update(scenario)
+    # Preserve native scaling by default. A caller may explicitly configure
+    # its test child after ambient/scenario scaling overrides are cleared.
+    for key in ("QT_DEVICE_PIXEL_RATIO", "QT_AUTO_SCREEN_SCALE_FACTOR", "QT_FONT_DPI",
+                "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS", "QT_ENABLE_HIGHDPI_SCALING",
+                "QT_SCALE_FACTOR_ROUNDING_POLICY"):
+        environment.pop(key, None)
+    if environment_overrides is not None:
+        if not isinstance(environment_overrides, dict):
+            raise ValueError("environment_overrides must be an object")
+        for key, value in environment_overrides.items():
+            if (not isinstance(key, str) or not key or "=" in key or "\0" in key or
+                    not isinstance(value, str) or "\0" in value):
+                raise ValueError("environment_overrides requires valid string keys and values")
+        if sys.platform == "win32" and "GPLATFORM_CONFIG_ROOT" in environment_overrides:
+            # Windows environment variable names are case-insensitive.
+            environment = {key: value for key, value in environment.items()
+                           if key.upper() not in environment_overrides}
+        environment.update(environment_overrides)
+    return environment
+
+
+def load_application_environment(scenario_directory):
+    """Load optional process setup for the scenario supplied by the caller."""
+    if scenario_directory is None:
         return {}
-    metadata_path = journal_path.parent.parent / "metadata.json"
+    metadata_path = Path(scenario_directory) / "metadata.json"
     if not metadata_path.is_file():
         return {}
     with metadata_path.open("r", encoding="utf-8") as stream:
         metadata = json.load(stream)
-    validate_preconditions(metadata.get("preconditions", {}))
     environment = metadata.get("applicationEnvironment", {})
     if not isinstance(environment, dict):
         raise ValueError("metadata.applicationEnvironment must be an object")
@@ -111,6 +131,22 @@ def load_application_environment(journal_path):
                 not isinstance(value, str) or "\0" in value):
             raise ValueError("metadata.applicationEnvironment requires string keys and values")
     return environment
+
+
+def connect_owned_application(client, process, port, deadline, cancel_event):
+    last_error = "Journal service is not listening"
+    while time.monotonic() < deadline:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Journal startup cancelled by caller")
+        if process.poll() is not None:
+            raise RuntimeError(f"Application exited during startup: {process.returncode}")
+        try:
+            client.connect("127.0.0.1", port, timeout=min(0.5, max(0.01, deadline - time.monotonic())))
+            return
+        except OSError as exc:
+            last_error = str(exc)
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+    raise TimeoutError(f"Application startup timed out: {last_error}")
 
 
 def _windows_priority_class(process, value=None):
@@ -139,7 +175,8 @@ def _terminate_owned_application(process, result):
     # low-priority Ready threads can delay even TerminateProcess completion.
     # Normalize only this exiting child, without changing replay scheduling.
     original = None
-    if sys.platform == "win32":
+    windows = sys.platform == "win32"
+    if windows:
         evidence = result.setdefault("applicationTerminationPriority", {})
         try:
             current = _windows_priority_class(process)
@@ -152,10 +189,23 @@ def _terminate_owned_application(process, result):
             # Priority adjustment is best effort; the existing termination and
             # its strict five-second exit check still run and retain failures.
             evidence["error"] = str(exc)
+    started = time.monotonic()
+    if windows:
+        termination = result.setdefault("applicationTermination", {})
     try:
         process.terminate()
-        process.wait(timeout=5)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if not windows:
+                raise
+            # Windows termination is asynchronous. Wait on the same process handle
+            # while pending I/O is being cancelled, before collecting evidence.
+            termination["initialWaitTimedOut"] = True
+            process.wait(timeout=15)
     finally:
+        if windows:
+            termination["elapsedMs"] = round((time.monotonic() - started) * 1000)
         if original is not None and process.poll() is None:
             try:
                 _windows_priority_class(process, original)
@@ -166,30 +216,22 @@ def _terminate_owned_application(process, result):
 
 
 class JournalExecutionSession:
-    def __init__(self, *, cancel_event=None, progress=None, log=None, launch=None):
+    def __init__(self, *, cancel_event=None, progress=None, log=None):
         self.cancel_event = cancel_event
         self.progress = progress
         self.log = log
-        self.launch = launch or subprocess.Popen
 
-    def run(self, journal_path, *, application=None, host="127.0.0.1", port=0,
+    def run(self, journal_path, *, application, port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
-            environment_overrides=None, comparisons=None, validate=True, native_window=False,
-            capture_signals=False):
-        if native_window and (validate or not application):
-            raise ValueError("native_window requires an owned application and validate=False")
+            environment_overrides=None, comparisons=None, validate=True,
+            capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
-        # Desktop documents have no scenario sidecar. Decide before resolving
-        # symlinks so a document cannot opt in to process environment setup.
-        desktop_document = Path(journal_path).suffix.lower() == ".gpjournal"
         journal_path = Path(journal_path).resolve()
-        document = load_journal(journal_path)  # Freeze input before launching.
-        application_environment = {} if desktop_document else load_application_environment(journal_path)
-        if environment_overrides is not None and not application:
-            raise ValueError("environment_overrides requires launching a new test application")
-        if application_environment and not application:
-            raise ValueError("Scenario applicationEnvironment requires launching an application")
+        # Freeze input before launching. Signal capture only executes business operations.
+        document = load_journal(journal_path, source=journal_source,
+                                **({"validate_checkpoints": False} if capture_signals else {}))
+        application_environment = load_application_environment(scenario_directory)
         output = Path(output_dir).resolve() if output_dir else None
         if output is not None and output.exists():
             raise FileExistsError(f"Output directory already exists: {output}")
@@ -207,92 +249,68 @@ class JournalExecutionSession:
         try:
             if self.cancel_event is not None and self.cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
-            if application:
-                if host != "127.0.0.1":
-                    raise ValueError("Launching a local test app requires host 127.0.0.1")
-                executable = Path(application).resolve(strict=True)
-                if not executable.is_file():
-                    raise ValueError("Application must be an executable file, not an .app directory")
-                # Reserve an available port; the existing replay identity handshake
-                # below also prevents sending commands to a different app instance.
-                with socket.socket() as reservation:
-                    reservation.bind((host, port))
-                    port = reservation.getsockname()[1]
-                replay_id = uuid.uuid4().hex
-                command = [str(executable), "--ghost-port", str(port),
-                           "--journal-replay-id", replay_id]
-                inherited = os.environ.copy()
-                inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
-                environment = process_environment(inherited, application_environment,
-                                                  environment_overrides=environment_overrides)
-                if environment_overrides is not None:
-                    result["environmentOverrides"] = dict(environment_overrides)
-                environment["GPLATFORM_JOURNAL_SESSION"] = "1"
-                environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
-                if sys.platform == "darwin":
-                    # Ignore ambient/scenario focus settings: the batch owns
-                    # whether this child may activate the shared desktop.
-                    background = (environment_overrides or {}).get(
-                        "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == "1"
-                    if background:
-                        environment["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
-                    else:
-                        # Cocoa tests emptiness, so even "0" would disable activation.
-                        environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
-                # The app owns its Journal location. Buffer startup output until
-                # journal.paths is available; never guess it from the caller's cwd.
-                stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False)
-                emit(f"启动独立测试实例，Journal 端口 {port}")
-                deadline = time.monotonic() + startup_timeout
-                process = self.launch(command, stdout=stream, stderr=subprocess.STDOUT,
-                                           env=environment)
-                last_error = "Journal service is not listening"
-                while time.monotonic() < deadline:
-                    if self.cancel_event is not None and self.cancel_event.is_set():
-                        raise InterruptedError("Replay cancelled by caller")
-                    if process.poll() is not None:
-                        raise RuntimeError(f"Application exited during startup: {process.returncode}")
-                    try:
-                        client.connect(host, port, timeout=min(0.5, max(0.01, deadline-time.monotonic())))
-                        break
-                    except OSError as exc:
-                        last_error = str(exc)
-                        time.sleep(min(0.05, max(0, deadline-time.monotonic())))
+            executable = Path(application).resolve(strict=True)
+            if not executable.is_file():
+                raise ValueError("Application must be an executable file, not an .app directory")
+            # Reserve an available port; the existing replay identity handshake
+            # below also prevents sending commands to a different app instance.
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1", port))
+                port = reservation.getsockname()[1]
+            replay_id = uuid.uuid4().hex
+            command = [str(executable), "--ghost-port", str(port),
+                       "--journal-replay-id", replay_id]
+            if "mainWindowLogicalSize" in document:
+                width, height = document["mainWindowLogicalSize"]
+                command += ["--window-size", f"{width}x{height}"]
+            inherited = os.environ.copy()
+            inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
+            environment = _child_environment(inherited, application_environment,
+                                             environment_overrides=environment_overrides)
+            if environment_overrides is not None:
+                result["environmentOverrides"] = dict(environment_overrides)
+            environment["GPLATFORM_JOURNAL_SESSION"] = "1"
+            environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
+            if sys.platform == "darwin":
+                # Ignore ambient/scenario focus settings: the batch owns
+                # whether this child may activate the shared desktop.
+                background = (environment_overrides or {}).get(
+                    "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") == "1"
+                if background:
+                    environment["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
                 else:
-                    raise TimeoutError(f"Application startup timed out: {last_error}")
-                activation = _identify_owned_macos_application(process, executable, deadline,
-                    activate=environment.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") != "1")
-                if activation is not None:
-                    emit(f"已核对本会话的 macOS 测试实例，PID {process.pid}，{activation['mechanism']}")
-                params = {"replayId": replay_id, "resume": True}
-                if not native_window:
-                    params["windowProfile"] = WINDOW_PROFILE
-                response = client.request("journal.replay.begin", params,
-                    timeout=min(3.0, max(0.01, deadline-time.monotonic())))
-                if response.get("status") != "ready" or response.get("replayId") != replay_id:
-                    raise RuntimeError("Application startup identity/readiness mismatch")
-                handshake = True
-            else:
-                if not port:
-                    raise ValueError("Attaching to an existing app requires --port")
-                client.connect(host, port)
-                client.begin_replay(timeout=startup_timeout, window_profile=WINDOW_PROFILE)
-                handshake = True
-            actual_window = (client.window_info(WINDOW_PROFILE["window"]) if native_window
-                             else wait_for_window(client))
+                    # Cocoa tests emptiness, so even "0" would disable activation.
+                    environment.pop("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", None)
+            # The app owns its Journal location. Buffer startup output until
+            # journal.paths is available; never guess it from the caller's cwd.
+            stream = tempfile.NamedTemporaryFile(mode="wb", prefix="journal-startup-", suffix=".log", delete=False,
+                                                 dir=(environment_overrides or {}).get('TMPDIR'))
+            emit(f"启动独立测试实例，Journal 端口 {port}")
+            deadline = time.monotonic() + startup_timeout
+            process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
+                                       env=environment)
+            connect_owned_application(client, process, port, deadline, self.cancel_event)
+            activation = _identify_owned_macos_application(process, executable, deadline,
+                activate=environment.get("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM") != "1")
+            if activation is not None:
+                emit(f"已核对本会话的 macOS 测试实例，PID {process.pid}，{activation['mechanism']}")
+            params = {"replayId": replay_id, "resume": True}
+            response = client.request("journal.replay.begin", params,
+                timeout=min(3.0, max(0.01, deadline-time.monotonic())))
+            if response.get("status") != "ready" or response.get("replayId") != replay_id:
+                raise RuntimeError("Application startup identity/readiness mismatch")
+            handshake = True
             paths = client.paths()
             output = JournalSessionRepository(playbacks=paths["playbacks"]).create_playback(output)
             output_ready = True
-            emit("Journal 已连接；开始执行文件（不再请求应用重启）")
+            emit("Journal 独立实例已就绪；开始执行文件")
             result = JournalRunner(client, comparisons=comparisons).run(
                 document, output_dir=output, progress=progress, validate=validate,
                 cancel_event=self.cancel_event,
-                **({"capture_signals": True} if capture_signals else {}))
+                **({"capture_signals": True} if capture_signals else {}),
+                **({"timeout": replay_timeout} if replay_timeout is not None else {}))
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
-            if not native_window:
-                result["windowProfile"] = WINDOW_PROFILE
-            result["actualWindow"] = actual_window
             if activation is not None:
                 result["applicationRegistration"] = activation
             if handshake and client.client is not None:
@@ -306,7 +324,7 @@ class JournalExecutionSession:
                 if client.client is None and process is not None and not keep_app:
                     # An interrupted opt-in probe closes its partial stream.
                     # The owned child is still terminated/waited below; there
-                    # is no live connection on which to restore replay state.
+                    # is no live connection on which to end the replay.
                     result["replayCleanup"] = "owned-process-termination"
                 else:
                     try:
@@ -328,6 +346,13 @@ class JournalExecutionSession:
                         result.setdefault("cleanupErrors", []).append(str(exc))
                 result["applicationExitCode"] = process.poll()
                 result["applicationKeptOpen"] = result["applicationExitCode"] is None
+                cancel_connection_error = result.get("scriptCancelConnectionError")
+                if cancel_connection_error and not keep_app and not result["applicationKeptOpen"]:
+                    # Confirmed process exit already ended the script and released its writer.
+                    errors = result["cleanupErrors"]
+                    errors.remove(cancel_connection_error)
+                    if not errors:
+                        del result["cleanupErrors"]
             if not output_ready:
                 try:
                     if output is None:
@@ -381,12 +406,13 @@ class JournalExecutionSession:
             if paths is not None:
                 result["journalPaths"] = paths
             result["port"] = port
-            finish_result(result)
-            if paths is not None and (not desktop_document or output_ready):
+            finish_result(result, validate=validate and not capture_signals)
+            if paths is not None:
                 try:
-                    # Desktop replay writes its index alongside the user-data
-                    # results, outside the signed application bundle.
-                    playbacks = output.parent if desktop_document else paths["playbacks"]
+                    # An attached replay is discoverable through the application's index.
+                    # An owned run with a result scope indexes that scope.
+                    owned_output = process is not None and output_dir is not None
+                    playbacks = output.parent if owned_output else paths["playbacks"]
                     JournalSessionRepository(playbacks=playbacks).remember_result(output)
                 except OSError as exc:
                     emit(f'无法记录最近结果入口：{exc}')

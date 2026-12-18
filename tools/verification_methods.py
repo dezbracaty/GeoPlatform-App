@@ -77,6 +77,8 @@ def journal_checks(plan, execution):
                       for r in selected))
         failed = any(r.get('status') == 'failed' for r in selected)
         pending = any(r.get('status') == 'pending' for r in selected)
+        review = (failed and len(selected) == len(check['entryIndices']) and
+                  all(r.get('status') == 'passed' or r.get('reviewRequired') for r in selected))
         checks.append(dict(check, status='passed' if passed else 'failed' if failed else 'pending' if pending else 'not_verified',
-                           message='Formal Journal assertions', evidence=['execution_result.json']))
+                           reviewRequired=review, message='Formal Journal assertions', evidence=['execution_result.json']))
     return checks

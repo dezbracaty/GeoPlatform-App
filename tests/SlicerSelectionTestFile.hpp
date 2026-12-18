@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../src/AppConfigPaths.hpp"
+
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -9,7 +12,7 @@
 // fixtures directly also lets the tests exercise deleted/invalid presets.
 inline QString slicerSelectionTestPath()
 {
-    return qEnvironmentVariable("GPLATFORM_SLICER_CONFIG_DIR") + QStringLiteral("/selection.conf");
+    return QDir(GPlatform::SlicingSettingsDirectory().configPath()).filePath(QStringLiteral("selection.conf"));
 }
 
 inline QJsonObject readSlicerSelectionTestFile()

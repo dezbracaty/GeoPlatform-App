@@ -9,38 +9,21 @@ import re
 import sys
 import time
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
-from session_repository import JournalSessionRepository
-from journal_display_profile import WINDOW_PROFILE, wait_for_window
+from session_repository import JOURNAL_PATH, JournalSessionRepository
 from journal_replay_evidence import ReplayEvidence, runtime_document
 
 
-FORMAT_VERSION = 2
-SIGNAL_FORMAT_VERSION = 3
 SIGNAL_NAME = re.compile(r"#[A-Za-z0-9_.-]+")
 DB_SERIALIZATION_FORMAT = "transdb.cereal-portable-binary.v1"
-# Only these reviewed native-import question images contain the continuously
-# animated task indicator. Other stages, including cancel/retry, remain exact.
-NATIVE_IMPORT_PROGRESS_BASELINES = {
-    ("three_mf_filepicker_geometry", "import-mode.png"),
-    ("three_mf_native_decision_cancel", "native-question.png"),
-    ("three_mf_target2_geometry", "native-options.png"),
-}
-
-
-def _native_import_progress_baseline(path):
-    parts = Path(path).parts
-    return (sys.platform == "darwin" and len(parts) >= 4
-            and parts[-4:-2] == ("baselines", "screenshots")
-            and parts[-2:] in NATIVE_IMPORT_PROGRESS_BASELINES)
-
-
 ENTRY_KINDS = {
     "input.mouse",
     "input.key",
+    "input.imeCommit",
     "input.pointer",
     "input.wheel",
     "input.dragDrop",
@@ -94,17 +77,20 @@ def _blur_radius(value):
     return value
 
 
-def load_journal(path):
+def load_journal(path, *, source=None, validate_checkpoints=True):
     path = Path(path)
-    source = path.read_bytes()
+    if source is None:
+        source = path.read_bytes()
     document = json.loads(source)
     if not isinstance(document, dict):
         raise JournalFormatError("Journal root must be an object")
-    version = document.get("formatVersion")
-    if type(version) is not int or version not in (FORMAT_VERSION, SIGNAL_FORMAT_VERSION):
-        raise JournalFormatError("Only Journal formatVersion 2 or 3 is supported")
-    if set(document) != {"formatVersion", "entries"}:
-        raise JournalFormatError("Journal fields must be formatVersion/entries; descriptions belong in metadata.json")
+    if set(document) - {"mainWindowLogicalSize"} != {"entries"}:
+        raise JournalFormatError("Journal fields must be entries with optional mainWindowLogicalSize")
+    if "mainWindowLogicalSize" in document:
+        size = document["mainWindowLogicalSize"]
+        if not isinstance(size, list) or len(size) != 2 or any(
+                type(dimension) is not int or not 0 < dimension <= 2**31 - 1 for dimension in size):
+            raise JournalFormatError("Journal mainWindowLogicalSize must contain two positive integers")
     entries = document.get("entries")
     if not isinstance(entries, list) or not entries:
         raise JournalFormatError("Journal requires a non-empty entries array")
@@ -113,8 +99,8 @@ def load_journal(path):
     operations = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
-            if version != SIGNAL_FORMAT_VERSION or not SIGNAL_NAME.fullmatch(entry):
-                raise JournalFormatError(f"entries[{index}] requires formatVersion 3 and a #signal name")
+            if not SIGNAL_NAME.fullmatch(entry):
+                raise JournalFormatError(f"entries[{index}] requires a #signal name")
             continue
         if not isinstance(entry, dict):
             raise JournalFormatError(f"entries[{index}] must be an operation object or a #signal string")
@@ -137,36 +123,12 @@ def load_journal(path):
             raise JournalFormatError(
                 f"entries[{index}] has unsupported kind {entry['kind']!r}")
         if "uiReady" in payload:
-            condition = payload["uiReady"]
-            if (entry["kind"] not in {"verify.screenshot", "verify.db"} or not isinstance(condition, dict) or
-                    not {"timeoutMs", "targets"} <= set(condition) or
-                    set(condition) - {"timeoutMs", "targets", "window"} or
-                    type(condition.get("timeoutMs")) is not int or
-                    not 1 <= condition["timeoutMs"] <= 300000 or
-                    not isinstance(condition.get("targets"), list) or not condition["targets"] or
-                    any(not isinstance(target, dict) or set(target) != {"target", "state"} or
-                        not isinstance(target.get("target"), str) or not target["target"] or
-                        not isinstance(target.get("state"), str) or
-                        target.get("state") not in {"input-ready", "hidden", "absent"}
-                        for target in condition["targets"])):
-                raise JournalFormatError(f"entries[{index}] invalid checkpoint uiReady condition")
-            if "window" in condition:
-                window = condition["window"]
-                if (not isinstance(window, dict) or set(window) != {"objectName"} or
-                        not isinstance(window["objectName"], str) or not window["objectName"]):
-                    raise JournalFormatError(f"entries[{index}] uiReady.window requires objectName")
-            window_name = condition.get("window", WINDOW_PROFILE["window"])["objectName"]
-            for target in condition["targets"]:
-                if target["state"] == "absent" and not any(
-                        prior["kind"] in {"input.mouse", "input.key", "input.wheel"} and
-                        prior["payload"].get("target") == target["target"] and
-                        isinstance(prior["payload"].get("window"), dict) and
-                        prior["payload"]["window"].get("objectName") == window_name
-                        for prior in operations):
-                    raise JournalFormatError(
-                        f"entries[{index}] absent observation requires earlier real named input to the same window and target")
+            raise JournalFormatError(f"entries[{index}] must use lifecycle signals for checkpoint readiness")
         if entry["kind"] == "action" and not payload.get("code"):
             raise JournalFormatError(f"entries[{index}] action has no code")
+        if not validate_checkpoints:
+            operations.append(entry)
+            continue
         if entry["kind"] == "capture.db":
             from journalsystem import JournalSystem
             try:
@@ -211,8 +173,8 @@ def load_journal(path):
             except ValueError as exc:
                 raise JournalFormatError(f"entries[{index}] {exc}") from exc
         operations.append(entry)
-    if not operations or (version == SIGNAL_FORMAT_VERSION and len(operations) == len(entries)):
-        raise JournalFormatError("Journal requires operations and formatVersion 3 requires a #signal")
+    if not operations:
+        raise JournalFormatError("Journal requires at least one operation")
     document["entries"] = operations
     document["source"] = source
     document["journalPath"] = str(path.resolve())
@@ -220,7 +182,7 @@ def load_journal(path):
     return document
 
 
-def write_journal(path, entries):
+def write_journal(path, entries, *, main_window_size=None):
     path = Path(path)
     if not entries:
         raise JournalFormatError("Cannot write an empty Journal")
@@ -229,10 +191,11 @@ def write_journal(path, entries):
         raise JournalFormatError("Recording contains signals but no operation")
     ordered = sorted(entries, key=lambda item: (item["atMs"], item["sequence"]))
     document = {
-        "formatVersion": SIGNAL_FORMAT_VERSION if signal_entries else FORMAT_VERSION,
         "entries": [entry["marker"] if "marker" in entry else
                     {key: entry[key] for key in ("atMs", "kind", "payload")} for entry in ordered],
     }
+    if main_window_size is not None:
+        document["mainWindowLogicalSize"] = main_window_size
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(
@@ -268,14 +231,10 @@ def compare_serialized_data(expected_base64, actual_base64):
     return details, expected, actual
 
 
-def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=None,
-                        *, regions=None, max_channel_difference=0, blur_radius=0, details=None,
-                        exclude_fps=False, exclude_import_progress=False):
-    rectangles = _screenshot_regions(region, regions)
-    channel_limit = _max_channel_difference(max_channel_difference)
-    radius = _blur_radius(blur_radius)
+def compare_screenshots(expected_path, actual_png, diff_path, *, details=None):
+    """Compare every pixel of two equally sized RGBA images exactly."""
     try:
-        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+        from PIL import Image, ImageChops
     except ImportError as exc:
         raise RuntimeError(
             "Screenshot validation requires Pillow: python3 -m pip install Pillow") from exc
@@ -283,80 +242,30 @@ def compare_screenshots(expected_path, actual_png, tolerance, diff_path, region=
     from io import BytesIO
     with Image.open(expected_path) as source:
         expected = source.convert("RGBA")
-    with Image.open(BytesIO(actual_png)) as source:
+    with Image.open(BytesIO(actual_png), formats=['PNG']) as source:
+        source.verify()
+    with Image.open(BytesIO(actual_png), formats=['PNG']) as source:
         actual = source.convert("RGBA")
     if details is not None:
-        details.update(expectedSize=list(expected.size), actualSize=list(actual.size), differentPixels=None)
+        details.update(expectedSize=list(expected.size), actualSize=list(actual.size), differentPixels=None,
+                       actualSha256=hashlib.sha256(actual_png).hexdigest())
     if expected.size != actual.size:
         actual.save(diff_path)
         return False, 0.0, f"size mismatch: {expected.size} != {actual.size}"
 
-    # Compare the union in one captured frame. Overlaps count once; pixels
-    # outside the declared regions never dilute the matching fraction.
-    selected = Image.new("L", expected.size, 0)
-    painter = ImageDraw.Draw(selected)
-    for x, y, width, height in rectangles or [(0, 0, *expected.size)]:
-        if x + width > expected.width or y + height > expected.height:
-            raise ValueError(f"screenshot region {[x, y, width, height]} exceeds image size {expected.size}")
-        painter.rectangle((x, y, x + width - 1, y + height - 1), fill=255)
-    excluded = []
-    if exclude_fps or exclude_import_progress:
-        # The compact FPS button sits at the top right of the shared 1382x954
-        # window. Include its changing width and shadow, scaled to native DPR.
-        # Other window sizes/cropped images get no implicit exclusion.
-        logical_width, logical_height = WINDOW_PROFILE['logicalSize']
-        scale = expected.width / logical_width
-        if round(logical_height * scale) == expected.height:
-            # The Windows title/command area is six logical pixels taller.
-            # Keep the same compact-button footprint on each native layout.
-            fps_top = 78 if sys.platform == 'win32' else 72
-            areas = [('fps', (1260, fps_top, 1370, fps_top + 36))] if exclude_fps else []
-            if exclude_import_progress and expected.size == (1382, 954):
-                # GlobalPrintCommandBar.taskContent: rotating 16px icon and
-                # the 300x5 indeterminate content, excluding its status label.
-                areas += [('native-import-spinner', (736, 894, 760, 918)),
-                          ('native-import-progress', (766, 913, 1066, 918))]
-            for reason, bounds in areas:
-                left, top, right, bottom = [round(value * scale) for value in bounds]
-                painter.rectangle((left, top, right - 1, bottom - 1), fill=0)
-                excluded.append(dict(reason=reason, rectangle=[left, top, right - left, bottom - top]))
-    total = selected.histogram()[255]
-    if not total:
-        raise ValueError('Screenshot comparison has no pixels outside excluded areas')
-    if details is not None:
-        details.update(excludedRegions=excluded, comparedPixels=total)
-
-    # Filter only the comparison inputs, never the saved expected/actual evidence.
-    # The explicit physical-pixel radius bounds the spatial loss of detail.
-    reference = expected
-    if radius:
-        expected = expected.filter(ImageFilter.GaussianBlur(radius))
-        actual = actual.filter(ImageFilter.GaussianBlur(radius))
+    total = expected.width * expected.height
     channels = ImageChops.difference(expected, actual).split()
     changed = channels[0]
     for channel in channels[1:]:
         changed = ImageChops.lighter(changed, channel)
-    changed_mask = ImageChops.multiply(
-        changed.point(lambda value: 255 if value > channel_limit else 0), selected)
-    different = changed_mask.histogram()[255]
+    different = total - changed.histogram()[0]
     similarity = (total - different) / total
     if details is not None:
-        details['differentPixels'] = different
+        details.update(differentPixels=different, comparedPixels=total, excludedRegions=[])
     Image.composite(
         Image.new("RGBA", expected.size, (255, 0, 0, 255)),
-        reference, changed_mask).save(diff_path)
-    reason = "pixel similarity"
-    if excluded:
-        reason += " excluding " + ", ".join(f"{item['reason']} {item['rectangle']}" for item in excluded)
-    if regions is not None:
-        reason += f" in regions {[list(value) for value in rectangles]}"
-    elif region is not None:
-        reason += f" in region {list(rectangles[0])}"
-    if channel_limit:
-        reason += f" with maxChannelDifference={channel_limit}"
-    if radius:
-        reason += f" with blurRadius={radius}"
-    return (different == 0 if tolerance == 1 else similarity >= tolerance), similarity, reason
+        expected, changed.point(lambda value: 255 if value else 0)).save(diff_path)
+    return different == 0, similarity, "pixel similarity"
 
 
 class ScreenshotComparisons:
@@ -370,7 +279,7 @@ class ScreenshotComparisons:
         self._submission_lock = threading.Lock()
 
     @staticmethod
-    def _compare(expected, actual, diff, preparation_error, exclude_import_progress):
+    def _compare(expected, actual, diff, preparation_error):
         comparison = dict(status="failed", mode="exact", differentPixels=None)
         evidence = [actual]
         try:
@@ -378,14 +287,14 @@ class ScreenshotComparisons:
                 raise ValueError(preparation_error)
             evidence = [expected, actual]
             passed, similarity, reason = compare_screenshots(
-                expected, actual.read_bytes(), 1.0, diff, details=comparison, exclude_fps=True,
-                exclude_import_progress=exclude_import_progress)
+                expected, actual.read_bytes(), diff, details=comparison)
             comparison.update(status="passed" if passed else "failed", similarity=similarity)
             evidence.append(diff)
             message = f"Full-image exact comparison: {reason}; differentPixels={comparison['differentPixels']}"
         except Exception as exc:
             message = f"Screenshot comparison failed: {exc}"
-        return dict(status=comparison['status'], comparison=comparison, message=message, evidence=evidence)
+        return dict(status=comparison['status'], comparison=comparison, message=message, evidence=evidence,
+                    reviewRequired=comparison['status'] == 'failed' and 'similarity' in comparison)
 
     def prepare(self, journal_path, output, payload, index, actual):
         expected = output / "screenshots" / f"screenshot_{index:03d}_expected.png"
@@ -396,32 +305,30 @@ class ScreenshotComparisons:
                 raise ValueError("Screenshot output collides with pending comparison evidence")
             self._paths.update(paths)
         error = None
-        exclude_import_progress = False
         try:
             baseline = payload.get("baseline")
             if not isinstance(baseline, str) or not baseline:
                 raise ValueError("Screenshot has no approved baseline")
             # Freeze the standard before the next scene starts. Image decoding
             # and all pixel work happen exclusively in the worker.
-            baseline_path = (journal_path.parent / baseline).resolve()
-            exclude_import_progress = _native_import_progress_baseline(baseline_path)
+            baseline_reference = Path(baseline)
+            baseline_path = (journal_path.parent / baseline_reference).resolve()
             expected.write_bytes(baseline_path.read_bytes())
         except Exception as exc:
             error = str(exc)
-        return expected, diff, error, exclude_import_progress
+        return expected, diff, error
 
     def submit(self, output, prepared, actual, result):
-        expected, diff, error, exclude_import_progress = prepared
+        expected, diff, error = prepared
         result.update(status="pending", message="Screenshot comparison queued",
                       comparison=dict(status="pending", mode="exact"), evidence=[actual])
-        future = self._executor.submit(self._compare, expected, actual, diff, error, exclude_import_progress)
+        future = self._executor.submit(self._compare, expected, actual, diff, error)
         with self._submission_lock:
             self._jobs.append((future, result, str(output.resolve())))
 
     def compare_checkpoint(self, prepared, actual):
-        expected, diff, error, exclude_import_progress = prepared
-        return self._executor.submit(self._compare, expected, actual, diff, error,
-                                     exclude_import_progress).result()
+        expected, diff, error = prepared
+        return self._executor.submit(self._compare, expected, actual, diff, error).result()
 
     def track(self, summary):
         if any(step.get("status") == "pending" for step in summary["results"]):
@@ -523,27 +430,36 @@ td,th{{border:1px solid #bbb;padding:6px;text-align:left}}.failed{{color:#b00020
 <tbody>{}</tbody></table>""".format(
         "passed" if summary.get("success") else "failed",
         html.escape(summary.get("acceptance", "not_verified")),
-        html.escape("; ".join([summary.get("error", "")] + summary.get("cleanupErrors", []))),
+        html.escape("; ".join([summary.get("error", "")] + summary.get("cleanupErrors", [])) +
+                    (" Review: " + json.dumps(summary["reviewIssues"], ensure_ascii=False) if summary.get("reviewIssues") else "")),
         html.escape(str(journal_path)), passed, failed, skipped, checked, captures, "".join(rows))
     path.write_text(content, encoding="utf-8")
     return path
 
 
-def finish_result(summary):
+def finish_result(summary, *, validate=False):
     """Write one authoritative result after the owning workflow has finished."""
     output = Path(summary["outputPath"])
     results = summary["results"]
     success = (bool(results) and not summary.get("error") and
+               summary.get("nativeStatus") not in ("failed", "cancelled") and
                not summary.get("cleanupErrors") and
                len(results) == summary.get("totalEntries", len(results)) and
-               not any(item["status"] in ("failed", "not_run") for item in results))
+               not any(item["status"] == "not_run" or
+                       (item["status"] == "failed" and not item.get("reviewRequired")) for item in results))
     validations = [item for item in results if item["kind"].startswith("verify.") or
                    item.get("comparison", {}).get("status") in ("pending", "passed", "failed")]
     pending = any(item["status"] == "pending" for item in results)
     disabled = any(item.get("comparison", {}).get("status") == "skipped" for item in results)
+    comparisons_passed = bool(validations) and all(item["status"] == "passed" for item in validations)
+    replay_passed = (validate and not validations and summary.get("nativeStatus") == "passed" and
+                     all(item["status"] == "passed" and item["kind"] != "capture.db" for item in results))
     summary["success"] = bool(success)
-    summary["acceptance"] = ("failed" if not success else "pending" if pending else "passed"
-                             if not disabled and validations and all(item["status"] == "passed" for item in validations)
+    summary["executionStatus"] = "completed" if success else "failed"
+    summary["reviewRequired"] = bool(summary.get("reviewIssues") or any(item.get("reviewRequired") for item in results))
+    summary["acceptance"] = ("failed" if not success else "pending" if pending else
+                             "needs_review" if summary["reviewRequired"] else "passed"
+                             if not disabled and (comparisons_passed or replay_passed)
                              else "not_verified")
     summary["completedEntries"] = len(results)
     summary["validationEntries"] = len(validations)
@@ -564,6 +480,7 @@ class JournalRunner:
         self._checkpoints = []
         self.recording = False
         self._recording_id = None
+        self._recording_window_size = None
         self._pending_recording = None
         self._step_state = None
         self._step_path = None
@@ -584,25 +501,22 @@ class JournalRunner:
             raise RuntimeError("应用正在录制，请使用发起录制的 GUI 窗口重新连接")
         self.client = client
 
-    def start_recording(self, record_mouse_moves=True):
+    def start_recording(self, record_mouse_moves=True, *, recordings=None):
         if self.recording:
             raise RuntimeError("A Journal recording is already active")
         if self.has_pending_save:
             raise RuntimeError("Save the pending recording before starting another")
-        paths = self.client.paths()
-        session_path = Path(paths["recordings"]) / (
+        if recordings is None:
+            recordings = self.client.paths()["recordings"]
+        session_path = Path(recordings) / (
             f"session_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:-3]}")
         # Prepare local storage before asking the application to record.
         (session_path / "events").mkdir(parents=True, exist_ok=False)
         (session_path / "screenshots").mkdir()
-        result = self.client.start_recording(record_mouse_moves, window_profile=WINDOW_PROFILE)
-        try:
-            wait_for_window(self.client)
-        except Exception:
-            self.client.stop_recording()
-            raise
+        result = self.client.start_recording(record_mouse_moves)
         self.session_path = session_path
         self._recording_id = result["recordingId"]
+        self._recording_window_size = result.get("mainWindowLogicalSize")
         self._checkpoints = []
         self.recording = True
         return self.session_path
@@ -658,24 +572,33 @@ class JournalRunner:
         if session_path is None:
             raise RuntimeError("Recording session path is unavailable")
         result = self.client.stop_recording()
+        if result.get("windowGeometryError"):
+            self.recording = False
+            self._recording_id = None
+            self._recording_window_size = None
+            raise JournalFormatError(result["windowGeometryError"])
         entries = list(result["entries"]) + self._checkpoints
         if not any("marker" not in entry for entry in entries):
             self.recording = False
             self._recording_id = None
+            self._recording_window_size = None
             raise JournalFormatError("Recording contains no operation to save")
+        session_metadata = copy.deepcopy(metadata or {})
         self._pending_recording = {
             "path": session_path,
             "entries": copy.deepcopy(entries),
-            "metadata": copy.deepcopy(metadata or {}),
+            "metadata": session_metadata,
+            "main_window_size": self._recording_window_size,
         }
         self.recording = False
+        self._recording_window_size = None
         return self._save_pending_recording()
 
     def _save_pending_recording(self):
         pending = self._pending_recording
         journal_path = write_journal(
-            pending["path"] / "events" / "Journal.json",
-            pending["entries"])
+            pending["path"] / JOURNAL_PATH,
+            pending["entries"], main_window_size=pending["main_window_size"])
         JournalSessionRepository().save_metadata(pending["path"], pending["metadata"])
         # Clear only after both the Journal and its session metadata were saved.
         self._pending_recording = None
@@ -687,7 +610,7 @@ class JournalRunner:
         paths = self.client.paths() if output_dir is None else {}
         return JournalSessionRepository(playbacks=paths.get("playbacks")).create_playback(output_dir)
 
-    def _script_context(self, document, output, validate):
+    def _script_context(self, document, output, validate, *, capture_signals=False):
         journal_path = Path(document["journalPath"])
         return {
             "document": document,
@@ -695,30 +618,41 @@ class JournalRunner:
                         "journalSha256": document["journalSha256"],
                         "totalEntries": len(document["entries"]),
                         "outputPath": str(output), "results": []},
-            "evidence": ReplayEvidence(journal_path, output, validate,
-                                       self.comparisons, compare_serialized_data),
+            "evidence": ReplayEvidence(journal_path, output, validate, self.comparisons,
+                                       compare_serialized_data, capture_signals=capture_signals),
         }
 
     def _submit_script(self, state, validate, manual=False, capture_signals=False):
         document = state["document"]
         state["evidence"].prepare(document["entries"])
-        source = runtime_document(document["source"], Path(state["summary"]["outputPath"]))
+        output = Path(state["summary"]["outputPath"])
+        source = runtime_document(document["source"], output, capture_signals=capture_signals)
         parameters = {
             "document": source, "validate": validate, "manual": manual,
             "sourceDirectory": str(Path(document["journalPath"]).parent),
         }
         if capture_signals:
             parameters["captureSignals"] = True
-        self.client.request("journal.script.start", parameters, timeout=10)
+            state["summary"]["scriptStartCount"] = 1
+        return self.client.request("journal.script.start", parameters, timeout=10)
 
-    def _await_script(self, state, progress=None, cancel_event=None):
+    def _await_script(self, state, progress=None, cancel_event=None, deadline=None):
         entries = state["document"]["entries"]
         summary = state["summary"]
         results = summary["results"]
+        waiting_group = None
         while True:
             cancelled = cancel_event is not None and cancel_event.is_set()
+            remaining = deadline - time.monotonic() if not cancelled and deadline is not None else 10
+            if remaining <= 0:
+                if waiting_group is not None:
+                    summary["waitingSignalGroup"] = waiting_group
+                raise TimeoutError("Journal replay timed out")
             method = "journal.script.cancel" if cancelled else "journal.script.status"
-            status = self.client.request(method, {"after": len(results)}, timeout=10)
+            status = self.client.request(method, {"after": len(results)}, timeout=min(10, remaining))
+            waiting_group = status.get("waitingSignalGroup")
+            if "actualWindow" in status:
+                summary["actualWindow"] = status["actualWindow"]
             for native in status["results"]:
                 index = native["index"]
                 if index != len(results) + 1 or index > len(entries):
@@ -734,8 +668,11 @@ class JournalRunner:
                     continue
                 self.client.request("journal.script.continue", {
                     "after": len(results), "index": check["index"], "verified": check["status"] == "passed",
+                    **({"verdict": "mismatch"} if check.get("reviewRequired") else {}),
                 }, timeout=10)
             elif phase in {"passed", "failed", "cancelled", "paused"}:
+                summary["nativeStatus"] = phase
+                summary["reviewIssues"] = status.get("reviewIssues", [])
                 if "error" in status:
                     summary["error"] = status["error"]
                 if "signalGroups" in status:
@@ -752,19 +689,21 @@ class JournalRunner:
                 cancel_event.wait(0.05)
 
     def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
-            *, capture_signals=False):
+            *, capture_signals=False, timeout=None):
         """Submit one Journal document; the application owns its dispatch."""
+        validate = validate and not capture_signals
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
             self.comparisons = ScreenshotComparisons()
-        state = self._script_context(document, Path(output_dir), validate)
+        state = self._script_context(document, Path(output_dir), validate, capture_signals=capture_signals)
         submitted = False
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
+            deadline = time.monotonic() + timeout if timeout is not None else None
             self._submit_script(state, validate, capture_signals=capture_signals)
             submitted = True
-            self._await_script(state, progress, cancel_event)
+            self._await_script(state, progress, cancel_event, deadline)
             submitted = False
         except Exception as exc:
             state["summary"]["error"] = str(exc)
@@ -773,13 +712,16 @@ class JournalRunner:
                 try:
                     self.client.request("journal.script.cancel", timeout=10)
                 except Exception as exc:
-                    state["summary"].setdefault("cleanupErrors", []).append(str(exc))
+                    summary = state["summary"]
+                    summary.setdefault("cleanupErrors", []).append(str(exc))
+                    if isinstance(exc, ConnectionError):
+                        summary["scriptCancelConnectionError"] = str(exc)
             if owned_comparisons:
                 self.comparisons.close()
                 self.comparisons = None
         return state["summary"]
 
-    def play(self, journal_path, validate=True, progress=None, *, restart=True, output_dir=None):
+    def play(self, journal_path, validate=True, progress=None, *, output_dir=None):
         self.cancel_steps()
         document = load_journal(journal_path)
         output = self._new_output(output_dir)
@@ -789,25 +731,11 @@ class JournalRunner:
             "totalEntries": len(document["entries"]),
             "outputPath": str(output), "results": [],
         }
-        prepared = False
-        actual_window = None
         try:
-            if restart:
-                self.client.begin_replay(window_profile=WINDOW_PROFILE)
-                prepared = True
-                actual_window = wait_for_window(self.client)
             summary = self.run(document, output, progress, validate)
-            if actual_window is not None:
-                summary["actualWindow"] = actual_window
         except Exception as exc:
             summary["error"] = str(exc)
-        finally:
-            if prepared:
-                try:
-                    self.client.end_replay()
-                except Exception as exc:
-                    summary.setdefault("cleanupErrors", []).append(str(exc))
-        return finish_result(summary)
+        return finish_result(summary, validate=validate)
 
     def begin_steps(self, journal_path, validate=True):
         self.cancel_steps()
@@ -818,15 +746,15 @@ class JournalRunner:
             self.comparisons = ScreenshotComparisons()
         state = self._script_context(document, output, validate)
         state["ownedComparisons"] = owned_comparisons
-        prepared = False
         try:
-            self.client.begin_replay(window_profile=WINDOW_PROFILE)
-            prepared = True
-            state["summary"]["actualWindow"] = wait_for_window(self.client)
-            self._submit_script(state, validate, manual=True)
+            initial = self._submit_script(state, validate, manual=True)
+            if initial.get("status") != "paused":
+                raise RuntimeError(initial.get("error", "Journal did not start single-step replay"))
+            if "actualWindow" in initial:
+                state["summary"]["actualWindow"] = initial["actualWindow"]
         except Exception as exc:
             state["summary"]["error"] = str(exc)
-            self._finish_steps(state, prepared)
+            self._finish_steps(state, end_replay=False)
             raise
         self._step_state = state
         self._step_path = Path(document["journalPath"])
@@ -855,11 +783,11 @@ class JournalRunner:
                     "complete": complete, "position": len(results),
                     "total": state["summary"]["totalEntries"]}
         if complete:
-            response["summary"] = self._finish_steps(state, True)
+            response["summary"] = self._finish_steps(state)
         return response
 
-    def _finish_steps(self, state, prepared):
-        if prepared:
+    def _finish_steps(self, state, *, end_replay=True):
+        if end_replay:
             try:
                 self.client.end_replay()
             except Exception as exc:
@@ -880,26 +808,54 @@ class JournalRunner:
             self.client.request("journal.script.cancel", timeout=10)
         except Exception as exc:
             state["summary"].setdefault("cleanupErrors", []).append(str(exc))
-        return self._finish_steps(state, True)
+        return self._finish_steps(state)
 
 
 def main():
     from journal_execution_session import JournalExecutionSession
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from acceptance_configuration import configuration_environment
+    from output_scope import WorkScope, absolute_directory, output_root, project_root, recover_output
+    from run_acceptance import regression_environment
     parser = argparse.ArgumentParser(description="Run a Journal through the shared execution session")
-    parser.add_argument("--run", required=True, type=Path, help="Journal JSON file")
-    parser.add_argument("--app", type=Path, help="Launch this executable as a dedicated test instance")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, help="Default: available port with --app, otherwise 9999")
+    parser.add_argument("--run", required=True, type=Path, help="Replay a .gpjournal file")
+    parser.add_argument("--app", type=Path, required=True, help="Launch this executable as a dedicated test instance")
+    parser.add_argument("--port", type=int, default=0, help="Local port for this test instance (default: an available port)")
     parser.add_argument("--output", type=Path, help="New result directory (must not exist)")
     parser.add_argument("--keep-app", action="store_true", help="Keep this session's app open after testing")
+    parser.add_argument("--background", action="store_true",
+                        help="Launch an isolated app with the formal regression environment")
     args = parser.parse_args()
+    if args.background and args.keep_app:
+        parser.error("--background cannot be used with --keep-app")
+    if args.run.suffix.lower() != '.gpjournal':
+        parser.error('--run requires a .gpjournal file')
+    scenario_directory = (args.run.parent.parent
+                          if args.run.parts[-2:] == Path(JOURNAL_PATH).parts else None)
+    scope = None
     try:
+        root = output_root(project_root(Path(__file__).resolve().parents[2]))
+        identifier = 'session_' + datetime.now().strftime('%Y%m%d_%H%M%S_') + uuid.uuid4().hex[:8]
+        output = absolute_directory(args.output.absolute() if args.output else root / 'regression' / identifier)
+        overrides = None
+        if not args.keep_app:
+            recover_output(root)
+            scope = WorkScope(root, identifier)
+            temporary = scope.begin(owner='local Journal replay')
+            config = temporary / 'config'
+            config.mkdir()
+            overrides = configuration_environment(config, regression_environment() if args.background else None)
         result = JournalExecutionSession().run(
-            args.run, application=args.app, host=args.host,
-            port=args.port if args.port is not None else (0 if args.app else 9999),
-            output_dir=args.output, keep_app=args.keep_app)
+            args.run, application=args.app, port=args.port,
+            output_dir=output, keep_app=args.keep_app, environment_overrides=overrides,
+            scenario_directory=scenario_directory)
+        if scope and not result.get('applicationKeptOpen') and not result.get('cleanupErrors'):
+            scope.transfer('executing', 'finished', released=True, result=str(output))
+            receipt = scope.reclaim()
+            if receipt['phase'] != 'reclaimed':
+                raise RuntimeError(receipt['cleanup_blocked']['reason'])
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-        return 0 if result["acceptance"] == "passed" else (1 if not result["success"] else 2)
+        return 0 if result["acceptance"] in ("passed", "needs_review") else (1 if not result["success"] else 2)
     except Exception as exc:
         print(json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False))
         return 1

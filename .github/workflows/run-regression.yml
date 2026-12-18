@@ -1,162 +1,94 @@
 name: Run Regression
-run-name: 'Regression | app=${{ inputs.app_ref }} | host=${{ inputs.host_ref }} | platform=${{ inputs.platform }}'
+run-name: Run ${{ inputs.platform || 'windows' }} Regression from ${{ inputs.app_ref }} with ${{ inputs.sdk_ref }}
+
 on:
   workflow_dispatch:
     inputs:
-      app_ref:
-        description: App branch or complete SHA
-        type: string
-        default: feature/gplatform-ui
-      host_ref:
-        description: Full-host branch or complete SHA
-        type: string
-        default: feature/gplatform-ui
       platform:
-        description: Platforms to observe
+        description: Regression platform
+        required: true
+        default: windows
         type: choice
-        options: [all, windows, macos]
-        default: all
-      macos_sdk_ref:
-        description: Published macOS SDK branch or complete SHA (optional)
+        options: [windows, macos]
+      macos_cases:
+        description: Optional comma-separated Mac Journal IDs; empty runs all
+        required: false
         type: string
-        default: ''
-      windows_sdk_ref:
-        description: Published Windows SDK branch or complete SHA (optional)
+      app_ref:
+        description: GeoPlatform-App branch or full commit SHA
+        required: true
         type: string
-        default: ''
-      macos_test_assets_ref:
-        description: macOS TestAssets branch or full SHA
+      sdk_ref:
+        description: GeoPlatform-SDK branch or full commit SHA
+        required: true
+        type: string
+      libslicer_ref:
+        description: Optional OrcaSlicer ref; empty uses the selected App gitlink
+        required: false
+        type: string
+      test_assets_ref:
+        description: TestAssets branch or full commit SHA
+        required: false
         type: string
         default: main
-      windows_test_assets_ref:
-        description: Windows TestAssets branch or full SHA
-        type: string
-        default: main
-  workflow_call:
-    inputs:
-      app_ref: {type: string, required: true}
-      app_branch: {type: string, default: ''}
-      host_ref: {type: string, default: feature/gplatform-ui}
-      platform: {type: string, default: all}
-      macos_sdk_ref: {type: string, default: ''}
-      windows_sdk_ref: {type: string, default: ''}
-      macos_test_assets_ref: {type: string, default: main}
-      windows_test_assets_ref: {type: string, default: main}
-    secrets:
-      GPLATFORM_SOURCE_TOKEN: {required: true}
-      GPLATFORM_WORKFLOW_TOKEN: {required: true}
 
 permissions:
   contents: read
+
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      candidate: ${{ steps.prepare.outputs.candidate }}
-      matrix: ${{ steps.prepare.outputs.matrix }}
-      attempt: ${{ steps.prepare.outputs.attempt }}
-      expected_jobs: ${{ steps.prepare.outputs.expected_jobs }}
-      prepared_at: ${{ steps.prepare.outputs.prepared_at }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        timeout-minutes: 5
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: control
-          persist-credentials: false
-      - id: prepare
-        env:
-          TASK_SETTINGS: ${{ toJSON(inputs) }}
-          HOST_REPOSITORY: ${{ vars.GPLATFORM_HOST_REPOSITORY || 'dezbracaty/GPlatform' }}
-          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
-          GPLATFORM_WORKFLOW_TOKEN: ${{ secrets.GPLATFORM_WORKFLOW_TOKEN }}
-          WINDOWS_LABELS: ${{ vars.GPLATFORM_WINDOWS_RUNNER_LABELS }}
-          MACOS_LABELS: ${{ vars.GPLATFORM_MACOS_RUNNER_LABELS }}
-        run: python3 control/scripts/ci/run_task.py prepare --kind regression
   regression:
-    name: regression-${{ matrix.platform }}
-    needs: prepare
-    if: needs.prepare.outputs.attempt == github.run_attempt
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    runs-on: ${{ matrix.labels }}
-    timeout-minutes: 360
-    env:
-      CONTROL_PATH: .gplatform-control/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.platform }}
-      PLATFORM: ${{ matrix.platform }}
-      PYTHONUTF8: '1'
-      PYTHONDONTWRITEBYTECODE: '1'
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF && inputs.platform != 'macos'
+    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        timeout-minutes: 5
         with:
           ref: ${{ github.workflow_sha }}
-          path: .gplatform-control/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.platform }}
           persist-credentials: false
-      - name: SDK consumer and complete platform regression
-        id: execute
-        shell: bash
+      - uses: ./.github/actions/run-cmake-task
+        with:
+          task: regression
+          preset: regression
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+          test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
-          FROZEN_TASK: ${{ needs.prepare.outputs.candidate }}
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
-        run: python "$CONTROL_PATH/scripts/ci/run_task.py" execute --kind regression --platform "$PLATFORM" --workspace "$GITHUB_WORKSPACE"
-      - name: Upload regression summaries
-        id: artifacts
-        if: always() && steps.execute.outputs.directory != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: regression-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ steps.execute.outputs.directory }}/source-regression.json
-            ${{ steps.execute.outputs.directory }}/journals/run/session_*/summary.json
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 6
-      - name: Record upload outcome and finalize
-        if: always() && hashFiles(format('{0}/scripts/ci/run_task.py', env.CONTROL_PATH)) != ''
-        shell: bash
-        env:
-          EXECUTE_OUTCOME: ${{ steps.execute.outcome }}
-          UPLOAD_OUTCOME: ${{ steps.artifacts.outcome }}
-          ARTIFACT_ID: ${{ steps.artifacts.outputs.artifact-id }}
-          ARTIFACT_DIGEST: ${{ steps.artifacts.outputs.artifact-digest }}
-        run: python "$CONTROL_PATH/scripts/ci/run_task.py" finalize --kind regression --platform "$PLATFORM" --workspace "$GITHUB_WORKSPACE"
-  queue_guard:
-    needs: prepare
-    if: needs.prepare.outputs.attempt == github.run_attempt
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    permissions:
-      contents: read
-      actions: write
+  macos-regression:
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
+    runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        timeout-minutes: 5
         with:
           ref: ${{ github.workflow_sha }}
-          path: control
           persist-credentials: false
-      - env:
-          GPLATFORM_WORKFLOW_TOKEN: ${{ secrets.GPLATFORM_WORKFLOW_TOKEN }}
-          EXPECTED_JOBS: ${{ needs.prepare.outputs.expected_jobs }}
-          PREPARED_AT: ${{ needs.prepare.outputs.prepared_at }}
-        run: python3 control/scripts/ci/run_task.py guard --kind regression
-  result:
-    if: always()
-    needs: [prepare, regression, queue_guard]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ toJSON(needs) }}
-        shell: python
+          path: .mac-regression-control
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dezbracaty/GeoPlatform-App
+          ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
+          token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: .mac-regression-control/.mac-guard
+          sparse-checkout: |
+            scripts/ci/common.py
+            scripts/ci/run_ownership.py
+          sparse-checkout-cone-mode: false
+      - name: Identify shared Mac source
         run: |
-          import json, os
-          data = json.loads(os.environ['RESULTS'])
-          if data['prepare']['outputs'].get('attempt') != os.environ['GITHUB_RUN_ATTEMPT']:
-              raise SystemExit('Partial reruns rejected; run all jobs or create a new run')
-          if any(job['result'] != 'success' for job in data.values()):
-              raise SystemExit('Platform workflow incomplete or failed; inspect the platform jobs')
+          python3 -c 'import os; print("GPlatform source root:", os.environ["GPLATFORM_CI_SOURCE_ROOT"])'
+      - uses: ./.mac-regression-control/.github/actions/run-cmake-task
+        with:
+          task: regression
+          preset: regression
+          source-ref: ${{ inputs.app_ref }}
+          dependency-ref: ${{ inputs.sdk_ref }}
+          test-assets-ref: ${{ inputs.test_assets_ref }}
+        env:
+          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-regression-control
+          LIBSLICER_REF: ${{ inputs.libslicer_ref }}
+          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-regression-control/.mac-guard/scripts/ci
+          GPLATFORM_REGRESSION_CASES: ${{ inputs.macos_cases }}
+          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

@@ -1,5 +1,6 @@
 import QtQuick
 import GPlatform
+import SmoothUI.Controls as SmoothAnimations
 
 AppPopup {
     id: root
@@ -74,7 +75,7 @@ AppPopup {
         }
     }
 
-    enter: Transition {
+    enter: SmoothAnimations.Transition {
         NumberAnimation {
             property: "opacity"
             from: 0.0
@@ -84,7 +85,7 @@ AppPopup {
         }
     }
 
-    exit: Transition {
+    exit: SmoothAnimations.Transition {
         NumberAnimation {
             property: "opacity"
             from: 1.0

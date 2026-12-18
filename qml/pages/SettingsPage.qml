@@ -81,6 +81,14 @@ ScrollablePage {
                     wrapMode: Text.WordWrap
                 }
             }
+            Switch {
+                objectName: "settings.backgroundRendering"
+                visible: Qt.platform.os !== "windows"
+                text: qsTr("Keep rendering when the app loses focus")
+                enabled: !renderSettings.backgroundRenderingOverridden
+                checked: renderSettings.backgroundRendering
+                onClicked: renderSettings.backgroundRendering = checked
+            }
         }
     }
 

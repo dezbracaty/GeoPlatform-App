@@ -333,6 +333,9 @@ msgstr "平均帧率："
 msgid "Back to Print Configuration"
 msgstr "返回打印配置"
 
+msgid "Back to printing services"
+msgstr "返回打印服务"
+
 msgid "Background"
 msgstr "背景"
 
@@ -3638,6 +3641,9 @@ msgstr "已取消"
 
 msgid "Rendering"
 msgstr "渲染"
+
+msgid "Keep rendering when the app loses focus"
+msgstr "应用失去焦点时继续渲染"
 
 msgid "Anti-aliasing"
 msgstr "抗锯齿"

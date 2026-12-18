@@ -21,20 +21,22 @@ Starter {
     function chooseThreeMf(params) { return chooseModelFile("project.import", params) }
     function chooseStl(params) { return chooseModelFile("import_stl", params) }
 
+    function filePickerParentWindow() {
+        var visibleWindow = null
+        for (var i = WindowRouter.windows.length - 1; i >= 0; --i) {
+            var window = WindowRouter.windows[i]
+            if (window && window.active)
+                return window
+            if (!visibleWindow && window && window.visible)
+                visibleWindow = window
+        }
+        return visibleWindow
+    }
+
     function chooseModelFile(actionCode, params) {
         if (!StartupState.ready) return false
         if (params && params.filePath !== undefined)
             return false
-        var parentWindow = null
-        for (var i = WindowRouter.windows.length - 1; i >= 0; --i) {
-            var window = WindowRouter.windows[i]
-            if (window && window.active) {
-                parentWindow = window
-                break
-            }
-            if (!parentWindow && window && window.visible)
-                parentWindow = window
-        }
         var filters = actionCode === "import_stl"
                 ? [qsTr("STL Files (*.stl)")]
                 : actionCode === "project.import" ? [qsTr("3MF Files (*.3mf)")]
@@ -42,7 +44,7 @@ Starter {
                    qsTr("STL Files (*.stl)"), qsTr("3MF Files (*.3mf)"), qsTr("GCode Files (*.gcode)")]
         var requestId = FilePicker.openFile(Object.assign(SettingsHelper.getImportFileDialogState(), {
             title: actionCode === "import_stl" ? qsTr("Import STL") : actionCode === "project.import" ? qsTr("Open 3MF") : qsTr("Import File"),
-            nameFilters: filters, parentWindow: parentWindow
+            nameFilters: filters, parentWindow: filePickerParentWindow()
         }))
         if (requestId <= 0) return false
         pendingModelFiles[requestId] = {
@@ -68,12 +70,9 @@ Starter {
             params.filePath = ModelFileController.projectFile
             return dispatchModelExport(action, params)
         }
-        var parentWindow = null
-        for (var i = 0; i < WindowRouter.windows.length; ++i)
-            if (WindowRouter.windows[i].active) parentWindow = WindowRouter.windows[i]
         var options = {title: scope === "project" ? qsTr("Save Project") : qsTr("Export Models"),
             nameFilters: format === "stl" ? [qsTr("STL Files (*.stl)")] : [qsTr("3MF Files (*.3mf)")],
-            parentWindow: parentWindow}
+            parentWindow: filePickerParentWindow()}
         if (scope === "project" && ModelFileController.projectFile !== "") options.currentFile = ModelFileController.projectFile
         var requestId = individualFiles ? FilePicker.openFolder(options) : FilePicker.saveFile(options)
         pendingModelExports[requestId] = {actionCode: action, params: params}

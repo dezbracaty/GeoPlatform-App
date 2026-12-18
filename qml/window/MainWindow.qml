@@ -16,13 +16,14 @@ FramelessWindow {
     }
     property alias infoBarManager: infobar_manager
     readonly property var journalService: AppInfo.journalService
-    width: 1382
-    // macOS adds a 60 px native title bar, so the complete initial window is 1382x954.
-    height: 894
-    minimumWidth: 1200
-    minimumHeight: 700
-    visible: !StartupState.precomposeMainWindow
-    flags: Qt.Window | (Qt.platform.os === "osx" && StartupState.backgroundReplay
+    readonly property bool journalSessionActive: !!journalService
+                                                  && (journalService.recording || journalService.replaying)
+    // Set by the shared screenshot grabber only while reading a Journal frame.
+    property bool journalScreenshotFrame: false
+    visible: false
+    framelessHelper.addAppBarHeight: false
+    flags: Qt.Window | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
+                        && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
     title: qsTr("GPlatform")
     // On Windows, reserve the app bar above the navigation/AI row.
@@ -88,20 +89,28 @@ FramelessWindow {
             }
             IconLabel {
                 objectName: "journal.status"
-                visible: !!window.journalService
-                         && (window.journalService.recording || window.journalService.replaying)
+                visible: !!window.journalService && window.journalService.recording
                 Layout.alignment: Qt.AlignVCenter
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 spacing: 6
                 font: Typography.caption
-                text: window.journalService && window.journalService.recording
-                      ? qsTr("Journal recording") : qsTr("Journal replaying — please do not interact")
-                icon.name: window.journalService && window.journalService.recording
-                           ? FluentIcons.graph_Record : FluentIcons.graph_Play
-                icon.color: window.journalService && window.journalService.recording
-                            ? Theme.res.systemFillColorCritical : Theme.accentColor.defaultBrushFor()
+                text: qsTr("Journal recording")
+                icon.name: FluentIcons.graph_Record
+                icon.color: Theme.res.systemFillColorCritical
             }
+        }
+        IconLabel {
+            objectName: "journal.replayStatus"
+            visible: !!window.journalService && window.journalService.replaying
+            anchors.horizontalCenter: parent.horizontalCenter
+            // AppBar puts its title and window controls in the top 30 pixels.
+            y: (30 - height) / 2
+            spacing: 6
+            font: Typography.caption
+            text: qsTr("Journal replaying — please do not interact")
+            icon.name: FluentIcons.graph_Play
+            icon.color: Theme.accentColor.defaultBrushFor()
         }
     }
     
@@ -136,6 +145,7 @@ FramelessWindow {
         sourceComponent: WorkspaceLoadingFrame {
             id: startupCover
             objectName: "gplatform.startup.mainCover"
+            ItemLifecycle { item: startupCover }
             anchors.fill: parent
             visible: !StartupState.ready || startupReveal.running
             armed: !StartupState.ready
@@ -196,12 +206,14 @@ FramelessWindow {
     Connections {
         target: window.journalService
         function onRecordingChanged() {
-            infobar_manager.showInfo(window.journalService.recording
-                ? qsTr("Journal recording started") : qsTr("Journal recording stopped"), 3000)
+            if (!window.journalService.recording) {
+                infobar_manager.showInfo(qsTr("Journal recording stopped"), 3000)
+            }
         }
         function onReplayingChanged() {
-            infobar_manager.showInfo(window.journalService.replaying
-                ? qsTr("Journal replay started") : qsTr("Journal replay ended"), 3000)
+            if (!window.journalService.replaying) {
+                infobar_manager.showInfo(qsTr("Journal replay ended"), 3000)
+            }
         }
     }
 

@@ -1,393 +1,301 @@
-"""Freeze, execute and settle the App platform workflows."""
-from __future__ import annotations
+"""Run a project CMake task inside the Runner's execution guard."""
 
 import argparse
+import base64
+from collections import Counter
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
-import signal
+import subprocess
 import sys
-import time
-
-from common import (API, build_log, freeze_published_sdk, git, git_env, machine_lock, owned_path as owned,
-                    repository_url, require_sha, resolve_ref, run, sdk_repository, selected_platforms,
-                    source_app_sha, test_assets_repository, text_git, write_json, write_outputs)
-from run_ownership import mac_lease, owned_popen
-from run_results import KINDS, Results, read
-from runner_checkout import checkout_inputs, git_settings, runner_workspace
-from update_sdk import build_sdk_package, validate_package
+import tempfile
+import xml.etree.ElementTree as ET
 
 
-CONTROL = Path(__file__).resolve().parents[2]
-JOB_NAMES = dict(sdk='sdk-build', installer='app-build', regression='regression')
-
-def host_gate(host_ref, source_sha, declared_app_sha, app_sha):
-    if declared_app_sha != app_sha:
-        fix = ('Select a host_ref with the matching App gitlink' if host_ref == source_sha
-               else f'Update {host_ref} to a host commit with the matching App gitlink')
-        raise RuntimeError(f'Host {host_ref} ({source_sha}) fixes App {declared_app_sha}; selected App is {app_sha}. '
-                           f'{fix}, then Re-run all jobs.')
+RESULT_PREFIX = 'GPLATFORM_TASK_RESULT='
+BUILD_DIRECTORY_PREFIX = 'GPLATFORM_TASK_BUILD_DIRECTORY='
+TASKS = ('regression', 'installer')
 
 
-def freeze(api, settings, identity):
-    kind = settings['kind']
-    if kind not in KINDS:
-        raise ValueError('Unknown platform task')
-    platforms = selected_platforms(settings['platform'])
-    app_repo = settings['app_repository']
-    app_ref = settings['app_ref']
-    app_sha = resolve_ref(api, app_repo, app_ref)
-    value = dict(schema=1, kind=kind, app_repository=app_repo, app_ref=app_ref, app_sha=app_sha,
-                 workflow_sha=require_sha(identity['workflow_sha']), run=identity['run'],
-                 attempt=str(identity['attempt']), platforms={name: {} for name in platforms})
-    if kind != 'installer':
-        host_repo, host_ref = settings['host_repository'], settings['host_ref']
-        host_sha = resolve_ref(api, host_repo, host_ref)
-        declared = source_app_sha(api, host_repo, host_sha, app_repo)
-        if kind == 'regression':
-            host_gate(host_ref, host_sha, declared, app_sha)
-        value.update(host_repository=host_repo, host_ref=host_ref, source_sha=host_sha, declared_app_sha=declared)
-    sdk = value['sdk_repository'] = sdk_repository(api, app_repo, app_sha)
-    if kind != 'sdk':
-        frozen = freeze_published_sdk(api, sdk, app_ref, platform=settings['platform'],
-                                      app_branch=settings.get('app_branch', ''),
-                                      macos_sdk_ref=settings.get('macos_sdk_ref', ''),
-                                      windows_sdk_ref=settings.get('windows_sdk_ref', ''), include_refs=True)
-        for name, row in value['platforms'].items():
-            row.update(sdk_sha=frozen[name + '_sdk_sha'], sdk_ref=frozen[name + '_sdk_ref'])
-    if kind == 'regression':
-        assets = value['assets_repository'] = test_assets_repository()
-        for name, row in value['platforms'].items():
-            ref = settings.get(name + '_test_assets_ref', 'main')
-            row.update(assets_ref=ref, assets_sha=resolve_ref(api, assets, ref))
-    return value
+def git_environment():
+    env = os.environ.copy()
+    token = env.pop('GPLATFORM_SOURCE_TOKEN', '')
+    env['GIT_TERMINAL_PROMPT'] = '0'
+    if token:
+        credentials = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
+        env.update(GIT_CONFIG_COUNT='2',
+                   GIT_CONFIG_KEY_0='http.https://github.com/.extraheader',
+                   GIT_CONFIG_VALUE_0=f'Authorization: Basic {credentials}',
+                   GIT_CONFIG_KEY_1='credential.helper', GIT_CONFIG_VALUE_1='')
+    return env
 
 
-def verify(value, identity, kind, platform):
-    if (value.get('schema') != 1 or value.get('kind') != kind
-            or any(value.get(key) != item for key, item in identity.items())):
-        raise RuntimeError('Frozen input is stale or belongs to another run; Re-run all jobs')
-    row = value['platforms'].get(platform)
-    if row is None or any(name not in ('windows', 'macos') for name in value['platforms']):
-        raise RuntimeError('Frozen platform does not match this job')
-    require_sha(value['app_sha'])
-    for name in ('app_repository', 'sdk_repository'):
-        repository_url(value[name])
-    if kind != 'installer':
-        repository_url(value['host_repository'])
-        require_sha(value['source_sha'])
-        require_sha(value['declared_app_sha'])
-    if kind != 'sdk':
-        require_sha(row['sdk_sha'])
-    if kind == 'regression':
-        host_gate(value['host_ref'], value['source_sha'], value['declared_app_sha'], value['app_sha'])
-        require_sha(row['assets_sha'])
-        if value['assets_repository'] != test_assets_repository():
-            raise RuntimeError('Frozen TestAssets repository differs from the control revision')
-    return row
+def git(path, env, *arguments):
+    process = subprocess.run(
+        ['git', '-C', str(path), '-c', 'submodule.recurse=false', *arguments],
+        env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
+    )
+    if process.returncode:
+        raise RuntimeError(f'Git step failed: {arguments[0]}')
+    return process.stdout.strip()
 
 
-def control_identity(local, session):
-    head = text_git(CONTROL, 'rev-parse', 'HEAD')
-    if local:
-        return dict(run='local-' + session, attempt='1', workflow_sha=head)
-    keys = ('GITHUB_REPOSITORY_ID', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_WORKFLOW_SHA')
-    repo, run_id, attempt, sha = (os.environ[name] for name in keys)
-    if head != sha or text_git(CONTROL, 'status', '--porcelain', '--untracked-files=no'):
-        raise RuntimeError('Actual control checkout differs from the workflow SHA')
-    return dict(run=f'gh-{repo}-{run_id}', attempt=attempt, workflow_sha=sha)
+def git_ref(value):
+    if re.fullmatch(r'[a-fA-F0-9]{40}', value or ''):
+        return value
+    if not value or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_./-]*', value):
+        raise ValueError('Invalid source ref')
+    ref = value if value.startswith(('refs/heads/', 'refs/tags/')) else f'refs/heads/{value}'
+    if subprocess.run(['git', 'check-ref-format', ref], stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode:
+        raise ValueError('Invalid source ref')
+    return ref
 
 
-def control_fingerprint():
-    diff = git(CONTROL, 'diff', '--binary', 'HEAD')
-    untracked = git(CONTROL, 'ls-files', '--others', '--exclude-standard', '-z').split(b'\0')
-    files = [name for name in untracked if name]
-    result = hashlib.sha256(diff)
-    for name in sorted(files):
-        path = CONTROL / os.fsdecode(name)
-        data = os.fsencode(path.readlink()) if path.is_symlink() else path.read_bytes()
-        result.update(name + b'\0' + hashlib.sha256(data).digest())
-    return dict(control_dirty=bool(diff or files), control_worktree_sha256=result.hexdigest())
-
-
-def work(value, row, workspace, output, platform):
-    kind, app_sha = value['kind'], value['app_sha']
-    source, app, sdk, assets = checkout_inputs(value, row, workspace, platform)
-    # Git/LFS and the trusted asset fetcher are finished. No candidate build,
-    # validator or Journal Server can inherit workflow or source credentials.
-    for name in tuple(os.environ):
-        if (name.startswith(('ACTIONS_RUNTIME_', 'ACTIONS_ID_TOKEN_', 'GIT_TRACE'))
-                or name in ('GPLATFORM_SOURCE_TOKEN', 'GPLATFORM_WORKFLOW_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN',
-                            'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY')):
-            del os.environ[name]
-    if kind == 'sdk':
-        package = output / 'package'
-        package.mkdir()
-        with build_log(output, 'sdk-build') as log:
-            build_sdk_package(source, platform, package, git_env(), log=log)
-        receipt = validate_package(source, value['source_sha'], platform, package,
-                                   repository_url(value['sdk_repository']), app_sha=app_sha)
-        write_json(package / 'source-receipt.json', receipt)
-        write_json(output / 'source-receipt.json', receipt)
-    elif kind == 'installer':
-        from build import run_installer
-        run_installer(app, platform, app_sha, sdk, output)
-    else:
-        from source_regression import run_regression
-        run_regression(source, app, sdk, assets, platform, output, value, row)
-        if platform == 'macos':
-            evidence = output / 'native-evidence'
-            evidence.mkdir()
-            for arch in ('arm64', 'x86_64'):
-                for file in ('ctest.xml', 'ctest-inventory.json'):
-                    shutil.copy2(output / arch / file, evidence / (arch + '-' + file))
-
-
-def deliveries(kind, output, passed):
-    if kind == 'sdk' and passed:
-        return ['package/SDK', 'package/source-receipt.json', 'package/package-manifest.json']
-    if kind == 'installer':
-        files = ['build-result.json']
-        if passed:
-            name = read(output / files[0])['package']
-            if Path(name).name != name:
-                raise RuntimeError('Unsafe installer file name')
-            files += ['package/' + name, 'package/' + name + '.sha256']
-        return files
-    if kind == 'regression':
-        return ['source-regression.json', *(p.relative_to(output).as_posix()
-                 for p in sorted(output.glob('journals/run/session_*/summary.json')))]
-    return []
-
-
-def result_path(args, identity):
-    if args.platform == 'macos':
-        return Results(args.results_root, args.kind, identity['run'], identity['attempt'])
-    return None
-
-
-def windows_output(kind):
-    from common import runner_report_path
-    if kind == 'sdk':
-        return owned(Path(os.environ['RUNNER_TEMP']).resolve(),
-                     f'sdk-package-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}')
-    return runner_report_path(dict(os.environ, PLATFORM='windows'), kind + '-results')
-
-
-def configured_mac_lock():
-    path = Path(os.environ.get('GPLATFORM_MACHINE_BUILD_LOCK', ''))
-    expected = Path.home() / 'GPlatformCI/machine-build.lock'
-    if path != expected or not expected.is_file():
-        raise RuntimeError(f'The runner must configure the existing physical machine lock {expected}')
+def checked_path(root, path, *, exists=True):
+    if not path.is_absolute() or not path.is_relative_to(root):
+        raise ValueError('Path is outside the configured source root')
+    if path.resolve(strict=exists) != path:
+        raise ValueError('Redirected CI path')
     return path
 
 
-def recover(args):
-    item = Results(args.results_root, args.kind, args.origin, args.attempt)
-    if not item.stage.is_dir():
-        return item.finalize()
-    with mac_lease(configured_mac_lock(), timeout=0):
-        receipt = item.receipt(item.stage)
-        if receipt['upload'] == 'uploading' and args.repository:
-            recover_upload(item, API(), args.repository)
-        with item.lock():
-            if item.commit(recover=True):
-                item.index()
-                item.prune()
-    final = item.finalize()
-    if not final:
-        raise RuntimeError('Execution or upload is unresolved; staged evidence retained')
-    return final
+def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root=None):
+    env = os.environ.copy()
+    env.pop('GPLATFORM_SOURCE_TOKEN', None)
+    env['GPLATFORM_CI_TASK_KEY'] = task_key
+    env.update(variables or {})
+    result_root = result_root or path
+    executable = env.get('GPLATFORM_CMAKE', 'cmake')
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.run([executable, *arguments], cwd=path, env=env,
+                                 stdout=output, stderr=subprocess.STDOUT)
+        output.seek(0)
+        receipt = None
+        build_directory = None
+        for line in output:
+            message = line.decode('utf-8', errors='replace').strip().removeprefix('-- ')
+            if message.startswith(RESULT_PREFIX):
+                receipt = checked_path(result_root, Path(message.removeprefix(RESULT_PREFIX)))
+            if message.startswith(BUILD_DIRECTORY_PREFIX):
+                build_directory = checked_path(result_root, Path(message.removeprefix(BUILD_DIRECTORY_PREFIX)))
+        log_directory = receipt.parent if receipt else build_directory
+        if log_directory and keep_log:
+            log_name = 'ci-configure.log' if arguments[0] == '--preset' else 'ci-command.log'
+            log = checked_path(log_directory, log_directory / log_name, exists=False)
+            output.seek(0)
+            with log.open('wb') as target:
+                shutil.copyfileobj(output, target)
+    return process.returncode, receipt
 
 
-def recover_upload(item, api, repository):
-    from run_queue import observe_upload
-    if item.receipt(item.stage)['versions']['app_repository'] != repository:
-        raise RuntimeError('Upload recovery repository differs from the frozen workflow origin')
-    repo_id, run_id = item.identity['origin'].removeprefix('gh-').split('-')
-    attempt, kind = item.identity['attempt'], item.identity['kind']
-    title = {'sdk': 'Upload SDK delivery evidence', 'installer': 'Upload installer results',
-             'regression': 'Upload regression summaries'}[kind]
-    prefix = 'app' if kind == 'installer' else kind
-    result = observe_upload(api, repository, repo_id, run_id, attempt, JOB_NAMES[kind] + '-macos',
-                            title, f'{prefix}-macos-{run_id}-{attempt}')
-    if result:
-        item.record_upload(**result)
+def read_json(path):
+    with path.open(encoding='utf-8') as source:
+        return json.load(source)
 
 
-def execute(args, identity, value):
-    row = verify(value, identity, args.kind, args.platform)
-    workspace = runner_workspace(args.workspace, args.platform, value['app_repository'], CONTROL)
-    versions = dict(value, platform_inputs=row, **control_fingerprint())
-    results = result_path(args, identity)
-    output = results.stage if results else windows_output(args.kind)
-    if args.platform == 'macos':
-        lease = mac_lease(configured_mac_lock())
-    else:
-        lease = machine_lock()
-    with lease as registered:
-        if results:
-            with results.lock():
-                results.recover_finished()
-            results.begin(versions)
-        else:
-            output.mkdir(parents=True)
-        env = git_settings(workspace, args.platform, args.kind, base=registered if results else None)
-        env.pop('GITHUB_OUTPUT', None)
-        env['GPLATFORM_WORK_INPUT'] = json.dumps([value, row, str(workspace), str(output), args.platform])
-        status, error = 'failed', None
-        child = owned_popen([sys.executable, __file__, 'work'], env=env)
-        completed_group = None
-        try:
-            code = child.wait()
-            completed_group = child.pid
-            if code:
-                detail = output / 'execution-error.json'
-                error = read(detail)['error'] if detail.is_file() else f'Platform execution exited with status {code}'
-            else:
-                status = 'passed'
-        except KeyboardInterrupt:
-            status, error = 'cancelled', 'Execution interrupted by operator or runner'
-            if args.platform == 'windows':
-                run(['taskkill', '/PID', str(child.pid), '/T', '/F'])
-                child.wait(timeout=15)
-        report_name = {'installer': 'build-result.json', 'regression': 'source-regression.json'}.get(args.kind)
-        if report_name and not (output / report_name).is_file():
-            write_json(output / report_name, dict(status=status, error=error, inputs=versions))
-        files = deliveries(args.kind, output, status == 'passed')
-        if results:
-            # Drain independent CTest/Journal groups before touching their evidence.
-            from run_ownership import boot_identity, reap_groups
-            try:
-                reap_groups(Path(env['GPLATFORM_OWNERSHIP_DIRECTORY']), boot_identity(),
-                            completed_group=completed_group)
-            except RuntimeError as failure:
-                write_json(output / 'ownership-error.json', dict(error=str(failure)), durable=True)
-                raise
-            results.seal(status, files, error)
-            if args.local:
-                results.record_upload('local')
-            elif files and status != 'cancelled':
-                results.start_upload()
-            else:
-                results.record_upload('not_requested')
-        elif args.kind == 'regression':
-            from regression_reports import compact_regression_report
-            compact_regression_report(output)
-    # Upload reads only sealed files. A vanished uploader leaves an unresolved receipt.
-    if results and args.local:
-        final = results.finalize()
-        print(json.dumps(dict(archive=str(results.archive), execution=final['execution'],
-                              files=len(final['files']), upload=final['upload']), ensure_ascii=False), flush=True)
-    if files and status != 'cancelled' and not args.local:
-        write_outputs(dict(directory=output.as_posix(), report=(output / report_name).as_posix() if report_name else '',
-                           package=(output / files[1]).as_posix() if args.kind == 'installer' and len(files) > 1 else '',
-                           checksum=(output / files[2]).as_posix() if args.kind == 'installer' and len(files) > 2 else ''))
-    return 0 if status == 'passed' else 1
+def result(task_key, receipt, execution, summary, installer=None, *, cleanup_expected=False):
+    response = {'task_key': task_key, 'execution': execution, 'artifacts': [],
+                'cleanup_expected': cleanup_expected}
+    if receipt is None:
+        return response
+    public_summary = checked_path(receipt.parent, receipt.parent / 'ci-summary.json', exists=False)
+    public_summary.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+    artifacts = [{'role': 'summary', 'path': public_summary.name}]
+    if installer is not None:
+        artifacts.append({'role': 'installer', 'path': installer.name})
+    return dict(response, artifact_root=str(receipt.parent), artifacts=artifacts)
+
+
+def source_inputs(root, args, env):
+    # Validate required workflow inputs before CMake can change any checkout.
+    refs = {'APP_REF': git_ref(args.source_ref), 'SDK_REF': git_ref(args.dependency_ref),
+            'TEST_ASSETS_REF': '', 'GPLATFORM_TEST_ASSETS_SHA': ''}
+    if args.task == 'regression':
+        refs['TEST_ASSETS_REF'] = git_ref(args.test_assets_ref)
+    if os.environ.get('LIBSLICER_REF'):
+        refs['LIBSLICER_REF'] = git_ref(os.environ['LIBSLICER_REF'])
+    control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+    checked_path(control, control)
+    app = checked_path(root, root / 'App', exists=False)
+    sdk = checked_path(root, root / 'SDK', exists=False)
+    # Pass the read credential only to the fixed controller's Git initializer.
+    # CMake removes it before configuring the selected product.
+    refs['GPLATFORM_SOURCE_GIT_AUTH'] = env.get('GIT_CONFIG_VALUE_0', '')
+    return control, app, sdk, refs
+
+
+def journal_succeeded(journal, assets, selected):
+    planned, cases = journal.get('plannedCases'), journal.get('cases')
+    version = journal.get('schemaVersion')
+    if (journal.get('assetsRoot') != str(assets) or type(version) is not int or version != 1
+            or journal.get('candidateCollection') or journal.get('cancelled')
+            or journal.get('error') or journal.get('cleanupError')
+            or not isinstance(planned, list) or not isinstance(cases, list)
+            or journal.get('notRunCases') != []):
+        return False
+    for field, rows in (('plannedCaseCount', planned), ('completedCaseCount', cases)):
+        if type(journal.get(field)) is not int or journal[field] != len(rows):
+            return False
+    scope = journal.get('selectionScope')
+    if selected:
+        if planned != selected.split(',') or scope not in ('explicit', 'all'):
+            return False
+    elif scope != 'all':
+        return False
+    if journal.get('status') == 'skipped':
+        return (not selected and not planned and not cases and journal.get('runComplete') is False
+                and journal.get('executionStatus') == 'skipped' and journal.get('skipReason') == 'no_scenarios')
+    return (journal.get('status') == 'passed' and journal.get('executionStatus') == 'passed'
+            and 'skipReason' not in journal and journal.get('runComplete') is True and bool(planned)
+            and all(isinstance(name, str) and name for name in planned)
+            and len(set(planned)) == len(planned) == len(cases)
+            and all(isinstance(row, dict) and row.get('id') == name and row.get('status') == 'passed'
+                    for name, row in zip(planned, cases)))
+
+
+def run_regression(root, args, env):
+    control, app, sdk, refs = source_inputs(root, args, env)
+    assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
+    selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
+    status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
+                            variables=refs, result_root=app)
+    if receipt is None:
+        return result(args.task_key, None, 'failed', {})
+    summary = read_json(receipt)
+    if not isinstance(summary, dict) or summary.get('task_key') != args.task_key:
+        return result(args.task_key, None, 'failed', {})
+    native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
+    native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
+    journal_pointer = checked_path(receipt.parent, receipt.parent / 'ci-journal.json', exists=False)
+    journal = {}
+    if journal_pointer.is_file():
+        journal_root = checked_path(app, app / 'output' / 'regression')
+        journal_result = read_json(journal_pointer)
+        if isinstance(journal_result, dict) and journal_result.get('task_key') == args.task_key:
+            session = checked_path(journal_root, Path(journal_result['session']))
+            journal = read_json(checked_path(session, session / 'summary.json'))
+    if not isinstance(journal, dict):
+        journal = {}
+    native_failed = sum(row.find('failure') is not None or row.find('error') is not None
+                        for row in native_rows)
+    journal_ok = journal_succeeded(journal, assets, selected)
+    successful = (status == 0 and all(type(summary[key]) is int and summary[key] == 0
+                  for key in ('native_exit', 'journal_exit')) and bool(native_rows) and not native_failed
+                  and journal_ok)
+    execution = 'success' if successful else 'failed'
+    planned = journal.get('plannedCases')
+    planned = planned if isinstance(planned, list) else []
+    cases = journal.get('cases')
+    cases = [row for row in cases if isinstance(row, dict)] if isinstance(cases, list) else []
+    public = {
+        'execution': execution,
+        'native_exit': summary['native_exit'],
+        'native_tests': len(native_rows),
+        'native_failed': native_failed,
+        'journal_exit': summary['journal_exit'],
+        'journal_status': journal.get('status'),
+        'journal_cases': len(planned),
+        'journal_completed_cases': len(cases),
+        'journal_outcomes': dict(Counter(
+            row['status'] if row.get('status') in ('passed', 'failed', 'blocked', 'not_verified')
+            else 'other' for row in cases
+        )),
+        'app_sha': git(app, env, 'rev-parse', 'HEAD'),
+        'sdk_sha': git(sdk, env, 'rev-parse', 'HEAD'),
+        'test_assets_sha': git(assets, env, 'rev-parse', 'HEAD'),
+    }
+    if journal_ok and journal['status'] == 'skipped':
+        public['journal_skip_reason'] = journal['skipReason']
+    if sys.platform == 'darwin':
+        public.update(planned_cases=planned,
+                      selection_scope=journal.get('selectionScope'))
+    return result(args.task_key, receipt, execution, public)
+
+
+def run_installer(root, args, env):
+    control, app, sdk, refs = source_inputs(root, args, env)
+    status, _ = cmake(control, args.task_key, '--preset', args.preset,
+                      variables=refs, result_root=app)
+    if status:
+        return result(args.task_key, None, 'failed', {})
+    try:
+        status, receipt = cmake(control, args.task_key, '--build', '--preset', args.preset,
+                                '--target', 'GPlatform_installer', result_root=app)
+        if receipt is None:
+            return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+        installer_result = read_json(receipt)
+        if installer_result.get('task_key') != args.task_key:
+            return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+        if status or 'installer' not in installer_result:
+            return result(args.task_key, receipt, 'failed', {'execution': 'failed'}, cleanup_expected=True)
+        installer = checked_path(receipt.parent, receipt.parent / installer_result['installer'])
+        with installer.open('rb') as package:
+            digest = hashlib.file_digest(package, 'sha256').hexdigest()
+        if digest == installer_result['sha256']:
+            public = {'execution': 'success', 'sha256': digest}
+            if sys.platform == 'darwin':
+                audit = read_json(checked_path(receipt.parent, receipt.parent / 'report.json'))
+                app_sha = git(app, env, 'rev-parse', 'HEAD')
+                if (audit.get('status') != 'passed' or audit.get('configuration') != 'Release'
+                        or audit.get('architectures') != ['arm64', 'x86_64']
+                        or audit.get('sourceCommit') != app_sha):
+                    raise ValueError('Universal audit does not match the selected App')
+                public.update(app_sha=app_sha, sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'),
+                              architectures=audit['architectures'], binaries=len(audit['binaries']))
+            return result(args.task_key, receipt, 'success', public,
+                          installer, cleanup_expected=True)
+    except (OSError, ValueError, KeyError):
+        pass
+    return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+
+
+def finish(root, args):
+    cleanup = 'skipped'
+    if args.task == 'installer':
+        app = checked_path(root, root / 'App')
+        control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+        checked_path(control, control)
+        if (app / 'cmake' / 'InstallerTask.cmake').is_file():
+            status, _ = cmake(control, args.task_key, '--build', '--preset', args.preset,
+                              '--target', 'GPlatform_installer_cleanup', keep_log=False, result_root=app)
+            cleanup = 'failed' if status else 'success'
+    return {'task_key': args.task_key, 'cleanup': cleanup}
 
 
 def main():
-    if sys.argv[1:] == ['work']:
-        value, row, workspace, output, platform = json.loads(os.environ.pop('GPLATFORM_WORK_INPUT'))
-        try:
-            work(value, row, Path(workspace), Path(output), platform)
-        except Exception as error:
-            write_json(Path(output) / 'execution-error.json', dict(error=f'{type(error).__name__}: {error}'))
-            raise
-        return 0
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('prepare', 'execute', 'finalize', 'guard', 'recover'))
-    parser.add_argument('--kind', choices=KINDS, required=True)
-    parser.add_argument('--platform', choices=('macos', 'windows'))
-    parser.add_argument('--workspace', type=Path, default=os.environ.get('GITHUB_WORKSPACE'))
-    parser.set_defaults(results_root=Path.home() / 'GPlatformCI/results')
-    parser.add_argument('--settings', type=Path)
-    parser.add_argument('--candidate', type=Path)
-    parser.add_argument('--session', default='')
-    parser.add_argument('--local', action='store_true')
-    parser.add_argument('--origin')
-    parser.add_argument('--attempt')
-    parser.add_argument('--repository')
+    parser.add_argument('phase', choices=('produce', 'finish'))
+    parser.add_argument('--task', required=True, choices=TASKS)
+    parser.add_argument('--task-key', required=True)
+    parser.add_argument('--preset', required=True)
+    parser.add_argument('--source-ref')
+    parser.add_argument('--dependency-ref')
+    parser.add_argument('--test-assets-ref')
     args = parser.parse_args()
-    if sys.version_info < (3, 12):
-        raise RuntimeError('Prepare Python 3.12+ outside the workflow')
-    if args.command == 'recover':
-        if not (args.origin and args.attempt):
-            parser.error('Recovery requires --origin and --attempt')
-        final = recover(args)
-        if final:
-            print(json.dumps({key: final[key] for key in ('execution', 'upload', 'settled')}))
-        return 0
-    if args.local and not args.session:
-        parser.error('Local runs require a stable --session')
-    identity = control_identity(args.local, args.session)
-    if args.command == 'prepare':
-        settings = read(args.settings) if args.settings else json.loads(os.environ['TASK_SETTINGS'])
-        if not args.local:
-            settings.update(app_repository=os.environ['GITHUB_REPOSITORY'],
-                            host_repository=os.environ['HOST_REPOSITORY'])
-        frozen = freeze(API(os.environ['GPLATFORM_SOURCE_TOKEN']), dict(settings, kind=args.kind), identity)
-        if args.local:
-            if not args.candidate:
-                parser.error('Local prepare requires --candidate')
-            write_json(args.candidate, frozen)
+    try:
+        if not re.fullmatch(rf'\d+-\d+-\d+-{args.task}', args.task_key):
+            raise ValueError('Invalid task identity')
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*', args.preset):
+            raise ValueError('Invalid CMake preset')
+        root = Path(os.environ['GPLATFORM_CI_SOURCE_ROOT'])
+        if not root.is_absolute() or root.resolve(strict=True) != root:
+            raise ValueError('Invalid GPlatform CI source root')
+        if args.phase == 'finish':
+            response = finish(root, args)
         else:
-            from run_queue import preflight
-            matrix = preflight(API(), frozen['app_repository'], frozen['platforms'])
-            write_outputs(dict(candidate=frozen, matrix=matrix, attempt=identity['attempt'],
-                               expected_jobs=[JOB_NAMES[args.kind] + '-' + p for p in frozen['platforms']],
-                               prepared_at=int(time.time())))
-        return 0
-    if args.command == 'guard':
-        from run_queue import guard
-        guard(API(), os.environ['GITHUB_REPOSITORY'])
-        return 0
-    if not args.platform or (args.local and args.platform != 'macos'):
-        parser.error('Choose an execution platform; local validation uses macOS')
-    if args.command == 'execute':
-        if not args.local and not os.environ.get('GPLATFORM_SOURCE_TOKEN'):
-            raise RuntimeError('GPLATFORM_SOURCE_TOKEN is required to obtain frozen source inputs')
-        if args.platform == 'windows':
-            from native_regression import windows_environment
-            delegated = windows_environment(script=__file__)
-            if delegated is not None:
-                return delegated
-        value = read(args.candidate) if args.candidate else json.loads(os.environ['FROZEN_TASK'])
-        return execute(args, identity, value)
-    results = result_path(args, identity)
-    outcome = os.environ.get('UPLOAD_OUTCOME', '')
-    if results:
-        if results.stage.is_dir() and (results.stage / 'attempt.json').is_file():
-            if outcome in ('success', 'failure'):
-                results.record_upload('succeeded' if outcome == 'success' else 'failed',
-                                      artifact_id=os.environ.get('ARTIFACT_ID', ''),
-                                      artifact_digest=os.environ.get('ARTIFACT_DIGEST', ''),
-                                      error='' if outcome == 'success' else 'GitHub upload step failed')
-            final = results.finalize()
-            if final is None:
-                raise RuntimeError('Attempt is still active or upload outcome is unresolved; staged files retained')
-            write_outputs(dict(execution=final['execution'], upload=final['upload'], archive=str(results.archive)))
-        elif results.archive.is_dir():
-            results.finalize()
-    elif outcome == 'success' and args.kind in ('sdk', 'installer'):
-        from common import remove_owned_tree
-        output = windows_output(args.kind)
-        package = owned(output, 'package')
-        if package.is_dir() and (args.kind == 'sdk' or os.environ.get('EXECUTE_OUTCOME') == 'success'):
-            remove_owned_tree(package, output)
-    if not args.local:
-        from common import remove_owned_tree
-        workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()
-        expected = owned(workspace, '.gplatform-control', os.environ['GITHUB_RUN_ID'],
-                         os.environ['GITHUB_RUN_ATTEMPT'], args.platform)
-        if CONTROL != expected:
-            raise RuntimeError('Refusing to remove a control checkout outside the current attempt')
-        remove_owned_tree(CONTROL, expected.parent, require_git=True)
-    return 0
+            task = run_regression if args.task == 'regression' else run_installer
+            response = task(root, args, git_environment())
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, ET.ParseError):
+        if args.phase == 'finish':
+            response = {'task_key': args.task_key, 'cleanup': 'failed'}
+        else:
+            response = result(args.task_key, None, 'failed', {})
+    print(json.dumps(response))
 
 
 if __name__ == '__main__':
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    sys.exit(main())
+    main()

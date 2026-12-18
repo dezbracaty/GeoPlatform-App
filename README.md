@@ -14,7 +14,6 @@ GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译
 | `qml/`、`resources/` | 页面、组件及应用资源 |
 | `ThirdParty/OrcaSlicer/` | 保留源码交付的切片依赖 |
 | `cmake/GPlatformThirdParty.cmake`、`cmake/thirdparty/` | 共用的第三方依赖入口与原有 fetch 规则 |
-| `cmake/sdk-repository.json` | SDK 仓库地址声明；实际版本由平台 SDK 完整 SHA 选择 |
 
 底层事务实现、通用渲染基类、线程、Session、帧交换和原生资源管理由 SDK 提供。
 `src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则，随 App 源码编译。
@@ -33,16 +32,16 @@ git clone --branch windows https://github.com/dezbracaty/GeoPlatform-SDK.git ../
 git -C ../GeoPlatform-SDK lfs pull
 ```
 
-上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。平台 CI 还支持显式 ref 和 App 同名 SDK 分支。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
-SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。所有本地与 CI 配置均必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
-SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。平台 CI 和参数见 [docs/ci.md](docs/ci.md)。缺少新 SDK 地址声明或不满足现有构建/SDK/Server 契约的历史 App 不使用旧入口兼容。
+上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
+SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。配置时必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
+SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。
 Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要，无需导出清单；没有 Git 元数据的文件包必须提供 `ThirdParty/source-inputs.json` 并通过同一摘要校验。
 
 ## CMake 编译
 
 请使用与 SDK 二进制兼容的 C++ 工具链及 Qt；实际生产环境记录在所选 `<架构>/<构建类型>/sdk-build.json`。当前独立 App 要求 Qt 版本完全匹配；Windows 的 MSVC 主次版本及运行库也必须与 SDK 匹配。
 Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
-安装 CMake 3.24+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
+安装 CMake 3.25+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
 将 Ninja 等构建工具加入 PATH；macOS/Linux 将所选 CMake 加入 PATH。下面是 Windows/Linux 的终端示例；
 macOS Apple Silicon 使用 `arm_release`，Intel 使用 `x86_release`。VS Code 用户使用下述界面入口即可。
 在本仓库根目录执行：
@@ -61,7 +60,7 @@ VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
 macOS 只显示六个预设：`arm_release`、`arm_debug`、`x86_release`、`x86_debug`、`universal_release`、`universal_debug`。
 目录分别为 `build-arm64-Release/Debug`、`build-x86_64-Release/Debug`、`build-universal-Release/Debug`（Release、Debug 为两个不同目录）。
-`x86` 指 64 位 Intel；Windows/Linux 只显示 `release/debug`，目录为 `build-Release/build-Debug`。
+`x86` 指 64 位 Intel。Windows/Linux 普通构建使用 `release/debug`，目录分别为 `build-Release/` 和 `build-Debug/`。Windows 的 `regression` 与普通 `release` 共用 `build-Release/`。
 架构由预设选择；SDK_ROOT 与 Qt 路径由本机设置明确提供。完整源码主仓库与独立 App 使用相同的预设名和模板，
 前者构建应用及 SDK 导出产物，后者只构建 App。
 整个 `.vscode/` 和 `CMakeUserPresets.json` 均为本机文件，默认忽略。已有个人设置时按模板补充，不覆盖原有内容。
@@ -74,6 +73,16 @@ Windows 的 MSVC 开发环境由 CMake Tools 加载；macOS 使用系统选中�
 Apple Silicon 上构建/运行 Intel 程序需要 Rosetta。Universal 预设自动构建同配置的两个架构，部署 Qt、合并并验证所有运行时二进制及签名；
 输出为 `build-universal-<配置>/GPlatform.app`。完整源码主仓库与独立 App 使用同一套 Universal 实现，
 独立 App 的两侧 SDK 包均须存在，Debug 不能回退到 Release。
+
+独立 App 的 Mac 安装包复用 `universal_release`，显式选择 Installer 目标：
+
+```sh
+cmake --preset universal_release -DGPLATFORM_SDK_ROOT=/path/to/GeoPlatform-SDK
+cmake --build --preset universal_release --target GPlatform_installer
+```
+
+该目标执行一次现有 Universal 构建、部署、Mach-O 审计和签名流程，再生成
+`build-universal-Release/GPlatform.dmg`。普通 Universal 构建仍只生成 App；本地签名不含公证。
 
 命令行用户在已配置 MSVC 开发环境的 PowerShell 中显式选择本机安装路径和 Qt：
 
@@ -123,11 +132,11 @@ open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
 安装 Inno Setup 7，并完成上面的 Release configure 后，在 App 根目录执行：
 
 ```powershell
-& $CMakePath --build build-Release --target GPlatform_installer
+& $CMakePath --build --preset release --target GPlatform_installer
 ```
 
-该目标依次构建程序、重新生成 `dist/`（部署 Qt、依赖 DLL 和切片资源），再编译安装模板。
-输出为 App 自己的 `package/CFSlicer-<版本号>-<YYYYMMDD>.exe`，例如 `CFSlicer-0.0.3-20261016.exe`；日期取打包当天。内置 VC++ x64 运行时，安装时按需安装运行时。
+该目标在当前 Release 构建树内重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
+安装包位于 `build-Release/installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
 CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 非标准位置可在 configure 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
 缺少 ISCC 只会让安装包目标报错，普通 configure 和编译仍可使用；安装工具后重新 configure。
@@ -145,16 +154,26 @@ CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 
 ## 系统文件关联与网页打开
 
+Windows、macOS 和 Linux 的主窗口默认以 1440×960 Qt 逻辑像素启动，小屏幕会按可用工作区缩小。
+启动新进程时可传入 `--window-size 1382x954` 指定主窗口客户区。自绘 AppBar 包含在客户区内，
+系统外框占用额外的工作区，启动页保持自己的尺寸。指定的客户区放不下时，程序报告所需尺寸与实际工作区并退出。
+该参数决定初始尺寸，之后可正常拖动、缩放或最大化。
+
+命令行尺寸可以与文件参数一起提供。已有单实例接收文件和激活请求，尺寸留给新启动的主窗口。
+内建重启保留尺寸参数，重新打开文件仍需提供文件路径。通过桌面打开 Journal 的常规路径使用默认主窗口尺寸。
+
 应用支持从系统打开 STL、3MF、G-code 和 `.gpjournal`。STL 沿现有单位确认导入，3MF 保留项目/模型选择及替换确认，G-code 打开预览。冷启动以 `.gpjournal` 为首个打开请求时，应用就绪后在同一窗口回放。已有实例接收文件时沿用独立回放窗口。回放完成后保留结果窗口，报告保存在当前用户的 GPlatform 应用数据目录下的 `Journal/playbacks/`。
-桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放使用普通用户的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发和 CI 的 Journal 工具仍由 Python 启动，测试实例默认使用隔离预设。显式设置 `GPLATFORM_SLICER_CONFIG_DIR` 时优先从该目录取配置。
+桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发用的 Journal 工具由 Python 启动，测试实例在未指定配置根时使用隔离预设。
+
+`GPLATFORM_CONFIG_ROOT` 指定应用的配置根，其中包含 `GPlatform.ini`、`render.ini`、`keyboard_shortcuts.json` 和 `slicing/`。macOS 默认使用 `~/Library/Application Support/GPlatform/`，Windows 默认使用 `%LOCALAPPDATA%\GPlatform\`，Linux 默认使用 `$XDG_CONFIG_HOME/GPlatform/`（或 `~/.config/GPlatform/`）。设定独立配置根时应用从该根读取和保存设置。
 Windows 安装器、macOS App 的文档声明及 Linux 包的 desktop/MIME 配置提供打开方式；不覆盖用户已有的文件默认应用。
 需要默认双击打开时，在系统的“打开方式/默认应用”中选择 GPlatform。macOS 使用完整部署的 App，先正常打开一次使系统识别其处理能力。
 
-在 Journal 网页工作台的“录制”中打开已有录制，选择“导出 .gpjournal”。导出保留原录制的 JSON、格式版本和相对路径。包含相对引用时，将导出的文件与原 `events/Journal.json` 放在同一目录，或在目标位置保留同样的资源布局。
+在 Journal 网页工作台的“录制”中打开已有录制，选择“导出 .gpjournal”。导出保留原录制的 JSON、格式版本和相对路径。包含相对引用时，将导出的文件与原 `events/Journal.gpjournal` 放在同一目录，或在目标位置保留同样的资源布局。
 
 命令行也可传入一个或多个文件，含空格的路径需要引号。普通启动会将请求转交同用户、同一可执行文件路径的已有实例；不同安装/构建路径彼此隔离。
 文件按序处理，最多接纳 32 个未完成项。某项失败或用户取消后继续其余项；启动失败、退出或队列已满会明确拒绝请求。
-转交回执仅表示已接纳到内存队列，不代表导入成功或崩溃后的持久化保证。文件/链接参数不会在设置页重启或 Journal 重启时再次导入。
+转交回执仅表示已接纳到内存队列，不代表导入成功或崩溃后的持久化保证。文件/链接参数不会在设置页重启时再次导入。
 带显式 Journal 专用参数（例如 `--ghost-port`、`--journal-replay-id`）的进程保持独立。macOS 将本地 `.gpjournal` 交给专用进程时，专用进程把文件转交普通打开入口。
 
 网页可以通过自有协议唤起浏览器所在电脑的应用：
@@ -170,6 +189,19 @@ const link = 'gplatform://open?file=' + encodeURIComponent(httpsDownloadUrl);
 在电脑 B 点击链接会打开 B 上的应用；控制电脑 A 的录制/回放仍使用连接 A 的 Journal 网页工作台。
 
 ## 更新代码
+
+Mac CI 的 SDK Update、Installer 和 Regression 共用 Runner 服务配置的
+`GPLATFORM_CI_SOURCE_ROOT=S` 与 `GPLATFORM_MACHINE_BUILD_LOCK`。
+唯一产品源码为 `S`（宿主）和 `S/App`，SDK 消费检出固定为 `S/SDK`；
+宿主通过本地 `.git/info/exclude` 的 `/SDK/` 精确排除此生成目录。
+workflow 控制代码检出到 Runner `_work` 内专用子目录，与 `S` 分离，
+不能把 checkout 放在可清空共享源码的工作根。SDK 开始前只允许干净 App 的提交切换，
+先恢复宿主 App gitlink，再校验全部来源；真实修改与未跟踪源码均拒绝。
+
+Mac 回归继续执行 `cmake --workflow --preset regression`，默认全量。
+Run Regression 的可选 `macos_cases` 参数接受逗号分隔的已有 Journal ID，
+经现有工作台场景校验和回放执行；选定范围、原生测试和 Journal 计数写入摘要。
+Windows 的来源配置、构建、部署和回归范围保持既有行为。
 
 以下终端示例为 Windows/Linux；macOS 将 `release` 替换为对应架构的预设。
 在 VS Code 中也可通过 Git 界面更新，再对当前预设执行 Configure/Build。
@@ -200,9 +232,8 @@ ctest --test-dir build-Release -R '^SDKConsumerExtensionCheck$' --output-on-fail
 
 ## 脚本与验收工具
 
-`cmake/` 负责接入 CMake；`scripts/` 包含独立 App 随包交付的构建、部署和诊断实现。
-完整仓库的根目录兼容脚本转发到这些实现，SDK 的原生导出保留在完整宿主，四工作流编排统一由 App/scripts/ci 维护。
-终端辅助入口为 `scripts/build.sh`（macOS/Linux）与 `scripts/build.cmd`（Windows），均使用本仓库 presets。
+`CMakePresets.json` 定义构建预设，`scripts/` 包含 CMake 使用的部署实现和独立的诊断工具。
+从仓库根目录运行 `cmake --preset <preset>` 和 `cmake --build --preset <preset>`。SDK 的原生导出由完整宿主负责。
 macOS 双架构实现为 `scripts/build_macos_universal.py`，默认目录与 preset 一致；
 普通 `GPlatform_dist` 调用 `scripts/deploy_macos.py`，两者共用 `scripts/macos_bundle.py` 的部署清理和依赖审计。
 Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dist`，输出位于本仓库 `dist/`。
@@ -212,30 +243,46 @@ Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dis
 崩溃分析使用 `scripts/analyze_crash.sh`，通过 PATH、`MINIDUMP_STACKWALK` 或 `--stackwalk` 选择工具，
 可用 `--symbols` 指定符号目录；工具失败会原样返回失败码。
 
-`tests/startup/check_translations.py` 属于 App 自身检查；
-`tests/startup/run_window_checks.py` 在 Windows 上运行，需要显式提供 `--application` 和 `--output`，默认使用本仓库的 Journal 工具。
-模型、场景 JSON 和预期来自独立 TestAssets 仓库。启用 `GPLATFORM_BUILD_TESTS=ON` 时，CMake 在 configure 阶段将 Git/LFS 资产准备到 `tests/TestAssets` 并显示路径和完整 SHA。默认选择 TestAssets 的 `main`，传入 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 可固定版本。后续配置会离线核对并复用匹配的检出。已有目录的 HEAD 与所选 SHA 或本地记录的 `origin/main` 提交不符时，configure 停止并提示显式准备，保留用户分支和工作区。普通构建、SDK 检查和安装包构建不要求该目录。当前 `main` 缺少旧回归所需的场景和 `catalog.json`，沿用原预检时需要显式选择仍可获取的兼容资产提交。
+在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-Release/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
 
-仅运行 Journal 时，可从 App 根目录显式准备：
-
-```sh
-cmake -P cmake/thirdparty/fetch_test_assets.cmake
+```powershell
+$env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
+cmake --workflow --preset regression
 ```
 
-脚本模式沿用平台默认分支。可在 `-P` 前传 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>` 固定版本。CMake 使用本机 Git 凭据，并输出实际路径和 SHA。若已有检出的版本不匹配，先保存改动，再用 Git 手动选定版本。
-共享业务验收入口为 `tools/run_acceptance.py`，Python 工具和网页工作台唯一实现位于 `tools/journal/`，
-随本 App 一起更新，完整宿主和独立 App 都默认使用它。网页工作台入口为 `tools/journal/journal_server.py`；执行与文件保留在服务电脑，其他电脑通过浏览器访问。
+回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
+
+在完整宿主根目录可单独运行基础 CTest。Windows 在匹配的 x64 MSVC 开发终端使用 Visual Studio 自带的 CMake 和 CTest，`Qt6_DIR` 指向配套 Qt。Journal 使用 `tools/requirements.txt` 中的 Python 依赖，真实窗口与渲染检查需要可用的桌面和 OpenGL。
+
+```powershell
+cmake --preset release -DQt6_DIR="$env:Qt6_DIR" -DGPLATFORM_BUILD_TESTS=ON
+cmake --build --preset release --target gplatform_build gplatform_basic_checks
+ctest --test-dir build-Release -L '^gplatform-basic$' --output-on-failure --no-tests=error
+```
+
+macOS 在本机架构上使用 `arm_release` 或 `x86_release` 和对应的 `build-arm64-Release` 或 `build-x86_64-Release`。Linux 使用 `release` 和 `build-Release`。可用后端决定注册哪些渲染检查。
+
+宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。Journal 测试从 CTest 的原生测试及正式场景入口执行。所需测试数据由测试生成，预设由正式构建部署。
+
+App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `gplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
+
+同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
+
+从 App 根目录显式准备资产：
+
+```sh
+cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
+```
+
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，正式回归将 Journal 记录为 `skipped`，计划和执行均为 0。资产缺失或无效时回归失败，显式选择只接受有效且存在的场景 ID。
+共享执行业务验收的是 `tools/run_acceptance.py`。从 App 根目录运行 `bash tools/journal/run_gui.sh` 启动网页工作台，即使场景库为空也可录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
-目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)。
+目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)；
+默认业务场景的操作和检查点见 [Journal 业务回归场景](docs/regression-scenarios.md)。
 
-Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。当前模板提供 macOS/Linux Configure、Build，
-共用 `scripts/build.sh`；从编辑器环境设置 `Qt6_DIR`，可用 `GPLATFORM_PRESET` 选择预设，默认本机架构 Release。
-将两个任务 args 中的 GPLATFORM_SDK_ROOT 占位符替换为所选 SDK checkout 或导出包 SDK 目录的绝对路径；首次 Configure 也必须明确提供，不能依赖旧缓存。
+Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build 任务直接运行 CMake。
+将两个任务中的预设占位符设为本机的 `release`、`arm_release` 或 `x86_release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
 `.zed/` 与 `.vscode/` 一样默认忽略；复制模板前保留原有个人设置。
-
-## GitHub Actions
-
-App 仓库的 Windows / macOS 自动构建、手动选项与分支菜单规则见 [CI 使用说明](docs/ci.md)。
 
 ## 模型文件导出与工程保存
 
@@ -245,4 +292,10 @@ App 仓库的 Windows / macOS 自动构建、手动选项与分支菜单规则�
 
 3MF 主体使用 Orca 原生工程写入器，保留部件角色、局部参数、实例变换、耗材配置及涂色。应用特有的纤维区域编辑数据、实例名称和耗材继承方式存入 `Metadata/GPlatform/model-editing.json`（版本 1），由本应用恢复；不识别该扩展的第三方程序只读取原生工程内容。扩展缺失／过期不阻止原生工程读取，诊断会说明扩展未恢复。切片页的 G-code／gcode.3mf 导出仍用于打印任务，与可编辑工程保存分别处理。
 
-原生应用回归为 `ModelFileExportCheck`，UI 场景为 TestAssets 的 `model_file_export`。前者验证导出内容及往返，后者通过真实右键菜单、工具栏和文件选择器验证接线，并比较模型 DB 未被文件操作修改。
+模型导出的文件内容、往返和真实 UI 验收需随现行用例重新建立。
+
+## Orca 原生探针
+
+探针适配器及原生 CMake 目标位于 `tests/orca/`。使用完整宿主的正式 preset 并设置
+`GPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON` 可构建原生候选探针，并从 CTest 执行已有检查。
+原版探针的历史导入记录保存在 `tools/orca/first_orca_import.json`。

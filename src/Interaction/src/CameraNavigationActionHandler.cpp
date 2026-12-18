@@ -6,6 +6,7 @@ REGISTER_INTERACTION_ACTION(
     "camera.reset",
     "camera.fitScene",
     "camera.resetDefault",
+    "camera.view.direction",
     "camera.view.front",
     "camera.view.back",
     "camera.view.right",
@@ -19,17 +20,134 @@ REGISTER_INTERACTION_ACTION(
 #include "ActionHandlerRegistry.hpp"
 #include "AIDescriptorHelper.hpp"
 #include <CameraDB.hpp>
-#include <CameraNavigationController.hpp>
+#include <DocumentManager.hpp>
 #include "Foundation/Log.h"
+#include <utility>
+
+namespace {
+const auto directionAction = QStringLiteral("camera.view.direction");
+
+std::shared_ptr<CameraNavigationActionHandler> directionHandler() {
+    return std::dynamic_pointer_cast<CameraNavigationActionHandler>(
+        ActionHandlerRegistry::instance().getHandler(directionAction));
+}
+
+std::optional<Vector3> requestedDirection(const QVariantMap& params) {
+    const auto values = params.value(QStringLiteral("direction")).toList();
+    if (values.size() != 3) return std::nullopt;
+
+    float components[3];
+    for (qsizetype i = 0; i < values.size(); ++i) {
+        switch (values[i].typeId()) {
+        case QMetaType::Int:
+        case QMetaType::UInt:
+        case QMetaType::LongLong:
+        case QMetaType::ULongLong:
+        case QMetaType::Float:
+        case QMetaType::Double:
+            components[i] = values[i].toFloat();
+            break;
+        default:
+            return std::nullopt;
+        }
+    }
+    return Vector3(components[0], components[1], components[2]);
+}
+}
 
 CameraNavigationActionHandler::CameraNavigationActionHandler(QObject* parent)
     : StandardActionHandler(parent) {
+    m_animation.setDuration(220);
+    m_animation.setEasingCurve(QEasingCurve::InOutCubic);
+    m_animation.setStartValue(0.0);
+    m_animation.setEndValue(1.0);
+    connect(&m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+        const auto progress = value.toFloat();
+        if (m_animation.state() != QAbstractAnimation::Running || progress >= 1.0f) return;
+        if (const auto camera = transitionCamera()) {
+            CameraNavigationController::applyDirectionTransition(*camera, m_startPose, m_targetPose, progress);
+        } else {
+            finishTransition(true);
+        }
+    });
+    connect(&m_animation, &QVariantAnimation::finished, this, [this] { finishTransition(false); });
 }
 
 void CameraNavigationActionHandler::onEnter(std::shared_ptr<ActionContext> context) {
     StandardActionHandler::onEnter(context);
-    performAction(context);
+    if (context && context->getActionCode() == directionAction) {
+        if (startDirectionTransition(context)) return;
+    } else {
+        performAction(context);
+    }
     onExit();
+}
+
+void CameraNavigationActionHandler::onExit() {
+    finishTransition(true);
+    StandardActionHandler::onExit();
+}
+
+bool CameraNavigationActionHandler::isDirectionAnimating() {
+    const auto handler = directionHandler();
+    return handler && handler->m_animation.state() == QAbstractAnimation::Running;
+}
+
+void CameraNavigationActionHandler::cancelTransitionForGesture(const std::shared_ptr<CameraDB>& camera) {
+    const auto handler = directionHandler();
+    if (!camera || !handler || handler->m_transitionCamera.lock() != camera) return;
+    handler->finishTransition(true);
+    CameraNavigationController::syncOrbitFromPosition(camera);
+}
+
+bool CameraNavigationActionHandler::startDirectionTransition(const std::shared_ptr<ActionContext>& context) {
+    const auto direction = requestedDirection(context->getParams());
+    const auto camera = CameraNavigationController::currentCamera();
+    if (!camera) {
+        context->setError(ActionErrorCode::TargetNotFound, "No camera found in scene");
+        return false;
+    }
+    const auto target = direction ? CameraNavigationController::calculateDirectionPose(*direction, *camera)
+                                  : std::nullopt;
+    if (!target) {
+        context->setError(ActionErrorCode::InvalidParams, "Expected a finite, non-zero camera direction");
+        return false;
+    }
+    m_startPose.position = camera->getPosition();
+    m_startPose.up = camera->getUpVector();
+    if (m_startPose.position == target->position && m_startPose.up == target->up) return false;
+
+    m_targetPose = *target;
+    m_transitionView = DocumentManager::instance()->getActiveWindowId();
+    m_transitionCamera = camera;
+    reportInvocationState(context, QStringLiteral("running"));
+    context->reportEvent(QStringLiteral("animation.start"));
+    m_animation.start();
+    return true;
+}
+
+std::shared_ptr<CameraDB> CameraNavigationActionHandler::transitionCamera() const {
+    const auto camera = m_transitionCamera.lock();
+    if (!camera || DocumentManager::instance()->getActiveWindowId() != m_transitionView ||
+        CameraNavigationController::currentCamera() != camera) return {};
+    return camera;
+}
+
+void CameraNavigationActionHandler::finishTransition(bool cancelled) {
+    if (!m_context || m_context->getActionCode() != directionAction ||
+        m_context->invocationState().isEmpty()) return;
+
+    const auto context = std::exchange(m_context, {});
+    const auto camera = cancelled ? nullptr : transitionCamera();
+    m_animation.stop();
+    m_transitionCamera.reset();
+    setActive(false);
+    if (camera) {
+        CameraNavigationController::applyDirectionTransition(*camera, m_startPose, m_targetPose, 1.0f);
+        CameraNavigationController::syncOrbitFromPosition(camera);
+    }
+    context->reportEvent(QStringLiteral("animation.stop"));
+    completeInvocation(context, QVariantMap{{QStringLiteral("cancelled"), !camera}});
 }
 
 void CameraNavigationActionHandler::onEnterForAI(

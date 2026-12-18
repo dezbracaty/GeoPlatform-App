@@ -1,8 +1,8 @@
 {
-  "version": 5,
+  "version": 6,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 24,
+    "minor": 25,
     "patch": 0
   },
   "configurePresets": [
@@ -11,7 +11,9 @@
       "hidden": true,
       "generator": "Ninja",
       "cacheVariables": {
-        "CMAKE_EXPORT_COMPILE_COMMANDS": true
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+        "GPLATFORM_BUILD_TESTS": false,
+        "GPLATFORM_LOCAL_REGRESSION": false
       }
     },
     {
@@ -133,6 +135,21 @@
       "cacheVariables": {
         "GPLATFORM_UNIVERSAL_BUILD": true
       }
+    },
+    {
+      "name": "regression",
+      "inherits": "release-config",
+      "binaryDir": "${sourceDir}/build-Release",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
+      },
+      "cacheVariables": {
+        "GPLATFORM_BUILD_TESTS": true,
+        "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}",
+        "GPLATFORM_LOCAL_REGRESSION": true
+      }
     }
   ],
   "buildPresets": [
@@ -236,6 +253,92 @@
       },
       "targets": [
         "GPlatform"
+      ]
+    },
+    {
+      "name": "regression",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
+      },
+      "targets": [
+        "all"
+      ]
+    },
+    {
+      "name": "regression-check",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
+      },
+      "targets": [
+        "GPlatform_regression"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "regression-native",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "exclude": {
+          "name": "^GPlatformJournalRegression$"
+        }
+      }
+    },
+    {
+      "name": "regression-journal",
+      "configurePreset": "regression",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Darwin"]
+      },
+      "output": {
+        "verbosity": "verbose"
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "include": {
+          "name": "^GPlatformJournalRegression$"
+        }
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "regression",
+      "displayName": "Local regression",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "regression"
+        },
+        {
+          "type": "build",
+          "name": "regression"
+        },
+        {
+          "type": "build",
+          "name": "regression-check"
+        }
       ]
     }
   ]

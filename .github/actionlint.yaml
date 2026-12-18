@@ -1,5 +1,0 @@
-self-hosted-runner:
-  labels:
-    - gplatform-app-build
-    - gplatform-app-windows-115
-    - gplatform-app-windows-151

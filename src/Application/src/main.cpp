@@ -119,6 +119,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     // 2. Create Qt application
     Application app(argc, argv);
     const auto startupInputs = parseStartupInputs(app.arguments(), QDir::currentPath());
+    if (!startupInputs.windowSizeError.isEmpty()) {
+        LOG_ERROR("{}", startupInputs.windowSizeError.toStdString());
+        std::cerr << startupInputs.windowSizeError.toStdString() << '\n';
+        return 1;
+    }
     const bool nativeDesktopReplay = !startupInputs.desktopJournal.localPath.isEmpty();
     if (nativeDesktopReplay) {
         qputenv("GPLATFORM_JOURNAL_SESSION", "1");
@@ -137,7 +142,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             [&externalOpen](const QVector<ExternalOpenRequest>& requests, QString& error) {
                 return externalOpen.enqueue(requests, error);
             }, externalStartupError);
-        if (result == LocalInstanceEndpoint::StartResult::Forwarded) return 0;
+        if (result == LocalInstanceEndpoint::StartResult::Forwarded) {
+            if (startupInputs.windowSize.isValid())
+                LOG_INFO("--window-size applies only when launching a new main window; inputs forwarded to existing instance");
+            return 0;
+        }
         if (result == LocalInstanceEndpoint::StartResult::Primary)
             externalOpen.enqueueStartup(startupInputs.requests, externalStartupError);
         QObject::connect(&desktopEndpoint, &LocalInstanceEndpoint::activationRequested,
@@ -270,25 +279,28 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty());
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
 #ifdef JOURNALSYSTEM_ENABLED
+    journal->setMainWindowHandlers(
+        [&startup] { return startup.mainWindow(); },
+        [&startup](QSize size, QString& error) {
+            return startup.applyJournalWindowSize(size, error);
+        });
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
-        QObject* source, const QString& event) {
-        if (journal && source) journal->reportEvent(source->objectName(), event);
+        const QString& source, const QString& event) {
+        if (journal)
+            journal->reportEvent(source, event);
     };
     SmoothUI::setComponentEventReporter(reportComponent);
     const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
 
-    QString readyCapture;
-    const auto reportMainReady = [&startup, journal, &readyCapture, reportComponent] {
-        const auto capture = journal->signalCaptureId();
-        if (startup.ready() && !capture.isEmpty() && capture != readyCapture) {
-            readyCapture = capture;
-            reportComponent(startup.mainWindow(), u"ready"_s);
-        }
-    };
-    QObject::connect(&startup, &StartupCoordinator::startupReady, journal, reportMainReady);
-    QObject::connect(journal, &JournalSystem::signalCaptureStarted, journal, reportMainReady);
+    ActionManager::getInstance()->setActionEventFactory(
+        [journal = QPointer<JournalSystem>(journal)](const QString& source) -> ActionContext::EventReporter {
+            return [journal, source](const QString& event) {
+                if (journal) journal->reportEvent(source, event);
+            };
+        });
+    const auto clearActionEventFactory = qScopeGuard([] { ActionManager::getInstance()->setActionEventFactory({}); });
 #endif
     app.setQuitOnLastWindowClosed(false);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &startup,
@@ -399,19 +411,10 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         AppInfo::getInstance()->setJournalService(journal);
                         // AI TESTING POLICY: AI agents MUST NOT directly call
                         // journal.entry.execute / JournalSystem.execute_entry to test the app.
-                        // Author complete events/Journal.json files and use the shared
-                        // journal_runner.py --run JSON-file interface instead.
+                        // Author complete events/Journal.gpjournal files and use the shared
+                        // journal_runner.py --run .gpjournal interface instead.
                         // Test replay submits complete files to the native script service.
                         // Single-entry dispatch is retained for recording and non-replay diagnostics.
-                        ActionManager::getInstance()->setActionEventFactory(
-                            [journal = QPointer<JournalSystem>(journal)](const QString& source) -> ActionContext::EventReporter {
-                                const auto capture = journal ? journal->signalCaptureId() : QString();
-                                if (capture.isEmpty()) return {};
-                                return [journal, source, capture](const QString& event) {
-                                    if (journal && journal->signalCaptureId() == capture)
-                                        journal->reportEvent(source, event);
-                                };
-                            });
                         journal->setActionInvoker(
                             [](const QString& actionCode, const QVariantMap& params,
                                const QString& sourceDirectory, QString& error) {
@@ -490,25 +493,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                             startup.fail(StartupCoordinator::tr("Invalid Journal port"));
                             return;
                         }
-                        journal->setReplayPreparationHandler([args, journal](const QString& replayId, QString& error) {
-                            QStringList nextArguments;
-                            for (int i = 1; i < args.size(); ++i) {
-                                const QString& argument = args.at(i);
-                                if (argument == "--ghost-port" || argument == "--journal-replay-id" ||
-                                    argument == "--ghost-file") {
-                                    ++i;
-                                    continue;
-                                }
-                                if (argument == "--restart" || argument == "--ghost-play" ||
-                                    argument == "--ghost-record" ||
-                                    argument == "--ghost-verify") continue;
-                                nextArguments.append(argument);
-                            }
-                            nextArguments << "--ghost-port" << QString::number(journal->serverPort())
-                                          << "--journal-replay-id" << replayId;
-                            LOG_INFO("Journal replay {}: scheduling application restart", replayId.toStdString());
-                            return ApplicationHelper::getInstance()->scheduleRestart(nextArguments, &error);
-                        });
                         if (engine.rootObjects().isEmpty()) {
                             startup.fail(StartupCoordinator::tr("The application QML did not load"));
                             return;

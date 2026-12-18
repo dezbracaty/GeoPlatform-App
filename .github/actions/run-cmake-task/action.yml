@@ -1,0 +1,25 @@
+name: Run a CMake task
+description: Run, upload and finish one CMake task while the runner holds its task lock.
+inputs:
+  task:
+    description: CMake task to run
+    required: true
+  preset:
+    description: Project preset used by this task
+    required: true
+  source-ref:
+    description: GeoPlatform-App ref
+    required: true
+  dependency-ref:
+    description: GeoPlatform-SDK ref
+    required: true
+  test-assets-ref:
+    description: GeoPlatform-TestAssets ref required for regression
+    required: false
+    default: ''
+outputs:
+  artifact-id:
+    description: GitHub ID of the confirmed task artifact
+runs:
+  using: node24
+  main: dist/index.js

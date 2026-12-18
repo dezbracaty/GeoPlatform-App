@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Window
+import SmoothUI.Controls
+import SmoothUI.impl
 import GPlatform 1.0
 
-Window {
+LifecycleWindow {
     id: root
     objectName: "gplatform.startup"
     readonly property rect workArea: StartupState.splashWorkArea
@@ -10,14 +12,21 @@ Window {
     height: workArea.height > 0 ? Math.min(startupContent.implicitHeight, workArea.height) : startupContent.implicitHeight
     visible: true
     flags: Qt.Window | Qt.FramelessWindowHint
-           | (Qt.platform.os === "osx" && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
+           | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
+              && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
     title: "GPlatform"
-    color: startupContent.backgroundColor
+    color: "transparent"
     x: Math.floor(workArea.x + (workArea.width - width) / 2)
     y: Math.floor(workArea.y + (workArea.height - height) / 2)
     onClosing: function(event) { event.accepted = false; StartupState.requestExit() }
 
-    Rectangle { anchors.fill: parent; color: "transparent"; border.color: startupContent.borderColor }
+    WindowOpacityFixer {}
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.dialogRadius
+        color: startupContent.backgroundColor
+        border.color: startupContent.borderColor
+    }
     StartupLoadingContent {
         id: startupContent
         anchors.fill: parent

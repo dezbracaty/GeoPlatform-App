@@ -1,11 +1,9 @@
 #include "CameraBridge.hpp"
 #include "BridgeRegistration.hpp"
 #include <CameraNavigationController.hpp>
-#include "Foundation/Log.h"
 #include <DocumentManager.hpp>
 #include <QQmlEngine>
 #include <cmath>
-#include <algorithm>
 
 // Initialize static instance
 CameraBridge* CameraBridge::s_instance = nullptr;
@@ -24,81 +22,6 @@ CameraBridge::CameraBridge(QObject* parent)
         [this](const DBInstanceID&, const DBInstanceID&) {
             bindToActiveCamera();
         });
-
-    // Connect property change signals to update CameraDB
-    // This allows QML animations to work properly
-    connect(this, &CameraBridge::cameraXChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 pos = camera->getPosition();
-            if (std::abs(pos.x - m_cameraX.value()) > 0.0001) {
-                pos.x = m_cameraX.value();
-                camera->setPosition(pos);
-            }
-        }
-    });
-
-    connect(this, &CameraBridge::cameraYChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 pos = camera->getPosition();
-            if (std::abs(pos.y - m_cameraY.value()) > 0.0001) {
-                pos.y = m_cameraY.value();
-                camera->setPosition(pos);
-            }
-        }
-    });
-
-    connect(this, &CameraBridge::cameraZChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 pos = camera->getPosition();
-            if (std::abs(pos.z - m_cameraZ.value()) > 0.0001) {
-                pos.z = m_cameraZ.value();
-                camera->setPosition(pos);
-            }
-        }
-    });
-
-    // Connect up vector signals
-    connect(this, &CameraBridge::upXChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 up = camera->getUpVector();
-            if (std::abs(up.x - m_upX.value()) > 0.0001) {
-                up.x = m_upX.value();
-                camera->setUpVector(up);
-            }
-        }
-    });
-
-    connect(this, &CameraBridge::upYChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 up = camera->getUpVector();
-            if (std::abs(up.y - m_upY.value()) > 0.0001) {
-                up.y = m_upY.value();
-                camera->setUpVector(up);
-            }
-        }
-    });
-
-    connect(this, &CameraBridge::upZChanged, [this]() {
-        auto camera = m_camera.lock();
-        if (camera && m_immediateUpdate) {
-            // No transaction for view operations
-            Vector3 up = camera->getUpVector();
-            if (std::abs(up.z - m_upZ.value()) > 0.0001) {
-                up.z = m_upZ.value();
-                camera->setUpVector(up);
-            }
-        }
-    });
 }
 
 CameraBridge::~CameraBridge() {
@@ -238,121 +161,6 @@ qreal CameraBridge::cameraDistance() const {
     qreal dz = m_cameraZ - m_focalZ;
 
     return std::sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-void CameraBridge::setCameraX(qreal x) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 pos = camera->getPosition();
-    pos.x = x;
-    camera->setPosition(pos);
-}
-
-void CameraBridge::setCameraY(qreal y) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 pos = camera->getPosition();
-    pos.y = y;
-    camera->setPosition(pos);
-}
-
-void CameraBridge::setCameraZ(qreal z) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 pos = camera->getPosition();
-    pos.z = z;
-    camera->setPosition(pos);
-}
-
-void CameraBridge::setUpX(qreal x) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 up = camera->getUpVector();
-    up.x = x;
-    camera->setUpVector(up);
-}
-
-void CameraBridge::setUpY(qreal y) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 up = camera->getUpVector();
-    up.y = y;
-    camera->setUpVector(up);
-}
-
-void CameraBridge::setUpZ(qreal z) {
-    auto camera = m_camera.lock();
-    if (!camera)
-        return;
-
-    // No transaction for view operations
-    Vector3 up = camera->getUpVector();
-    up.z = z;
-    camera->setUpVector(up);
-}
-
-QVariantMap CameraBridge::calculateTargetPose(const QVector3D& direction) const {
-    const auto camera = findMainCamera();
-    if (!camera || direction.isNull() || !std::isfinite(direction.lengthSquared())) {
-        return {};
-    }
-    const double yaw = std::atan2(direction.y(), direction.x());
-    // Match the pole margin used by existing camera presets.
-    const double pitch = std::clamp(
-        static_cast<double>(std::atan2(direction.z(), std::hypot(direction.x(), direction.y()))),
-        -M_PI / 2 + M_PI / 180, M_PI / 2 - M_PI / 180);
-    const QVector3D outward(std::cos(pitch) * std::cos(yaw),
-                            std::cos(pitch) * std::sin(yaw), std::sin(pitch));
-    const QVector3D up(-std::sin(pitch) * std::cos(yaw),
-                      -std::sin(pitch) * std::sin(yaw), std::cos(pitch));
-    const Vector3 target = camera->getTarget();
-    const QVector3D position = QVector3D(target.x, target.y, target.z)
-        + outward * camera->getDistanceToTarget();
-    return {{QStringLiteral("position"), QVariant::fromValue(position)},
-            {QStringLiteral("up"), QVariant::fromValue(up)}};
-}
-
-void CameraBridge::switchToView(const QString& viewName) {
-    const auto preset = CameraNavigationController::presetFromOrientation(viewName);
-    if (!preset) {
-        LOG_WARN("CameraBridge: unknown view name '{}'", viewName.toStdString());
-        return;
-    }
-
-    auto camera = m_camera.lock();
-    if (CameraNavigationController::setPreset(*preset, camera)) {
-        updateFromCamera();
-    }
-}
-
-void CameraBridge::syncOrbitParameters() {
-    auto camera = m_camera.lock();
-    if (!camera) {
-        camera = findMainCamera();
-        if (!camera) {
-            LOG_WARN("No camera available for orbit parameter sync");
-            return;
-        }
-    }
-
-    if (CameraNavigationController::syncOrbitFromPosition(camera)) {
-        LOG_INFO("Synced orbit parameters after animation");
-    }
 }
 
 REGISTER_BRIDGE_QML_SINGLETON_CUSTOM(

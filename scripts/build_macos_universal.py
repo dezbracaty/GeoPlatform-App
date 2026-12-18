@@ -22,6 +22,20 @@ from macos_bundle import (ARCHITECTURES, BuildError, audit_bundle, capture,
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def preset_build_path(source, preset):
+    declaration = source / "CMakePresets.json"
+    presets = json.loads(declaration.read_text(encoding="utf-8-sig"))["configurePresets"]
+    binary_dir = next(row["binaryDir"] for row in presets if row["name"] == preset)
+    prefix = "${sourceDir}/"
+    if not binary_dir.startswith(prefix) or "$" in binary_dir[len(prefix):]:
+        raise BuildError(f"Preset must declare a source-relative build tree: {preset}")
+    build = source / binary_dir[len(prefix):]
+    if not build.is_relative_to(source) or build.resolve() != build or any(
+            entry.is_junction() for entry in (build, *build.parents)):
+        raise BuildError(f"Refusing redirected build directory: {build}")
+    return build
+
+
 def cache(build):
     values = {}
     path = build / "CMakeCache.txt"
@@ -61,7 +75,7 @@ def main(argv=None, default_source=None):
         parser.error("Standalone App requires --sdk-root pointing to the selected SDK directory")
     app_source = source_root / "App" if producer else source_root
     targets = args.targets or (["gplatform_build"] if producer else ["GPlatform"])
-    work = (args.build_dir or source_root / f"build-universal-{args.config}").resolve()
+    work = (args.build_dir or preset_build_path(source_root, 'universal_' + args.config.lower())).resolve()
     if work == source_root or source_root.is_relative_to(work):
         parser.error("Build directory must not contain the source repository")
     work.mkdir(parents=True, exist_ok=True)
@@ -79,13 +93,17 @@ def main(argv=None, default_source=None):
         selected_qt = None
         # Deploy a completed architecture while the other one compiles. The
         # thin build trees, staging bundles and logs are all independent.
-        with tempfile.TemporaryDirectory(prefix="assemble-", dir=work) as temporary, \
+        task_key = environment.get("GPLATFORM_CI_TASK_KEY", "")
+        assembly_prefix = f"assemble-{task_key}-" if task_key else "assemble-"
+        with tempfile.TemporaryDirectory(prefix=assembly_prefix, dir=work) as temporary, \
                 ThreadPoolExecutor(max_workers=2) as deploys:
             stage = Path(temporary)
             deployments = []
             for arch in ARCHITECTURES:
                 override = getattr(args, arch + "_build_dir")
-                build = (override or source_root / f"build-{arch}-{args.config}").resolve()
+                thin_preset = ('arm' if arch == 'arm64' else 'x86') + '_' + args.config.lower()
+                default_build = preset_build_path(source_root, thin_preset)
+                build = (override or default_build).resolve()
                 if build == source_root or source_root.is_relative_to(build):
                     raise BuildError("Thin build directories must not contain the source repository")
                 values = cache(build)
@@ -98,15 +116,16 @@ def main(argv=None, default_source=None):
                     if values.get(key, expected) != expected:
                         raise BuildError(f"{build}: cached {key} differs; use a separate build directory")
                 if not args.merge_only:
-                    thin_preset = ("arm" if arch == "arm64" else "x86") + "_" + args.config.lower()
-                    command = [args.cmake, "--preset", thin_preset, "-S", source_root, "-B", build]
+                    if build != default_build:
+                        raise BuildError('Select the thin build directory through its configure/build preset')
+                    command = [args.cmake, "--preset", thin_preset, "-S", source_root]
                     if qt:
                         command.append(f"-DQt6_DIR={qt.resolve()}")
                     if not producer:
                         command.append(f"-DGPLATFORM_SDK_ROOT={sdk_root}")
                     run(command, work / f"{arch}-configure.log", environment)
-                    run([args.cmake, "--build", build, "--target", *targets, "-j", args.jobs],
-                        work / f"{arch}-build.log", environment)
+                    run([args.cmake, "--build", "--preset", thin_preset, "--target", *targets, "-j", args.jobs],
+                        work / f"{arch}-build.log", environment, cwd=source_root)
                 values = cache(build)
                 qt_directory = Path(values["Qt6_DIR"]).resolve()
                 if selected_qt is not None and selected_qt != qt_directory:

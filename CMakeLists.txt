@@ -1,9 +1,18 @@
 cmake_minimum_required(VERSION 3.24)
+include(cmake/GPlatformBuildInputs.cmake)
+gplatform_initialize_sources()
+if(_gplatform_selected_app)
+    project(GPlatform LANGUAGES NONE)
+    gplatform_configure_selected_app()
+    return()
+endif()
+if("$ENV{GPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
+    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
+endif()
 if(GPLATFORM_UNIVERSAL_BUILD)
     include(cmake/GPlatformUniversal.cmake)
     return()
 endif()
-include(cmake/GPlatformBuildInputs.cmake)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(CMAKE_HOST_APPLE)
@@ -94,6 +103,7 @@ set(QML_FILES
     qml/dialogs/SliceConfigurationErrorDialog.qml
     qml/dialogs/ThreeMfImportDialog.qml
     qml/dialogs/ExternalDownloadDialog.qml
+    qml/dialogs/PrinterSwitchDialog.qml
     qml/dialogs/ImportUnitDialog.qml
     qml/dialogs/ZoomableImageViewer.qml
     qml/dialogs/ModelDetailPopup.qml
@@ -134,7 +144,6 @@ set(QML_FILES
     qml/components/AppPopup.qml
     qml/components/PanelSurface.qml
     qml/components/FloatingSettingsPanel.qml
-    qml/components/CameraViewAnimation.qml
     qml/components/SceneSettingsPanel.qml
     qml/components/AIAssistantPanel.qml
     qml/components/AIAssistantToggleButton.qml
@@ -226,8 +235,20 @@ set_source_files_properties(qml/startup/StartupWindow.qml PROPERTIES QT_RESOURCE
 set_source_files_properties(${QML_SINGLETONS} PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 if (WIN32)
+    set(_installer_stage "${CMAKE_BINARY_DIR}/installer-stage")
+    set(GPLATFORM_PACKAGE_STAGE "${_installer_stage}/package" CACHE INTERNAL "Installer package staging")
+    set(GPLATFORM_DIST_STAGE "${_installer_stage}/dist" CACHE INTERNAL "Installer distribution staging")
+    foreach(_installer_path IN ITEMS "${_installer_stage}" "${GPLATFORM_PACKAGE_STAGE}" "${GPLATFORM_DIST_STAGE}")
+        if(EXISTS "${_installer_path}" OR IS_SYMLINK "${_installer_path}")
+            file(REAL_PATH "${_installer_path}" _installer_real_path)
+            if(IS_SYMLINK "${_installer_path}" OR NOT _installer_real_path STREQUAL _installer_path
+                OR NOT IS_DIRECTORY "${_installer_path}")
+                message(FATAL_ERROR "Installer staging is redirected: ${_installer_path}")
+            endif()
+        endif()
+    endforeach()
     configure_file(.cmake/win_app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
-    configure_file(.cmake/InstallerScript.iss.in ${CMAKE_SOURCE_DIR}/package/InstallerScript.iss)
+    configure_file(.cmake/InstallerScript.iss.in "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss")
     set(APP_ICON_RESOURCE_WINDOWS ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON_RESOURCE_WINDOWS})
 elseif(APPLE)
@@ -537,7 +558,11 @@ if(WIN32)
         COMMAND_EXPAND_LISTS VERBATIM
         COMMENT "Deploying Windows runtime dependencies")
 endif()
-set(DIST_PATH ${CMAKE_SOURCE_DIR}/dist)
+if(WIN32)
+    set(DIST_PATH "${GPLATFORM_DIST_STAGE}")
+else()
+    set(DIST_PATH ${CMAKE_SOURCE_DIR}/dist)
+endif()
 
 file(WRITE ${CMAKE_BINARY_DIR}/remove_build_files.cmake
     "file(GLOB_RECURSE REMOVE_FILES
@@ -572,8 +597,8 @@ file(WRITE ${CMAKE_BINARY_DIR}/remove_build_files.cmake
 
 if (CMAKE_BUILD_TYPE MATCHES "Release")
     if(WIN32)
-        file(REAL_PATH "${CMAKE_SOURCE_DIR}" _dist_source_dir)
-        set(_dist_real_path "${_dist_source_dir}/dist")
+        file(REAL_PATH "${CMAKE_BINARY_DIR}" _dist_build_dir)
+        set(_dist_real_path "${_dist_build_dir}/installer-stage/dist")
         if(EXISTS "${DIST_PATH}")
             file(REAL_PATH "${DIST_PATH}" _dist_real_path)
         endif()
@@ -581,9 +606,9 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         cmake_path(IS_PREFIX _dist_real_path "${_dist_binary_dir}" NORMALIZE
             _dist_contains_app_output)
         if(IS_SYMLINK "${DIST_PATH}" OR
-           NOT _dist_real_path STREQUAL "${_dist_source_dir}/dist" OR
+           NOT _dist_real_path STREQUAL "${_dist_build_dir}/installer-stage/dist" OR
            _dist_contains_app_output)
-            message(FATAL_ERROR "dist must be the source-root output directory, separate from the application build directory")
+            message(FATAL_ERROR "dist must be inside the build's installer staging directory")
         endif()
         set(_gplatform_dist_resource_commands "")
         if(GPLATFORM_ENABLE_LIBSLICER)
@@ -594,8 +619,8 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         _gplatform_windows_deploy_commands("${DIST_PATH}"
             _gplatform_dist_deploy_commands)
         add_custom_target(${PROJECT_NAME}_dist
-            COMMAND "${CMAKE_COMMAND}" -E remove_directory "${DIST_PATH}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${DIST_PATH}"
+            COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_PATH}"
             ${_gplatform_dist_resource_commands}
@@ -610,13 +635,20 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
                   "$ENV{ProgramFiles}/Inno Setup 7")
         if(ISCC_EXECUTABLE AND EXISTS "${ISCC_EXECUTABLE}")
             add_custom_target(${PROJECT_NAME}_installer
-                COMMAND "${ISCC_EXECUTABLE}"
-                    "${CMAKE_SOURCE_DIR}/package/InstallerScript.iss"
-                DEPENDS "${CMAKE_SOURCE_DIR}/package/InstallerScript.iss"
+                COMMAND "${CMAKE_COMMAND}" "-DISCC=${ISCC_EXECUTABLE}"
+                    "-DPACKAGE_DIRECTORY=${GPLATFORM_PACKAGE_STAGE}"
+                    "-DPACKAGE_BASENAME=${PROJECT_APP_NAME}-${PROJECT_VERSION}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallerTask.cmake"
+                DEPENDS "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss"
                         "${CMAKE_CURRENT_SOURCE_DIR}/config/GPlatform.defaults.ini"
                 VERBATIM
                 COMMENT "Building Windows installer with Inno Setup")
             add_dependencies(${PROJECT_NAME}_installer ${PROJECT_NAME}_dist)
+            add_custom_target(${PROJECT_NAME}_installer_cleanup
+                COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" -DCLEANUP_ONLY=ON
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                VERBATIM
+            )
         else()
             add_custom_target(${PROJECT_NAME}_installer
                 COMMAND "${CMAKE_COMMAND}" -E echo

@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <QFuture>
 #include <cstdint>
@@ -91,10 +92,8 @@ public:
     Q_INVOKABLE void markNeedsReslice();
     Q_INVOKABLE QVariantList machineModels() const;
     Q_INVOKABLE QVariantList buildPlateOptions() const;
-    Q_INVOKABLE bool selectMachine(const QString& modelId, const QString& variantId, const QString& bedType = {},
-                                   const QString& printerPresetId = {});
-    Q_INVOKABLE void resolvePrinterSwitch(const QString& action, const QString& saveName = {});
-    Q_INVOKABLE QVariantMap printerSwitchPresetNameStatus(const QString& name);
+    enum class PrinterSwitchStatus { Pending, Committed, Unchanged, Failed, Cancelled };
+    using PrinterSwitchCompletion = std::function<void(PrinterSwitchStatus, const QString&)>;
     Q_INVOKABLE QVariantMap savePreset(const QString& type, int filamentSlot, const QString& revision,
         bool saveAs, const QString& name, bool validateOnly, bool overwriteConfirmed = false);
     Q_INVOKABLE bool selectProcessPreset(const QString& presetId);
@@ -143,7 +142,7 @@ public:
     QVariantList filamentSlots() const;
     QVariantMap filamentSlotControls() const;
     QString configurationError() const;
-    bool machinePreparationPending() const noexcept { return !m_switchReviewTask.isEmpty(); }
+    bool machinePreparationPending() const noexcept { return m_machinePreparationPending; }
 
 signals:
     void hasPendingResliceChanged();
@@ -157,7 +156,6 @@ signals:
     void presetSelectionChanged();
     void filamentSlotsChanged();
     void configurationErrorChanged();
-    void printerSwitchDecisionRequested(const QVariantMap& preset);
     void machinePreparationChanged();
 
 private:
@@ -167,8 +165,6 @@ private:
     void buildSchemaLocked();
     void refreshPresetState(bool refreshToolAreas = false);
     bool configurationMutationBlocked(const char* operation) const;
-    void finishMachinePreparation();
-    void stopMachinePreparation();
     const libslicer::SettingItem* findItemLocked(std::string_view key) const;
     bool applyChangedItemsLocked(const std::vector<libslicer::SettingItem>& changedItems);
     QVariant displayValueLocked(const libslicer::SettingItem& item,
@@ -193,15 +189,13 @@ private:
         std::vector<std::pair<std::string, std::string>> projectOverrides;
         bool presetSaved{false};
         bool dependentPresetSaved{false};
-        // Complete GUI projection retained only while review occupies the
-        // worker, so synchronous popup-close refreshes cannot wait behind IO.
-        QVariantList printerCatalog;
+        PrinterSwitchCompletion completion;
     };
-    void showPrinterSwitchDecision();
     bool applyPrinterSwitch(PendingPrinterSwitch&&);
-    std::optional<PendingPrinterSwitch> m_printerSwitch;
-    QFuture<libslicer::PrinterSwitchReview> m_switchReview;
-    QString m_switchReviewTask;
+    friend class PrinterSwitchHandler;
+    bool m_machinePreparationPending{false};
+    bool m_printerSwitchActive{false};
+    QVariantList m_printerCatalog;
     bool m_stopping{false};
 
     mutable QReadWriteLock m_lock;

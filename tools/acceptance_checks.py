@@ -1,10 +1,4 @@
-#!/usr/bin/env python3
-"""Check exported print artifacts against independent height-band expectations.
-
-This does not execute an App scenario. Use the formal Journal runner/session
-for UI execution, then pass its exported files and scenario metadata here.
-"""
-import argparse
+"""Artifact verification functions used by the formal Journal acceptance runner."""
 import hashlib
 import json
 import math
@@ -334,20 +328,3 @@ def verify_project_gcode(gcode, package, expected):
                 layerCount=len(layers), modelDepositionBoundsXYZ=low + high,
                 customGcodeStatus='verified-declared-markers' if expected['requiredMarkers'] else 'not-evaluated-no-source-markers',
                 files={Path(p).name: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in [gcode, package]})
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--gcode', required=True, type=Path)
-    parser.add_argument('--package', required=True, type=Path)
-    parser.add_argument('--metadata', required=True, type=Path)
-    parser.add_argument('--output', required=True, type=Path)
-    args = parser.parse_args()
-    report = verify_job(args.gcode, args.package, json.loads(args.metadata.read_text(encoding='utf8'))['expected'])
-    args.output.write_text(json.dumps(report, indent=2), encoding='utf8')
-    print(json.dumps(dict(verified=True, layerCount=report['layerCount'],
-                         maximumExtrusionCrossSection=report['maximumExtrusionCrossSection'])))
-
-
-if __name__ == '__main__':
-    main()

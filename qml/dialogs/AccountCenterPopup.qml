@@ -32,30 +32,37 @@ AppPopup {
         PrinterService.login(flashforgeUserName.text, flashforgePassword.text)
     }
 
-    function scrollToSelectedSection() {
-        if (!showingFlashforge && !showingAi) {
-            content.contentY = 0
-            return
-        }
-        var target = showingFlashforge ? flashforgeSectionTitle : aiSectionTitle
-        var maximumY = Math.max(0, content.contentHeight - content.height)
-        content.contentY = Math.max(
-                    0, Math.min(cards.y + target.y - 20, maximumY))
+    function openFlashforge() {
+        selectedSection = "flashforge"
+        if (flashforgeUserName.enabled && !PrinterService.signedIn)
+            flashforgeUserName.forceActiveFocus(Qt.PopupFocusReason)
+        else
+            content.forceActiveFocus(Qt.PopupFocusReason)
     }
 
     preferredWidth: 640
-    preferredHeight: Math.max(450, cards.implicitHeight + 104)
+    preferredHeight: Math.min(560, Math.max(220,
+                             cards.implicitHeight + PrintWorkspaceStyle.titleBarHeight + 32))
     title: qsTr("Accounts and Services")
+    showBack: showingFlashforge
+    backText: qsTr("Back to printing services")
     windowEscapeEnabled: true
+
+    onBackRequested: {
+        flashforgePassword.clear()
+        selectedSection = "overview"
+        flashforgeEntry.forceActiveFocus(Qt.PopupFocusReason)
+    }
+    onSelectedSectionChanged: content.contentY = 0
 
     onOpened: {
         AIAccountBridge.refreshAccount()
         Qt.callLater(function() {
             if (!control.opened)
                 return
-            control.scrollToSelectedSection()
-            if (control.selectedSection === "flashforge" && !PrinterService.signedIn)
-                flashforgeUserName.forceActiveFocus(Qt.PopupFocusReason)
+            content.contentY = 0
+            if (control.showingFlashforge)
+                control.openFlashforge()
             else
                 content.forceActiveFocus(Qt.PopupFocusReason)
         })
@@ -78,32 +85,95 @@ AppPopup {
         anchors.fill: parent
         focus: true
         contentWidth: width
-        contentHeight: cards.implicitHeight + 40
+        contentHeight: cards.implicitHeight + 32
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
                 id: cards
-                width: parent.width - 40
-                x: 20
-                y: 20
-                spacing: 20
+                width: Math.max(0, content.width - 32)
+                x: 16
+                y: 16
+                spacing: 16
 
-                Label {
-                    id: flashforgeSectionTitle
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    text: qsTr("Printing Service")
-                    font: Typography.bodyStrong
-                    color: control.showingFlashforge
-                           ? control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
-                           : control.SmoothUI.theme.res.textFillColorPrimary
+                    visible: !control.showingFlashforge
+
+                    Button {
+                        objectName: "accountPrintingSection"
+                        text: qsTr("Printing Service")
+                        highlighted: !control.showingAi
+                        onClicked: control.selectedSection = "overview"
+                    }
+                    Button {
+                        objectName: "accountAiSection"
+                        text: qsTr("AI Service")
+                        highlighted: control.showingAi
+                        onClicked: control.selectedSection = "ai"
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                Button {
+                    id: flashforgeEntry
+                    objectName: "printingAccount.flashforge"
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 58
+                    visible: !control.showingFlashforge && !control.showingAi
+                    padding: 12
+                    text: qsTr("Flashforge Printing Service")
+                    onClicked: control.openFlashforge()
+
+                    contentItem: RowLayout {
+                        spacing: 12
+                        FeatureHeaderLogo {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            markSize: 36
+                            mainIcon: FluentIcons.graph_Printer3D
+                            badgeIcon: FluentIcons.graph_Link
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 3
+                            Label {
+                                Layout.fillWidth: true
+                                text: flashforgeEntry.text
+                                font: Typography.bodyStrong
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: PrinterService.signedIn && PrinterService.accountName
+                                      ? PrinterService.accountName
+                                      : qsTr("Sign in to access cloud devices; LAN devices do not require sign-in")
+                                font: Typography.caption
+                                color: control.SmoothUI.theme.res.textFillColorSecondary
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Label {
+                            text: PrinterService.signedIn ? qsTr("Signed In") : qsTr("Not Signed In")
+                            font: Typography.caption
+                            color: PrinterService.signedIn
+                                   ? control.SmoothUI.theme.res.systemFillColorSuccess
+                                   : control.SmoothUI.theme.res.textFillColorSecondary
+                        }
+                        Icon {
+                            source: FluentIcons.graph_ChevronRight
+                            Layout.preferredWidth: 12
+                            Layout.preferredHeight: 12
+                            color: control.SmoothUI.theme.res.textFillColorSecondary
+                        }
+                    }
                 }
 
                 Item {
-                    id: flashforgeCard
                     Layout.fillWidth: true
                     Layout.preferredHeight: flashforgeCardContent.implicitHeight
+                    visible: control.showingFlashforge
 
                     ColumnLayout {
                         id: flashforgeCardContent
@@ -279,25 +349,10 @@ AppPopup {
                     }
                 }
 
-                MenuSeparator {
-                    Layout.fillWidth: true
-                }
-
-                Label {
-                    id: aiSectionTitle
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    text: qsTr("AI Service")
-                    font: Typography.bodyStrong
-                    color: control.showingAi
-                           ? control.SmoothUI.theme.accentColor.defaultBrushFor(control.SmoothUI.dark)
-                           : control.SmoothUI.theme.res.textFillColorPrimary
-                }
-
                 Item {
-                    id: aiCard
                     Layout.fillWidth: true
                     Layout.preferredHeight: aiCardContent.implicitHeight
+                    visible: control.showingAi
 
                     ColumnLayout {
                         id: aiCardContent
@@ -527,6 +582,7 @@ AppPopup {
 
                 Label {
                     Layout.fillWidth: true
+                    visible: control.showingAi
                     text: qsTr("ChatGPT/Codex sign-in and OpenAI Platform API billing are separate.")
                     horizontalAlignment: Text.AlignHCenter
                     font: Typography.caption

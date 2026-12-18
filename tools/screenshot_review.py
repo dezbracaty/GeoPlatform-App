@@ -1,16 +1,16 @@
-"""Batch-owned screenshot evidence, display-only differences and human review."""
+"""Batch-owned screenshot evidence and display of executor results."""
 import hashlib
 import html
 import json
+import os
 import shutil
 from pathlib import Path
 from urllib.parse import quote
 
-from screenshot_comparison import comparison_images, raw_comparison_images
+from acceptance_artifacts import owned_file
 import uuid
 
 
-WINDOW_SIZE = (1382, 954)
 ATTEMPT_STAGE_LABELS = {'serial-recheck': '串行复测第 1 轮', 'serial-recheck-2': '串行复测第 2 轮'}
 
 
@@ -20,13 +20,15 @@ def attempt_stage_label(stage):
 
 def checkpoint_declarations(document):
     rows = []
-    for index, entry in enumerate(document['entries'], 1):
+    operations = (entry for entry in document['entries'] if not isinstance(entry, str))
+    for index, entry in enumerate(operations, 1):
         payload = entry['payload']
         if entry['kind'] != 'verify.screenshot' and not (
                 entry['kind'] == 'action' and payload.get('code') == 'screenshot.capture'):
             continue
         rows.append(dict(index=index, atMs=entry['atMs'], kind=entry['kind'],
-                         label=payload.get('label') or payload.get('params', {}).get('filepath') or f'截图 {index}',
+                         label=payload.get('label') or payload.get('baselineId') or
+                         payload.get('params', {}).get('filepath') or f'截图 {index}',
                          regions=payload.get('regions') or ([payload['region']] if 'region' in payload else None)))
     return rows
 
@@ -34,35 +36,73 @@ def checkpoint_declarations(document):
 def snapshot_checkpoints(case, asset_root, verify_hashes=True):
     """Freeze standards before playback, including checkpoints never reached."""
     rows = checkpoint_declarations(case['document'])
+    selected = {baseline['entryIndex']: baseline for baseline in case.get('selectedBaselines', [])}
     for row in rows:
         payload = case['document']['entries'][row['index'] - 1]['payload']
+        if row['kind'] == 'action':
+            row['actualPath'] = payload.get('params', {}).get('filepath')
         if row['kind'] != 'verify.screenshot' and not payload.get('baseline'):
             continue
         try:
             baseline = (case['journal'].parent / payload['baseline']).resolve()
-            relative = baseline.relative_to(asset_root).as_posix()
+            physical = baseline.relative_to(asset_root).as_posix()
+            chosen = selected.get(row['index'])
+            relative = chosen['path'] if chosen else physical
             frozen = baseline.read_bytes()
             digest = hashlib.sha256(frozen).hexdigest()
             if verify_hashes and case['hashes']['baselines'].get(relative) != digest:
                 raise ValueError('Screenshot standard changed after preflight')
             row.update(baselineBytes=frozen, baselineSha256=digest)
+            if chosen:
+                row['baselinePath'] = relative
         except Exception as exc:
             row['baselineError'] = str(exc)
     return rows
 
 
-def collect_screenshots(checkpoints, execution, output):
+def collect_screenshots(checkpoints, execution, output, *, compact=False, evidence_root=None):
     output = Path(output).resolve()
+    evidence_root = Path(evidence_root) if evidence_root is not None else output
     rows = []
     steps = {step['index']: step for step in execution.get('results', [])}
     for checkpoint in checkpoints:
-        row = {key: value for key, value in checkpoint.items() if key != 'baselineBytes'}
+        row = {key: value for key, value in checkpoint.items() if key not in ('baselineBytes', 'actualPath')}
         destination = output / 'review' / f"checkpoint-{row['index']:04d}"
         standard = 'baselineBytes' in checkpoint
         row.update(executionStatus='not_run', comparisonStatus='not_run', reviewStatus='not_applicable')
         step = steps.get(row['index'])
         if step:
             row.update(executionStatus=step['status'], automaticStatus=step['status'])
+        comparison = step.get('comparison', {}) if step else {}
+        if compact and step:
+            count = comparison.get('differentPixels')
+            passed = comparison.get('status') == 'passed' and step['status'] == 'passed'
+            row.update(comparisonStatus='identical' if passed else 'different' if count is not None else 'unavailable',
+                       differencePixelCount=count, message=step.get('message', ''),
+                       comparisonMetadata=dict(policyVersion='journal-exact', rawDifferencePixelCount=count,
+                                               excludedRegions=comparison.get('excludedRegions', [])))
+            if comparison.get('actualSha256'):
+                row['actualSha256'] = comparison['actualSha256']
+            for key, value in step.get('screenshotEvidence', {}).items():
+                path = Path(value)
+                try:
+                    source = Path(os.path.abspath(output / path))
+                    source = owned_file(evidence_root, source.relative_to(evidence_root))
+                    relative = Path(os.path.relpath(source, output))
+                    if key == 'actual':
+                        row['actualSha256'] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    if not passed:
+                        row[key] = relative.as_posix()
+                        if key == 'diff':
+                            row['rawDiff'] = row[key]
+                except (OSError, ValueError) as exc:
+                    row['evidenceError'] = str(exc)
+            rows.append(row)
+            continue
+        if compact:
+            row['message'] = execution.get('error') or '未执行到此检查点'
+            rows.append(row)
+            continue
         try:
             destination.mkdir(parents=True, exist_ok=True)
             if standard:
@@ -104,21 +144,6 @@ def collect_screenshots(checkpoints, execution, output):
                             shutil.copyfile(diff, destination / 'raw-diff.png')
                             row.update(diff=(destination / 'raw-diff.png').relative_to(output).as_posix(), rawDiff=
                                        (destination / 'raw-diff.png').relative_to(output).as_posix())
-                    elif standard and compared:
-                        row.update(reviewStatus='pending')
-                        try:
-                            comparison = comparison_images(destination / 'expected.png', destination / 'actual.png',
-                                                           destination, row.get('regions'))
-                        except Exception as hint_error:
-                            comparison = raw_comparison_images(destination / 'expected.png', destination / 'actual.png',
-                                                               destination, row.get('regions'))
-                            comparison['visualHintError'] = str(hint_error)
-                        for key in ['expectedView', 'actualView', 'diff', 'rawDiff']:
-                            if key in comparison:
-                                comparison[key] = (destination / comparison[key]).relative_to(output).as_posix()
-                        row.update(comparison)
-                        if comparison['comparisonStatus'] == 'unavailable':
-                            row['reviewStatus'] = 'not_applicable'
                     else:
                         row['comparisonStatus'] = step.get('comparison', {}).get(
                             'status', 'capture_error' if step['status'] == 'failed' else 'diagnostic')
@@ -206,6 +231,8 @@ def write_batch_report(output, summary):
     manifest = dict(schemaVersion=1, scope='batch-screenshot-review', runId=summary['reviewRunId'],
                     status=summary['status'], error=summary.get('error') or summary.get('cleanupError'),
                     cases=cases, checkpoints=rows, pendingCount=pending)
+    manifest['summary'] = {key: value for key, value in summary.items()
+                           if key.endswith('Count') or key == 'recheckRounds'}
     (output / 'screenshot_review.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf8')
     # Keep the existing portable HTML summary as an evidence index, not another reviewer UI.
     escape = html.escape
@@ -225,4 +252,9 @@ def write_batch_report(output, summary):
             '<p><a href="summary.json">执行汇总</a> · <a href="screenshot_review.json">截图对照清单</a></p>'
             '<h2>场景执行结果</h2><table>{}</table><h2>截图检查点</h2><table>{}</table>').format(
                 escape(summary['status']), pending, links, images)
-    (output / 'report.html').write_text(body, encoding='utf8')
+    counts = ('<p>首轮实际执行通过：{}（完全通过 {} + 待复查 {}）；硬失败 {}；未运行 {}。'
+              '最终完全通过 {}；待复查未清 {}；最终执行失败 {}；最终未完全通过 {}。</p>').format(
+        *(summary.get(key, 0) for key in ('initialExecutionPassedCount', 'initialFullyPassedCount',
+          'initialNeedsReviewCount', 'initialHardFailedCount', 'initialNotRunCount', 'finalFullyPassedCount',
+          'finalNeedsReviewCount', 'finalExecutionFailedCount', 'finalNotFullyPassedCount')))
+    (output / 'report.html').write_text(body + counts, encoding='utf8')

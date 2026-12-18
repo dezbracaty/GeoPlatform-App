@@ -400,9 +400,13 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                                           const QVariantMap& invocationMetadata,
                                           QVariantMap* receipt) {
     std::shared_ptr<ActionContext> context;
-    const auto setOutcome = [this, receipt, &context](QVariantMap value) {
+    const QString trackedId = invocationId.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : invocationId;
+    const auto setOutcome = [this, receipt, &context, &trackedId](QVariantMap value) {
+        value.insert("invocationId", trackedId);
+        if (context && context->invocationFinished()) { value.insert("pending", false); value = nativeOutcome(value); }
+        if (context && !value.value("pending").toBool()) m_pendingInvocations.remove(trackedId);
         if (context && (!value.value("success").toBool() ||
-                (!value.value("pending").toBool() && !context->completionEventDeferred()))) {
+                (!value.value("pending").toBool() && (!context->completionEventDeferred() || context->invocationFinished())))) {
             const auto outcome = nativeOutcome(value);
             context->reportCompletion(outcome.value("success").toBool(), outcome.value("status") == "cancelled");
         }
@@ -567,17 +571,31 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
             this, &ActionManager::onHandlerInvocationCompleted,
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
 
+    connect(handler.get(), &IActionHandlerBase::invocationStateReported,
+            this, &ActionManager::onHandlerInvocationCompleted,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+
+    // A shared registry instance must not replace an outstanding explicit invocation.
+    for (auto it = m_pendingInvocations.cbegin(); it != m_pendingInvocations.cend(); ++it) {
+        if (it.key() != trackedId && it->handler == handler && it->context &&
+            !it->context->invocationState().isEmpty() && !it->context->invocationFinished()) {
+            setOutcome(buildActionOutcome(invokeSeq, actionCode, false, false, "Handler is waiting for completion",
+                {}, isAIInvoke, handlerType, false, ActionErrorCode::SystemUnavailable));
+            return false;
+        }
+    }
     // 创建ActionContext
     const bool delegated = nativeTracked && m_pendingInvocations.value(invocationId).completionOwner;
     context = std::make_shared<ActionContext>(
         m_actionEventFactory && !delegated ? m_actionEventFactory(actionCode) : ActionContext::EventReporter{});
     context->setActionCode(actionCode);
     context->setParams(params);
-    context->setInvocationId(invocationId);
+    context->setInvocationId(trackedId);
     context->setInvocationMetadata(invocationMetadata);
     const auto generation = ++m_handlerGenerations[handler.get()];
-    if (nativeTracked) {
-        auto& pending = m_pendingInvocations[invocationId];
+    {
+        auto& pending = m_pendingInvocations[trackedId];
+        pending.data.insert("actionCode", actionCode);
         pending.handler = handler;
         pending.context = context;
         pending.generation = generation;
@@ -598,6 +616,24 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
             handler->onEnterForAI(context);
         } else {
             handler->onEnter(context);
+        }
+
+        if (!context->invocationState().isEmpty()) {
+            const bool pending = !context->invocationFinished() && !context->hasError();
+            if (!pending) {
+                handler->onExit();
+                if (m_activeHandler == handler) m_activeHandler.reset();
+            }
+            auto outcome = buildActionOutcome(invokeSeq, actionCode, true, !context->hasError(),
+                context->getError(), context->getResult(), isAIInvoke, handlerType, pending, context->getErrorCode());
+            outcome.insert("status", pending ? context->invocationState() : nativeOutcome(outcome).value("status"));
+            setOutcome(outcome);
+            if (!pending) {
+                LOG_INFO("{}: {}", handler->metaObject()->className(), outcome.value("status").toString().toStdString());
+                emit invocationStateChanged(trackedId, outcome);
+                emit actionCompleted(actionCode, nativeOutcome(outcome).value("success").toBool());
+            }
+            return !context->hasError();
         }
 
         // 对于同步Handler（如CreateGeometryHandler），它们会保持active状态
@@ -623,7 +659,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                                                      handlerType,
                                                      true,
                                                      context->getErrorCode()));
-            emit actionCompleted(actionCode, true);
+
         } else if (isMiddlewareHandler) {
             auto it = std::find(m_middlewareHandlers.begin(), m_middlewareHandlers.end(), handler);
             if (it == m_middlewareHandlers.end()) {
@@ -664,7 +700,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                                                          handlerType,
                                                          true,
                                                          context->getErrorCode()));
-                emit actionCompleted(actionCode, true);
+
             } else {
                 LOG_INFO("⏳ Middleware handler still active, scheduling cleanup");
                 setOutcome(buildActionOutcome(invokeSeq,
@@ -737,7 +773,7 @@ bool ActionManager::triggerActionInternal(const QString& actionCode,
                                                          handlerType,
                                                          true,
                                                          context->getErrorCode()));
-                emit actionCompleted(actionCode, true);
+
                 // 注意：m_activeHandler 保持不变，Handler持续处理事件
             } else {
                 // Handler仍然活跃，使用QTimer::singleShot延迟清理
@@ -1024,8 +1060,12 @@ QVariantMap ActionManager::invokeActionByAI(const QString& actionCode,
         return receipt;
     }
 
-    pending.data.insert("seq", receipt.value("seq"));
-    m_pendingInvocations.insert(invocationId, pending);
+    if (!receipt.value("pending").toBool() || !m_pendingInvocations.contains(invocationId)) {
+        receipt = nativeOutcome(receipt);
+        receipt.insert("async", false);
+        return receipt;
+    }
+    m_pendingInvocations[invocationId].data.insert("seq", receipt.value("seq"));
 
     receipt.insert("success", true);
     receipt.insert("accepted", true);
@@ -1033,8 +1073,7 @@ QVariantMap ActionManager::invokeActionByAI(const QString& actionCode,
     receipt.insert("pending", true);
     receipt.remove("result");
     m_lastActionOutcome = receipt;
-    LOG_INFO("AI action accepted: action={} invocation={}",
-             actionCode.toStdString(), invocationId.toStdString());
+
     return receipt;
 }
 
@@ -1042,13 +1081,21 @@ void ActionManager::onHandlerInvocationCompleted(const QString& invocationId,
                                                  const QVariantMap& handlerOutcome) {
     auto it = m_pendingInvocations.find(invocationId);
     if (it == m_pendingInvocations.end()) {
-        LOG_WARN("Ignoring completion for unknown invocation: {}", invocationId.toStdString());
+
         return;
     }
 
     const auto pending = it.value();
-    if (pending.native && (sender() != pending.handler.get() || !pending.context ||
-        pending.context->getInvocationId() != invocationId)) return;
+    if (sender() != pending.handler.get() || !pending.context ||
+        pending.context->getInvocationId() != invocationId) return;
+    if (handlerOutcome.value("pending").toBool()) {
+        if (pending.context->invocationFinished()) return;
+        auto state = handlerOutcome;
+        state.insert("actionCode", pending.data.value("actionCode"));
+        LOG_INFO("{}: {}", pending.handler->metaObject()->className(), state.value("status").toString().toStdString());
+        emit invocationStateChanged(invocationId, state);
+        return;
+    }
     m_pendingInvocations.erase(it);
 
     QVariantMap outcome = handlerOutcome;
@@ -1063,7 +1110,7 @@ void ActionManager::onHandlerInvocationCompleted(const QString& invocationId,
                                      ? QStringLiteral("completed")
                                      : QStringLiteral("failed"));
     }
-    if (pending.native) {
+    {
         outcome = nativeOutcome(outcome); // Snapshot before onCleanup clears importer state.
         outcome.insert("released", true);
         if (m_handlerGenerations.value(pending.handler.get()) == pending.generation) {
@@ -1072,21 +1119,25 @@ void ActionManager::onHandlerInvocationCompleted(const QString& invocationId,
                 if (m_activeHandler == pending.handler) m_activeHandler.reset();
                 emit actionCompleted(QString::fromLatin1(pending.handler->metaObject()->className()),
                                      outcome.value("success").toBool());
-            } else if (m_activeHandler == pending.handler || m_suspendedHandler == pending.handler) {
+            } else if (!pending.handler->isPersistent() && (m_activeHandler == pending.handler || m_suspendedHandler == pending.handler)) {
                 outcome.insert("success", false);
                 outcome.insert("status", "failed");
                 outcome.insert("error", "Importer reported completion before releasing its operation");
                 outcome.insert("released", false);
             }
-            const auto& owner = pending.completionOwner ? pending.completionOwner : pending.context;
-            owner->reportCompletion(outcome.value("success").toBool(), outcome.value("status") == "cancelled");
         }
+    if (pending.handler->getHandlerType() != HandlerType::Exclusive &&
+        m_handlerGenerations.value(pending.handler.get()) == pending.generation) {
+        pending.handler->onExit();
+    }
+        const auto& owner = pending.completionOwner ? pending.completionOwner : pending.context;
+        owner->reportCompletion(outcome.value("success").toBool(), outcome.value("status") == "cancelled");
     }
     m_lastActionOutcome = outcome;
-    LOG_INFO("Action invocation completed: action={} invocation={} success={}",
-             outcome.value("actionCode").toString().toStdString(),
-             invocationId.toStdString(),
-             outcome.value("success").toBool() ? "true" : "false");
+    LOG_INFO("{}: {}", pending.handler->metaObject()->className(), outcome.value("status").toString().toStdString());
+    emit invocationStateChanged(invocationId, outcome);
+    if (pending.handler->getHandlerType() != HandlerType::Exclusive)
+        emit actionCompleted(pending.data.value("actionCode").toString(), outcome.value("success").toBool());
     emit invocationCompleted(invocationId, outcome);
 }
 
@@ -1550,6 +1601,8 @@ void ActionManager::checkActiveHandlerCompletion() {
     if (m_activeHandler) {
         // 检查Handler是否已标记为非活跃（表示完成）
         if (!m_activeHandler->isActive()) {
+            for (const auto& pending : m_pendingInvocations)
+                if (pending.handler == m_activeHandler && pending.context && pending.context->invocationFinished()) return;
             QString actionCode = m_activeHandler->metaObject()->className();
             bool success = true;
 

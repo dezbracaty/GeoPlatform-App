@@ -98,7 +98,10 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
     StartupInputs result;
     const QSet<QString> valued{"--ghost-port", "--journal-replay-id", "--ghost-file"};
     const QSet<QString> dedicated{"--ghost-play", "--ghost-record", "--ghost-verify"};
+    const QString windowSizeOption = "--window-size";
+    const QString windowSizePrefix = windowSizeOption + '=';
     bool filesOnly = false;
+    bool hasWindowSize = false;
     QString desktopJournalPath, desktopJournalId;
     for (int i = 1; i < arguments.size(); ++i) {
         const auto value = arguments[i];
@@ -108,6 +111,22 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
                 result.errors << "Invalid dedicated desktop Journal arguments";
             else
                 argument = arguments[++i];
+        } else if (!filesOnly && (value == windowSizeOption || value.startsWith(windowSizePrefix))) {
+            QString size = value.mid(windowSizePrefix.size());
+            if (value == windowSizeOption && i + 1 < arguments.size() && !arguments[i + 1].startsWith("--"))
+                size = arguments[++i];
+            static const QRegularExpression dimensions(R"(\A([0-9]+)x([0-9]+)\z)");
+            const auto match = dimensions.match(size);
+            const int width = match.captured(1).toInt();
+            const int height = match.captured(2).toInt();
+            if (hasWindowSize)
+                result.windowSizeError = "--window-size may only be specified once";
+            else if (width <= 0 || height <= 0)
+                result.windowSizeError = "--window-size requires positive integer WIDTHxHEIGHT";
+            else {
+                result.windowSize = QSize(width, height);
+            }
+            hasWindowSize = true;
         } else if (!filesOnly && valued.contains(value)) {
             result.dedicatedJournal = true;
             result.restartArguments << value;

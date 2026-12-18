@@ -4,16 +4,18 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const labels = {idle: '未开始', waiting: '待回放', queued: '待回放', running: '回放中', replaying: '回放中', comparing: '比较中', processing: '处理中', pending: '比较未完成', identical: '一致', different: '不同', unavailable: '证据不可用', passed_after_recheck: '复测通过', passed: '通过', failed: '失败', error: '错误', not_verified: '未验证', not_run: '未运行', blocked: '准备阻塞', incomplete: '不完整', cancelling: '正在停止', cancelled: '已中止', canceled: '已中止', skipped: '未运行', paused: '已暂停', completed: '执行完成', accepted: '已接受候选', defect: '已确认缺陷'};
-  const symbols = {passed_after_recheck: '✓', running: '▶', replaying: '▶', comparing: '◌', processing: '◌', pending: '◌', passed: '✓', failed: '!', error: '!', blocked: '!', cancelled: '−', canceled: '−', incomplete: '−'};
+  labels.needs_review = '待复查未清';
+  labels.passed_after_recheck = '复查通过';
+  const symbols = {needs_review: '△', passed_after_recheck: '✓', running: '◌', replaying: '◌', comparing: '◌', processing: '◌', pending: '◌', passed: '✓', failed: '!', error: '!', blocked: '!', cancelled: '−', canceled: '−', incomplete: '−'};
+  const recheckRounds = {'serial-recheck': 1, 'serial-recheck-2': 2};
   let state = {config: {}, cases: [], task: {}, recording: {}, records: [], history: []};
-  let page = 'library', authenticated = false, online = false, booted = false, authBlocked = false;
+  let page = 'library', online = false, booted = false;
   let selected = new Set(), expanded = null, query = '', viewedRun = null, result = null, resultError = '';
   let inspected = null, checkpointId = null, imageMode = 'pair', selectedRecord = null;
   let polling = false, pollTimer = null, toastTimer = null, requestEpoch = 0;
   let renderedEvidence = '', reviewKey = '', reviewDirty = false, configDirty = false;
   let stateRequest = 0, appliedStateRequest = 0;
   let autoSelectedSession = null;
-  let loginRetryAt = 0, loginRetryTimer = null;
   const commands = new Set();
   const modalFocus = new Map();
   const zoom = {scale: 1, x: 0, y: 0, pointer: null};
@@ -72,18 +74,11 @@
     $('toast').textContent = message; $('toast').hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5200);
   }
-  function authRequired() {
-    authBlocked = true; clearTimeout(pollTimer);
-    disable('open-result-submit', true);
-    authenticated = false; $('application').hidden = true; $('login-page').hidden = false;
-    closeModal('config-modal'); closeModal('record-point-modal'); closeModal('zoom-dialog');
-  }
   async function api(path, options = {}) {
     const response = await fetch(path, {credentials: 'same-origin', cache: 'no-store', ...options});
     let payload;
     try { payload = await response.json(); } catch (_) { throw new Error('服务返回了无法读取的响应（HTTP ' + response.status + '）。'); }
-    if (response.status === 401) { authRequired(); const error = new Error(payload.error || '请重新输入连接码。'); error.auth = true; throw error; }
-    if (!response.ok) { const error = new Error(payload.error || '请求失败（HTTP ' + response.status + '）。'); error.status = response.status; error.retryAfter = Number(response.headers.get('Retry-After')) || 0; throw error; }
+    if (!response.ok) throw new Error(payload.error || '请求失败（HTTP ' + response.status + '）。');
     return payload;
   }
   async function command(key, path, body = {}, errorTarget = null) {
@@ -91,15 +86,15 @@
     commands.add(key); render();
     try {
       const payload = await api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...body, commandId: commandId()})});
-      try { await refreshState(); } catch (error) {
+      try { await refreshState(); } catch (_) {
         online = false;
-        if (!error.auth) toast('操作请求已接受，暂时无法刷新状态。请等待连接恢复，不会自动重复操作。');
+        toast('操作请求已接受，暂时无法刷新状态。请等待连接恢复，不会自动重复操作。');
       }
       if (errorTarget) setError(errorTarget, '');
       return payload;
     } catch (error) {
       const message = error instanceof TypeError ? '连接中断。请求可能已被服务器接受；请先等待状态恢复，操作不会自动重发。' : error.message;
-      if (errorTarget) setError(errorTarget, message); else if (!error.auth) toast(message);
+      if (errorTarget) setError(errorTarget, message); else toast(message);
       return null;
     } finally { commands.delete(key); render(); }
   }
@@ -126,7 +121,7 @@
   }
   function disable(id, condition) { $(id).disabled = condition; }
   function render() {
-    if (!authenticated) return;
+    if (!booted) return;
     const config = state.config || {}, task = state.task || {}, recording = state.recording || {};
     $('machine-name').textContent = config.machine || '运行机器';
     $('config-machine').textContent = config.machine || '当前服务所在机器';
@@ -169,11 +164,10 @@
     const history = array(state.history).find(h => String(h.id) === String(viewedRun));
     array(currentTaskViewed() ? task.plannedCases : history && history.plannedCases).forEach(i => add(i, 'waiting'));
     array(result && result.cases).forEach(i => add(i));
-    if (currentTaskViewed()) array(task.rows).forEach(i => add(i));
-    array(result && result.checkpoints).forEach(cp => {
-      const id = cp.case == null || cp.case === '' ? '__recording__' : String(cp.case);
-      if (!byId.has(id)) byId.set(id, {id, status: 'not_verified'});
-    });
+    if (currentTaskViewed() && (!result || taskBusy())) array(task.rows).forEach(i => add(i));
+    if (!byId.size) {
+      array(result && result.checkpoints).forEach(cp => add({id: cp.case || '__recording__'}, 'not_verified'));
+    }
     return Array.from(byId.values());
   }
   function checkpointsFor(id) {
@@ -200,13 +194,17 @@
   function selectedCheckpoint() { return checkpointsFor(inspected).find(cp => String(cp.id) === checkpointId) || null; }
   function renderRun() {
     const task = state.task || {}, isCurrent = currentTaskViewed(), rows = resultRows();
-    const running = isCurrent && taskBusy(), total = Number(isCurrent ? task.total : rows.length) || rows.length;
-    const checked = rows.filter(r => passed(r) || failed(r)).length;
-    const replayed = rows.filter(r => ['passed', 'failed', 'error', 'completed', 'pending', 'comparing', 'not_verified'].includes(statusOf(r))).length;
+    const running = isCurrent && taskBusy(), total = rows.length;
+    const active = running ? rows.filter(row => row.active) : [];
+    const current = active.find(row => row.id === task.case) || active[0];
+    const checked = rows.filter(r => passed(r) || failed(r) || statusOf(r) === 'needs_review').length;
+    const replayed = rows.filter(r => ['passed', 'needs_review', 'failed', 'error', 'completed', 'pending', 'comparing', 'not_verified'].includes(statusOf(r))).length;
     const nPassed = rows.filter(passed).length, nFailed = rows.filter(failed).length;
     const stateStatus = result ? statusOf(result) : isCurrent ? statusOf(task.state) : 'pending';
     const stopped = !!(result && result.summary && result.summary.cancelled) || (isCurrent && task.state === 'cancelled');
-    $('run-title').textContent = isCurrent && task.kind === 'replay' ? '录制回放检查' : '回放结果';
+    const diagnostic = result ? result.diagnostic : isCurrent ? task.diagnostic : false;
+    const recordingReplay = isCurrent ? task.kind === 'replay' : diagnostic && !result.summary;
+    $('run-title').textContent = recordingReplay ? '录制回放检查' : diagnostic ? '场景排查回放' : '回归结果';
     $('batch-label').textContent = viewedRun || '结果尚未生成'; $('batch-size').textContent = total ? total + ' 个场景' : '';
     $('queue-count').textContent = rows.length + ' 项';
     $('replay-count').textContent = replayed + ' / ' + total; $('compare-count').textContent = checked + ' / ' + total;
@@ -214,44 +212,46 @@
     let headline = titleOf(stateStatus), subtitle = running ? '浏览器断开后，服务器仍会继续执行。' : '结果以自动验收与比较状态为准。';
     if (running && task.state === 'cancelling') { headline = '正在停止并清理应用'; subtitle = '请等待清理结束，期间不会启动新任务。'; }
     else if (running && task.state === 'paused') { headline = '已暂停，可以查看结果'; subtitle = '继续后执行下一项；当前查看的结果不会自动切换。'; }
-    else if (running) { headline = (task.kind === 'replay' ? '正在回放检查' : '正在回放') + (task.case ? ' · ' + (caseById(task.case)?.name || task.case) : ''); subtitle = (task.caseIndex ? '场景 ' + task.caseIndex + ' / ' + total + ' · ' : '') + (task.totalSteps ? '步骤 ' + (task.step || 0) + ' / ' + task.totalSteps : '等待执行状态'); }
+    else if (running) {
+      const round = recheckRounds[task.stage];
+      const parallel = !round && Number(task.parallelism) > 1;
+      headline = round ? '回放中 · 串行复测第 ' + round + ' 轮' : parallel ? '回放中 · 并行 ' + active.length + ' / ' + task.parallelism : '回放中';
+      subtitle = active.map(row => (caseById(row.id)?.name || row.id) + (row.totalSteps ? ' · 步骤 ' + row.step + ' / ' + row.totalSteps : '')).join('；') || '正在准备或比较结果';
+    }
     else if (stopped) { headline = '本次回放已停止'; subtitle = '已完成结果保留；未运行和未完成项不会计为通过。'; }
     else if (stateStatus === 'pending' || array(result && result.checkpoints).some(cp => checkpointStatus(cp) === 'pending')) { headline = '执行结束，比较尚未完成'; subtitle = '待比较项不会计为通过；结果会自动更新。'; }
     if (isCurrent && task.kind === 'replay') subtitle += ' 录制诊断不等于正式场景验收。';
-    if (running && Number(task.parallelism) > 1 && task.state === 'running') {
-      const active = array(task.rows).filter(r => r.status === 'running');
-      headline = '并行回放 · ' + active.length + ' / ' + task.parallelism;
-      subtitle = active.map(r => (caseById(r.id)?.name || r.id) + (r.totalSteps ? ' · ' + r.step + '/' + r.totalSteps : '')).join('；') || '正在比较或准备下一组';
-    }
-    const recheckRound = { 'serial-recheck': 1, 'serial-recheck-2': 2 }[task.stage];
-    if (running && recheckRound && task.state === 'running') {
-      headline = '失败场景串行复测 · 第 ' + recheckRound + ' 轮';
-      subtitle = (task.case ? (caseById(task.case)?.name || task.case) : '') + (task.totalSteps ? ' · 步骤 ' + task.step + '/' + task.totalSteps : '');
-    }
     const rechecked = rows.filter(r => r.outcome === 'passed_after_recheck').length;
     if (!running && rechecked) subtitle += ' 其中 ' + rechecked + ' 项复测通过，首轮失败证据已保留。';
+    const counts = result && result.summary;
+    if (counts && counts.initialExecutionPassedCount != null) subtitle += ' 首轮执行通过 ' + counts.initialExecutionPassedCount + '（完全通过 ' + counts.initialFullyPassedCount + '，待复查 ' + counts.initialNeedsReviewCount + '），硬失败 ' + counts.initialHardFailedCount + '，未运行 ' + counts.initialNotRunCount + '。最终完全通过 ' + counts.finalFullyPassedCount + '，待复查未清 ' + counts.finalNeedsReviewCount + '，执行失败 ' + counts.finalExecutionFailedCount + '，最终未完全通过 ' + counts.finalNotFullyPassedCount + '。';
     $('live-title').textContent = headline; $('live-subtitle').textContent = subtitle;
-    $('live-symbol').textContent = running ? task.state === 'paused' ? 'Ⅱ' : '▶' : stopped ? '−' : symbols[stateStatus] || '○';
+    $('live-symbol').textContent = running ? task.state === 'paused' ? 'Ⅱ' : '◌' : stopped ? '−' : symbols[stateStatus] || '○';
     $('pause-run').hidden = !running || task.kind === 'replay' || task.state === 'cancelling'; $('pause-run').textContent = task.state === 'paused' ? '继续回放' : task.pauseAfterEach ? '逐项暂停已开启' : '本项后暂停';
     disable('pause-run', busy('pause') || busy('resume') || !online || (task.state !== 'paused' && task.pauseAfterEach));
     $('stop-run').hidden = !running; disable('stop-run', busy('cancel') || !online || task.state === 'cancelling');
-    $('retry-run').hidden = !nFailed || taskBusy() || (isCurrent && task.kind === 'replay'); disable('retry-run', recordingBusy() || busy('run') || !online);
+    $('retry-run').hidden = !rows.some(r => failed(r) && caseById(r.id)) || taskBusy() || recordingReplay; disable('retry-run', recordingBusy() || busy('run') || !online);
     const pct = total ? Math.min(100, checked / total * 100) : 0;
     $('progress-fill').style.width = pct + '%'; $('run-progress').setAttribute('aria-valuenow', Math.round(pct));
     const executionError = (result && result.error) || (isCurrent && task.error) || '';
     setError('result-error', resultError || (stopped && executionError === 'Replay cancelled by caller' ? '' : executionError));
     if (!rows.some(r => String(r.id) === inspected)) { inspected = rows[0] ? String(rows[0].id) : null; checkpointId = null; }
+    const focused = $('queue-list').contains(document.activeElement) && document.activeElement.dataset.inspect;
     patch('queue-list', rows.map((r, index) => {
-      const id = String(r.id), status = statusOf(r), name = caseById(id)?.name || r.name || (id === '__recording__' ? '录制检查点' : id);
-      return '<button class="queue-item ' + (id === inspected ? 'inspected' : '') + '" data-inspect="' + esc(id) + '" data-status="' + esc(status) + '" aria-pressed="' + (id === inspected) + '"><span class="queue-symbol">' + (symbols[status] || '○') + '</span><span><span class="queue-name">' + esc(name) + '</span><span class="queue-caption"><span>' + esc(titleOf(displayStatus(r))) + '</span><span>' + String(index + 1).padStart(2, '0') + '</span></span></span></button>';
+      const id = String(r.id), status = r.active ? 'running' : statusOf(r);
+      const name = caseById(id)?.name || r.name || (id === '__recording__' ? '录制检查点' : id);
+      const caption = r.active && recheckRounds[r.stage] ? '复测回放中' : titleOf(r.active ? status : displayStatus(r));
+      const progress = r.active && r.totalSteps ? '步骤 ' + r.step + ' / ' + r.totalSteps : String(index + 1).padStart(2, '0');
+      return '<button class="queue-item ' + (id === inspected ? 'inspected' : '') + '" data-inspect="' + esc(id) + '" data-status="' + esc(status) + '" aria-pressed="' + (id === inspected) + '"><span class="queue-symbol" aria-hidden="true">' + (symbols[status] || '○') + '</span><span><span class="queue-name">' + esc(name) + '</span><span class="queue-caption"><span>' + esc(caption) + '</span><span>' + esc(progress) + '</span></span></span></button>';
     }).join('') || '<div class="record-point-empty">暂时没有场景结果。</div>');
-    $('follow-current').hidden = !running || !task.case;
+    if (focused && document.activeElement.dataset.inspect !== focused) {
+      $('queue-list').querySelector('[data-inspect="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
+    }
+    $('follow-current').hidden = !current;
+    $('follow-current').dataset.inspect = current?.id || '';
     $('run-log').textContent = array(isCurrent ? task.logs : result && result.logs).map(line => typeof line === 'string' ? line : json(line)).join('\n');
     const outputPath = result && result.outputPath || (isCurrent && task.output);
     $('run-output').textContent = outputPath ? '运行机器上的输出目录：' + outputPath : '';
-    const exports = array(result && result.exports);
-    $('run-exports').hidden = !exports.length;
-    $('run-exports').innerHTML = exports.map(file => '<li><a href="' + esc(file.url) + '">' + esc(file.name) + '</a></li>').join('');
     $('run-summary').textContent = json(result && (result.summary || {status: result.status, error: result.error}));
     renderEvidence();
   }
@@ -307,12 +307,12 @@
     const recording = state.recording || {}, active = !!recording.active, unsaved = !!recording.pendingSave;
     $('record-connection-state').innerHTML = '<span class="dot" aria-hidden="true"></span>' + (recording.connected ? '已连接' : '未连接');
     $('record-connection-state').className = 'record-connection-tag ' + (recording.connectionError ? 'error' : recording.connected ? 'connected' : '');
-    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接运行机器上的应用。' : '先在运行机器上打开应用，再连接到录制会话。');
-    $('record-connect').textContent = busy('connect') ? '连接中…' : recording.connected ? '重新连接' : '连接应用';
+    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接本次录制实例。' : '开始录制时会打开独立的 GPlatform 实例。');
+    $('record-connect').hidden = !active;
+    $('record-connect').textContent = busy('connect') ? '连接中…' : '重新连接';
     disable('record-connect', busy('connect') || taskBusy() || !online);
-    if (document.activeElement !== $('record-port') && !busy('connect')) $('record-port').value = state.config.recordPort || $('record-port').value || 9999;
     $('record-form').hidden = active || unsaved; $('record-session').hidden = !active && !unsaved;
-    disable('record-start', !recording.connected || taskBusy() || active || unsaved || busy('record-start') || !online);
+    disable('record-start', !state.config.application || taskBusy() || active || unsaved || busy('record-start') || !online);
     $('record-start').lastChild.textContent = busy('record-start') ? '正在开始…' : '开始录制';
     $('record-form-note').textContent = taskBusy() ? replayTask() ? '当前回放任务未结束，请先结束回放再录制。' : taskAction() + '，完成后可继续操作。' : '留空则按时间命名。建议从选择机型、导入模型等初始步骤开始录制，便于独立实例重放。';
     $('record-session-name').textContent = recording.name || '当前录制';
@@ -334,7 +334,7 @@
     disable('record-point-save', busy('record-point') || taskBusy() || !active || !online);
   }
   function renderHistory() {
-    disable('open-result-submit', !authenticated || !online || busy('open-result'));
+    disable('open-result-submit', !online || busy('open-result'));
     $('open-result-submit').textContent = busy('open-result') ? '正在打开…' : '打开结果 ↗';
     patch('history-list', array(state.history).length ? '<div class="history-table"><table><thead><tr><th>回放批次</th><th>状态</th><th>场景</th><th>创建时间</th><th></th></tr></thead><tbody>' + array(state.history).map(item => '<tr><td><button class="case-title" data-history="' + esc(item.id) + '">' + esc(item.name || item.id) + '</button><div class="mono">' + esc(item.id) + '</div></td><td><span class="status-pill ' + esc(statusOf(item)) + '">' + esc(titleOf(statusOf(item))) + '</span></td><td><span class="method">' + esc(item.completedCaseCount == null ? '—' : item.completedCaseCount) + ' / ' + esc(item.plannedCaseCount == null ? array(item.plannedCases).length : item.plannedCaseCount) + '</span></td><td><span class="method">' + esc(date(item.createdAt)) + '</span></td><td><button class="quiet" data-history="' + esc(item.id) + '">查看 ↗</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="history-empty"><h2>还没有回放记录。</h2><p>选择一组场景，开始第一次回放。</p><button class="primary" data-go-library>选择场景 ↗</button></div>');
   }
@@ -349,7 +349,7 @@
     if (savedSession && state.task.kind === 'record-stop' && state.task.state === 'completed' && !recordingBusy() && autoSelectedSession !== String(savedSession) && recordById(savedSession)) {
       selectedRecord = String(savedSession); autoSelectedSession = String(savedSession);
     }
-    authenticated = true; online = true; $('application').hidden = false; $('login-page').hidden = true; $('connection-banner').hidden = true;
+    online = true; $('connection-banner').hidden = true;
     const ids = new Set(state.cases.filter(c => !c.error).map(c => String(c.id))); selected = new Set([...selected].filter(id => ids.has(id)));
     if (!configDirty && $('config-modal').hidden) fillConfig();
     if (!booted) {
@@ -372,18 +372,18 @@
       result = incoming; resultError = ''; if (page === 'run') renderRun();
     } catch (error) {
       if (wanted !== viewedRun || epoch !== requestEpoch) return;
-      if (!error.auth) { resultError = error.message; if (page === 'run') renderRun(); }
+      resultError = error.message; if (page === 'run') renderRun();
     }
   }
   async function poll() {
-    if (polling || authBlocked) return;
+    if (polling) return;
     polling = true;
     try { await refreshState(); if (page === 'run' || resultPending()) await refreshResult(); }
-    catch (error) {
+    catch (_) {
       online = false;
-      if (!error.auth && authenticated) { $('connection-banner').textContent = '与运行机器的连接中断，正在重新连接。服务器任务不会因此停止，操作不会自动重发。'; $('connection-banner').hidden = false; render(); }
-      else if (!authenticated && !error.auth) setError('login-error', '无法连接工作台服务，请确认服务仍在运行。');
-    } finally { polling = false; clearTimeout(pollTimer); if (!authBlocked) pollTimer = setTimeout(poll, 1000); }
+      $('connection-banner').textContent = booted ? '与运行机器的连接中断，正在重新连接。服务器任务不会因此停止，操作不会自动重发。' : '无法连接工作台服务，正在重试。';
+      $('connection-banner').hidden = false; render();
+    } finally { polling = false; clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1000); }
   }
   async function viewRun(id) {
     if (!id) { showPage('history'); return; }
@@ -393,12 +393,15 @@
   async function startRun(ids) {
     if (!ids.length || taskBusy() || recordingBusy()) return;
     if (!$('parallelism').reportValidity()) return;
-    const response = await command('run', '/api/run', {cases: ids, pauseAfterEach: $('review-each').checked, parallelism: Number($('parallelism').value)});
+    const data = {cases: ids, pauseAfterEach: $('review-each').checked, parallelism: Number($('parallelism').value)};
+    data.compactEvidence = true;
+    const response = await command('run', '/api/run', data);
     if (!response) return;
     try { await refreshState(); await viewRun(resultIdForTask()); } catch (error) { toast(error.message); }
   }
   function fillConfig() {
     $('config-application').value = state.config.application || ''; $('config-exports').value = state.config.exports || '';
+    $('config-fresh-replay').checked = state.config.freshReplayConfig !== false;
     $('config-exports').placeholder = '留空自动使用运行机器的临时目录：' + (state.config.defaultExports || '系统临时目录');
     $('config-assets').textContent = state.config.assetsRoot || '服务未提供资产目录'; configDirty = false;
   }
@@ -422,32 +425,6 @@
   }
   function changeZoom(factor) { zoom.scale = Math.min(8, Math.max(0.1, zoom.scale * factor)); renderZoom(); }
 
-  function updateLoginCooldown() {
-    clearTimeout(loginRetryTimer);
-    const remaining = Math.max(0, Math.ceil((loginRetryAt - Date.now()) / 1000));
-    disable('login-submit', busy('login') || remaining > 0);
-    $('login-submit').firstChild.textContent = remaining ? remaining + '秒后重试 ' : '进入工作台 ';
-    if (remaining) {
-      setError('login-error', '尝试过多，请' + remaining + '秒后重试。');
-      loginRetryTimer = setTimeout(updateLoginCooldown, 1000);
-    } else if (loginRetryAt) {
-      loginRetryAt = 0; setError('login-error', '');
-    }
-  }
-  $('login-form').addEventListener('submit', async event => {
-    event.preventDefault(); if (busy('login') || Date.now() < loginRetryAt) return;
-    const token = $('access-token').value.trim();
-    if (!/^[0-9]{6}$/.test(token)) { setError('login-error', '请输入6位数字连接码。'); return; }
-    commands.add('login'); disable('login-submit', true); setError('login-error', '');
-    try {
-      await api('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token, commandId: commandId()})});
-      authBlocked = false; loginRetryAt = 0; $('access-token').value = ''; await refreshState();
-    } catch (error) {
-      if (error.status === 429) loginRetryAt = Date.now() + Math.max(1, error.retryAfter) * 1000;
-      setError('login-error', error.message);
-    }
-    finally { commands.delete('login'); updateLoginCooldown(); if (!authBlocked) { clearTimeout(pollTimer); poll(); } }
-  });
   $('library-nav').onclick = () => showPage('library'); $('record-nav').onclick = () => showPage('record'); $('runs-nav').onclick = () => showPage('history');
   $('back-library').onclick = () => showPage('library'); $('record-live-nav').onclick = () => showPage('record'); $('active-task-nav').onclick = () => replayTask() ? viewRun(resultIdForTask()) : showPage('record');
   $('case-search').oninput = event => { query = event.target.value; renderCases(); };
@@ -461,11 +438,11 @@
   $('pause-run').onclick = async () => { const resume = state.task.state === 'paused'; await command(resume ? 'resume' : 'pause', resume ? '/api/resume' : '/api/pause'); await poll(); };
   $('stop-run').onclick = async () => { await command('cancel', '/api/cancel'); await poll(); };
   $('retry-run').onclick = () => startRun(resultRows().filter(failed).map(r => String(r.id)).filter(id => caseById(id)));
-  $('follow-current').onclick = () => { if (state.task.case) inspect(state.task.case); };
+  $('follow-current').onclick = () => { const id = $('follow-current').dataset.inspect; if (id) inspect(id); };
   $('history-list').onclick = event => { const button = event.target.closest('[data-history]'); if (button) viewRun(button.dataset.history); else if (event.target.closest('[data-go-library]')) showPage('library'); };
   $('open-result-form').onsubmit = async event => {
     event.preventDefault();
-    if (!authenticated || !online || busy('open-result')) return;
+    if (!online || busy('open-result')) return;
     const path = $('open-result-path').value.trim();
     if (!path) { setError('open-result-error', '请输入运行机器上的结果目录。'); return; }
     const response = await command('open-result', '/api/result/open', {path}, 'open-result-error');
@@ -474,9 +451,17 @@
   };
   $('open-config').onclick = configure; $('environment-config').onclick = configure;
   $('config-close').onclick = () => closeModal('config-modal'); $('config-cancel').onclick = () => closeModal('config-modal');
-  $('config-application').oninput = $('config-exports').oninput = () => { configDirty = true; };
-  $('config-form').onsubmit = async event => { event.preventDefault(); const response = await command('config', '/api/config', {application: $('config-application').value.trim(), exports: $('config-exports').value.trim()}, 'config-error'); if (response) { configDirty = false; closeModal('config-modal'); await poll(); } };
-  $('record-connect').onclick = async () => { const port = Number($('record-port').value); if (!Number.isInteger(port) || port < 1 || port > 65535) { toast('请输入 1 到 65535 之间的本机端口。'); return; } await command('connect', '/api/connect', {port}); await poll(); };
+  $('config-application').oninput = $('config-exports').oninput = $('config-fresh-replay').onchange = () => { configDirty = true; };
+  $('config-form').onsubmit = async event => {
+    event.preventDefault();
+    const response = await command('config', '/api/config', {
+      application: $('config-application').value.trim(),
+      exports: $('config-exports').value.trim(),
+      freshReplayConfig: $('config-fresh-replay').checked,
+    }, 'config-error');
+    if (response) { configDirty = false; closeModal('config-modal'); await poll(); }
+  };
+  $('record-connect').onclick = async () => { await command('connect', '/api/record/reconnect'); await poll(); };
   $('record-start').onclick = async () => { const response = await command('record-start', '/api/record/start', {name: $('record-name').value.trim()}); if (response) $('record-name').value = ''; await poll(); };
   $('record-save').onclick = async () => { const response = await command('record-stop', '/api/record/stop', {name: state.recording.name || ''}); if (response) toast('保存请求已发送，录制状态与已保存列表会自动更新。'); await poll(); };
   $('record-add-point').onclick = () => { $('record-point-form').reset(); $('record-db-field').hidden = true; setError('record-point-error', ''); openModal('record-point-modal', 'record-point-kind'); };

@@ -1,3 +1,2 @@
 # Journal web workbench and the shared regression/comparison modules.
 Pillow>=10,<13
-numpy>=1.24,<3

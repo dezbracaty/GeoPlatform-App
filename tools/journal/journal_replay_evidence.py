@@ -6,21 +6,21 @@ import json
 from pathlib import Path
 
 
-def screenshot_action_path(entry, output, index):
+def screenshot_action_path(entry, output, index, *, capture_signals=False):
     if entry["kind"] == "action" and entry["payload"].get("code") == "screenshot.capture":
-        filepath = entry["payload"].get("params", {}).get("filepath")
+        filepath = None if capture_signals else entry["payload"].get("params", {}).get("filepath")
         return (output / (filepath or f"screenshots/screenshot_{index:03d}_actual.png")).resolve()
     return None
 
 
-def runtime_document(source, output):
+def runtime_document(source, output, *, capture_signals=False):
     document = json.loads(source)
     index = 0
     for entry in document["entries"]:
         if isinstance(entry, str):
             continue
         index += 1
-        screenshot = screenshot_action_path(entry, output, index)
+        screenshot = screenshot_action_path(entry, output, index, capture_signals=capture_signals)
         if screenshot is not None:
             screenshot.parent.mkdir(parents=True, exist_ok=True)
             entry["payload"].setdefault("params", {})["filepath"] = str(screenshot)
@@ -29,12 +29,13 @@ def runtime_document(source, output):
 
 
 class ReplayEvidence:
-    def __init__(self, journal_path, output, validate, comparisons, compare_db):
+    def __init__(self, journal_path, output, validate, comparisons, compare_db, *, capture_signals=False):
         self.journal_path = journal_path
         self.output = output
         self.validate = validate
         self.comparisons = comparisons
         self.compare_db = compare_db
+        self.capture_signals = capture_signals
         self.screenshots = {}
 
     def prepare(self, entries):
@@ -53,9 +54,9 @@ class ReplayEvidence:
 
     def process(self, entry, native):
         result = {key: native[key] for key in ("index", "kind", "atMs", "status")}
+        if "dispatchElapsedMs" in native:
+            result["dispatchElapsedMs"] = native["dispatchElapsedMs"]
         result.update(message=native.get("message", "executed"), evidence=[])
-        if "uiReadiness" in native:
-            result["uiReadiness"] = native["uiReadiness"]
         if entry["kind"] == "action":
             result["actionCode"] = entry["payload"]["code"]
         if result["status"] == "skipped":
@@ -65,7 +66,7 @@ class ReplayEvidence:
 
         index = result["index"]
         try:
-            screenshot = screenshot_action_path(entry, self.output, index)
+            screenshot = screenshot_action_path(entry, self.output, index, capture_signals=self.capture_signals)
             if screenshot is not None:
                 if not screenshot.is_file() or screenshot.stat().st_size == 0:
                     raise RuntimeError(f"Screenshot Action did not save an image: {screenshot}")
@@ -94,7 +95,7 @@ class ReplayEvidence:
         if isinstance(prepared, Exception):
             raise prepared
         # Native pauses while this independent check owns the captured bytes.
-        # A failed comparison never releases the next native operation.
+        # Only a completed comparison mismatch releases the next operation for review.
         result.update(self.comparisons.compare_checkpoint(prepared, actual))
 
     def process_db(self, entry, actual, result):
@@ -124,9 +125,10 @@ class ReplayEvidence:
         actual_path.write_bytes(raw)
         comparison_path.write_text(json.dumps(comparison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         result["evidence"] = [expected_path, actual_path, comparison_path]
+        result["comparison"] = comparison
         if comparison["equal"]:
             result["message"] = "complete TransDB state matches"
         else:
-            result.update(status="failed", message=(
+            result.update(status="failed", reviewRequired=True, message=(
                 "DB serialized data mismatch: first byte difference at "
                 f"offset {comparison['firstDifferenceOffset']}"))

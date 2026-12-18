@@ -158,6 +158,7 @@ signals:
     void requestExit();                // Handler请求退出自身（如 ESC）
 
     // 异步 Action 的真实完成回执。仅当 ActionContext 带 invocationId 时发出。
+    void invocationStateReported(const QString& invocationId, const QVariantMap& state);
     void invocationCompleted(const QString& invocationId, const QVariantMap& outcome);
 
 protected:
@@ -165,11 +166,19 @@ protected:
         return m_inputViewId;
     }
 
+    void reportInvocationState(const std::shared_ptr<ActionContext>& context, const QString& state,
+                               const QVariantMap& progress = {}) {
+        if (!context || context->invocationFinished() || (state != "running" && state != "waiting")) return;
+        context->setInvocationPending(state);
+        auto value = progress;
+        value.insert("status", state);
+        value.insert("pending", true);
+        emit invocationStateReported(context->getInvocationId(), value);
+    }
+
     void completeInvocation(const std::shared_ptr<ActionContext>& context,
                             const QVariant& result = QVariant()) {
-        if (!context) {
-            return;
-        }
+        if (!context || !context->finishInvocation()) return;
 
         const QString invocationId = context->getInvocationId().trimmed();
         if (invocationId.isEmpty()) {
@@ -184,13 +193,16 @@ protected:
             context->setResult(result);
         }
 
-        const bool success = !context->hasError();
+        const auto completion = context->getResult().toMap();
+        const bool cancelled = completion.value("cancelled").toBool();
+        const bool success = !context->hasError() && !cancelled &&
+            (!completion.contains("success") || completion.value("success").toBool());
         const ActionErrorMeta errorMeta = actionErrorMeta(context->getErrorCode());
         QVariantMap outcome;
         outcome.insert("invocationId", invocationId);
         outcome.insert("actionCode", context->getActionCode());
         outcome.insert("success", success);
-        outcome.insert("status", success ? QStringLiteral("completed")
+        outcome.insert("status", cancelled ? QStringLiteral("cancelled") : success ? QStringLiteral("completed")
                                           : QStringLiteral("failed"));
         outcome.insert("error", context->getError());
         outcome.insert("error_code", QString::fromLatin1(errorMeta.code));

@@ -111,11 +111,14 @@ void DocumentManager::notifyPropertyChangeIsolatingListeners(AutoRegisterDB* obj
 void DocumentManager::notifyChange(void* object, ChangeType changeType,
                                    const std::string& fieldName, ListenerErrors listenerErrors) {
     if (isInBatchMode()) {
-        // 批量模式：累积变化
-        ChangeRecord record(object, changeType, fieldName);
-        record.renderTargets = determineRenderTargets(changeType);
-
-        m_pendingChanges.push_back({std::move(record), listenerErrors});
+        auto* dbObject = static_cast<AutoRegisterDB*>(object);
+        if (!dbObject) return;
+        {
+            std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
+            const auto instance = m_allDBInstances.find(dbObject->getDBInstanceID());
+            if (instance == m_allDBInstances.end() || instance->second.dbInstance.get() != dbObject) return;
+            m_pendingChanges.push_back({instance->second.dbInstance, changeType, fieldName, listenerErrors});
+        }
 
         if (m_debugMode) {
             LOG_DEBUG("DocumentManager: Batched change {} for field {}",
@@ -146,9 +149,7 @@ void DocumentManager::setDebugMode(bool enabled) {
 }
 
 void DocumentManager::flushPendingChanges() {
-    if (!m_pendingChanges.empty()) {
-        processBatchChanges();
-    }
+    processBatchChanges();
 }
 
 DBInstanceID DocumentManager::registerDBInstance(std::shared_ptr<AutoRegisterDB> instance,
@@ -261,6 +262,12 @@ bool DocumentManager::unregisterDBInstanceInternal(const DBInstanceID& id,
 
     // 移除实例
     m_allDBInstances.erase(it);
+    // A rollback may end without draining the queue. Drop its references to
+    // the removed instance while the unregister call still owns it.
+    m_pendingChanges.erase(
+        std::remove_if(m_pendingChanges.begin(), m_pendingChanges.end(),
+                       [&](const PendingChange& change) { return change.object == instance; }),
+        m_pendingChanges.end());
 
     DBInstanceID replacementActiveWindow = m_activeWindowId;
     const bool removedActiveWindow =
@@ -1021,11 +1028,11 @@ void DocumentManager::notifyListeners(const ChangeNotification& notification,
 
 void DocumentManager::onTransactionCompleted() {
     size_t drainCount = 0;
-    while (!m_pendingChanges.empty() && drainCount < 32) {
-        processBatchChanges();
+    while (drainCount < 32 && processBatchChanges()) {
         ++drainCount;
     }
-    if (!m_pendingChanges.empty()) {
+    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
+    if (drainCount == 32 && !m_pendingChanges.empty()) {
         LOG_WARN("DocumentManager::onTransactionCompleted - pending change drain limit reached, remaining={}",
                  m_pendingChanges.size());
     }
@@ -1050,7 +1057,7 @@ void DocumentManager::processChange(void* object, ChangeType changeType,
                                     const std::string& fieldName, ListenerErrors listenerErrors) {
 
     if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Processing immediate change {} field: {}",
+        LOG_DEBUG("DocumentManager: Processing change {} field: {}",
                   changeTypeToString(changeType).toStdString(), fieldName);
     }
 
@@ -1080,47 +1087,29 @@ void DocumentManager::processChange(void* object, ChangeType changeType,
     }
 }
 
-void DocumentManager::processBatchChanges() {
-    if (m_pendingChanges.empty()) {
-        return;
+bool DocumentManager::processBatchChanges() {
+    std::vector<PendingChange> pendingChanges;
+    {
+        std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
+        if (m_pendingChanges.empty()) return false;
+        pendingChanges.swap(m_pendingChanges);
     }
-
-    auto pendingChanges = std::move(m_pendingChanges);
-    m_pendingChanges.clear();
 
     if (m_debugMode) {
         LOG_DEBUG("DocumentManager: Processing batch changes, count: {}", pendingChanges.size());
     }
 
-    // 批量通知监听器
-    for (const auto& [record, listenerErrors] : pendingChanges) {
-        // 尝试获取DB实例信息
-        if (auto* dbObject = static_cast<AutoRegisterDB*>(record.object)) {
-            DBInstanceID instanceId = dbObject->getDBInstanceID();
-            TypeID dbType = dbObject->getTypeID();
-
-            if (record.changeType == ChangeType::PROPERTY_CHANGED) {
-                DerivedUpdateGuard guard;
-                reconcileRelationReference(
-                    dbObject, record.fieldName, true);
-            }
-
-            // 创建通知
-            ChangeNotification notification(instanceId, dbType, record.changeType);
-            notification.propertyName = record.fieldName;
-
-            notifyListeners(notification, listenerErrors);
-
-            // 触发级联更新系统
-            ChainUpdateSystem::instance().triggerUpdate(instanceId, record.changeType, record.fieldName);
+    for (auto& change : pendingChanges) {
+        // Release each queue reference after dispatch, including changes made
+        // obsolete by rollback or deletion.
+        const auto object = std::move(change.object);
+        if (getDBInstance(object->getDBInstanceID()) == object) {
+            processChange(object.get(), change.changeType, change.fieldName, change.listenerErrors);
         }
     }
 
     m_lastProcessTime = std::chrono::steady_clock::now();
-}
-
-RenderTargets DocumentManager::determineRenderTargets(ChangeType changeType) const {
-    return getRequiredRenderTargets(changeType);
+    return true;
 }
 
 std::string DocumentManager::getObjectId(void* object) const {
