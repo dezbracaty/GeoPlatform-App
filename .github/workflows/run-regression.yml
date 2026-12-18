@@ -56,7 +56,7 @@ jobs:
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
   macos-regression:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GPLATFORM_CONTROL_REF
     runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:
