@@ -21,7 +21,7 @@ Item {
     property bool resultSubmitted: false
     property bool formContextValid: true
     property bool updatingForm: false
-    property bool fiberForm: [14,15,16,17].indexOf(form.mode) >= 0
+    property bool fiberForm: [14,15,16,17,18].indexOf(form.mode) >= 0
     property int fiberSampleCount: 0
     property bool fiberCanSlice: false
 
@@ -133,6 +133,8 @@ Item {
                     Layout.fillWidth:true
                     text: {
                         const printer = root.context.printer || SliceSettingsBridge.selectedMachineModelId
+                        if (root.form.mode === 18)
+                            return [printer, root.context.baseMaterial, root.context.material].filter(Boolean).join(" · ")
                         if (root.form.mode === 15)
                             return root.context.baseMaterial ? printer + " · " + Calib.label("Base material") + " " + root.context.baseMaterial : printer
                         return printer + " / " + (root.context.material || SliceSettingsBridge.selectedFilamentPresetName) +
@@ -240,7 +242,7 @@ Item {
         footerData:RowLayout {
             anchors.fill:parent;anchors.leftMargin:16;anchors.rightMargin:16
             Button {visible:!root.fiberForm;flat:true;text:"校准指南";onClicked:Qt.openUrlExternally("https://www.orcaslicer.com/wiki/"+({1:"pressure_advance_calib",2:"pressure_advance_calib",3:"pressure_advance_calib",5:"flow_ratio_calib",6:"temp_calib",7:"volumetric_speed_calib",8:"vfa_calib",9:"retraction_calib",10:"input_shaping_calib",11:"input_shaping_calib",12:"cornering_calib"}[root.form.mode]||"calibration_guide"))}
-            Label { visible: root.fiberForm && root.fiberSampleCount > 0; text: qsTr("%1 fiber test lines").arg(root.fiberSampleCount) }
+            Label { visible: root.fiberForm && root.fiberSampleCount > 0; text: root.form.mode === 18 ? "%1 个圆环".arg(root.fiberSampleCount) : qsTr("%1 fiber test lines").arg(root.fiberSampleCount) }
             Item {Layout.fillWidth:true}
             Button {visible:!root.formContextValid;text:"重新载入配置";onClicked:root.open(root.form.mode)}
             Button {text:"取消";onClicked:parametersPopup.close()}

@@ -201,6 +201,112 @@ void verifyTurnFeedOnNormalSlice(const QTemporaryDir& dir)
         "normal rectilinear infill did not use the adopted turn multiplier and original straight feed");
 }
 
+void fiberLoopWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
+    QSignalSpy& completion, const QTemporaryDir& dir)
+{
+    constexpr std::array<double, 3> radii{15, 12, 9};
+    auto& backend = SlicingBackend::instance();
+    const auto active = backend.activeProfileSnapshot();
+    const auto form = bridge->parameterForm(18);
+    const auto fields = form.value("fields").toList();
+    require(form.value("fiberCanSlice").toBool() && fields.size() == 3 &&
+        fields[0].toMap().value("key") == "start" && fields[1].toMap().value("key") == "end" &&
+        fields[2].toMap().value("key") == "step" && form.value("fiberSampleCount").toInt() == int(radii.size()),
+        form.value("error").toString());
+    const std::array<QVariantMap, 7> invalid{{
+        {{"start","8"}}, {{"end","0.54"},{"step","0.5"}}, {{"start","300"}},
+        {{"step","0"}}, {{"step","0.001"}}, {{"start","90"},{"end","70"},{"step","10"}},
+        {{"step","0.0001"}}}};
+    for (const auto& values : invalid)
+        require(!bridge->parameterForm(18, values).value("fiberCanSlice").toBool(),
+            "closed loop accepted an infeasible radius range");
+    const auto unaligned = bridge->parameterForm(18, {{"end", "9.1"}});
+    require(unaligned.value("fiberCanSlice").toBool() && unaligned.value("fiberSampleCount").toInt() == 2,
+        "closed loop must stop on the last whole step inside the radius interval");
+
+    const int previous = completion.count();
+    require(bridge->prepare(form.value("values").toMap()), bridge->error());
+    wait(bridge, completion, previous);
+    require(bridge->state() == "ready" && preview->geometryAvailable(), bridge->error());
+    const auto path = dir.filePath("fiber-closed-loop.gcode");
+    require(preview->exportCurrentPrintOutputAs("gcode", path), "export closed loop");
+    const auto code = read(path);
+    require(code.count(";CALIBRATION_FIBER_SAMPLE ") == int(radii.size()) && code.count(";FIBER_CUT\n") == int(radii.size()) &&
+        code.count(";FIBER_PREFEED_BEGIN\n") == int(radii.size()) && code.count(";FIBER_LANDING_BEGIN\n") == int(radii.size()),
+        "loop must execute one prefeed, landing and CUT");
+    const auto parsed = backend.loadGCodePreview({path.toStdString()});
+    require(bool(parsed) && parsed.preview && parsed.preview->layers.size() == 4,
+        "loop must print on a single layer over the three-layer base");
+
+    using Phase = libslicer::ToolpathFiberPhase;
+    using Deposition = libslicer::ToolpathDepositionKind;
+    FiberTrials trials;
+    for (const auto& segment : parsed.preview->segments) {
+        if (segment.fiber_occurrence)
+            trials[segment.fiber_occurrence].push_back(&segment);
+        else
+            require(segment.deposition != Deposition::ContinuousFiberPowered &&
+                segment.deposition != Deposition::ContinuousFiberPassive, "fiber deposition connects separate trials");
+    }
+    require(trials.size() == radii.size(), "each radius needs an independent occurrence");
+    std::size_t index = 0;
+    double previousUpper = -std::numeric_limits<double>::infinity();
+    for (const auto& [occurrence, segments] : trials) {
+        const double radius = radii[index++];
+        const libslicer::ToolpathSegment* landing = nullptr;
+        const libslicer::ToolpathSegment* first = nullptr;
+        const libslicer::ToolpathSegment* last = nullptr;
+        double sweep = 0, passive = 0, finish = 0;
+        for (const auto* pointer : segments) {
+            const auto& segment = *pointer;
+            if (segment.fiber_phase == Phase::Landing) {
+                landing = &segment;
+                continue; // Preloaded descent has its own XY/Z route and phase.
+            }
+            if (segment.fiber_phase == Phase::Finish) {
+                require(segment.deposition == Deposition::None && segment.fiber_feed_delta_mm == 0,
+                    "loop finish has deposition or feed");
+                finish += std::hypot(segment.end_mm.x - segment.start_mm.x, segment.end_mm.y - segment.start_mm.y);
+            }
+            if (segment.deposition != Deposition::ContinuousFiberPowered &&
+                segment.deposition != Deposition::ContinuousFiberPassive)
+                continue;
+            if (!first) first = &segment;
+            last = &segment;
+            const double cx = first->start_mm.x + radius;
+            const double cy = first->start_mm.y;
+            for (const auto& point : {segment.start_mm, segment.end_mm})
+                require(std::abs(std::hypot(point.x - cx, point.y - cy) - radius) < 0.01 &&
+                    std::abs(point.z - first->start_mm.z) < 0.0001, "loop radius or layer Z changed");
+            const double angle = std::remainder(std::atan2(segment.end_mm.y - cy, segment.end_mm.x - cx) -
+                std::atan2(segment.start_mm.y - cy, segment.start_mm.x - cx), 2 * std::acos(-1.));
+            require(angle > -0.0001, "loop reversed direction");
+            sweep += angle;
+            if (segment.deposition == Deposition::ContinuousFiberPassive) {
+                require(segment.fiber_feed_delta_mm == 0, "passive tail has powered feed");
+                passive += segment.deposited_path_length_mm;
+            }
+        }
+        const auto samePoint = [](const auto& a, const auto& b) {
+            return std::hypot(a.x - b.x, a.y - b.y) < 0.001 && std::abs(a.z - b.z) < 0.0001;
+        };
+        require(landing && first && last && samePoint(landing->end_mm, first->start_mm) &&
+            samePoint(first->start_mm, last->end_mm) && !samePoint(landing->start_mm, landing->end_mm),
+            "loop does not close at the completed landing XYZ");
+        const auto config = backend.configSnapshot();
+        const double tail = std::stod(config->value("fiber_cut_to_contact_length").value());
+        const double overlap = std::stod(config->value("fiber_finish_overlap_length").value());
+        require(std::abs(sweep - 2 * std::acos(-1.)) < 0.001 && std::abs(passive - tail) < 0.02 &&
+            std::abs(finish - overlap) < 0.02, "loop sweep, passive distance or finish distance is incorrect");
+        const double lower = first->start_mm.y - radius;
+        require(lower > previousUpper + 2.9, "loop rows overlap or changed order");
+        previousUpper = first->start_mm.y + radius;
+    }
+    const auto after = backend.activeProfileSnapshot();
+    require(active && after && active->revision == after->revision && active->config.values() == after->config.values(),
+        "loop calibration changed the active configuration");
+}
+
 void fiberTurnWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
     QSignalSpy& completion, const QTemporaryDir& dir)
 {
@@ -308,6 +414,7 @@ void fiberTurnWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
     require(bridge->acceptResult(chosen), bridge->error());
     const auto afterObservation = backend.activeProfileSnapshot();
     require(afterObservation && afterObservation->revision == beforeObservation->revision &&
+        beforeObservation->config.values() == afterObservation->config.values() &&
         currentMultiplier() == "1" && preview->canExportPrintOutput("gcode"),
         "saving the observation changed the active process");
     const auto record = bridge->recordPath();
@@ -657,6 +764,7 @@ int main(int argc,char** argv) {
         require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("dual-material.gcode.3mf")),"CFSYS calibration package export");
         const auto afterPackaging=SlicingBackend::instance().activeProfileSnapshot();
         require(afterPackaging&&afterPackaging->revision==dualProfile->revision&&afterPackaging->config.values()==dualProfile->config.values(),"packaging changed active calibration configuration");
+        fiberLoopWorkflow(bridge, preview, completion, dir);
         fiberTurnWorkflow(bridge, preview, completion, dir);
         preview->clearPreview();bridge->clear();
         require(QFile::exists(exported),"clearing calibration deleted user export");
