@@ -262,11 +262,15 @@ Item {
         anchors.fill: parent
         logo: "qrc:/qt/qml/GPlatform/res/images/logo.png"
         title: "GPlatform"
+        // Reserve two standard navigation-row widths for the brand label.
+        // This keeps the menu slot stable across native font metrics.
+        titleMinimumWidth: appBarHeight === 36 ? 2 * appBarHeight : 0
         items: originalItems
         footerItems: originalFooterItems
         displayMode: Global.displayMode
-        appBarHeight: Qt.platform.os === "osx" ? 60 : (Qt.platform.os === "windows" ? 36 : 48)
-        titleBarTopMargin: Qt.platform.os === "osx" ? 20 : 0
+        // FramelessWindow reserves the 30 px title row on both desktop platforms.
+        // The remaining 36 px navigation row is shared by the menu and AI.
+        appBarHeight: root.Window.window && !root.Window.window.fitsAppBarWindows ? 36 : 48
         sideBarWidth: 280
         framePadding: 0
 
