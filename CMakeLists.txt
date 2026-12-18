@@ -78,6 +78,7 @@ cmake_path(SET QT_SDK_DIR NORMALIZE ${QT_SDK_DIR})
 set(QML_FILES
     qml/global/App.qml
     qml/window/MainWindow.qml
+    qml/window/JournalReplayControl.qml
     qml/window/PageWindow.qml
     qml/window/MainScreen.qml
     qml/startup/StartupLoadingContent.qml
@@ -252,7 +253,8 @@ if (WIN32)
     set(APP_ICON_RESOURCE_WINDOWS ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON_RESOURCE_WINDOWS})
 elseif(APPLE)
-    list(APPEND SOURCE_FILES src/Application/src/MacMainWindowSwapInterval.mm)
+    list(APPEND SOURCE_FILES src/Application/src/MacMainWindowSwapInterval.mm
+        src/Application/src/MacReplayWindowActivation.mm)
     set(MACOSX_BUNDLE_GUI_IDENTIFIER ${PROJECT_DOMAIN})
     set(MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
     set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})

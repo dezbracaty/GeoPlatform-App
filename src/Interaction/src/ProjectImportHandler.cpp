@@ -1498,7 +1498,8 @@ bool ProjectImportHandler::showDecision(const QString& stage, const QString& que
     QQuickWindow* window = nullptr;
     for (auto* candidate : QGuiApplication::allWindows()) {
         auto* quick = qobject_cast<QQuickWindow*>(candidate);
-        if (quick && quick->isVisible() && qmlEngine(quick)) { window = quick; if (quick->isActive()) break; }
+        if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+            quick->isVisible() && qmlEngine(quick)) { window = quick; if (quick->isActive()) break; }
     }
     if (!window) return false;
     QString warning;

@@ -39,6 +39,7 @@ QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
 
 #ifdef Q_OS_MACOS
 void configureMacMainWindowSwapInterval(QQuickWindow* window, bool compatibility);
+void activateMacReplayApplication();
 #endif
 
 StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, QObject* parent)
@@ -450,6 +451,18 @@ void StartupCoordinator::activateMainWindow() {
         return;
     m_main->setWindowStates(m_main->windowStates() & ~Qt::WindowMinimized);
     m_main->show(); m_main->raise(); m_main->requestActivate();
+}
+
+void StartupCoordinator::activateMainWindowFromReplayControl() {
+    if (!ready() || !m_main || m_main->objectName() != QStringLiteral("gplatform.main")) return;
+    // This is separately called only after a human click in the registered
+    // control window. Never change the background startup policy otherwise.
+    if (m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
+        m_main->setFlag(Qt::WindowDoesNotAcceptFocus, false);
+#ifdef Q_OS_MACOS
+    activateMacReplayApplication();
+#endif
+    activateMainWindow();
 }
 
 void StartupCoordinator::checkFrame() {

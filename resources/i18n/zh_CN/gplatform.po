@@ -4958,3 +4958,60 @@ msgstr "已跳过 %1 个空盘或无可打印模型的盘。"
 
 msgid "Slicing plate %1 (%2/%3)"
 msgstr "正在切片第 %1 盘（%2/%3）"
+
+msgid "Journal Replay"
+msgstr "Journal 回放"
+
+msgid "Stopping replay…"
+msgstr "正在终止回放…"
+
+msgid "Waiting for safe boundary…"
+msgstr "正在等待安全步骤边界…"
+
+msgid "Replaying"
+msgstr "正在回放"
+
+msgid "Replay progress"
+msgstr "回放进度"
+
+msgid "%1 / %2 steps"
+msgstr "%1 / %2 步"
+
+msgid "Current status"
+msgstr "当前状态"
+
+msgid "Remote step control"
+msgstr "远端单步控制"
+
+msgid "Next step"
+msgstr "下一步骤"
+
+msgid "Verifying checkpoint"
+msgstr "正在验证检查点"
+
+msgid "Waiting for signals"
+msgstr "当前等待信号"
+
+msgid "Current step"
+msgstr "当前步骤"
+
+msgid "Stopping this replay instance safely…"
+msgstr "正在安全停止当前回放实例…"
+
+msgid "Single Step"
+msgstr "单步"
+
+msgid "Stopping…"
+msgstr "终止中…"
+
+msgid "Terminate"
+msgstr "终止"
+
+msgid "Single stepping…"
+msgstr "正在单步执行…"
+
+msgid "Signal capture"
+msgstr "信号采集"
+
+msgid "End of Journal"
+msgstr "回放尾部检查"

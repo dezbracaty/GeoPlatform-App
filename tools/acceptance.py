@@ -405,6 +405,8 @@ def refresh_case_comparisons(output):
     replacements = {check['id']: check for check in formal}
     checks = [replacements.get(check['id'], check) for check in checks]
     result['journalAcceptance'] = execution['acceptance']
+    if execution.get('nonWaivableFailure'):
+        result['nonWaivableFailure'] = execution['nonWaivableFailure']
     result['methodResults'] = method_results(result['verificationPlan'], checks)
     # Collection/preflight/export failures are independent of pixel comparisons.
     if not result.get('error'):
@@ -697,12 +699,14 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
                                 scenario_directory=runtime_journal.parent.parent, **setup)
         result['executionResultPath'] = 'execution_result.json'
         result['journalAcceptance'] = execution.get('acceptance')
+        if execution.get('nonWaivableFailure'):
+            result['nonWaivableFailure'] = execution['nonWaivableFailure']
         result['completedEntries'] = execution.get('completedEntries', 0)
         checks.extend(journal_checks(case['verificationPlan'], execution))
         require(execution.get('outputPath') and Path(execution['outputPath']).resolve() == output, 'Journal output directory differs from requested run')
         verify_frozen_screenshot_baselines(output, case['selectedBaselines'])
         failed_step = next((step for step in execution.get('results', []) if step.get('status') == 'failed'), None)
-        reason = (execution.get('error') or (failed_step or {}).get('message') or
+        reason = (execution.get('error') or execution.get('nonWaivableFailure') or (failed_step or {}).get('message') or
                   '; '.join(execution.get('cleanupErrors', [])) or 'Journal execution or cleanup failed')
         if failed_step:
             result['failedStep'] = {key: failed_step.get(key) for key in ['index', 'kind', 'message']}

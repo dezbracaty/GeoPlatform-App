@@ -1,5 +1,6 @@
 #include "AppInfo.h"
 #include "StartupCoordinator.hpp"
+#include "ReplayControlPlacement.hpp"
 #include "ExternalOpenRequest.hpp"
 #include "ExternalOpenCoordinator.hpp"
 #include "LocalInstanceEndpoint.hpp"
@@ -7,6 +8,8 @@
 #include "SliceSettingsBridge.hpp"
 #include "SlicingPreviewBridge.hpp"
 #include <QQmlContext>
+#include <QQmlComponent>
+#include <QScreen>
 #include "SettingsHelper.h"
 #include "ApplicationHelper.h"
 #include "CrashHandler.hpp"
@@ -288,7 +291,10 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         });
     const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
         const QString& source, const QString& event) {
-        if (journal)
+        // The control tool is not part of the business signal stream.
+        if (journal && source != QStringLiteral("gplatform.journal.control.pause") &&
+            source != QStringLiteral("gplatform.journal.control.step") &&
+            source != QStringLiteral("gplatform.journal.control.stop"))
             journal->reportEvent(source, event);
     };
     SmoothUI::setComponentEventReporter(reportComponent);
@@ -348,6 +354,53 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
     engine.addImportPath(":/qt/qml");
     engine.rootContext()->setContextProperty("StartupState", &startup);
+#ifdef JOURNALSYSTEM_ENABLED
+    QPointer<QQuickWindow> replayControlWindow;
+    QPointer<ReplayControlPlacement> replayControlPlacement;
+    QObject::connect(journal, &JournalSystem::replayControlActivationRequested, &startup, [&] {
+        startup.activateMainWindowFromReplayControl();
+        if (replayControlWindow && replayControlWindow->isVisible()) replayControlWindow->raise();
+    });
+    // Both file and RPC scripts prepare the hidden tool before the native clock starts.
+    journal->setReplayControlPreparer([&](QString& reason) {
+        if (replayControlWindow) {
+            if (replayControlPlacement) replayControlPlacement->reset();
+            return true;
+        }
+        QQmlComponent component(&engine,
+            QUrl("qrc:/qt/qml/GPlatform/qml/window/JournalReplayControl.qml"), QQmlComponent::PreferSynchronous);
+        auto* object = component.isReady() ? component.createWithInitialProperties(
+            {{"journalControlService", QVariant::fromValue(journal)}}) : nullptr;
+        auto* control = qobject_cast<QQuickWindow*>(object);
+        if (!control) {
+            reason = QStringLiteral("Journal replay control QML creation failed (status %1): %2")
+                .arg(int(component.status())).arg(component.errorString());
+        } else if (!journal->registerReplayControlWindow(control)) {
+            reason = QStringLiteral("Journal replay control window registration rejected");
+        }
+        if (!reason.isEmpty()) {
+            LOG_ERROR("{}", reason.toStdString());
+            delete object;
+            return false;
+        }
+        QQmlEngine::setObjectOwnership(control, QQmlEngine::CppOwnership);
+        replayControlWindow = control;
+        auto* main = startup.mainWindow();
+        if (!main) {
+            reason = QStringLiteral("Journal main window unavailable for control placement");
+            delete control;
+            return false;
+        }
+        replayControlPlacement = new ReplayControlPlacement(main, control);
+        if (!control->setProperty("registered", true) || control->isVisible()) {
+            reason = QStringLiteral("Journal replay control hidden registration failed");
+            LOG_ERROR("{}", reason.toStdString());
+            delete control;
+            return false;
+        }
+        return true;
+    });
+#endif
     ActionManager::getInstance()->setAdmissionPolicy(
         [&startup, &runtimeServicesReady](const QString& code, bool ai) -> QString {
             const auto startupError = startup.admissionError(code, ai);
@@ -533,6 +586,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     const int exec = QGuiApplication::exec();
 
 #ifdef JOURNALSYSTEM_ENABLED
+    delete replayControlWindow.data();
     delete journal;
 #endif
 
