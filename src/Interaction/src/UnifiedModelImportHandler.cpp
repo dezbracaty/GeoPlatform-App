@@ -421,11 +421,13 @@ bool UnifiedModelImportHandler::showUnitDialog() {
         return false;
     }
     QQuickWindow* window = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
-    if (!window || !window->isVisible() || !qmlEngine(window)) {
+    if (!window || window->property("gplatformReplayControlWindow").toBool() ||
+        !window->isVisible() || !qmlEngine(window)) {
         window = nullptr;
         for (auto* candidate : QGuiApplication::allWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(candidate);
-            if (quick && quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
+            if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+                quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
         }
     }
     auto bed = ModelCreationUtil::resolvePrintBed(getParam("printBedId"));

@@ -63,6 +63,7 @@ public:
     QQuickWindow* mainWindow() const;
     bool applyJournalWindowSize(QSize recordedSize, QString& error);
     void activateMainWindow();
+    void activateMainWindowFromReplayControl();
     Q_INVOKABLE void attachMainWindow(QObject* window);
     Q_INVOKABLE void attachWorkspace(QObject* renderer);
     Q_INVOKABLE void mainLoadingFramePresented();

@@ -428,9 +428,10 @@ td,th{{border:1px solid #bbb;padding:6px;text-align:left}}.failed{{color:#b00020
 <p>Verification checks passed: {} &nbsp; Data captures (not verification): {}</p>
 <table><thead><tr><th>#</th><th>Kind</th><th>atMs</th><th>Status</th><th>Result</th></tr></thead>
 <tbody>{}</tbody></table>""".format(
-        "passed" if summary.get("success") else "failed",
+        ("completed" if summary.get("nonWaivableFailure") and summary.get("executionStatus") == "completed"
+         else "passed" if summary.get("success") else "failed"),
         html.escape(summary.get("acceptance", "not_verified")),
-        html.escape("; ".join([summary.get("error", "")] + summary.get("cleanupErrors", [])) +
+        html.escape("; ".join([summary.get("error", ""), summary.get("nonWaivableFailure", "")] + summary.get("cleanupErrors", [])) +
                     (" Review: " + json.dumps(summary["reviewIssues"], ensure_ascii=False) if summary.get("reviewIssues") else "")),
         html.escape(str(journal_path)), passed, failed, skipped, checked, captures, "".join(rows))
     path.write_text(content, encoding="utf-8")
@@ -454,10 +455,12 @@ def finish_result(summary, *, validate=False):
     comparisons_passed = bool(validations) and all(item["status"] == "passed" for item in validations)
     replay_passed = (validate and not validations and summary.get("nativeStatus") == "passed" and
                      all(item["status"] == "passed" and item["kind"] != "capture.db" for item in results))
-    summary["success"] = bool(success)
+    # A completed human-controlled run is useful diagnostic evidence, but is
+    # never a reviewable mismatch and cannot pass strict acceptance.
+    summary["success"] = bool(success and not summary.get("nonWaivableFailure"))
     summary["executionStatus"] = "completed" if success else "failed"
-    summary["reviewRequired"] = bool(summary.get("reviewIssues") or any(item.get("reviewRequired") for item in results))
-    summary["acceptance"] = ("failed" if not success else "pending" if pending else
+    summary["reviewRequired"] = not summary.get("nonWaivableFailure") and bool(summary.get("reviewIssues") or any(item.get("reviewRequired") for item in results))
+    summary["acceptance"] = ("failed" if not summary["success"] else "pending" if pending else
                              "needs_review" if summary["reviewRequired"] else "passed"
                              if not disabled and (comparisons_passed or replay_passed)
                              else "not_verified")
@@ -622,6 +625,17 @@ class JournalRunner:
                                        compare_serialized_data, capture_signals=capture_signals),
         }
 
+    @staticmethod
+    def _retain_control_evidence(summary, status):
+        # Native status owns disqualification; retain irreversible evidence even
+        # if the next poll or cleanup cannot contact the owning process.
+        for key in ("nonWaivableFailure", "humanIntervened", "controlWindowError", "cancellationSource"):
+            if status.get(key):
+                summary[key] = status[key]
+        for key in ("controlWindowRegistered", "reviewIssues"):
+            if key in status:
+                summary[key] = status[key]
+
     def _submit_script(self, state, validate, manual=False, capture_signals=False):
         document = state["document"]
         state["evidence"].prepare(document["entries"])
@@ -634,23 +648,47 @@ class JournalRunner:
         if capture_signals:
             parameters["captureSignals"] = True
             state["summary"]["scriptStartCount"] = 1
-        return self.client.request("journal.script.start", parameters, timeout=10)
+        initial = self.client.request("journal.script.start", parameters, timeout=10)
+        self._retain_control_evidence(state["summary"], initial)
+        return initial
 
     def _await_script(self, state, progress=None, cancel_event=None, deadline=None):
         entries = state["document"]["entries"]
         summary = state["summary"]
         results = summary["results"]
         waiting_group = None
+        cancel_deadline = None
+        controlled_pause_ms = 0
         while True:
             cancelled = cancel_event is not None and cancel_event.is_set()
-            remaining = deadline - time.monotonic() if not cancelled and deadline is not None else 10
-            if remaining <= 0:
+            if cancelled:
+                if cancel_deadline is None:
+                    cancel_deadline = time.monotonic() + 10
+                if time.monotonic() >= cancel_deadline:
+                    raise TimeoutError("Journal cancellation boundary timed out")
+            query_started = time.monotonic()
+            remaining = (deadline + controlled_pause_ms / 1000 - query_started
+                         if not cancelled and deadline is not None else
+                         cancel_deadline - time.monotonic() if cancelled else 10)
+            method = "journal.script.cancel" if cancelled else "journal.script.status"
+            # One bounded edge query even if the last known deadline expired:
+            # a complete short pause may have happened between status polls.
+            # The query budget is transport grace only, never replay time.
+            edge = remaining < 10
+            status = self.client.request(method, {"after": len(results)},
+                                         timeout=min(10, max(0.25, remaining + 0.25)),
+                                         **({"cancel_event": threading.Event()} if edge else {}))
+            controlled_pause_ms = max(controlled_pause_ms, status.get("controlPausedMs", 0))
+            waiting_group = status.get("waitingSignalGroup")
+            self._retain_control_evidence(summary, status)
+            # When the native clock is frozen, sample at the request start:
+            # the response's cumulative pause already includes in-flight time
+            # on the native side, but not the reply transport latency.
+            observed_at = query_started if status.get("controlPaused") else time.monotonic()
+            if not cancelled and deadline is not None and observed_at >= deadline + controlled_pause_ms / 1000:
                 if waiting_group is not None:
                     summary["waitingSignalGroup"] = waiting_group
                 raise TimeoutError("Journal replay timed out")
-            method = "journal.script.cancel" if cancelled else "journal.script.status"
-            status = self.client.request(method, {"after": len(results)}, timeout=min(10, remaining))
-            waiting_group = status.get("waitingSignalGroup")
             if "actualWindow" in status:
                 summary["actualWindow"] = status["actualWindow"]
             for native in status["results"]:
@@ -664,17 +702,24 @@ class JournalRunner:
             phase = status["status"]
             if phase == "verifying":
                 check = results[-1]
-                if cancel_event is not None and cancel_event.is_set():
-                    continue
-                self.client.request("journal.script.continue", {
+                # A cancellation requested during dispatch must still provide
+                # the independent checkpoint verdict before stopping. If the
+                # caller cancelled while we compared, install its native stop
+                # request first so continuing cannot dispatch the next step.
+                if not cancelled and cancel_event is not None and cancel_event.is_set():
+                    stopping = self.client.request("journal.script.cancel", {"after": len(results)}, timeout=10)
+                    self._retain_control_evidence(summary, stopping)
+                    if stopping["status"] != "verifying":
+                        continue
+                continued = self.client.request("journal.script.continue", {
                     "after": len(results), "index": check["index"], "verified": check["status"] == "passed",
                     **({"verdict": "mismatch"} if check.get("reviewRequired") else {}),
                 }, timeout=10)
+                self._retain_control_evidence(summary, continued)
             elif phase in {"passed", "failed", "cancelled", "paused"}:
                 summary["nativeStatus"] = phase
-                summary["reviewIssues"] = status.get("reviewIssues", [])
                 if "error" in status:
-                    summary["error"] = status["error"]
+                    summary.setdefault("error", status["error"])
                 if "signalGroups" in status:
                     summary["signalGroups"] = status["signalGroups"]
                 if "capturedSignalGroups" in status:
@@ -683,7 +728,7 @@ class JournalRunner:
             elif phase != "running":
                 raise RuntimeError(f"Unknown native Journal status {phase!r}")
 
-            if cancel_event is None:
+            if cancel_event is None or cancelled:
                 time.sleep(0.05)
             else:
                 cancel_event.wait(0.05)
@@ -710,7 +755,9 @@ class JournalRunner:
         finally:
             if submitted:
                 try:
-                    self.client.request("journal.script.cancel", timeout=10)
+                    stop = threading.Event()
+                    stop.set()
+                    self._await_script(state, cancel_event=stop)
                 except Exception as exc:
                     summary = state["summary"]
                     summary.setdefault("cleanupErrors", []).append(str(exc))
@@ -773,7 +820,8 @@ class JournalRunner:
         results = state["summary"]["results"]
         previous = len(results)
         try:
-            self.client.request("journal.script.continue", {"after": previous}, timeout=10)
+            continued = self.client.request("journal.script.continue", {"after": previous}, timeout=10)
+            self._retain_control_evidence(state["summary"], continued)
             complete = self._await_script(state) != "paused"
         except Exception as exc:
             state["summary"]["error"] = str(exc)
@@ -805,7 +853,9 @@ class JournalRunner:
         state = self._step_state
         state["summary"].setdefault("error", "Step replay cancelled before completion")
         try:
-            self.client.request("journal.script.cancel", timeout=10)
+            stop = threading.Event()
+            stop.set()
+            self._await_script(state, cancel_event=stop)
         except Exception as exc:
             state["summary"].setdefault("cleanupErrors", []).append(str(exc))
         return self._finish_steps(state)

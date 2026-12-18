@@ -105,7 +105,8 @@ def recheck_cases(summary, previous_stage):
             if c['attempts'][0]['status'] == 'needs_review'
             and c['attempts'][-1]['stage'] == previous_stage
             and c['status'] in ('needs_review', 'failed', 'blocked')
-            and not c['attempts'][-1].get('cleanupError')]
+            and not c['attempts'][-1].get('cleanupError')
+            and not any(attempt.get('nonWaivableFailure') for attempt in c['attempts'])]
 
 
 def write_junit(output, summary):
@@ -238,7 +239,10 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
             for attempt in case.get('attempts', [case]):
                 case_output = (output / attempt['result']).parent
                 if str(case_output) in changed:
-                    attempt['status'] = refresh_case_comparisons(case_output)['status']
+                    refreshed = refresh_case_comparisons(case_output)
+                    attempt['status'] = refreshed['status']
+                    if refreshed.get('nonWaivableFailure'):
+                        attempt['nonWaivableFailure'] = refreshed['nonWaivableFailure']
             case['status'] = case['attempts'][-1]['status']
             case['outcome'] = ('passed_after_recheck' if len(case['attempts']) > 1 and
                                case['status'] == 'passed' else case['status'])
@@ -331,6 +335,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
         exited = owned_application_exited(execution)
         evidence.update(journalAcceptance=execution.get('acceptance'), applicationExitConfirmed=exited,
                         completedEntries=execution.get('completedEntries'), totalEntries=execution.get('totalEntries'))
+        if execution.get('nonWaivableFailure'):
+            evidence['nonWaivableFailure'] = execution['nonWaivableFailure']
         if (init_output / 'execution_result.json').is_file():
             evidence['result'] = '.initialization/execution_result.json'
         check_cancelled()
@@ -339,7 +345,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                 not execution.get('totalEntries') or
                 execution.get('completedEntries') != execution['totalEntries'] or
                 execution.get('journalSha256') != runtime_hash or digest(journal) != journal_hash):
-            raise RuntimeError(execution.get('error') or 'Batch initialization did not pass strict replay and exit')
+            raise RuntimeError(execution.get('error') or execution.get('nonWaivableFailure') or 'Batch initialization did not pass strict replay and exit')
         verify_frozen_screenshot_baselines(init_output, baselines)
         evidence.update(files=initialization_files(seed), status='passed')
 
@@ -505,6 +511,8 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                         raise
                     relative = (case_directory(Path(), name, stage) / 'case_result.json').as_posix()
                     attempt = dict(stage=stage, parallelism=jobs, status=result['status'], result=relative)
+                    if result.get('nonWaivableFailure'):
+                        attempt['nonWaivableFailure'] = result['nonWaivableFailure']
                     case = next((c for c in summary['cases'] if c['id'] == name), None)
                     if case is None:
                         case = dict(id=name, attempts=[])

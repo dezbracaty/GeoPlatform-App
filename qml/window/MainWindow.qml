@@ -26,15 +26,15 @@ FramelessWindow {
                         && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
     title: qsTr("GPlatform")
-    // On Windows, reserve the app bar above the navigation/AI row.
-    // Other platforms retain their existing native-title-bar integration.
-    fitsAppBarWindows: Qt.platform.os !== "windows"
+    // On macOS and Windows, reserve the title row above navigation/AI.
+    // Keep the native window integration and drag target in the AppBar.
+    fitsAppBarWindows: Qt.platform.os !== "windows" && Qt.platform.os !== "osx"
     launchMode: WindowType.SingleInstance
     windowEffect: Global.windowEffect
     autoDestroy: false
     
     appBar: AppBar {
-        implicitHeight: Qt.platform.os === "osx" ? 60 : (Qt.platform.os === "windows" ? 30 : 48)
+        implicitHeight: window.fitsAppBarWindows ? 48 : 30
         windowIcon: Item {}
         actionsOnLeft: Qt.platform.os === "windows"
         action: RowLayout {

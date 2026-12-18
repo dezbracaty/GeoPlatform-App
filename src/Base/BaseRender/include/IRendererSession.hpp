@@ -67,6 +67,7 @@ public:
     // when it can be sampled without waiting.
     virtual std::optional<PresentableFrame> tryAcquireReadyFrame() = 0;
     virtual void acknowledgeFrameAcquired(FrameId frameId) = 0;
+    virtual bool acknowledgeFramePresented(FrameId) { return false; }
     virtual void discardFrame(FrameId frameId) = 0;
     virtual void releaseFrame(const FrameRelease& release) = 0;
     // Backends that recycle a texture while Qt may still sample it require a

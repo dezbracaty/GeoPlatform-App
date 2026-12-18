@@ -314,11 +314,13 @@ void PrinterSwitchHandler::consumeResponse() {
 bool PrinterSwitchHandler::createDialog() {
     if (m_dialog) return true;
     QQuickWindow* window = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
-    if (!window || !window->isVisible() || !qmlEngine(window)) {
+    if (!window || window->property("gplatformReplayControlWindow").toBool() ||
+        !window->isVisible() || !qmlEngine(window)) {
         window = nullptr;
         for (auto* candidate : QGuiApplication::allWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(candidate);
-            if (quick && quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
+            if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+                quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
         }
     }
     if (!window) return false;

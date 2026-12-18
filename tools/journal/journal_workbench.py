@@ -678,6 +678,11 @@ class JournalWorkbench:
                             label=label_prefix + '尾信号待复查', kind='signals', automaticStatus='needs_review',
                             comparisonStatus='needs_review', details=issue, canReview=False,
                             message=json.dumps(issue.get('counts', {}), ensure_ascii=False)))
+                if execution.get('nonWaivableFailure'):
+                    rows.append(dict(id=identity + ':control', case=case_name,
+                        label=label_prefix + '不可豁免的回放失败', kind='replay-control', automaticStatus='failed',
+                        comparisonStatus='failed', canReview=False,
+                        details=execution.get('reviewIssues', []), message=execution['nonWaivableFailure']))
                 for step in execution['results']:
                     if step.get('kind') != 'verify.db':
                         continue

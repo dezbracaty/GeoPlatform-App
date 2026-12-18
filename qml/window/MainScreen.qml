@@ -123,17 +123,8 @@ Item {
             const host = currentPrintHost()
             if (!host || host.activePageName !== "prepare" || TaskStateNotifier.isBusy)
                 return
-            const modes = {"calibration.pa":3,"calibration.flow":5,"calibration.temperature":6,
-                "calibration.volumetric":7,"calibration.vfa":8,"calibration.retraction":9,
-                "calibration.frequency":10,"calibration.damping":11,"calibration.cornering":12,"calibration.tolerance":13,
-                "calibration.fiber.landing":14,"calibration.fiber.temperature":15,
-                "calibration.fiber.turn_radius":16,"calibration.fiber.turn_flow":17,
-                "calibration.fiber.closed_loop":18,"calibration.fiber.vfa":19}
-            if (modes[actionCode] !== undefined) {
-                calibrationLoader.active = true
-                const mode = modes[actionCode]
-                Qt.callLater(function() { CalibrationBridge.openParameters(mode) })
-            }
+            calibrationLoader.active = true
+            Qt.callLater(function() { CalibrationBridge.openEntry(actionCode) })
             return
         }
         if (actionCode === "view.sceneSettings") {
@@ -262,11 +253,15 @@ Item {
         anchors.fill: parent
         logo: "qrc:/qt/qml/GPlatform/res/images/logo.png"
         title: "GPlatform"
+        // Reserve two standard navigation-row widths for the brand label.
+        // This keeps the menu slot stable across native font metrics.
+        titleMinimumWidth: appBarHeight === 36 ? 2 * appBarHeight : 0
         items: originalItems
         footerItems: originalFooterItems
         displayMode: Global.displayMode
-        appBarHeight: Qt.platform.os === "osx" ? 60 : (Qt.platform.os === "windows" ? 36 : 48)
-        titleBarTopMargin: Qt.platform.os === "osx" ? 20 : 0
+        // FramelessWindow reserves the 30 px title row on both desktop platforms.
+        // The remaining 36 px navigation row is shared by the menu and AI.
+        appBarHeight: root.Window.window && !root.Window.window.fitsAppBarWindows ? 36 : 48
         sideBarWidth: 280
         framePadding: 0
 

@@ -37,6 +37,7 @@ class CalibrationBridge final : public QObject {
     Q_PROPERTY(bool canContinueRefinement READ canContinueRefinement NOTIFY changed)
 public:
     static CalibrationBridge* instance();
+    static void installMenu();
     static CalibrationBridge* create(QQmlEngine*, QJSEngine*);
     ~CalibrationBridge() override;
     bool available() const { return m_available; }
@@ -63,6 +64,7 @@ public:
     Q_INVOKABLE QVariantMap updateParameter(const QString& key, const QVariant& value, bool focusOut = false);
     Q_INVOKABLE QVariantMap validateParameterForm() const;
     Q_INVOKABLE void openParameters(int mode);
+    Q_INVOKABLE void openEntry(const QString& id);
     Q_INVOKABLE bool prepare(const QVariantMap& parameters);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE bool retry();
@@ -88,6 +90,7 @@ private:
     QVariantList m_plates, m_flowSamples;
     QVariantMap m_parameters;
     std::optional<libslicer::CalibrationParameters> m_form;
+    std::uint64_t m_formRevision = 0;
     void startWork(bool prepare, int plate = -1);
     void finishWork();
     void invalidate();
