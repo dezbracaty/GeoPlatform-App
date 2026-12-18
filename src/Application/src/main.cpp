@@ -297,6 +297,14 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             source != QStringLiteral("gplatform.journal.control.stop"))
             journal->reportEvent(source, event);
     };
+    GPlatform::Rendering::configureRenderDbRefreshReporter([reportComponent, &app] {
+        QMetaObject::invokeMethod(&app, [reportComponent] {
+            reportComponent(QStringLiteral("render.db"), QStringLiteral("refreshed"));
+        }, Qt::QueuedConnection);
+    });
+    const auto clearRenderReporter = qScopeGuard([] {
+        GPlatform::Rendering::configureRenderDbRefreshReporter({});
+    });
     SmoothUI::setComponentEventReporter(reportComponent);
     const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
 
