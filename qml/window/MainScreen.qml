@@ -128,7 +128,7 @@ Item {
                 "calibration.frequency":10,"calibration.damping":11,"calibration.cornering":12,"calibration.tolerance":13,
                 "calibration.fiber.landing":14,"calibration.fiber.temperature":15,
                 "calibration.fiber.turn_radius":16,"calibration.fiber.turn_flow":17,
-                "calibration.fiber.closed_loop":18}
+                "calibration.fiber.closed_loop":18,"calibration.fiber.vfa":19}
             if (modes[actionCode] !== undefined) {
                 calibrationLoader.active = true
                 const mode = modes[actionCode]

@@ -6,6 +6,9 @@ function label(source) {
     return ({"Fiber landing parameter":"扫描参数","Fiber landing height":"落点高度",
         "Fiber landing length":"落点长度","Fiber landing speed":"落点速度","Fiber extra prefeed":"额外出丝量",
         "Fiber trial spacing":"试线间距",
+        "Return radius":"回头半径","Alternate base and fiber layers":"基材与纤维隔层交替",
+        "Start deposition speed":"起始铺纤速度","End deposition speed":"结束铺纤速度",
+        "Deposition speed step":"铺纤速度步长","Speed band height":"每档高度",
         "Fixed bend radius":"固定转弯半径","Parallel-leg center distance":"折返中心距",
         "Radius group spacing":"组间距","Start radius":"起始半径","End radius":"结束半径",
         "Base material":"基材","Fiber material":"纤维丝","Fiber calibration material":"耗材",
@@ -83,9 +86,10 @@ function message(source) {
         "Supported temperature range: 155-500 C":"支持温度范围为 155–500 ℃，已按原版规则处理输入。"})[source] || source
 }
 function title(mode) {
-    return ({1:"压力提前",2:"压力提前",3:"压力提前",5:"流量比例",6:"温度",7:"最大体积流量",8:"VFA",9:"回抽",10:"输入整形 · 频率",11:"输入整形 · 阻尼",12:"转角",13:"公差测试模型",14:"纤维丝落点",15:"纤维丝温度",16:"最小转弯半径",17:"转弯流量",18:"纤维丝闭环对接"})[mode] || "校准"
+    return ({1:"压力提前",2:"压力提前",3:"压力提前",5:"流量比例",6:"温度",7:"最大体积流量",8:"VFA",9:"回抽",10:"输入整形 · 频率",11:"输入整形 · 阻尼",12:"转角",13:"公差测试模型",14:"纤维丝落点",15:"纤维丝温度",16:"最小转弯半径",17:"转弯流量",18:"纤维丝闭环对接",19:"五臂 VFA 铺纤速度"})[mode] || "校准"
 }
 function guidance(mode) {
+    if (mode === 19) return "每档固定回头半径，逐层单笔闭合。隔层开启时主体基材与纤维交替。";
     if (mode === 18) return "每个半径独立铺放一圈。数字标注半径，箭头指向对应的落纤和闭合接缝。"
     if (mode === 16) return "每根试线只有一个 180° 半圆。组间距按相邻两档纤维线的外缘计算。"
     if (mode === 17) return "使用已验证的半径。100% 为基准供丝，倍率只在两段圆弧的主动铺丝区生效。"

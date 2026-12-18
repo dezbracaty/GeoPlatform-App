@@ -59,7 +59,8 @@
                   {"text": "温度校准…", "actionCode": "calibration.fiber.temperature", "enabled": true},
                   {"text": "最小转弯半径校准…", "actionCode": "calibration.fiber.turn_radius", "enabled": true},
                   {"text": "转弯流量校准…", "actionCode": "calibration.fiber.turn_flow", "enabled": true},
-                  {"text": "纤维丝闭环对接校准…", "actionCode": "calibration.fiber.closed_loop", "enabled": true}
+                  {"text": "纤维丝闭环对接校准…", "actionCode": "calibration.fiber.closed_loop", "enabled": true},
+                  {"text": "五臂 VFA 铺纤速度校准…", "actionCode": "calibration.fiber.vfa", "enabled": true}
                 ]}
               ]
             },

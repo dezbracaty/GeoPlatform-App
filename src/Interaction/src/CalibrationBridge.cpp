@@ -53,6 +53,7 @@ QString title(libslicer::CalibMode mode) {
     case libslicer::CalibMode::Calib_Fiber_Landing: return CalibrationBridge::tr("Fiber landing calibration");
     case libslicer::CalibMode::Calib_Fiber_Temperature: return CalibrationBridge::tr("Fiber temperature calibration");
     case libslicer::CalibMode::Calib_Fiber_Turn_Radius: return QStringLiteral("纤维丝最小转弯半径");
+    case libslicer::CalibMode::Calib_Fiber_VFA: return QStringLiteral("五臂 VFA 铺纤速度");
     case libslicer::CalibMode::Calib_Fiber_Closed_Loop: return QStringLiteral("纤维丝闭环对接");
     case libslicer::CalibMode::Calib_Fiber_Turn_Flow: return QStringLiteral("纤维丝转弯流量");
     default: return QStringLiteral("校准");

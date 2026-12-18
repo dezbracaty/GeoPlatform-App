@@ -201,6 +201,84 @@ void verifyTurnFeedOnNormalSlice(const QTemporaryDir& dir)
         "normal rectilinear infill did not use the adopted turn multiplier and original straight feed");
 }
 
+void fiberVfaWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
+    QSignalSpy& completion, const QTemporaryDir& dir)
+{
+    using D = libslicer::ToolpathDepositionKind;
+    for (const auto* radius : {"0", "1.49", "5.01"})
+        require(!bridge->parameterForm(19, {{"radius",radius}}).value("fiberCanSlice").toBool(),
+            "VFA accepted invalid radius");
+    for (const auto& [alternate, radius] : std::array<std::pair<bool,double>,3>{{{true,4},{false,4},{true,1.5}}}) {
+        const auto form = bridge->parameterForm(19, {{"radius",QString::number(radius)}, {"start","6"}, {"end","8"},
+            {"step","2"}, {"band_height","0.52"}, {"alternate_layers",alternate}});
+        require(form.value("fiberCanSlice").toBool(), form.value("error").toString());
+        const int before = completion.count();
+        require(bridge->prepare(form.value("values").toMap()), bridge->error());
+        wait(bridge,completion,before);
+        require(bridge->state()=="ready" && preview->geometryAvailable(), bridge->error());
+        const auto path=dir.filePath(QString("vfa-%1-%2.gcode").arg(alternate?"alternate":"mixed").arg(radius));
+        require(preview->exportCurrentPrintOutputAs("gcode",path),"export VFA");
+        const auto code=read(path);
+        const auto parsed=SlicingBackend::instance().loadGCodePreview({path.toStdString()});
+        require(bool(parsed)&&parsed.preview,"parse VFA G-code");
+        std::map<unsigned,std::pair<bool,bool>> layers;
+        std::map<unsigned,std::set<std::uint64_t>> occurrences;
+        std::map<unsigned,float> speeds;
+        std::map<unsigned,std::vector<const libslicer::ToolpathSegment*>> deposited;
+        for (const auto& segment : parsed.preview->segments) {
+            if (segment.deposition == D::Thermoplastic) layers[segment.layer_index].first=true;
+            if (segment.deposition == D::ContinuousFiberPowered || segment.deposition == D::ContinuousFiberPassive) {
+                layers[segment.layer_index].second=true;
+                occurrences[segment.layer_index].insert(segment.fiber_occurrence);
+                if(segment.fiber_phase == libslicer::ToolpathFiberPhase::Powered ||
+                    segment.fiber_phase == libslicer::ToolpathFiberPhase::Tail)
+                    deposited[segment.layer_index].push_back(&segment);
+                if(segment.deposition == D::ContinuousFiberPowered)
+                    speeds[segment.layer_index]=std::max(speeds[segment.layer_index],segment.nominal_speed_mm_s);
+            }
+        }
+        require(layers.size()==9 && layers[0].first && !layers[0].second,"VFA layer count or foundation");
+        for(unsigned i=1;i<9;++i) {
+            const bool fiber=!alternate || i%2==1;
+            require(layers[i].second==fiber && layers[i].first==(!alternate || !fiber),
+                QString("VFA incorrect material at layer %1").arg(i));
+            if(fiber) {
+                require(occurrences[i].size()==1,"VFA fiber occurrence count");
+                require(std::abs(speeds[i]-(i<=4?6:8))<.02,"VFA deposition speed band");
+                const auto& track=deposited.at(i);
+                const auto& seam=track.front()->start_mm;
+                const auto& end=track.back()->end_mm;
+                require(std::hypot(end.x-seam.x,end.y-seam.y)<.01 && std::abs(end.z-seam.z)<.001,
+                    QString("VFA deposited path is not closed: layer %1 seam %2,%3,%4 end %5,%6,%7 phases %8/%9").arg(i)
+                        .arg(seam.x).arg(seam.y).arg(seam.z).arg(end.x).arg(end.y).arg(end.z)
+                        .arg(int(track.front()->fiber_phase)).arg(int(track.back()->fiber_phase)));
+                double tail=0, xmax=-std::numeric_limits<double>::infinity();
+                for(const auto* segment : track) {
+                    xmax=std::max({xmax,double(segment->start_mm.x),double(segment->end_mm.x)});
+                    if(segment->deposition==D::ContinuousFiberPassive) {
+                        require(segment->fiber_feed_delta_mm==0,"VFA passive tail has powered feed");
+                        tail+=segment->deposited_path_length_mm;
+                    }
+                }
+                require(std::abs(tail-23)<.04,"VFA passive tail does not equal cut-to-contact");
+                double low=std::numeric_limits<double>::infinity(), high=-low;
+                for(const auto* segment : track)
+                    for(const auto& point : {segment->start_mm,segment->end_mm})
+                        if(point.x>=xmax-radius-.01) {
+                            low=std::min(low,double(point.y));
+                            high=std::max(high,double(point.y));
+                        }
+                require(std::abs((high-low)/2-radius)<.025,"VFA actual return radius does not match form");
+            }
+        }
+        const int count=alternate?4:8;
+        require(code.count(";FIBER_CUT\n")==count && code.count(";FIBER_LANDING_BEGIN\n")==count &&
+            code.count(";CALIBRATION_FIBER_SAMPLE ")==count,"VFA CUT/landing count");
+        std::cout<<"VFA "<<(alternate?"alternating":"mixed")<<" R="<<radius<<" mm passed with "<<count
+            <<" fiber layers, 6/8 mm/s deposition speeds, 23 mm passive tails and closed seams.\n";
+    }
+}
+
 void fiberLoopWorkflow(CalibrationBridge* bridge, SlicingPreviewBridge* preview,
     QSignalSpy& completion, const QTemporaryDir& dir)
 {
@@ -764,6 +842,7 @@ int main(int argc,char** argv) {
         require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("dual-material.gcode.3mf")),"CFSYS calibration package export");
         const auto afterPackaging=SlicingBackend::instance().activeProfileSnapshot();
         require(afterPackaging&&afterPackaging->revision==dualProfile->revision&&afterPackaging->config.values()==dualProfile->config.values(),"packaging changed active calibration configuration");
+        fiberVfaWorkflow(bridge, preview, completion, dir);
         fiberLoopWorkflow(bridge, preview, completion, dir);
         fiberTurnWorkflow(bridge, preview, completion, dir);
         preview->clearPreview();bridge->clear();
