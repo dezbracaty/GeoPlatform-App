@@ -5015,3 +5015,61 @@ msgstr "信号采集"
 
 msgid "End of Journal"
 msgstr "回放尾部检查"
+
+
+msgid "Journal Tutorial…"
+msgstr "Journal 操作演示…"
+
+msgid "Journal Tutorial"
+msgstr "Journal 操作演示"
+
+msgid "Journal Files (*.gpjournal)"
+msgstr "Journal 文件 (*.gpjournal)"
+
+msgid "Select an existing local Journal file."
+msgstr "请选择已有的本地 Journal 文件。"
+
+msgid "Tutorial playback ended"
+msgstr "操作演示已结束"
+
+msgid "Tutorial playback completed"
+msgstr "操作演示已完成"
+
+msgid "Manual control invalidates strict acceptance. Replay results: %1"
+msgstr "手动控制使严格验收失效。回放结果：%1"
+
+msgid "Tutorial results need review"
+msgstr "操作演示结果需复核"
+
+msgid "Operation Guide"
+msgstr "操作引导"
+
+msgid "Interactive Guide"
+msgstr "交互式引导"
+
+msgid "Learn by watching a demonstration"
+msgstr "观看演示，快速上手"
+
+msgid "Each lesson opens a separate workspace. Pause or step through at your own pace."
+msgstr "每个演示在独立工作区播放，可随时暂停或单步观看。"
+
+msgid "No demonstrations are available."
+msgstr "暂无可用演示。"
+
+msgid "The demonstration could not be opened."
+msgstr "无法打开操作演示。"
+
+msgid "Demonstration playing"
+msgstr "操作演示播放中"
+
+msgid "Demonstration ended"
+msgstr "操作演示已结束"
+
+msgid "Demonstration"
+msgstr "操作演示"
+
+msgid "Ready to continue"
+msgstr "准备继续播放"
+
+msgid "Watch the workspace"
+msgstr "请观看工作区"

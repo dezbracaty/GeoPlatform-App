@@ -79,6 +79,8 @@ set(QML_FILES
     qml/global/App.qml
     qml/window/MainWindow.qml
     qml/window/JournalReplayControl.qml
+    qml/components/JournalTutorialOverlay.qml
+    qml/dialogs/TutorialCatalog.qml
     qml/window/PageWindow.qml
     qml/window/MainScreen.qml
     qml/startup/StartupLoadingContent.qml
@@ -167,7 +169,11 @@ set(QML_SINGLETONS
 
 list(APPEND QML_FILES qml/dialogs/PrinterVideoPlayer.qml)
 
+file(GLOB_RECURSE TUTORIAL_RESOURCES CONFIGURE_DEPENDS
+    RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "resources/tutorials/*")
+
 set(RESOURCES_FILES
+    ${TUTORIAL_RESOURCES}
     qml/components/CalibrationLabels.js
     res/images/logo.png
     res/images/print-bed-add.svg

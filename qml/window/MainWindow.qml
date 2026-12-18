@@ -108,7 +108,7 @@ FramelessWindow {
             y: (30 - height) / 2
             spacing: 6
             font: Typography.caption
-            text: qsTr("Journal replaying — please do not interact")
+            text: TutorialPlayback ? qsTr("Demonstration playing") : qsTr("Journal replaying — please do not interact")
             icon.name: FluentIcons.graph_Play
             icon.color: Theme.accentColor.defaultBrushFor()
         }
@@ -212,7 +212,7 @@ FramelessWindow {
         }
         function onReplayingChanged() {
             if (!window.journalService.replaying) {
-                infobar_manager.showInfo(qsTr("Journal replay ended"), 3000)
+                infobar_manager.showInfo(TutorialPlayback ? qsTr("Demonstration ended") : qsTr("Journal replay ended"), 3000)
             }
         }
     }

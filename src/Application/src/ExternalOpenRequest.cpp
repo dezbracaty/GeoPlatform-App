@@ -105,7 +105,10 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
     QString desktopJournalPath, desktopJournalId;
     for (int i = 1; i < arguments.size(); ++i) {
         const auto value = arguments[i];
-        if (!filesOnly && (value == "--journal-desktop-file" || value == "--journal-desktop-request")) {
+        if (!filesOnly && value == "--journal-tutorial") {
+            if (result.journalTutorial) result.errors << "Duplicate Journal tutorial option";
+            result.journalTutorial = true;
+        } else if (!filesOnly && (value == "--journal-desktop-file" || value == "--journal-desktop-request")) {
             auto& argument = value == "--journal-desktop-file" ? desktopJournalPath : desktopJournalId;
             if (i + 1 >= arguments.size() || !argument.isEmpty() || arguments[i + 1].startsWith("--"))
                 result.errors << "Invalid dedicated desktop Journal arguments";
@@ -165,6 +168,8 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
             result.dedicatedJournal = true;
         }
     }
+    if (result.journalTutorial && result.desktopJournal.localPath.isEmpty())
+        result.errors << "Journal tutorial requires a desktop Journal request";
     if (result.dedicatedJournal && !result.requests.isEmpty())
         result.errors << "Journal instances do not accept external files or links";
     return result;

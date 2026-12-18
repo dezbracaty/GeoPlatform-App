@@ -47,6 +47,7 @@
               "iconSource": "graph_Help", "displayMode": "TextBesideIcon",
               "items": [
                 {"text": "操作引导", "iconSource": "graph_ReadingMode", "actionCode": "ui.guide.start", "enabled": true},
+                {"text": "交互式引导", "iconSource": "graph_ReadingMode", "actionCode": "ui.guide.interactive", "enabled": true},
                 {"text": "About", "iconSource": "graph_Info", "actionCode": "help.about", "enabled": true}
               ]
             },

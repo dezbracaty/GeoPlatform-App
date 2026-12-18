@@ -8,6 +8,13 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileOpenEvent>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QFile>
+#include <QSettings>
+#include <QDirIterator>
+#include <SettingsHelper.h>
 #include <QJsonObject>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -196,26 +203,103 @@ void ExternalOpenCoordinator::importFile(const QString& file) {
     }
 }
 
+bool ExternalOpenCoordinator::tutorialAvailable() const {
+#ifdef JOURNALSYSTEM_ENABLED
+    return !m_dedicated && !m_stopped && m_journal && m_startup && m_startup->ready() && !m_nativeReplay;
+#else
+    return false;
+#endif
+}
+
+namespace {
+const QString tutorialRoot = QStringLiteral(":/qt/qml/GPlatform/resources/tutorials/");
+}
+
+QVariantList ExternalOpenCoordinator::tutorialCatalog() const {
+    QFile catalog(tutorialRoot + "catalog.json");
+    if (!catalog.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(catalog.readAll()).array().toVariantList();
+}
+
+bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
+    if (!tutorialAvailable()) return false;
+    for (const auto& value : tutorialCatalog()) {
+        const auto entry = value.toMap();
+        if (entry.value("id").toString() != id) continue;
+        const QString file = entry.value("file").toString();
+        const auto request = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
+        QDir session(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                               .filePath("Tutorials/" + request));
+        const auto config = session.filePath("config");
+        QString error;
+        bool copied = QDir().mkpath(config);
+        // Copy the packaged tree with its relative paths, including future sample assets.
+        QDirIterator resources(tutorialRoot, QDir::Files, QDirIterator::Subdirectories);
+        while (copied && resources.hasNext()) {
+            const auto path = resources.next();
+            const auto destination = session.filePath("content/" + QDir(tutorialRoot).relativeFilePath(path));
+            copied = QDir().mkpath(QFileInfo(destination).absolutePath()) && QFile::copy(path, destination);
+        }
+        const auto journal = session.filePath("content/" + file);
+        if (copied && QFileInfo(journal).isFile() && isJournalFile(journal)) {
+            // Keep the demo's settings separate from the user's preferences.
+            QSettings settings(QDir(config).filePath("GPlatform.ini"), QSettings::IniFormat);
+            settings.setValue("locale", SettingsHelper::getInstance()->getLocale());
+            settings.sync();
+            if (launchDesktopReplay(journal, request, true, error, config)) return true;
+        }
+        session.removeRecursively();
+        NotificationManager::instance()->showError(tr("Operation Guide"),
+            error.isEmpty() ? tr("The demonstration could not be opened.") : error);
+        return false;
+    }
+    return false;
+}
+
+bool ExternalOpenCoordinator::launchTutorialJournal(const QUrl& url) {
+    if (!tutorialAvailable()) return false;
+    ExternalOpenRequest request;
+    QString error;
+    if (!url.isLocalFile() || !parseExternalFile(url.toLocalFile(), QDir::currentPath(), request, error)
+        || !isJournalFile(request.localPath) || !QFileInfo(request.localPath).isFile())
+        error = tr("Select an existing local Journal file.");
+    else if (launchDesktopReplay(request.localPath, request.id, true, error))
+        return true;
+    NotificationManager::instance()->showError(tr("Journal Tutorial"), error);
+    return false;
+}
+
+bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QString& requestId,
+                                                   bool tutorial, QString& error, const QString& configRoot) {
+    // A warm open owns an independent GUI and keeps it after playback.
+    // Launch its explicit one-shot input, not a second file-open event.
+    QProcess desktop;
+    desktop.setProgram(QCoreApplication::applicationFilePath());
+    QStringList args{"--journal-desktop-file", file, "--journal-desktop-request", requestId};
+    if (tutorial) args << "--journal-tutorial";
+    desktop.setArguments(args);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("GPLATFORM_JOURNAL_SESSION", "1");
+    environment.insert("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
+    environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
+    environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
+    if (!configRoot.isEmpty()) environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
+    desktop.setProcessEnvironment(environment);
+    qint64 pid = 0;
+    const bool started = desktop.startDetached(&pid);
+    LOG_INFO("[EXTERNAL OPEN] Journal native window request={} playbackPid={} started={}",
+        requestId.toStdString(), pid, started);
+    if (!started) error = desktop.errorString();
+    return started;
+}
+
 void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& startupError) {
 #ifdef JOURNALSYSTEM_ENABLED
     const auto requestId = m_current->id;
     if (!m_dedicated && requestId != m_startupJournalRequest) {
-        // A warm open owns an independent GUI and keeps it after playback.
-        // Launch its explicit one-shot input, not a second file-open event.
-        QProcess desktop;
-        desktop.setProgram(QCoreApplication::applicationFilePath());
-        desktop.setArguments({"--journal-desktop-file", file, "--journal-desktop-request", requestId});
-        auto environment = QProcessEnvironment::systemEnvironment();
-        environment.insert("GPLATFORM_JOURNAL_SESSION", "1");
-        environment.insert("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
-        environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
-        environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
-        desktop.setProcessEnvironment(environment);
-        qint64 pid = 0;
-        const bool started = desktop.startDetached(&pid);
-        LOG_INFO("[EXTERNAL OPEN] Journal native window request={} playbackPid={} started={}",
-            requestId.toStdString(), pid, started);
-        finish(started ? QString() : desktop.errorString());
+        QString error;
+        launchDesktopReplay(file, requestId, false, error);
+        finish(error);
         return;
     }
 
@@ -230,6 +314,29 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
             LOG_INFO("[EXTERNAL OPEN] Journal result={} output={}",
                 result.value("acceptance").toString().toStdString(), output.toStdString());
             if (m_stopped) return;
+            if (m_tutorial) {
+                bool clean = !result.contains("controlWindowError");
+                for (const auto& value : result.value("results").toArray())
+                    clean &= value.toObject().value("status") != "failed";
+                for (const auto& value : result.value("reviewIssues").toArray())
+                    clean &= value.toObject().value("kind") == "human_replay_control";
+                const bool humanOnly = clean && result.value("executionStatus") == "completed"
+                    && result.value("status") == "passed" && result.value("humanIntervened").toBool()
+                    && result.value("nonWaivableFailure") == "Human replay control invalidates strict acceptance"
+                    && result.value("error") == result.value("nonWaivableFailure");
+                const auto source = result.value("cancellationSource").toString();
+                const bool cancelled = clean && result.value("status") == "cancelled" && !source.isEmpty()
+                    && result.value("error").toString() == "Replay cancelled by " + source;
+                if (humanOnly || cancelled) {
+                    NotificationManager::instance()->showInfo(
+                        cancelled ? tr("Tutorial playback ended") : tr("Tutorial playback completed"),
+                        tr("Manual control invalidates strict acceptance. Replay results: %1").arg(output));
+                    finish();
+                    return;
+                }
+                if (result.value("acceptance") == "needs_review")
+                    NotificationManager::instance()->showWarning(tr("Tutorial results need review"), output);
+            }
             QString error;
             if (!result.value("success").toBool()) {
                 error = result.value("error").toString();
@@ -244,7 +351,7 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
                 error += '\n' + tr("Replay results: %1").arg(output);
             }
             finish(error);
-        }, error, startupError);
+        }, error, startupError, m_tutorial);
     if (!accepted) {
         m_nativeReplay = false;
         finish(error.isEmpty() ? tr("Journal replay is unavailable.") : error);

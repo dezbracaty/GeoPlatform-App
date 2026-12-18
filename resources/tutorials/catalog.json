@@ -1,0 +1,32 @@
+[
+  {
+    "id": "basic-models",
+    "category": "Model preparation",
+    "categoryZh": "模型准备",
+    "title": "Create your first models",
+    "titleZh": "创建基础模型",
+    "description": "Create a cube and sphere, then inspect the model list.",
+    "descriptionZh": "创建立方体与球体，并在模型列表中查看它们。",
+    "file": "basic-models.gpjournal"
+  },
+  {
+    "id": "camera-views",
+    "category": "View controls",
+    "categoryZh": "视图操作",
+    "title": "Inspect a model from every side",
+    "titleZh": "多角度查看模型",
+    "description": "Switch between front, top and isometric views of a sample model.",
+    "descriptionZh": "切换正视、俯视和等轴测视图，观察示例模型。",
+    "file": "camera-views.gpjournal"
+  },
+  {
+    "id": "process-settings",
+    "category": "Print preparation",
+    "categoryZh": "打印准备",
+    "title": "Explore slicing settings",
+    "titleZh": "认识切片设置",
+    "description": "Open detailed process settings and inspect strength and support parameters.",
+    "descriptionZh": "打开详细工艺设置，查看强度和支撑参数。",
+    "file": "process-settings.gpjournal"
+  }
+]

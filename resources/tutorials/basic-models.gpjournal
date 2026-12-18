@@ -1,0 +1,57 @@
+{
+  "entries": [
+    "#gplatform.startup.opened",
+    "#scene.init.completed",
+    "#gplatform.startup.closed",
+    "#gplatform.main.opened",
+    {
+      "atMs": 2500,
+      "kind": "action",
+      "payload": {
+        "code": "geometry.create.cube",
+        "params": {
+          "size": 20
+        }
+      }
+    },
+    "#geometry.create.cube.completed",
+    {
+      "atMs": 5500,
+      "kind": "action",
+      "payload": {
+        "code": "geometry.create.sphere",
+        "params": {
+          "radius": 10
+        }
+      }
+    },
+    "#geometry.create.sphere.completed",
+    {
+      "atMs": 8500,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "print.configuration.objectsTab",
+        "event": "press",
+        "button": 1,
+        "buttons": 1
+      }
+    },
+    {
+      "atMs": 8850,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "print.configuration.objectsTab",
+        "event": "release",
+        "button": 1,
+        "buttons": 0
+      }
+    },
+    "#print.configuration.objectsTab.clicked"
+  ]
+}

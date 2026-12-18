@@ -1,0 +1,46 @@
+{
+  "entries": [
+    "#gplatform.startup.opened",
+    "#scene.init.completed",
+    "#gplatform.startup.closed",
+    "#gplatform.main.opened",
+    {
+      "atMs": 2000,
+      "kind": "action",
+      "payload": {
+        "code": "geometry.create.cube",
+        "params": {
+          "size": 35
+        }
+      }
+    },
+    "#geometry.create.cube.completed",
+    {
+      "atMs": 5000,
+      "kind": "action",
+      "payload": {
+        "code": "camera.view.front",
+        "params": {}
+      }
+    },
+    "#camera.view.front.completed",
+    {
+      "atMs": 8000,
+      "kind": "action",
+      "payload": {
+        "code": "camera.view.top",
+        "params": {}
+      }
+    },
+    "#camera.view.top.completed",
+    {
+      "atMs": 11000,
+      "kind": "action",
+      "payload": {
+        "code": "camera.view.isometric",
+        "params": {}
+      }
+    },
+    "#camera.view.isometric.completed"
+  ]
+}

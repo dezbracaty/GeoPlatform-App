@@ -21,6 +21,11 @@ public:
     bool enqueue(const QVector<ExternalOpenRequest>& requests, QString& error);
     bool enqueueStartup(const QVector<ExternalOpenRequest>& requests, QString& error);
     void activate();
+    void setTutorial(bool tutorial) { m_tutorial = tutorial; }
+    Q_INVOKABLE bool tutorialAvailable() const;
+    Q_INVOKABLE QVariantList tutorialCatalog() const;
+    Q_INVOKABLE bool launchTutorialScene(const QString& id);
+    Q_INVOKABLE bool launchTutorialJournal(const QUrl& url);
     void stop();
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -38,6 +43,8 @@ private:
     void cancelCurrentDownload(const QString& id);
     void showDownload();
     void ensureDownloads();
+    bool launchDesktopReplay(const QString& file, const QString& requestId, bool tutorial, QString& error, const QString& configRoot = {});
+    bool m_tutorial{false};
     bool m_dedicated;
     bool m_stopped{false};
     bool m_downloading{false};

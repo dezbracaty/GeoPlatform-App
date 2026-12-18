@@ -84,6 +84,10 @@ Item {
                  && !workspaceGuide.running
         onTriggered: root.tryAutomaticGuide()
     }
+    TutorialCatalog {
+        id: tutorialCatalog
+        parent: root
+    }
     UserGuide {
         id: workspaceGuide
         navigation: navigation_view
@@ -132,7 +136,15 @@ Item {
             if (host) host.openSceneSettings()
             return
         }
-        if (actionCode === "ui.guide.start") {
+        if (actionCode === "ui.journal.tutorial") {
+            Global.starter.chooseTutorialJournal()
+            return
+        }
+        if (actionCode === "ui.guide.start" && ExternalOpenService.tutorialAvailable()) {
+            tutorialCatalog.open()
+            return
+        }
+        if (actionCode === "ui.guide.start" || actionCode === "ui.guide.interactive") {
             const host = currentPrintHost()
             if (host && host.activePageName === "prepare" && host.activeWorkspaceContent)
                 root.startUserGuide(host.activeWorkspaceContent)

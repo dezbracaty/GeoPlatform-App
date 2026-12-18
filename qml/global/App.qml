@@ -9,6 +9,16 @@ import GPlatform
 Starter {
     id: starter
 
+    property int tutorialRequest: 0
+    function chooseTutorialJournal() {
+        if (tutorialRequest || !ExternalOpenService.tutorialAvailable()) return
+        tutorialRequest = Math.max(0, FilePicker.openFile({
+            title: qsTr("Journal Tutorial"),
+            nameFilters: [qsTr("Journal Files (*.gpjournal)")],
+            parentWindow: filePickerParentWindow()
+        }))
+    }
+
     property var pendingModelFiles: ({})
     property var pendingModelExports: ({})
     property bool themeInitialized: false
@@ -86,6 +96,11 @@ Starter {
                 SettingsHelper.saveImportFileDialogState(state)
         }
         function onAccepted(requestId, urls) {
+            if (requestId === starter.tutorialRequest) {
+                starter.tutorialRequest = 0
+                if (urls && urls.length) ExternalOpenService.launchTutorialJournal(urls[0])
+                return
+            }
             if (!StartupState.ready) return
             var exportRequest = starter.pendingModelExports[requestId]
             if (exportRequest) {
@@ -104,6 +119,7 @@ Starter {
                 console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
         }
         function onRejected(requestId) {
+            if (requestId === starter.tutorialRequest) starter.tutorialRequest = 0
             delete starter.pendingModelExports[requestId]
             delete starter.pendingModelFiles[requestId]
         }

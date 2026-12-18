@@ -48,6 +48,8 @@ using Application = QGuiApplication;
 #include "ActionManager.hpp"
 #include "ActionContext.hpp"
 #include "MenuData.hpp"
+#include "MenuGroup.hpp"
+#include "MenuItem.hpp"
 #include "CalibrationBridge.hpp"
 
 #include <exception>
@@ -57,6 +59,7 @@ using Application = QGuiApplication;
 
 #ifdef JOURNALSYSTEM_ENABLED
 #include "JournalSystem.h"
+#include "JournalTutorialPresenter.hpp"
 #include "SmoothUI.h"
 #endif
 
@@ -136,7 +139,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     LocalInstanceEndpoint desktopEndpoint;
     ExternalOpenCoordinator externalOpen(startupInputs.dedicatedJournal, startupInputs.desktopJournal);
     QString externalStartupError = startupInputs.errors.join('\n');
-    if (startupInputs.dedicatedJournal && !externalStartupError.isEmpty()) {
+    externalOpen.setTutorial(startupInputs.journalTutorial);
+    if ((startupInputs.dedicatedJournal || startupInputs.journalTutorial) && !externalStartupError.isEmpty()) {
         LOG_ERROR("Invalid dedicated Journal inputs: {}", externalStartupError.toStdString());
         return 1;
     }
@@ -364,7 +368,15 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
     engine.addImportPath(":/qt/qml");
     engine.rootContext()->setContextProperty("StartupState", &startup);
+    engine.rootContext()->setContextProperty("ExternalOpenService", &externalOpen);
+    engine.rootContext()->setContextProperty("TutorialPlayback", startupInputs.journalTutorial);
 #ifdef JOURNALSYSTEM_ENABLED
+    JournalTutorialPresenter tutorialPresenter(engine);
+    if (startupInputs.journalTutorial)
+        journal->setTutorialPresentation(
+            [&tutorialPresenter](const JournalSystem::ReplayCue& cue) { return tutorialPresenter.show(cue); },
+            [&tutorialPresenter] { tutorialPresenter.clear(); });
+    const auto clearTutorial = qScopeGuard([&] { journal->setTutorialPresentation({}, {}); });
     QPointer<QQuickWindow> replayControlWindow;
     QPointer<ReplayControlPlacement> replayControlPlacement;
     QObject::connect(journal, &JournalSystem::replayControlActivationRequested, &startup, [&] {
@@ -463,6 +475,18 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         // Load application menus before QML captures groups from MenuData.
                         LOG_INFO("Loading application menu configuration...");
                         MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GPlatform/config/app_menus.json");
+                        if (const auto* menu = MenuData::getInstance()->getGroup("Menu", "normal")) {
+                            for (auto* group : menu->items())
+                                for (auto* item : group->getItems())
+                                    if (item->actionCode() == "ui.journal.tutorial") {
+                                        item->text(QCoreApplication::translate("ExternalOpenCoordinator", "Journal Tutorial…"));
+#ifdef JOURNALSYSTEM_ENABLED
+                                        item->enabled(!startupInputs.dedicatedJournal);
+#else
+                                        item->enabled(false);
+#endif
+                                    }
+                        }
                         CalibrationBridge::installMenu();
                         LOG_INFO("Application menu configuration loaded successfully");
                         logElapsed("Menu configuration loaded");

@@ -1,0 +1,90 @@
+{
+  "entries": [
+    "#gplatform.startup.opened",
+    "#scene.init.completed",
+    "#gplatform.startup.closed",
+    "#gplatform.main.opened",
+    {
+      "atMs": 3000,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "print.configuration.details.process",
+        "event": "press",
+        "button": 1,
+        "buttons": 1
+      }
+    },
+    {
+      "atMs": 3350,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "print.configuration.details.process",
+        "event": "release",
+        "button": 1,
+        "buttons": 0
+      }
+    },
+    "#print.configuration.details.process.clicked",
+    "#machineSelectorPopup.opened",
+    {
+      "atMs": 6500,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "settingsPage.process.strength",
+        "event": "press",
+        "button": 1,
+        "buttons": 1
+      }
+    },
+    {
+      "atMs": 7700,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "settingsPage.process.strength",
+        "event": "release",
+        "button": 1,
+        "buttons": 0
+      }
+    },
+    "#settingsPage.process.strength.clicked",
+    {
+      "atMs": 9500,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "settingsPage.process.support",
+        "event": "press",
+        "button": 1,
+        "buttons": 1
+      }
+    },
+    {
+      "atMs": 10700,
+      "kind": "input.mouse",
+      "payload": {
+        "window": {
+          "objectName": "gplatform.main"
+        },
+        "target": "settingsPage.process.support",
+        "event": "release",
+        "button": 1,
+        "buttons": 0
+      }
+    },
+    "#settingsPage.process.support.clicked"
+  ]
+}
