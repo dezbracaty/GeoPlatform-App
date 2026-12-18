@@ -9,7 +9,7 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 ## 明确验收入口
 
-**Windows 和 macOS 的 CMake 回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，启动本机 Journal Server。默认提交全部场景，发现确实零场景时记录 `skipped`，计划和执行均为 0。单例失败后继续，最后汇总原生测试和 Journal 结果。macOS 可显式选择场景。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。已有回放或未保存录制时先处理当前任务。
+**Windows 和 macOS 的 CMake 回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，启动本机 Journal Server。默认提交全部场景，发现确实零场景时记录 `skipped`，计划和执行均为 0。单例失败后继续，最后汇总原生测试和 Journal 结果。macOS 可显式选择场景。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。先完成实际候选的配置、编译与部署再测；失败先定点定位、修正和验证，再对最终候选执行全量。已有回放或未保存录制时先检查当前任务，不因耗时长随意取消或重启；零场景、缺项或未结束不能满足完整回归门禁。
 
 独立使用网页工作台时，提供当前可访问的地址，见 [网页工作台](../../../tools/journal/README.md)。CMake 会等待 Journal 的最终结论并输出报告位置，pending 仍不能算通过。
 
@@ -18,12 +18,12 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 ## 先查已有场景和工具
 
 新增或迁移跨平台 Journal 场景遵循 [跨平台场景迁移](../../../docs/acceptance.md#跨平台场景迁移)。
-共用源 Journal 与基准目录正在迁移。完成迁移的场景统一通过正式验收入口解析基准，平台差异须经对应平台真实回放验证。
+共用源 Journal 统一通过正式验收入口解析基准，平台差异须经对应平台真实回放验证。
 
 查最接近场景的 Journal、metadata、输入资产、预期来源和当前页面/Action；不能只复制旧坐标、DB ID、延迟或截图路径。确定本次需要触发什么、观察什么，以及哪些现有断言已能覆盖。
 优先使用可复用的受控模型、独立参考和现有 JSON/runner/session/repository。增加普通场景只写声明式场景与必要资产，不为每个用例创建专属 Python 执行器、私有 RPC 或另一套报告。
 活动回放必须统一登记为 `scenarios/<id>/events/Journal.gpjournal`；禁止在 `replay/` 等嵌套目录留下第二套入口。使用共享 `discover_scenarios()` 检查整库，不以扫描出的数量代替完整性检查；未登记 Journal 必须阻断回归。
-场景 metadata v3 只选择 DB 验收（db）或标准截图验收（screenshot），并用 acceptanceTarget 写清目标，遵循 docs/verification-methods.md。每个截图步骤都必须绑定标准并在后台按原尺寸整图逐像素比较，仅按 docs/verification-methods.md 排除统一 FPS 按钮区域，数据场景也不例外；未完成为 pending，缺标准或不一致不能通过。先补标准 DB/标准截图并核对，再用共享执行器重放。每个场景不单独配置验证脚本，不扩展宽泛的规则体系。
+场景 metadata v3 只选择 DB 验收（db）或标准截图验收（screenshot），并用 acceptanceTarget 写清目标，遵循 docs/verification-methods.md。每个截图步骤都必须绑定标准并在后台按原尺寸整图逐像素比较，比较完整 RGBA（包括 FPS 区域，无排除），数据场景也不例外；未完成为 pending，缺标准或不一致不能通过。先补标准 DB/标准截图并核对，再用共享执行器重放。每个场景不单独配置验证脚本，不扩展宽泛的规则体系。
 已有协议能表达时直接使用；确需新观测能力时先检查现有业务/测试入口，再区分应补原生检查还是扩展正式协议。新 kind/字段必须有明确需求、实现和验证，不在场景里先编一个工具不支持的入口。
 
 ## 构造和执行
@@ -54,7 +54,7 @@ python3 tools/run_acceptance.py \
 ```
 
 `--application` 接受可执行文件路径。需要导出产物的场景还须提供 `--exports`。诊断录制文件或运行时
-Journal 可直接使用 `journal_runner.py --app <executable>`，由共享 Session 启动独立的本地回放实例。
+Journal 可直接使用 `python3 tools/journal/journal_runner.py --run <Journal> --app <executable> --output <new-result-directory> --background`，由共享 Session 启动独立的本地回放实例。
 
 ## 解释结果
 
