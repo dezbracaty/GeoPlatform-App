@@ -5073,3 +5073,15 @@ msgstr "准备继续播放"
 
 msgid "Watch the workspace"
 msgstr "请观看工作区"
+
+msgid "Search tutorials"
+msgstr "搜索教程"
+
+msgid "Clear search"
+msgstr "清空搜索"
+
+msgid "No tutorials match your search."
+msgstr "没有符合搜索条件的教程。"
+
+msgid "All tutorials"
+msgstr "全部"

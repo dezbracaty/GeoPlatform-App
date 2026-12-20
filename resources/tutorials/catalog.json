@@ -7,7 +7,8 @@
     "titleZh": "创建基础模型",
     "description": "Create a cube and sphere, then inspect the model list.",
     "descriptionZh": "创建立方体与球体，并在模型列表中查看它们。",
-    "file": "basic-models.gpjournal"
+    "file": "basic-models.gpjournal",
+    "cover": "covers/basic-models.jpg"
   },
   {
     "id": "camera-views",
@@ -17,7 +18,8 @@
     "titleZh": "多角度查看模型",
     "description": "Switch between front, top and isometric views of a sample model.",
     "descriptionZh": "切换正视、俯视和等轴测视图，观察示例模型。",
-    "file": "camera-views.gpjournal"
+    "file": "camera-views.gpjournal",
+    "cover": "covers/camera-views.jpg"
   },
   {
     "id": "process-settings",
@@ -27,6 +29,7 @@
     "titleZh": "认识切片设置",
     "description": "Open detailed process settings and inspect strength and support parameters.",
     "descriptionZh": "打开详细工艺设置，查看强度和支撑参数。",
-    "file": "process-settings.gpjournal"
+    "file": "process-settings.gpjournal",
+    "cover": "covers/process-settings.jpg"
   }
 ]
