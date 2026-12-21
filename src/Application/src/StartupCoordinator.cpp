@@ -1,5 +1,6 @@
 #include "StartupCoordinator.hpp"
 #include "ActionManager.hpp"
+#include "ApplicationHelper.h"
 #include "SliceSettingsBridge.hpp"
 #include "SettingsHelper.h"
 #include <DocumentManager.hpp>
@@ -20,6 +21,7 @@
 #include <QUrl>
 #include <QSet>
 #include <QFutureWatcher>
+#include <QPropertyAnimation>
 #include <Foundation/Log.h>
 #include <exception>
 #include <iostream>
@@ -28,6 +30,7 @@
 namespace {
 constexpr QSize defaultMainWindowSize(1440, 960);
 constexpr QSize minimumMainWindowSize(1200, 700);
+constexpr int exitFadeDurationMs = 180;
 #ifdef Q_OS_WIN
 constexpr int workAreaInset = 16;
 #endif
@@ -58,6 +61,7 @@ StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, bool b
     , m_displaySyncCompatibility(SettingsHelper::getInstance()->displaySyncCompatibility())
 #endif
     , m_replayMode(replayMode) {
+    qGuiApp->installEventFilter(this);
     using DarkMode = SettingsHelper::DarkMode;
     const auto themeMode = static_cast<DarkMode>(SettingsHelper::getInstance()->getDarkMode());
     const auto windowColor = QGuiApplication::palette().color(QPalette::Window);
@@ -564,7 +568,73 @@ void StartupCoordinator::beginShutdown() {
     m_timer.stop();
     emit changed();
 }
-void StartupCoordinator::requestExit() { beginShutdown(); QCoreApplication::exit(0); }
+
+bool StartupCoordinator::eventFilter(QObject* object, QEvent* event) {
+    const auto type = event->type();
+    if (object == qGuiApp && type == QEvent::Quit &&
+        (m_exitFadeActive || (ready() && m_main && m_main->isVisible() &&
+                             m_main->windowState() != Qt::WindowMinimized))) {
+        // Check the main window's close policy before Qt closes other windows.
+        event->ignore();
+        if (!m_exitFadeActive) {
+            QTimer::singleShot(0, this, [this] {
+                if (ready() && m_main && !m_exitFadeActive) m_main->close();
+            });
+        }
+        return true;
+    }
+    if (!m_exitFadeActive) return false;
+    switch (type) {
+    case QEvent::Close:
+    case QEvent::DragEnter:
+    case QEvent::DragMove:
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+        event->ignore();
+        return true;
+    case QEvent::Shortcut:
+    case QEvent::ShortcutOverride:
+    case QEvent::InputMethod:
+    case QEvent::ContextMenu:
+        event->accept();
+        return true;
+    default:
+        if (!event->isInputEvent()) return false;
+        event->accept();
+        return true;
+    }
+}
+
+void StartupCoordinator::requestExit() {
+    if (m_exitFadeActive || m_stage == "ShuttingDown") return;
+    const auto platform = QGuiApplication::platformName();
+    if (!ready() || !m_main || !m_main->isVisible() || !m_main->isExposed() ||
+        m_main->windowState() == Qt::WindowMinimized || m_main->opacity() <= 0.0 ||
+        platform == "offscreen" || platform == "minimal") {
+        finishExit();
+        return;
+    }
+    m_exitFadeActive = true;
+    auto* animation = new QPropertyAnimation(m_main.data(), "opacity", this);
+    animation->setStartValue(m_main->opacity());
+    animation->setEndValue(0.0);
+    animation->setDuration(exitFadeDurationMs);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(animation, &QPropertyAnimation::finished, this, &StartupCoordinator::finishExit);
+    // The window or Qt's animation driver can disappear during the fade.
+    QTimer::singleShot(exitFadeDurationMs + 120, this, &StartupCoordinator::finishExit);
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void StartupCoordinator::finishExit() {
+    if (m_stage == "ShuttingDown") return;
+    m_exitFadeActive = false;
+    const bool applicationReady = ready();
+    beginShutdown();
+    if (applicationReady) ApplicationHelper::getInstance()->exit(0);
+    else QCoreApplication::exit(0);
+}
+
 void StartupCoordinator::requestRestart() { beginShutdown(); emit restartRequested(); }
 void StartupCoordinator::showLogs() {
     const QString directory = Log::g_file_path.isEmpty()

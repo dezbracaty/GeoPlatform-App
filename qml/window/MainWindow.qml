@@ -132,8 +132,15 @@ FramelessWindow {
             ExternalOpenService.closeTutorialPlayback()
         else if (!StartupState.ready)
             StartupState.requestExit()
-        else
+        else if (!dialog_close.visible)
             dialog_close.open()
+    }
+
+    Shortcut {
+        enabled: Qt.platform.os !== "osx" && StartupState.ready
+        sequence: "Ctrl+Q"
+        context: Qt.ApplicationShortcut
+        onActivated: window.close()
     }
     
     Component.onCompleted: {
@@ -490,9 +497,7 @@ FramelessWindow {
                 objectName: "window.quit.confirm"
                 text: qsTr("Ok")
                 highlighted: true
-                onClicked: {
-                    ApplicationHelper.exit(0)
-                }
+                onClicked: StartupState.requestExit()
             }
         }
     }
