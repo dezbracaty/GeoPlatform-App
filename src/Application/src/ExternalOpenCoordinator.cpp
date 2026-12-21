@@ -237,7 +237,9 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
         QDirIterator resources(tutorialRoot, QDir::Files, QDirIterator::Subdirectories);
         while (copied && resources.hasNext()) {
             const auto path = resources.next();
-            const auto destination = session.filePath("content/" + QDir(tutorialRoot).relativeFilePath(path));
+            const auto relativePath = QDir(tutorialRoot).relativeFilePath(path);
+            if (relativePath.startsWith("covers/")) continue;
+            const auto destination = session.filePath("content/" + relativePath);
             copied = QDir().mkpath(QFileInfo(destination).absolutePath()) && QFile::copy(path, destination);
         }
         const auto journal = session.filePath("content/" + file);
