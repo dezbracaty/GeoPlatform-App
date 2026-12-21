@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QuickControls
 import QtQuick.Shapes
 import QtQuick.Window
 import QtQuick.Templates as Controls
@@ -7,7 +8,8 @@ import Render 1.0
 Item {
     id: root
     anchors.fill: parent
-    z: 100000
+    // Named tutorial targets can live inside a modal Controls popup.
+    z: Math.max(100000, (QuickControls.Overlay.overlay?.z ?? 0) + 1)
     enabled: false
     focus: false
     property point point
