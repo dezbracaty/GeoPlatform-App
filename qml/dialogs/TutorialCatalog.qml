@@ -9,229 +9,332 @@ import GPlatform
 AppPopup {
     id: catalog
     objectName: "tutorialCatalog"
-    title: qsTr("Operation Guide")
-    preferredWidth: 940
-    preferredHeight: 506
+    title: qsTr("User Guide")
+    preferredWidth: 1112
+    preferredHeight: 688
     modal: true
     focus: true
 
     property var scenes: []
-    property string selectedCategory: ""
+    property string selectedTopicId: ""
+    property bool wasOpened: false
+
     readonly property bool chinese: SettingsHelper.getLocale().startsWith("zh")
-    readonly property var categories: {
-        const result = [{ key: "", title: qsTr("All tutorials") }]
-        for (const scene of scenes) {
-            if (!result.some(category => category.key === scene.category))
-                result.push({ key: scene.category, title: localized(scene, "category") })
-        }
-        return result
-    }
-    readonly property var filteredScenes: {
-        const query = searchField.text.trim().toLowerCase()
-        return scenes.filter(scene => {
-            if (selectedCategory !== "" && scene.category !== selectedCategory)
-                return false
-            return !query || ["title", "description", "category"].some(field =>
-                String(localized(scene, field)).toLowerCase().includes(query))
-        })
+    readonly property bool canPlay: StartupState.ready && ExternalOpenService.tutorialAvailable()
+    readonly property color accent: Theme.accentColor.defaultBrushFor()
+    readonly property var interfaceTopic: ({
+        id: "interface",
+        title: qsTr("Interface overview"),
+        description: qsTr("Find common tools and print settings by area."),
+        cover: "covers/interface.jpg",
+        coverCaption: qsTr("Prepare workspace"),
+        sections: [
+            { heading: qsTr("3D View"),
+              text: qsTr("Place models in Prepare, inspect toolpaths in Preview, and check their appearance in Realistic View.") },
+            { heading: qsTr("Left Toolbar"),
+              text: qsTr("Add a model, or select one to use tools such as Move and Rotate.") },
+            { heading: qsTr("Slicing Settings and Plate Status"),
+              text: qsTr("Check the printer, material and process preset, and see whether the current build plate is ready.") }
+        ]
+    })
+    readonly property var topics: scenes.concat([interfaceTopic])
+    readonly property var currentTopic: topics.find(topic => topic.id === selectedTopicId) || interfaceTopic
+
+    function localized(data, field) {
+        return chinese ? (data[field + "Zh"] || data[field]) : data[field]
     }
 
-    function localized(scene, field) {
-        return chinese ? (scene[field + "Zh"] || scene[field]) : scene[field]
-    }
-
+    onSelectedTopicIdChanged: detailsScroll.contentY = 0
     onAboutToShow: {
         scenes = ExternalOpenService.tutorialCatalog()
-        selectedCategory = ""
-        searchField.clear()
+        const preferredTopic = scenes.find(topic => topic.id === "process-settings")
+        selectedTopicId = preferredTopic ? preferredTopic.id : (scenes.length ? scenes[0].id : interfaceTopic.id)
+        detailsScroll.contentY = 0
+        wasOpened = false
+    }
+    onOpened: wasOpened = true
+    onClosed: {
+        if (wasOpened && parent && parent.Window.window && parent.Window.window.visible)
+            SettingsHelper.markPrintGuideHandled()
     }
 
-    Item {
+    RowLayout {
         anchors.fill: parent
-        anchors.margins: 24
+        spacing: 0
 
-        RowLayout {
-            id: heading
-            objectName: "tutorial.heading"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            height: 46
-            spacing: 12
+        Rectangle {
+            Layout.preferredWidth: Math.max(132, Math.round(catalog.width * 0.22))
+            Layout.fillHeight: true
+            color: Theme.res.cardBackgroundFillColorSecondary
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Label {
-                    text: qsTr("Learn by watching a demonstration")
-                    font: Typography.subtitle
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("Each lesson opens a separate workspace. Pause or step through at your own pace.")
-                    color: Theme.res.textFillColorSecondary
-                    elide: Text.ElideRight
-                    font: Typography.caption
-                }
-            }
-            TextField {
-                id: searchField
-                objectName: "tutorial.search"
-                Layout.preferredWidth: 220
-                Layout.preferredHeight: 34
-                placeholderText: qsTr("Search tutorials")
-                selectByMouse: true
-            }
-            IconButton {
-                objectName: "tutorial.search.clear"
-                Layout.preferredWidth: 34
-                Layout.preferredHeight: 34
-                icon.name: FluentIcons.graph_ChromeClose
-                Accessible.name: qsTr("Clear search")
-                enabled: searchField.text.length > 0
-                onClicked: searchField.clear()
-            }
-        }
-
-        Item {
-            id: categoryBar
-            objectName: "tutorial.categories"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: heading.bottom
-            anchors.topMargin: 16
-            height: 42
-
-            Row {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                Repeater {
-                    model: catalog.categories
-                    delegate: StandardButton {
-                        id: tab
-                        required property var modelData
-                        readonly property bool selected: catalog.selectedCategory === modelData.key
-                        objectName: "tutorial.category." + (modelData.key || "all")
-                        width: 132
-                        height: 38
-                        flat: true
-                        text: modelData.title
-                        onClicked: catalog.selectedCategory = modelData.key
-
-                        contentItem: Item {
-                            Label {
-                                anchors.fill: parent
-                                anchors.bottomMargin: 3
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: tab.text
-                                font: Typography.bodyStrong
-                                color: tab.selected ? Theme.accentColor.defaultBrushFor() : Theme.res.textFillColorPrimary
-                            }
-                            Rectangle {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: parent.bottom
-                                width: 28
-                                height: 3
-                                radius: 1.5
-                                color: Theme.accentColor.defaultBrushFor()
-                                opacity: tab.selected ? 1 : 0
-                            }
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Theme.res.dividerStrokeColorDefault
-            }
-        }
-
-        GridView {
-            id: sceneList
-            objectName: "tutorial.scenes"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: categoryBar.bottom
-            anchors.topMargin: 18
-            anchors.bottom: parent.bottom
-            readonly property int columns: Math.max(1, Math.min(3, Math.floor(width / 245)))
-            cellWidth: Math.floor(width / columns)
-            cellHeight: 282
-            model: catalog.filteredScenes
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-
-            delegate: Rectangle {
-                id: card
-                required property var modelData
-                objectName: "tutorial.card." + modelData.id
-                width: sceneList.cellWidth - 12
-                height: sceneList.cellHeight - 12
-                radius: 8
-                color: Theme.res.cardBackgroundFillColorSecondary
-                border.color: Theme.res.cardStrokeColorDefault
+            Flickable {
+                id: topicRail
+                objectName: "tutorial.scenes"
+                anchors.fill: parent
+                anchors.topMargin: 24
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.bottomMargin: 12
+                contentWidth: width
+                contentHeight: topicItems.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
 
                 ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 8
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 132
-                        clip: true
-                        Image {
-                            anchors.fill: parent
-                            source: card.modelData.cover
-                                    ? "qrc:/qt/qml/GPlatform/resources/tutorials/" + card.modelData.cover : ""
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
+                    id: topicItems
+                    width: topicRail.width
+                    spacing: Theme.space4
+
+                    Repeater {
+                        model: catalog.topics
+                        delegate: ColumnLayout {
+                            id: topicEntry
+                            required property int index
+                            required property var modelData
+                            readonly property bool interfaceEntry: modelData.id === catalog.interfaceTopic.id
+                            Layout.fillWidth: true
+                            spacing: Theme.space4
+
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Theme.space12
+                                Layout.topMargin: topicEntry.index > 0 ? Theme.space12 : 0
+                                Layout.bottomMargin: Theme.space4
+                                visible: topicEntry.index === 0 || topicEntry.interfaceEntry
+                                text: topicEntry.interfaceEntry ? qsTr("Illustrated guides") : qsTr("Guided demonstrations")
+                                font: Typography.caption
+                                color: Theme.res.textFillColorSecondary
+                            }
+
+                            StandardButton {
+                                id: topicRow
+                                readonly property bool selected: catalog.currentTopic.id === topicEntry.modelData.id
+                                objectName: topicEntry.interfaceEntry ? "tutorial.interface"
+                                                                    : "tutorial.topic." + topicEntry.modelData.id
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 44
+                                flat: true
+                                text: catalog.localized(topicEntry.modelData, "title")
+                                Accessible.selected: selected
+                                onClicked: catalog.selectedTopicId = topicEntry.modelData.id
+
+                                contentItem: RowLayout {
+                                    spacing: Theme.space8
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: topicRow.text
+                                        font: topicRow.selected ? Typography.bodyStrong : Typography.body
+                                        color: topicRow.selected ? catalog.accent : Theme.res.textFillColorPrimary
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Icon {
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
+                                        source: FluentIcons.graph_ChevronRightSmall
+                                        color: Theme.res.textFillColorSecondary
+                                    }
+                                }
+
+                                background: FocusItem {
+                                    target: topicRow
+                                    radius: Theme.controlRadius
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: Theme.controlRadius
+                                        color: topicRow.selected ? Qt.alpha(catalog.accent, Theme.dark ? 0.22 : 0.12)
+                                               : topicRow.hovered ? Theme.res.subtleFillColorSecondary
+                                                                  : "transparent"
+                                    }
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 1
+                                        width: 2
+                                        radius: 1
+                                        color: catalog.accent
+                                        visible: topicRow.selected
+                                    }
+                                }
+                            }
                         }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: catalog.localized(card.modelData, "category")
-                        color: Theme.res.textFillColorSecondary
-                        font: Typography.caption
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: catalog.localized(card.modelData, "title")
-                        font: Typography.bodyStrong
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        text: catalog.localized(card.modelData, "description")
-                        color: Theme.res.textFillColorSecondary
-                        wrapMode: Text.WordWrap
-                        font: Typography.caption
-                    }
-                    StandardButton {
-                        objectName: "tutorial.play." + card.modelData.id
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 32
-                        text: qsTr("Play")
-                        icon.name: FluentIcons.graph_Play
-                        highlighted: true
-                        enabled: !ExternalOpenService.tutorialPlaybackInProgress
-                        onClicked: ExternalOpenService.launchTutorialScene(card.modelData.id)
                     }
                 }
             }
         }
 
-        Label {
-            anchors.centerIn: sceneList
-            visible: catalog.filteredScenes.length === 0
-            text: catalog.scenes.length === 0
-                  ? qsTr("No demonstrations are available.") : qsTr("No tutorials match your search.")
-            color: Theme.res.textFillColorSecondary
+        Rectangle {
+            Layout.preferredWidth: 1
+            Layout.fillHeight: true
+            color: Theme.res.dividerStrokeColorDefault
+        }
+
+        Flickable {
+            id: detailsScroll
+            objectName: "tutorial.instructions"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: topicContent.implicitHeight + 48
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollBar.vertical: ScrollBar {}
+
+            ColumnLayout {
+                id: topicContent
+                x: 24
+                y: 24
+                width: Math.max(0, detailsScroll.width - 48)
+                spacing: Theme.space16
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space4
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: catalog.localized(catalog.currentTopic, "title")
+                        font: Typography.title
+                        wrapMode: Text.Wrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: catalog.localized(catalog.currentTopic, "description")
+                        color: Theme.res.textFillColorSecondary
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.res.dividerStrokeColorDefault
+                }
+
+                GridLayout {
+                    id: contentGrid
+                    Layout.fillWidth: true
+                    columns: topicContent.width >= 576 ? 2 : 1
+                    columnSpacing: Theme.space24
+                    rowSpacing: Theme.space16
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: contentGrid.columns === 2 ? (topicContent.width - contentGrid.columnSpacing) * 0.48 : topicContent.width
+                        Layout.alignment: Qt.AlignTop
+                        spacing: Theme.space16
+
+                        Repeater {
+                            model: catalog.currentTopic.sections
+                            delegate: ColumnLayout {
+                                id: step
+                                required property int index
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Theme.space12
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    visible: step.index > 0
+                                    color: Theme.res.dividerStrokeColorDefault
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Theme.space12
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 22
+                                        Layout.preferredHeight: 22
+                                        Layout.alignment: Qt.AlignTop
+                                        radius: 11
+                                        color: Qt.alpha(catalog.accent, Theme.dark ? 0.22 : 0.12)
+
+                                        Label {
+                                            anchors.centerIn: parent
+                                            text: step.index + 1
+                                            font: Typography.caption
+                                            color: catalog.accent
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: Theme.space4
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: catalog.localized(step.modelData, "heading")
+                                            font: Typography.subtitle
+                                            wrapMode: Text.Wrap
+                                        }
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: catalog.localized(step.modelData, "text")
+                                            color: Theme.res.textFillColorSecondary
+                                            wrapMode: Text.Wrap
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: contentGrid.columns === 2 ? (topicContent.width - contentGrid.columnSpacing) * 0.52 : topicContent.width
+                        Layout.alignment: Qt.AlignTop
+                        spacing: Theme.space8
+
+                        Rectangle {
+                            id: previewFrame
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: width / 1.57
+                            radius: Theme.controlRadius
+                            color: Theme.res.cardBackgroundFillColorSecondary
+                            border.color: Theme.res.cardStrokeColorDefault
+
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: 1
+                                source: "qrc:/qt/qml/GPlatform/resources/tutorials/" + catalog.currentTopic.cover
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                            }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: catalog.localized(catalog.currentTopic, "coverCaption")
+                            color: Theme.res.textFillColorSecondary
+                            font: Typography.caption
+                            wrapMode: Text.Wrap
+                        }
+
+                        StandardButton {
+                            objectName: "tutorial.detail.play"
+                            visible: !!catalog.currentTopic.file
+                            text: qsTr("Play demonstration")
+                            icon.name: FluentIcons.graph_Play
+                            highlighted: true
+                            enabled: catalog.canPlay && !ExternalOpenService.tutorialPlaybackInProgress
+                            onClicked: ExternalOpenService.launchTutorialScene(catalog.currentTopic.id)
+                        }
+                    }
+                }
+            }
         }
     }
 }

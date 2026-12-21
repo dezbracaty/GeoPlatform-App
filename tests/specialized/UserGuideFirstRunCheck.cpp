@@ -76,11 +76,17 @@ int main(int argc, char** argv) {
         QDir().mkpath(module + "/window");
         QDir().mkpath(module + "/components");
         QDir().mkpath(module + "/dialogs");
-        // Load both production files unchanged. Only unrelated application services
-        // and renderer availability are fixtures; routing and Tour remain real.
+        // Load the production guides and popup unchanged. Only application services
+        // and renderer availability are fixtures.
         copy("window/MainScreen.qml", module + "/window/MainScreen.qml");
         copy("components/UserGuide.qml", module + "/components/UserGuide.qml");
-        QString qmldir = "module GPlatform\nMainScreen 1.0 window/MainScreen.qml\n";
+        copy("components/AppPopup.qml", module + "/components/AppPopup.qml");
+        copy("components/PrintPopoverHeader.qml", module + "/components/PrintPopoverHeader.qml");
+        copy("dialogs/TutorialCatalog.qml", module + "/dialogs/TutorialCatalog.qml");
+        copy("global/PrintWorkspaceStyle.qml", module + "/PrintWorkspaceStyle.qml");
+        QString qmldir = "module GPlatform\nMainScreen 1.0 window/MainScreen.qml\n"
+            "AppPopup 1.0 components/AppPopup.qml\n"
+            "singleton PrintWorkspaceStyle 1.0 PrintWorkspaceStyle.qml\n";
         const auto singleton = [&](const QString& name, const QString& body) {
             write(module + '/' + name + ".qml", "pragma Singleton\nimport QtQuick\nQtObject {\n" + body + "\n}\n");
             qmldir += "singleton " + name + " 1.0 " + name + ".qml\n";
@@ -98,6 +104,8 @@ int main(int argc, char** argv) {
         singleton("CalibrationBridge", "signal changed()");
         singleton("StartupState", QString("property bool ready: %1\nproperty bool replayMode: false")
             .arg(scenario == "fresh" ? "false" : "true"));
+        singleton("ExternalOpenService", "readonly property bool tutorialPlaybackInProgress: false\n"
+            "function tutorialCatalog() { return [] }\nfunction tutorialAvailable() { return false }");
         write(module + "/components/CalibrationPanel.qml", "import QtQuick\nItem { property var printHost: null }\n");
         write(module + "/components/AIAssistantPanel.qml", R"(
 import QtQuick
@@ -278,9 +286,12 @@ Starter {
                     routedWindow->requestActivate();
                     waitFor(routedWindow, "screen.currentPrintHost() !== null");
                     eval(routedWindow, "screen.currentPrintHost().rendererForPage('prepare').hasPresentedFrame = true");
-                    waitFor(routedWindow, "screen.userGuide.running && screen.userGuide.recordedStep === 'viewport'");
+                    auto* catalog = routedWindow->findChild<QObject*>("tutorialCatalog");
+                    check(catalog != nullptr, "Unified guide missing from routed window");
+                    waitFor(catalog, "opened");
+                    check(!eval(routedWindow, "screen.userGuide.running").toBool(), "First run started the old tour");
                     QTest::keyClick(routedWindow, Qt::Key_Escape);
-                    waitFor(routedWindow, "!screen.userGuide.running");
+                    waitFor(catalog, "!visible");
                     check(settings->printGuideHandled(), "Actual Escape did not persist handled");
                     QTimer::singleShot(0, &app, &QCoreApplication::quit);
                     check(app.exec() == 0, "Application event loop did not exit normally");
@@ -405,37 +416,40 @@ Starter {
             check(!eval(object, "screen.userGuide.running").toBool() && !settings->printGuideHandled(), "Failed open marked handled");
         } else {
             eval(object, current + ".rendererForPage('prepare').hasPresentedFrame = true");
+            auto* catalog = object->findChild<QObject*>("tutorialCatalog");
+            check(catalog != nullptr, "Unified guide missing");
             if (scenario == "handled") {
                 remainFalse(object, "screen.userGuide.running || SettingsHelper.printGuideAutoAttempted");
-                eval(object, "screen.startUserGuide(screen.currentPrintHost().activeWorkspaceContent)");
+                check(!catalog->property("visible").toBool(), "Handled first-run guide opened");
+                eval(object, "screen.handleMenuAction({actionCode: 'ui.guide.start'})");
             }
-            waitFor(object, "screen.userGuide.running && screen.userGuide.recordedStep === 'viewport'");
+            waitFor(catalog, "opened");
+            check(!eval(object, "screen.userGuide.running").toBool(), "First run started the old tour");
             check(settings->printGuideHandled() == (scenario == "handled"), "Opening a guide marked handled");
             if (scenario == "reload") {
                 window->setVisible(false);
-                waitFor(object, "!screen.userGuide.running");
+                waitFor(catalog, "!visible");
                 check(!settings->printGuideHandled() && settings->printGuideAutoAttempted(), "Window interruption changed handled or forgot attempt");
                 instance.second.reset();
                 instance.first.reset();
                 instance = create();
                 object = instance.second.get();
+                window = qobject_cast<QQuickWindow*>(object);
                 waitFor(object, current + " !== null");
                 eval(object, current + ".rendererForPage('prepare').hasPresentedFrame = true");
                 remainFalse(object, "screen.userGuide.running");
-                eval(object, "screen.startUserGuide(screen.currentPrintHost().activeWorkspaceContent)");
-                waitFor(object, "screen.userGuide.recordedStep === 'viewport'");
+                catalog = object->findChild<QObject*>("tutorialCatalog");
+                check(catalog && !catalog->property("visible").toBool(), "Automatic guide reopened after interruption");
+                eval(object, "screen.handleMenuAction({actionCode: 'ui.guide.start'})");
+                waitFor(catalog, "opened");
                 check(!settings->printGuideHandled(), "Manual rewatch after interruption marked handled before finish");
-                eval(object, "screen.userGuide.close('interrupted')");
+                QTest::keyClick(window, Qt::Key_Escape);
+                waitFor(catalog, "!visible");
+                check(settings->printGuideHandled(), "Closing the reopened guide did not persist handled");
             } else {
-                if (scenario == "complete") {
-                    eval(object, "screen.userGuide.go(screen.userGuide.makeSteps().length - 1)");
-                    waitFor(object, "screen.userGuide.recordedStep === 'ai.panel'");
-                    QTest::keyClick(window, Qt::Key_Return);
-                } else {
-                    QTest::keyClick(window, Qt::Key_Escape);
-                }
-                waitFor(object, "!screen.userGuide.running");
-                check(settings->printGuideHandled(), "Explicit user completion or skip did not persist handled");
+                QTest::keyClick(window, Qt::Key_Escape);
+                waitFor(catalog, "!visible");
+                check(settings->printGuideHandled(), "Explicit guide dismissal did not persist handled");
                 eval(object, "screen.startUserGuide(screen.currentPrintHost().activeWorkspaceContent)");
                 waitFor(object, "screen.userGuide.recordedStep === 'viewport'");
                 eval(object, "screen.userGuide.go(screen.userGuide.makeSteps().length - 1)");

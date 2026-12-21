@@ -5,10 +5,17 @@
     "categoryZh": "模型准备",
     "title": "Import your first model",
     "titleZh": "导入第一个模型",
-    "description": "Open the bundled arrow STL and find it in the object list.",
-    "descriptionZh": "打开随应用提供的箭头 STL，并在对象列表中查看它。",
+    "description": "Add a model to the build plate and check the import result.",
+    "descriptionZh": "把模型添加到打印板，并确认导入结果。",
+    "sections": [
+      {"heading": "Add a model", "headingZh": "选择添加模型", "text": "Find Add Model at the bottom of Prepare.", "textZh": "在准备页底部找到「添加模型」。"},
+      {"heading": "Open the model file", "headingZh": "打开模型文件", "text": "Select a model in the file window, such as an STL file.", "textZh": "在文件窗口中选择要导入的模型，例如 STL 文件。"},
+      {"heading": "Confirm the import", "headingZh": "确认导入", "text": "Look for the model on the build plate and in the object list.", "textZh": "查看打印板和右侧对象列表，确认模型已出现。"}
+    ],
     "file": "basic-models.gpjournal",
-    "cover": "covers/basic-models.jpg"
+    "cover": "covers/basic-models.jpg",
+    "coverCaption": "Prepare workspace after importing",
+    "coverCaptionZh": "导入模型后的准备页"
   },
   {
     "id": "camera-views",
@@ -16,10 +23,17 @@
     "categoryZh": "视图操作",
     "title": "Inspect a model from every side",
     "titleZh": "多角度查看模型",
-    "description": "Use the view cube to see the arrow from the top, a corner and the right.",
-    "descriptionZh": "使用方向立方体，从顶部、角部和右侧观察箭头模型。",
+    "description": "Use the view cube to inspect the model and its placement.",
+    "descriptionZh": "用视角方块检查模型的形状和摆放。",
+    "sections": [
+      {"heading": "Find the view cube", "headingZh": "找到视角方块", "text": "The view cube is at the bottom left of the 3D workspace.", "textZh": "视角方块在三维工作区左下方。"},
+      {"heading": "Switch viewing directions", "headingZh": "切换查看方向", "text": "Click a top or side face to look at the model from above or the side.", "textZh": "点击方块的顶面或侧面，分别查看模型顶部和侧面。"},
+      {"heading": "Return to an angled view", "headingZh": "回到斜视角", "text": "Click a corner of the cube to see the whole model.", "textZh": "点击方块的角点，查看模型整体。"}
+    ],
     "file": "camera-views.gpjournal",
-    "cover": "covers/camera-views.jpg"
+    "cover": "covers/camera-views.jpg",
+    "coverCaption": "Inspect the model with the view cube",
+    "coverCaptionZh": "使用视角方块检查模型"
   },
   {
     "id": "process-settings",
@@ -27,9 +41,16 @@
     "categoryZh": "打印准备",
     "title": "Explore slicing settings",
     "titleZh": "认识切片设置",
-    "description": "Open process settings, explore strength and support, and turn on advanced settings.",
-    "descriptionZh": "打开工艺设置，查看强度和支撑参数，并开启高级设置。",
+    "description": "Find the process parameters in Prepare and review common settings.",
+    "descriptionZh": "在准备页找到工艺参数，查看常用设置。",
+    "sections": [
+      {"heading": "Open process parameters", "headingZh": "打开工艺参数", "text": "In Slicing Settings, click View Parameters beside the process preset.", "textZh": "在「切片设置」里，点击工艺预设旁的「查看参数」。"},
+      {"heading": "Find strength and support", "headingZh": "查看强度与支撑", "text": "Choose Strength in the sidebar to find wall and infill settings, then choose Support to find generation options.", "textZh": "在左侧选择「强度」查看墙和填充，再切到「支撑」查看生成选项。"},
+      {"heading": "Show more parameters", "headingZh": "展开高级参数", "text": "Turn on Advanced at the top of the parameter panel to see more settings.", "textZh": "打开面板上方的「高级」开关查看更多设置。"}
+    ],
     "file": "process-settings.gpjournal",
-    "cover": "covers/process-settings.jpg"
+    "cover": "covers/process-settings.jpg",
+    "coverCaption": "Process parameters window",
+    "coverCaptionZh": "工艺参数窗口"
   }
 ]

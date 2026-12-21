@@ -481,7 +481,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         if (const auto* menu = MenuData::getInstance()->getGroup("Menu", "normal")) {
                             for (auto* group : menu->items())
                                 for (auto* item : group->getItems())
-                                    if (item->actionCode() == "ui.journal.tutorial") {
+                                    if (item->actionCode() == "ui.guide.start") {
+                                        item->text(QCoreApplication::translate("TutorialCatalog", "User Guide"));
+                                    } else if (item->actionCode() == "ui.journal.tutorial") {
                                         item->text(QCoreApplication::translate("ExternalOpenCoordinator", "Journal Tutorial…"));
 #ifdef JOURNALSYSTEM_ENABLED
                                         item->enabled(!startupInputs.dedicatedJournal);

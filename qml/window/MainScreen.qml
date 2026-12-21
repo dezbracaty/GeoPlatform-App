@@ -64,7 +64,8 @@ Item {
         return host
     }
     function tryAutomaticGuide() {
-        if (!StartupState.ready || StartupState.replayMode || automaticGuidePending || workspaceGuide.running || SettingsHelper.printGuideHandled
+        if (!StartupState.ready || StartupState.replayMode || automaticGuidePending
+                || tutorialCatalog.visible || workspaceGuide.running || SettingsHelper.printGuideHandled
                 || SettingsHelper.printGuideAutoAttempted || !automaticGuideHost())
             return
         automaticGuidePending = true
@@ -72,21 +73,28 @@ Item {
         Qt.callLater(function() {
             automaticGuidePending = false
             const host = automaticGuideHost()
-            if (!host || workspaceGuide.running || !SettingsHelper.claimPrintGuideAutoAttempt())
+            if (!host || tutorialCatalog.visible || workspaceGuide.running || !SettingsHelper.claimPrintGuideAutoAttempt())
                 return
-            root.startUserGuide(host.activeWorkspaceContent)
+            tutorialCatalog.open()
         })
     }
     Timer {
         interval: 200
         repeat: true
         running: StartupState.ready && !StartupState.replayMode && !SettingsHelper.printGuideHandled && !SettingsHelper.printGuideAutoAttempted
-                 && !workspaceGuide.running
+                 && !tutorialCatalog.visible && !workspaceGuide.running
         onTriggered: root.tryAutomaticGuide()
     }
     TutorialCatalog {
         id: tutorialCatalog
         parent: root
+    }
+    Connections {
+        target: root.Window.window
+        function onVisibleChanged() {
+            if (!root.Window.window.visible && tutorialCatalog.visible)
+                tutorialCatalog.close()
+        }
     }
     UserGuide {
         id: workspaceGuide
@@ -140,11 +148,11 @@ Item {
             Global.starter.chooseTutorialJournal()
             return
         }
-        if (actionCode === "ui.guide.start" && ExternalOpenService.tutorialAvailable()) {
+        if (actionCode === "ui.guide.start") {
             tutorialCatalog.open()
             return
         }
-        if (actionCode === "ui.guide.start" || actionCode === "ui.guide.interactive") {
+        if (actionCode === "ui.guide.interactive") {
             const host = currentPrintHost()
             if (host && host.activePageName === "prepare" && host.activeWorkspaceContent)
                 root.startUserGuide(host.activeWorkspaceContent)

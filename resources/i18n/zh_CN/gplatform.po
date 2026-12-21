@@ -2068,7 +2068,7 @@ msgid "User"
 msgstr "用户"
 
 msgid "User Guide"
-msgstr "向导"
+msgstr "使用向导"
 
 msgid "VTK Ready"
 msgstr "VTK 就绪"
@@ -5043,6 +5043,36 @@ msgstr "操作演示结果需复核"
 
 msgid "Operation Guide"
 msgstr "操作引导"
+
+msgid "Guided demonstrations"
+msgstr "操作演示"
+
+msgid "Illustrated guides"
+msgstr "图文教程"
+
+msgid "Play demonstration"
+msgstr "播放演示"
+
+msgid "Interface overview"
+msgstr "界面说明"
+
+msgid "Find common tools and print settings by area."
+msgstr "按区域查找常用工具和打印设置。"
+
+msgid "Prepare workspace"
+msgstr "准备页工作区"
+
+msgid "Place models in Prepare, inspect toolpaths in Preview, and check their appearance in Realistic View."
+msgstr "在「准备」摆放模型，在「预览」检查走线，在「真实渲染」查看外观。"
+
+msgid "Add a model, or select one to use tools such as Move and Rotate."
+msgstr "添加模型，或选中模型后使用移动、旋转等工具。"
+
+msgid "Slicing Settings and Plate Status"
+msgstr "右侧设置和底部状态"
+
+msgid "Check the printer, material and process preset, and see whether the current build plate is ready."
+msgstr "查看机型、耗材与工艺预设，确认当前打印板状态。"
 
 msgid "Interactive Guide"
 msgstr "交互式引导"
