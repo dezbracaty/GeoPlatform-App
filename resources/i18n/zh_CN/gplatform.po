@@ -5062,6 +5062,12 @@ msgstr "无法打开操作演示。"
 msgid "Demonstration playing"
 msgstr "操作演示播放中"
 
+msgid "Tutorial playing"
+msgstr "教程回放中"
+
+msgid "The demonstration did not complete."
+msgstr "演示未完成。"
+
 msgid "Demonstration ended"
 msgstr "操作演示已结束"
 

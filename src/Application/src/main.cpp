@@ -287,7 +287,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize,
+                               externalOpen.tutorialCompletionScreenEnabled());
 #ifdef JOURNALSYSTEM_ENABLED
     journal->setMainWindowHandlers(
         [&startup] { return startup.mainWindow(); },
@@ -424,9 +425,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
 #endif
     ActionManager::getInstance()->setAdmissionPolicy(
-        [&startup, &runtimeServicesReady](const QString& code, bool ai) -> QString {
+        [&startup, &externalOpen, &runtimeServicesReady](const QString& code, bool ai) -> QString {
             const auto startupError = startup.admissionError(code, ai);
             if (!startupError.isEmpty()) return startupError;
+            if (externalOpen.tutorialPlaybackInProgress())
+                return QCoreApplication::translate("ExternalOpenCoordinator", "Tutorial playing");
             if (runtimeServicesReady && SliceSettingsBridge::instance()->machinePreparationPending() &&
                 code != "screenshot.capture" && code != "camera.panRotate")
                 return QCoreApplication::translate("SliceSettingsBridge", "Printer presets are being prepared. Please wait.");

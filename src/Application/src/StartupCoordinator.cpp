@@ -11,6 +11,8 @@
 #include <QPalette>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QQuickItem>
 #include <QDesktopServices>
 #include <QStandardPaths>
@@ -35,6 +37,12 @@ QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
     // They never increase the area available for the rendered client.
     return workArea.size().shrunkBy(frame | QMargins()).expandedTo(QSize(0, 0));
 }
+
+QRect tutorialWindowGeometry() {
+    const auto values = QJsonDocument::fromJson(qgetenv("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY")).array();
+    if (values.size() != 4 || values.at(2).toInt() <= 0 || values.at(3).toInt() <= 0) return {};
+    return {values.at(0).toInt(), values.at(1).toInt(), values.at(2).toInt(), values.at(3).toInt()};
+}
 }
 
 #ifdef Q_OS_MACOS
@@ -42,9 +50,10 @@ void configureMacMainWindowSwapInterval(QQuickWindow* window, bool compatibility
 void activateMacReplayApplication();
 #endif
 
-StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, QObject* parent)
+StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, bool builtInTutorial, QObject* parent)
     : QObject(parent)
     , m_requestedWindowSize(windowSize)
+    , m_tutorialGeometry(builtInTutorial ? tutorialWindowGeometry() : QRect{})
 #ifdef Q_OS_MACOS
     , m_displaySyncCompatibility(SettingsHelper::getInstance()->displaySyncCompatibility())
 #endif
@@ -78,7 +87,7 @@ StartupCoordinator::~StartupCoordinator() {
     try { if (m_presetsScheduled) m_presetTask.waitForFinished(); } catch (...) {}
 }
 bool StartupCoordinator::backgroundReplay() const {
-    return m_replayMode;
+    return m_replayMode && !m_tutorialGeometry.isValid();
 }
 
 bool StartupCoordinator::precomposeMainWindow() const {
@@ -261,15 +270,18 @@ void StartupCoordinator::attachMainWindow(QObject* object) {
 }
 
 bool StartupCoordinator::configureMainWindowGeometry(QQuickWindow* window) {
-    if (m_splash && m_splash->screen() && window->screen() != m_splash->screen())
-        window->setScreen(m_splash->screen());
+    auto* tutorialScreen = m_tutorialGeometry.isValid()
+        ? QGuiApplication::screenAt(m_tutorialGeometry.center()) : nullptr;
+    auto* targetScreen = tutorialScreen ? tutorialScreen : (m_splash ? m_splash->screen() : nullptr);
+    if (targetScreen && window->screen() != targetScreen) window->setScreen(targetScreen);
     window->create();
     const auto* screen = window->screen();
     const QRect workArea = screen ? screen->availableGeometry() : QRect();
     const QMargins frame = window->frameMargins();
     const QSize capacity = availableClientSize(workArea, frame);
     const bool explicitSize = m_requestedWindowSize.isValid();
-    const QSize requested = explicitSize ? m_requestedWindowSize : defaultMainWindowSize;
+    const QSize requested = explicitSize ? m_requestedWindowSize :
+        (m_tutorialGeometry.isValid() ? m_tutorialGeometry.size() : defaultMainWindowSize);
     if (explicitSize && requested.boundedTo(capacity) != requested) {
         const auto message = tr("--window-size requires a %1x%2 logical client area. "
                                 "The screen work area is %3x%4 and fits %5x%6 after the native frame.")
@@ -292,7 +304,9 @@ bool StartupCoordinator::configureMainWindowGeometry(QQuickWindow* window) {
 #endif
     // Creating the native window can auto-position it using a temporary size.
     // Center the final window before its first show.
-    if (!workArea.isEmpty()) {
+    if (tutorialScreen && size == m_tutorialGeometry.size()) {
+        window->setPosition(m_tutorialGeometry.topLeft());
+    } else if (!workArea.isEmpty()) {
         const QMargins outerMargins = frame | QMargins();
         const QSize outer = size.grownBy(outerMargins);
         window->setPosition(workArea.topLeft() + QPoint((workArea.width() - outer.width()) / 2 + outerMargins.left(),
@@ -311,6 +325,7 @@ bool StartupCoordinator::applyJournalWindowSize(QSize recordedSize, QString& err
         error = tr("Journal requires a ready main window in its normal window state.");
         return false;
     }
+    if (m_tutorialGeometry.isValid() && !recordedSize.isValid()) return true;
     const QRect workArea = window->screen()->availableGeometry();
     const QSize capacity = availableClientSize(workArea, window->frameMargins());
     const QSize target = recordedSize.isValid() ? recordedSize :

@@ -34,7 +34,8 @@ class StartupCoordinator final : public QObject {
     Q_PROPERTY(QRect splashGeometry READ splashGeometry NOTIFY splashGeometryChanged)
     Q_PROPERTY(qint64 elapsedMs READ elapsedMs NOTIFY changed)
 public:
-    explicit StartupCoordinator(bool replayMode, QSize windowSize = {}, QObject* parent = nullptr);
+    explicit StartupCoordinator(bool replayMode, QSize windowSize = {}, bool builtInTutorial = false,
+                                QObject* parent = nullptr);
     ~StartupCoordinator() override;
     QString stage() const { return m_stage; }
     QString stageText() const { return m_text; }
@@ -92,6 +93,7 @@ private:
     QSize m_mainMinimumSize;
 #endif
     const QSize m_requestedWindowSize;
+    const QRect m_tutorialGeometry;
 #ifdef Q_OS_MACOS
     const bool m_displaySyncCompatibility;
 #endif

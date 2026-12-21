@@ -119,7 +119,7 @@ Item {
     }
 
     function handleMenuAction(item) {
-        if (!StartupState.ready) return
+        if (!StartupState.ready || ExternalOpenService.tutorialPlaybackInProgress) return
         if (!item || !item.actionCode)
             return
         var actionCode = String(item.actionCode)

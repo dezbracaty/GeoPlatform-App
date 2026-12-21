@@ -219,10 +219,8 @@ AppPopup {
                         text: qsTr("Play")
                         icon.name: FluentIcons.graph_Play
                         highlighted: true
-                        onClicked: {
-                            if (ExternalOpenService.launchTutorialScene(card.modelData.id))
-                                catalog.close()
-                        }
+                        enabled: !ExternalOpenService.tutorialPlaybackInProgress
+                        onClicked: ExternalOpenService.launchTutorialScene(card.modelData.id)
                     }
                 }
             }

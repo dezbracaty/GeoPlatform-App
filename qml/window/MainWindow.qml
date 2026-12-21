@@ -126,7 +126,11 @@ FramelessWindow {
     
     onCloseListener: function(event) {
         event.accepted = false
-        if (tutorialCompletion.active || !StartupState.ready)
+        if (ExternalOpenService.tutorialPlaybackInProgress)
+            return
+        if (ExternalOpenService.tutorialCompletionScreenEnabled)
+            ExternalOpenService.closeTutorialPlayback()
+        else if (!StartupState.ready)
             StartupState.requestExit()
         else
             dialog_close.open()
@@ -204,15 +208,51 @@ FramelessWindow {
         messageMaximumWidth: 380
     }
 
+    Rectangle {
+        id: tutorialPlaybackCover
+        objectName: "gplatform.tutorial.parentLock"
+        parent: window.contentItem
+        anchors.fill: parent
+        // The guide stays open beneath this cover so its current page is preserved.
+        z: Math.max(100002, (Overlay.overlay?.z ?? 0) + 1)
+        visible: ExternalOpenService.tutorialPlaybackInProgress
+        color: "#660d1624"
+        Component.onCompleted: window.framelessHelper.setHitTestVisible(tutorialPlaybackCover)
+
+        IconLabel {
+            anchors.centerIn: parent
+            spacing: 8
+            font: Typography.subtitle
+            color: "white"
+            text: qsTr("Tutorial playing")
+            icon.name: FluentIcons.graph_Play
+            icon.color: "white"
+        }
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "fixSize"
+        value: true
+        when: tutorialPlaybackCover.visible
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "buttonMaximized"
+        value: null
+        when: tutorialPlaybackCover.visible
+    }
+
     Loader {
         id: tutorialCompletion
         parent: window.contentItem
         anchors.fill: parent
-        z: 100001
+        z: tutorialPlaybackCover.z
         active: false
         focus: active
         sourceComponent: JournalTutorialCompletion {
-            onDismissed: Qt.callLater(function() { StartupState.requestExit() })
+            onDismissed: Qt.callLater(function() { ExternalOpenService.closeTutorialPlayback() })
         }
         onLoaded: {
             const mask = item as JournalTutorialCompletion
@@ -220,6 +260,7 @@ FramelessWindow {
             window.framelessHelper.setHitTestVisible(mask)
             window.framelessHelper.buttonMaximized = null
             window.framelessHelper.fixSize = true
+            ExternalOpenService.registerTutorialCompletionInput(mask)
             mask.forceActiveFocus()
         }
     }

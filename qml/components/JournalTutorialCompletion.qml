@@ -5,24 +5,19 @@ FocusScope {
     id: completion
     objectName: "gplatform.tutorial.completion"
     signal dismissed()
-    property int dismissalKey: Qt.Key_unknown
+    property bool dismissalRequested: false
 
-    Keys.priority: Keys.BeforeItem
-    Keys.onShortcutOverride: function(event) { event.accepted = true }
-    Keys.onPressed: function(event) {
-        event.accepted = true
-        if (!event.isAutoRepeat && completion.dismissalKey === Qt.Key_unknown)
-            completion.dismissalKey = event.key
+    function dismiss() {
+        if (dismissalRequested)
+            return
+        dismissalRequested = true
+        dismissed()
     }
-    Keys.onReleased: function(event) {
-        event.accepted = true
-        if (!event.isAutoRepeat && completion.dismissalKey !== Qt.Key_unknown
-            && event.key === completion.dismissalKey)
-            completion.dismissed()
-    }
-    onActiveFocusChanged: {
-        if (!activeFocus)
-            dismissalKey = Qt.Key_unknown
+
+    Timer {
+        interval: 10000
+        running: completion.visible && !completion.dismissalRequested
+        onTriggered: completion.dismiss()
     }
 
     Rectangle {
@@ -76,7 +71,7 @@ FocusScope {
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         preventStealing: true
-        onClicked: completion.dismissed()
+        onClicked: completion.dismiss()
         onWheel: function(event) { event.accepted = true }
     }
 }
