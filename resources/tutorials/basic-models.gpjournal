@@ -8,54 +8,23 @@
     "#interaction.model.completed",
     "#preview.inspect.completed",
     "#scene.theme.set.completed",
-    {
-      "atMs": 2500,
-      "kind": "action",
-      "payload": {
-        "code": "geometry.create.cube",
-        "params": {
-          "size": 20
-        }
-      }
-    },
-    "#geometry.create.cube.completed",
-    {
-      "atMs": 5500,
-      "kind": "action",
-      "payload": {
-        "code": "geometry.create.sphere",
-        "params": {
-          "radius": 10
-        }
-      }
-    },
-    "#geometry.create.sphere.completed",
-    {
-      "atMs": 8500,
-      "kind": "input.mouse",
-      "payload": {
-        "window": {
-          "objectName": "gplatform.main"
-        },
-        "target": "print.configuration.objectsTab",
-        "event": "press",
-        "button": 1,
-        "buttons": 1
-      }
-    },
-    {
-      "atMs": 8850,
-      "kind": "input.mouse",
-      "payload": {
-        "window": {
-          "objectName": "gplatform.main"
-        },
-        "target": "print.configuration.objectsTab",
-        "event": "release",
-        "button": 1,
-        "buttons": 0
-      }
-    },
+    {"atMs": 1200, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 1950, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 2200, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "release", "button": 1, "buttons": 0}},
+    "#printNormalPrimaryButton.clicked",
+    "#smoothui.fileBrowser.ready",
+    {"atMs": 3500, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "position": {"x": 350, "y": 152}, "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 4250, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "position": {"x": 350, "y": 152}, "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 4500, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "position": {"x": 350, "y": 152}, "event": "release", "button": 1, "buttons": 0}},
+    {"atMs": 5350, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "target": "fileBrowserAccept", "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 6100, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "target": "fileBrowserAccept", "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 6350, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "target": "fileBrowserAccept", "event": "release", "button": 1, "buttons": 0}},
+    "#smoothui.fileBrowser.closed",
+    "#fileBrowserAccept.clicked",
+    "#file.import.completed",
+    {"atMs": 8500, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 9250, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 9500, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "release", "button": 1, "buttons": 0}},
     "#print.configuration.objectsTab.clicked"
   ]
 }

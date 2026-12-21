@@ -233,7 +233,7 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
         const auto config = session.filePath("config");
         QString error;
         bool copied = QDir().mkpath(config);
-        // Copy the packaged tree with its relative paths, including future sample assets.
+        // Copy the packaged content with its relative paths.
         QDirIterator resources(tutorialRoot, QDir::Files, QDirIterator::Subdirectories);
         while (copied && resources.hasNext()) {
             const auto path = resources.next();
@@ -247,6 +247,9 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
             // Keep the demo's settings separate from the user's preferences.
             QSettings settings(QDir(config).filePath("GPlatform.ini"), QSettings::IniFormat);
             settings.setValue("locale", SettingsHelper::getInstance()->getLocale());
+            const auto models = session.filePath("content/models");
+            if (QFileInfo(models).isDir())
+                settings.setValue("importFile/currentFolder", QUrl::fromLocalFile(models));
             settings.sync();
             if (launchDesktopReplay(journal, request, true, error, config)) return true;
         }

@@ -3,10 +3,10 @@
     "id": "basic-models",
     "category": "Model preparation",
     "categoryZh": "模型准备",
-    "title": "Create your first models",
-    "titleZh": "创建基础模型",
-    "description": "Create a cube and sphere, then inspect the model list.",
-    "descriptionZh": "创建立方体与球体，并在模型列表中查看它们。",
+    "title": "Import your first model",
+    "titleZh": "导入第一个模型",
+    "description": "Open the bundled arrow STL and find it in the object list.",
+    "descriptionZh": "打开随应用提供的箭头 STL，并在对象列表中查看它。",
     "file": "basic-models.gpjournal",
     "cover": "covers/basic-models.jpg"
   },
@@ -16,8 +16,8 @@
     "categoryZh": "视图操作",
     "title": "Inspect a model from every side",
     "titleZh": "多角度查看模型",
-    "description": "Switch between front, top and isometric views of a sample model.",
-    "descriptionZh": "切换正视、俯视和等轴测视图，观察示例模型。",
+    "description": "Use the view cube to see the arrow from the top, a corner and the right.",
+    "descriptionZh": "使用方向立方体，从顶部、角部和右侧观察箭头模型。",
     "file": "camera-views.gpjournal",
     "cover": "covers/camera-views.jpg"
   },
@@ -27,8 +27,8 @@
     "categoryZh": "打印准备",
     "title": "Explore slicing settings",
     "titleZh": "认识切片设置",
-    "description": "Open detailed process settings and inspect strength and support parameters.",
-    "descriptionZh": "打开详细工艺设置，查看强度和支撑参数。",
+    "description": "Open process settings, explore strength and support, and turn on advanced settings.",
+    "descriptionZh": "打开工艺设置，查看强度和支撑参数，并开启高级设置。",
     "file": "process-settings.gpjournal",
     "cover": "covers/process-settings.jpg"
   }
