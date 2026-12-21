@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
         copy("window/MainScreen.qml", module + "/window/MainScreen.qml");
         copy("components/UserGuide.qml", module + "/components/UserGuide.qml");
         copy("components/AppPopup.qml", module + "/components/AppPopup.qml");
+        copy("components/AppSurface.qml", module + "/components/AppSurface.qml");
         copy("components/PrintPopoverHeader.qml", module + "/components/PrintPopoverHeader.qml");
         copy("dialogs/TutorialCatalog.qml", module + "/dialogs/TutorialCatalog.qml");
         copy("global/PrintWorkspaceStyle.qml", module + "/PrintWorkspaceStyle.qml");
