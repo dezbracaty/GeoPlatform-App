@@ -47,7 +47,7 @@ jobs:
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
   macos-installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && (github.ref == vars.GPLATFORM_CONTROL_REF || github.ref == 'refs/heads/test/macos-shared-source')
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GPLATFORM_CONTROL_REF
     runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:

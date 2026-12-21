@@ -2,9 +2,9 @@
 
 The existing manual `build-installer.yml` defaults to Windows. Select `macos`
 to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `universal_release` and
-`GPlatform_installer`. Windows keeps its existing control ref, launcher and
-Release preset. The Mac job accepts the control ref or the isolated
-`test/macos-shared-source` workflow ref; other refs do not run it.
+`GPlatform_installer`. Windows keeps its existing launcher and Release preset.
+Both platforms accept only the workflow control ref configured by
+`GPLATFORM_CONTROL_REF` (`refs/heads/3dprinter`); other refs do not run the jobs.
 
 Both Mac Runner services configure the same absolute `GPLATFORM_CI_SOURCE_ROOT=S`
 and `GPLATFORM_MACHINE_BUILD_LOCK`. The host product checkout is `S`, the clean
