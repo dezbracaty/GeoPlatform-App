@@ -195,6 +195,8 @@ if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # Upper-layer features, exported with the App subtree.
+add_subdirectory(src/Utils)
+add_subdirectory(src/Parametric)
 add_subdirectory(src/AI)
 add_subdirectory(src/Slicing)
 add_subdirectory(src/ModelSlicing)

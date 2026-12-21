@@ -6355,6 +6355,39 @@ int sliceAndExport(int argc, char** argv) {
         constexpr auto action = "model.sliceAll";
         auto* actions = ActionManager::getInstance();
         auto* bridge = SlicingPreviewBridge::instance();
+        // Export the same real model through the editable model Action before slicing.
+        const auto modelPath = fixture.filePath("export.stl");
+        QVariantMap modelExportOutcome;
+        QString modelExportId;
+        const auto modelExportConnection = QObject::connect(actions, &ActionManager::invocationCompleted, &app,
+            [&](const QString& id, const QVariantMap& outcome) {
+                if (id == modelExportId) modelExportOutcome = outcome;
+            });
+        const auto disconnectModelExport = qScopeGuard([&] { QObject::disconnect(modelExportConnection); });
+        const auto modelExport = actions->invokeTrackedAction("model.export", {
+            {"filePath", modelPath}, {"format", "stl"}, {"scope", "selection"},
+            {"modelIds", QVariantList{model.instance->getDBInstanceID().toQString()}},
+            {"printBedId", bed->getDBInstanceID().toQString()}});
+        modelExportId = modelExport.value("invocationId").toString();
+        require(modelExport.value("accepted").toBool(), "Model export Action rejected");
+        if (modelExport.value("pending").toBool()) {
+            require(QTest::qWaitFor([&] { return !modelExportOutcome.isEmpty(); }, 15000),
+                    "Model export did not complete");
+        } else {
+            modelExportOutcome = modelExport;
+        }
+        require(modelExportOutcome.value("success").toBool(),
+                qPrintable("Model export failed: " + modelExportOutcome.value("error").toString()));
+        auto exportedMesh = vtkSmartPointer<vtkSTLReader>::New();
+        exportedMesh->SetFileName(QFile::encodeName(modelPath).constData());
+        exportedMesh->Update();
+        const auto* exportedBounds = exportedMesh->GetOutput()->GetBounds();
+        require(exportedMesh->GetOutput()->GetNumberOfPolys() == 12 &&
+                    std::abs(exportedBounds[1] - exportedBounds[0] - 12) < 0.01 &&
+                    std::abs(exportedBounds[3] - exportedBounds[2] - 12) < 0.01 &&
+                    std::abs(exportedBounds[5] - exportedBounds[4] - 8) < 0.01,
+                "Exported model STL must retain the closed box triangles and dimensions");
+        std::cout << "Exported model via model.export and verified 12 STL triangles and 12x12x8 bounds\n";
         const auto destination = fixture.filePath("export.gcode");
         require(!bridge->exportCurrentPrintOutputAs("gcode", destination) && !QFile::exists(destination),
                 "App exported before a result was published");

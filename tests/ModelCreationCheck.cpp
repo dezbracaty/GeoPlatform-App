@@ -186,6 +186,43 @@ int main(int argc, char** argv) {
                 "Loaded STL must use the same model graph and bed placement");
         require(imported.object->getSourceFile() == path.toStdString(), "Import must retain its real source path");
         std::cout << "PASS malformed mesh rejection and subsequent STL loader/shared publication regression\n";
+        // Exercise the actual parametric Action route, OCCT tessellation, publication
+        // and transaction history (ordinary primitive creation uses a different path).
+        const auto parametric = std::make_shared<ActionContext>();
+        parametric->setActionCode("parametric.graph.create");
+        parametric->setParams({
+            {"graph", QVariantMap{
+                {"nodes", QVariantList{QVariantMap{
+                    {"id", "box"}, {"op", "primitive.box"},
+                    {"args", QVariantMap{{"width", "$width"}, {"depth", 12}, {"height", 8}}},
+                    {"inputs", QVariantList{}}}}},
+                {"outputs", QVariantList{QStringLiteral("box")}}}},
+            {"parameters", QVariantMap{{"width", 16}}},
+            {"options", QVariantMap{}}});
+        CreateGeometryHandler parametricHandler;
+        parametricHandler.onEnter(parametric);
+        require(!parametric->hasError(), parametric->getError().toStdString().c_str());
+        const auto parametricReceipt = parametric->getResult().toMap();
+        require(parametricReceipt.value("success").toBool(), "Parametric Action must succeed");
+        require(parametricReceipt.value("delta").toMap().value("kernelBackend").toString() == "GraphMeshExecutor",
+                "Parametric Action must use the graph mesh executor");
+        const DBInstanceID parametricId(parametricReceipt.value("createdDbId").toULongLong());
+        const auto checkParametricMesh = [&] {
+            const auto instance = document->getDB<ModelInstanceDB>(parametricId);
+            require(instance && instance->parts().size() == 1 && instance->parts().front()->geometry(),
+                    "Parametric Action must publish a real model mesh");
+            const auto bounds = instance->worldBounds();
+            require(bounds.valid && near(bounds.max.x - bounds.min.x, 16) &&
+                        near(bounds.max.y - bounds.min.y, 12) && near(bounds.max.z - bounds.min.z, 8),
+                    "OCCT box dimensions must match the graph parameters");
+        };
+        checkParametricMesh();
+        require(history.undo() && !document->getDBInstance(parametricId),
+                "Parametric publication must be undoable in one transaction");
+        require(history.redo(), "Parametric publication must be redoable");
+        checkParametricMesh();
+        std::cout << "PASS parametric graph Action, OCCT mesh publication and transaction undo/redo\n";
+
         const auto importedId = imported.instance->getDBInstanceID();
         document->clearAllGeometry();
         require(document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).empty() &&

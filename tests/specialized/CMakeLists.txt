@@ -2,6 +2,13 @@ find_package(spdlog CONFIG REQUIRED)
 include_directories("${PROJECT_SOURCE_DIR}/tests")
 set(GPLATFORM_TEST_ASSETS_DIR "${PROJECT_SOURCE_DIR}/tests/TestAssets")
 
+add_executable(CameraNavigationControllerCheck
+    CameraNavigationControllerCheck.cpp
+)
+target_compile_features(CameraNavigationControllerCheck PRIVATE cxx_std_17)
+target_link_libraries(CameraNavigationControllerCheck PRIVATE Utils)
+add_test(NAME CameraNavigationControllerCheck COMMAND CameraNavigationControllerCheck)
+
 add_executable(AppModuleProductRegistrationCheck AppModuleProductRegistrationCheck.cpp
     ${GENERATED_APPLICATION_MODULE_REGISTRATION})
 target_compile_features(AppModuleProductRegistrationCheck PRIVATE cxx_std_17)

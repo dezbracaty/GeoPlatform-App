@@ -25,7 +25,6 @@ set(BASEDB_HEADERS
     include/SnapGeometry.hpp
     include/IDocumentRegistry.hpp
     include/IDocumentReadView.hpp
-    include/BaseID.hpp
     include/ChangeTypes.hpp
     include/ImmediateNotifyGuard.hpp
     include/SystemTypes.hpp
