@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFileOpenEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QFile>
@@ -211,6 +212,11 @@ bool ExternalOpenCoordinator::tutorialAvailable() const {
 #endif
 }
 
+bool ExternalOpenCoordinator::tutorialCompletionScreenEnabled() const {
+    return m_dedicated && m_tutorial &&
+        qEnvironmentVariableIntValue("GPLATFORM_TUTORIAL_COMPLETION_SCREEN") == 1;
+}
+
 namespace {
 const QString tutorialRoot = QStringLiteral(":/qt/qml/GPlatform/resources/tutorials/");
 }
@@ -288,7 +294,11 @@ bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QSt
     environment.insert("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
     environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
     environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
-    if (!configRoot.isEmpty()) environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
+    environment.remove("GPLATFORM_TUTORIAL_COMPLETION_SCREEN");
+    if (!configRoot.isEmpty()) {
+        environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
+        if (tutorial) environment.insert("GPLATFORM_TUTORIAL_COMPLETION_SCREEN", "1");
+    }
     desktop.setProcessEnvironment(environment);
     qint64 pid = 0;
     const bool started = desktop.startDetached(&pid);
@@ -332,6 +342,24 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
                 const auto source = result.value("cancellationSource").toString();
                 const bool cancelled = clean && result.value("status") == "cancelled" && !source.isEmpty()
                     && result.value("error").toString() == "Replay cancelled by " + source;
+                if (tutorialCompletionScreenEnabled()
+                    && (humanOnly || (result.value("success").toBool() && result.value("acceptance") == "passed"))) {
+                    finish();
+                    // The result is persisted. Let the final input dispatch unwind
+                    // before the completion mask takes ownership of the window.
+                    QTimer::singleShot(0, this, [this] {
+                        auto* window = m_startup ? m_startup->mainWindow() : nullptr;
+                        if (m_stopped || !window) return;
+                        // Playback windows do not take keyboard focus. The completion
+                        // screen accepts keys when the demonstration is foregrounded.
+                        if (window->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
+                            window->setFlag(Qt::WindowDoesNotAcceptFocus, false);
+                        if (QGuiApplication::applicationState() == Qt::ApplicationActive)
+                            m_startup->activateMainWindow();
+                        emit tutorialPlaybackCompleted();
+                    });
+                    return;
+                }
                 if (humanOnly || cancelled) {
                     NotificationManager::instance()->showInfo(
                         cancelled ? tr("Tutorial playback ended") : tr("Tutorial playback completed"),

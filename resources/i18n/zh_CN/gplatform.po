@@ -5065,6 +5065,12 @@ msgstr "操作演示播放中"
 msgid "Demonstration ended"
 msgstr "操作演示已结束"
 
+msgid "Demonstration complete"
+msgstr "演示完成"
+
+msgid "Press any key or click anywhere to return"
+msgstr "按任意键或点击任意位置返回"
+
 msgid "Demonstration"
 msgstr "操作演示"
 

@@ -5,6 +5,7 @@ import SmoothUI.Controls
 import SmoothUI.impl
 import GPlatform 1.0
 import Render 1.0
+import "../components"
 
 FramelessWindow {
     id: window
@@ -125,7 +126,7 @@ FramelessWindow {
     
     onCloseListener: function(event) {
         event.accepted = false
-        if (!StartupState.ready)
+        if (tutorialCompletion.active || !StartupState.ready)
             StartupState.requestExit()
         else
             dialog_close.open()
@@ -203,6 +204,33 @@ FramelessWindow {
         messageMaximumWidth: 380
     }
 
+    Loader {
+        id: tutorialCompletion
+        parent: window.contentItem
+        anchors.fill: parent
+        z: 100001
+        active: false
+        focus: active
+        sourceComponent: JournalTutorialCompletion {
+            onDismissed: Qt.callLater(function() { StartupState.requestExit() })
+        }
+        onLoaded: {
+            const mask = item as JournalTutorialCompletion
+            // A click on the covered title area must reach the mask as well.
+            window.framelessHelper.setHitTestVisible(mask)
+            window.framelessHelper.buttonMaximized = null
+            window.framelessHelper.fixSize = true
+            mask.forceActiveFocus()
+        }
+    }
+
+    Connections {
+        target: ExternalOpenService
+        function onTutorialPlaybackCompleted() {
+            tutorialCompletion.active = true
+        }
+    }
+
     Connections {
         target: window.journalService
         function onRecordingChanged() {
@@ -211,7 +239,7 @@ FramelessWindow {
             }
         }
         function onReplayingChanged() {
-            if (!window.journalService.replaying) {
+            if (!window.journalService.replaying && !ExternalOpenService.tutorialCompletionScreenEnabled) {
                 infobar_manager.showInfo(TutorialPlayback ? qsTr("Demonstration ended") : qsTr("Journal replay ended"), 3000)
             }
         }

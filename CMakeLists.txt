@@ -80,6 +80,7 @@ set(QML_FILES
     qml/window/MainWindow.qml
     qml/window/JournalReplayControl.qml
     qml/components/JournalTutorialOverlay.qml
+    qml/components/JournalTutorialCompletion.qml
     qml/dialogs/TutorialCatalog.qml
     qml/window/PageWindow.qml
     qml/window/MainScreen.qml

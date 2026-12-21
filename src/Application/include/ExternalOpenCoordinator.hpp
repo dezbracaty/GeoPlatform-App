@@ -12,6 +12,7 @@ class JournalSystem;
 
 class ExternalOpenCoordinator final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool tutorialCompletionScreenEnabled READ tutorialCompletionScreenEnabled CONSTANT)
 public:
     explicit ExternalOpenCoordinator(bool dedicatedJournal, const ExternalOpenRequest& desktopJournal = {},
                                      QObject* parent = nullptr);
@@ -22,11 +23,14 @@ public:
     bool enqueueStartup(const QVector<ExternalOpenRequest>& requests, QString& error);
     void activate();
     void setTutorial(bool tutorial) { m_tutorial = tutorial; }
+    bool tutorialCompletionScreenEnabled() const;
     Q_INVOKABLE bool tutorialAvailable() const;
     Q_INVOKABLE QVariantList tutorialCatalog() const;
     Q_INVOKABLE bool launchTutorialScene(const QString& id);
     Q_INVOKABLE bool launchTutorialJournal(const QUrl& url);
     void stop();
+signals:
+    void tutorialPlaybackCompleted();
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
 private slots:
