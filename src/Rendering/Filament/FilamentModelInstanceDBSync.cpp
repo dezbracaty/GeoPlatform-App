@@ -40,7 +40,6 @@
 #include <functional>
 #include <limits>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -354,6 +353,7 @@ FilamentMaterialDescriptor partMaterial(
 struct ProjectionIdentity {
     DBInstanceID surfaceColorId{};
     DBInstanceID partId{};
+    DBInstanceID geometryId{};
     int surfaceRevision{-1};
     std::uint64_t geometryRevision{0};
     std::uint64_t token{0};
@@ -361,6 +361,7 @@ struct ProjectionIdentity {
     bool sameSource(const ProjectionIdentity& other) const noexcept {
         return surfaceColorId == other.surfaceColorId &&
             partId == other.partId &&
+            geometryId == other.geometryId &&
             surfaceRevision == other.surfaceRevision &&
             geometryRevision == other.geometryRevision;
     }
@@ -371,22 +372,11 @@ struct ProjectionCompletion {
     std::shared_ptr<const SurfaceColorRenderProjectionResult> projection;
 };
 
-struct ProjectionMailbox {
-    std::mutex mutex;
-    bool accepting{true};
-    std::vector<ProjectionCompletion> completions;
-    std::function<void()> requestFrame;
-};
-
 class FilamentModelInstanceDBSync final : public IFilamentDBSync {
 public:
     FilamentModelInstanceDBSync(
         DBInstanceID id, FilamentSceneAdapter& adapter)
-        : m_id(id),
-          m_adapter(adapter),
-          m_mailbox(std::make_shared<ProjectionMailbox>()) {
-        m_mailbox->requestFrame = [&adapter] { adapter.requestFrame(); };
-    }
+        : m_id(id), m_adapter(adapter) {}
 
     ~FilamentModelInstanceDBSync() override { shutdown(); }
 
@@ -395,7 +385,10 @@ public:
         return TypeID::MODEL_INSTANCE_DB;
     }
 
-    void initialize() override { rebuildAll(); }
+    void initialize() override {
+        m_submitUpdate = m_adapter.updateSubmitter(*this);
+        rebuildAll();
+    }
 
     void applyChanges(std::span<const DocumentChange> changes) override {
         if (m_shutdown) return;
@@ -438,30 +431,14 @@ public:
         if (updatePresentation) updateMaterials(*model);
     }
 
-    void synchronize(const QSize&) override {
-        if (m_shutdown || !m_mailbox || !m_adapter.document()) return;
-        std::vector<ProjectionCompletion> completions;
-        {
-            std::lock_guard lock(m_mailbox->mutex);
-            completions.swap(m_mailbox->completions);
-        }
-        for (auto& completion : completions) {
-            applyCompletion(std::move(completion));
-        }
-    }
+    void synchronize(const QSize&) override {}
 
     void shutdown() noexcept override {
         if (m_shutdown) return;
         m_shutdown = true;
         cancelProjection();
-        if (m_mailbox) {
-            std::lock_guard lock(m_mailbox->mutex);
-            m_mailbox->accepting = false;
-            m_mailbox->requestFrame = {};
-            m_mailbox->completions.clear();
-        }
+        m_submitUpdate = {};
         clearAllPresentations();
-        m_mailbox.reset();
     }
 
 private:
@@ -682,7 +659,6 @@ private:
         m_nativeInScene = true;
         m_nativeSnapshot = std::move(snapshot);
         m_adapter.markPickGeometryChanged();
-        m_adapter.requestFrame();
         LOG_INFO(
             "FilamentModelInstanceDBSync: loaded authored GLB model={} renderables={} bytes={}",
             m_id.getValue(), count, bytes.size());
@@ -881,6 +857,7 @@ private:
         ProjectionIdentity identity{
             colors->getDBInstanceID(),
             part.getDBInstanceID(),
+            geometryDB->getDBInstanceID(),
             colors->getRevision(),
             geometryRevision,
             ++m_nextProjectionToken};
@@ -912,7 +889,6 @@ private:
         const std::string encodedState = colors->getSurfaceColorData();
         const std::string fingerprint = colors->getTopologyFingerprint();
         const int sourceTriangleCount = colors->getSourceTriangleCount();
-        std::weak_ptr<ProjectionMailbox> weakMailbox = m_mailbox;
         const auto disposition = requestSurfaceColorRenderProjection(
             {key,
              [triangles, encodedState, fingerprint, sourceTriangleCount]() {
@@ -920,20 +896,15 @@ private:
                      triangles, encodedState, fingerprint,
                      sourceTriangleCount};
              }},
-            [weakMailbox, identity](
+            [submit = m_submitUpdate, identity](
                 std::shared_ptr<const SurfaceColorRenderProjectionResult>
                     projection) {
-                const auto mailbox = weakMailbox.lock();
-                if (!mailbox) return;
-                std::function<void()> requestFrame;
-                {
-                    std::lock_guard lock(mailbox->mutex);
-                    if (!mailbox->accepting) return;
-                    mailbox->completions.push_back(
-                        {identity, std::move(projection)});
-                    requestFrame = mailbox->requestFrame;
-                }
-                if (requestFrame) requestFrame();
+                if (!submit) return;
+                submit([completion = ProjectionCompletion{identity, std::move(projection)}](
+                           IFilamentDBSync& sync) mutable {
+                    static_cast<FilamentModelInstanceDBSync&>(sync).applyCompletion(
+                        std::move(completion));
+                });
             });
         if (disposition ==
             SurfaceColorRenderProjectionRequestDisposition::Rejected) {
@@ -959,10 +930,13 @@ private:
         const auto geometryHandle = geometryDB
             ? geometryDB->read()
             : ModelGeometryDB::ReadHandle{};
-        if (!model || !model->getVisible() || !colors || !part ||
+        const auto modelObject = model ? object(*model) : nullptr;
+        if (!model || !model->getVisible() || !modelObject || !colors || !part ||
+            m_adapter.document()->getOwner(completion.identity.partId) !=
+                modelObject->getDBInstanceID() ||
             colors->getDBInstanceID() != completion.identity.surfaceColorId ||
             colors->getRevision() != completion.identity.surfaceRevision ||
-            !geometryHandle ||
+            !geometryHandle || geometryDB->getDBInstanceID() != completion.identity.geometryId ||
             geometryHandle.revision() !=
                 completion.identity.geometryRevision) {
             m_activeProjections.erase(completion.identity.partId.getValue());
@@ -1121,7 +1095,7 @@ private:
     std::vector<PartPresentation> m_parts;
     std::unordered_map<DBInstanceID::ValueType, ProjectionIdentity>
         m_activeProjections;
-    std::shared_ptr<ProjectionMailbox> m_mailbox;
+    FilamentSceneAdapter::SyncUpdateSubmitter m_submitUpdate;
     std::shared_ptr<const GlbAssetSnapshot> m_nativeSnapshot;
     filament::gltfio::MaterialProvider* m_nativeMaterials{nullptr};
     filament::gltfio::AssetLoader* m_nativeLoader{nullptr};

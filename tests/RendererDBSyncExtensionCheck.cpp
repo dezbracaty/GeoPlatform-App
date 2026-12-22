@@ -11,9 +11,12 @@
 #include <QGuiApplication>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include <algorithm>
 #include <atomic>
+#include <array>
 #include <iostream>
 
 using namespace GPlatform::Rendering;
@@ -84,6 +87,10 @@ int main(int argc, char** argv) {
     QOpenGLContext root;
     root.setFormat(format);
     if (!root.create()) return 2;
+    QOffscreenSurface readbackSurface;
+    readbackSurface.setFormat(root.format());
+    readbackSurface.create();
+    if (!readbackSurface.isValid()) return 2;
     auto* context = new QOpenGLContext;
     context->setFormat(root.format()); context->setShareContext(&root);
     if (!context->create()) { delete context; return 3; }
@@ -114,6 +121,30 @@ int main(int argc, char** argv) {
     if (!picker) { session->shutdownBlocking(5000,0); return 6; }
     int result = 7;
     bool finished = false, firstPickSent = false, updateSent = false, secondPickSent = false;
+    FrameId lastFrame = 0;
+    FrameId frameBeforeUpdate = 0;
+    int initialWidth = 0;
+    const auto readWidth = [&](const PresentableFrame& frame) {
+        if (frame.pixelSize != QSize(96, 96) || !root.makeCurrent(&readbackSurface)) {
+            return 0;
+        }
+        auto* gl = root.functions();
+        GLuint framebuffer = 0;
+        gl->glGenFramebuffers(1, &framebuffer);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                   static_cast<GLuint>(frame.nativeTexture), 0);
+        std::array<std::array<unsigned char, 4>, 96> row{};
+        const bool complete = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
+                              GL_FRAMEBUFFER_COMPLETE;
+        if (complete) gl->glReadPixels(0, 48, 96, 1, GL_RGBA, GL_UNSIGNED_BYTE, row.data());
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl->glDeleteFramebuffers(1, &framebuffer);
+        root.doneCurrent();
+        return static_cast<int>(std::count_if(row.begin(), row.end(), [&](const auto& pixel) {
+            return pixel != row.front();
+        }));
+    };
     auto finish = [&](int code) {
         if (finished) return;
         finished = true; result = code; application.quit();
@@ -125,13 +156,23 @@ int main(int argc, char** argv) {
         auto frame = session->tryAcquireReadyFrame();
         if (!frame) return;
         if (!frame->hasTexture()) { finish(9); return; }
-        // This check never samples the texture, so discard its lease immediately.
+        lastFrame = frame->frameId;
+        // ReadPixels completes our read before the texture returns to the producer.
+        const int width = readWidth(*frame);
         session->discardFrame(frame->frameId);
-        if (!firstPickSent || (updateSent && renderedExtent == 3.0f && !secondPickSent)) {
+        if (!firstPickSent && width > 0) initialWidth = width;
+        if ((!firstPickSent && initialWidth > 0) ||
+            (updateSent && lastFrame > frameBeforeUpdate && renderedExtent == 3.0f &&
+             width > initialWidth + 4 && !secondPickSent)) {
             RenderPickRequest request;
             request.requestId = firstPickSent ? 2 : 1;
             request.normalizedPosition = {.5,.5}; request.detail = PickDetail::Surface;
             if (firstPickSent) secondPickSent = true;
+            if (secondPickSent) {
+                std::cout << "DB change produced frame " << lastFrame
+                          << " with width " << initialWidth << " -> " << width
+                          << " before the second pick\n";
+            }
             firstPickSent = true;
             picker->requestPick(request);
         }
@@ -143,8 +184,8 @@ int main(int argc, char** argv) {
                 || wrongThread) { finish(10); return; }
             if (pick.requestId == 1) {
                 updateSent = true;
+                frameBeforeUpdate = lastFrame;
                 actor->setExtent(3.0f);
-                session->requestRender();
             } else if (pick.requestId == 2 && renderedExtent == 3.0f) {
                 finish(0);
             }

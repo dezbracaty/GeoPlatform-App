@@ -81,6 +81,7 @@ private:
     void updateNativeGlbStyle(
         const class ModelInstanceDB& instance,
         bool updateVisibility = true);
+    void updateInstancePickability(bool pickable);
     void updateInstanceTransform();
     void updatePartTransform(DBInstanceID partId);
     void updatePartGeometry(DBInstanceID partId);
@@ -112,8 +113,10 @@ private:
     vtkSmartPointer<vtkAssembly> m_nativeGlbAssembly;
     std::vector<vtkSmartPointer<vtkActor>> m_nativeGlbActors;
     std::vector<double> m_nativeGlbAuthoredOpacities;
+    std::vector<bool> m_nativeGlbAuthoredPickability;
     std::array<double, 3> m_nativeGlbSourceCenter{};
     std::shared_ptr<const struct GlbAssetSnapshot> m_nativeGlbSnapshot;
     DBInstanceID m_nativeGlbPartId{};
+    std::atomic_bool m_retired{false};
     std::atomic_uint64_t m_nextProjectionToken{1};
 };
