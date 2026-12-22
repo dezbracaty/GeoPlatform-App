@@ -219,9 +219,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #endif
 
     qputenv("QT_QUICK_CONTROLS_STYLE", "SmoothUI");
-    QGuiApplication::setOrganizationName(PROJECT_APP_NAME);
+    QGuiApplication::setOrganizationName(PROJECT_DATA_NAME);
     QGuiApplication::setOrganizationDomain(PROJECT_DOMAIN);
-    QGuiApplication::setApplicationName(PROJECT_APP_NAME);
+    QGuiApplication::setApplicationName(PROJECT_DATA_NAME);
     QGuiApplication::setApplicationDisplayName(PROJECT_APP_NAME);
     QGuiApplication::setApplicationVersion(PROJECT_VERSION);
 

@@ -83,7 +83,7 @@ FocusScope {
         }
         Column {
             Text {
-                text: "GeoPlatform"
+                text: Application.displayName
                 font.pixelSize: 28
                 font.weight: Font.DemiBold
                 color: content.foregroundColor

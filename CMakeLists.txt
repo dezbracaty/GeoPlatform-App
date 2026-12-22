@@ -35,9 +35,11 @@ if(GeoPlatformSDK_FOUND)
     include(cmake/ApplicationFoundation.cmake)
 endif()
 
-set(PROJECT_APP_NAME "GeoPlatform")
-set(PROJECT_COMPANY "GeoPlatform")
-set(PROJECT_COPYRIGHT "Copyright (c) 2024 GeoPlatform. All rights reserved.")
+include(cmake/GeoPlatformProduct.cmake)
+set(PROJECT_COMPANY "${PROJECT_APP_NAME}")
+set(PROJECT_COPYRIGHT "Copyright (c) 2024 ${PROJECT_COMPANY}. All rights reserved.")
+# Keep the existing install and Qt data directories independent of branding.
+set(PROJECT_DATA_NAME "GeoPlatform")
 set(PROJECT_DOMAIN "com.geoplatform.app")
 set(PROJECT_WEBSITE "https://github.com/dezbracaty/GeoPlatform-App")
 set(PROJECT_PACKAGE_NAME "geoplatform")
@@ -236,7 +238,7 @@ set(SOURCE_FILES
 # Only application startup embeds the product version. Other modules read it
 # through QCoreApplication so a release bump does not invalidate their objects.
 set_property(SOURCE src/Application/src/main.cpp APPEND PROPERTY
-    COMPILE_DEFINITIONS PROJECT_VERSION="${PROJECT_VERSION}")
+    COMPILE_DEFINITIONS PROJECT_VERSION="${PROJECT_VERSION}" PROJECT_DATA_NAME="${PROJECT_DATA_NAME}")
 
 
 set_source_files_properties(qml/startup/StartupWindow.qml PROPERTIES QT_RESOURCE_ALIAS StartupWindow.qml)
@@ -674,6 +676,9 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         endif()
 endif()
 if (APPLE)
+    # The Universal builder reads the actual target path from each thin build.
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/geoplatform-app-bundle.txt"
+        CONTENT "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>\n")
     set(_geoplatform_deploy_architectures ${CMAKE_OSX_ARCHITECTURES})
     if(NOT _geoplatform_deploy_architectures)
         set(_geoplatform_deploy_architectures "${CMAKE_SYSTEM_PROCESSOR}")

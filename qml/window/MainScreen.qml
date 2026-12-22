@@ -272,7 +272,7 @@ Item {
         router: page_router
         anchors.fill: parent
         logo: "qrc:/qt/qml/GeoPlatform/res/images/logo.png"
-        title: "GeoPlatform"
+        title: Application.displayName
         // Reserve two standard navigation-row widths for the brand label.
         // This keeps the menu slot stable across native font metrics.
         titleMinimumWidth: appBarHeight === 36 ? 2 * appBarHeight : 0

@@ -2,6 +2,7 @@
 ; SEE THE DOCUMENTATION FOR DETAILS ON CREATING INNO SETUP SCRIPT FILES!
 
 #define MyAppName "${PROJECT_APP_NAME}"
+#define MyInstallName "${PROJECT_DATA_NAME}"
 #define MyAppVersion "${PROJECT_VERSION}"
 #define MyAppBuildDate GetDateTimeString("yyyymmdd", "", "")
 #define MyAppPublisher "${PROJECT_COMPANY}"
@@ -21,7 +22,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={commonpf64}\{#MyAppName}
+DefaultDirName={commonpf64}\{#MyInstallName}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
@@ -42,37 +43,37 @@ MinVersion=10.0.17763
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
-Name: "settingsreset"; Description: "重置 GeoPlatform 默认选项和切片选择"; GroupDescription: "安装方式："; Flags: exclusive
-Name: "settingskeep"; Description: "保留现有 GeoPlatform 设置"; GroupDescription: "安装方式："; Flags: exclusive unchecked
+Name: "settingsreset"; Description: "重置 {#MyAppName} 默认选项和切片选择"; GroupDescription: "安装方式："; Flags: exclusive
+Name: "settingskeep"; Description: "保留现有 {#MyAppName} 设置"; GroupDescription: "安装方式："; Flags: exclusive unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkablealone
 
 [Registry]
 ; Advertise handlers without changing extension defaults or UserChoice.
-Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL"; ValueType: string; ValueData: "GeoPlatform stl"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL"; ValueType: string; ValueData: "{#MyAppName} stl"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.STL"; ValueData: ""
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".stl"; ValueData: "GeoPlatform.STL"
-Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF"; ValueType: string; ValueData: "GeoPlatform 3mf"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF"; ValueType: string; ValueData: "{#MyAppName} 3mf"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.3mf\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.3MF"; ValueData: ""
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3mf"; ValueData: "GeoPlatform.3MF"
-Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode"; ValueType: string; ValueData: "GeoPlatform gcode"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode"; ValueType: string; ValueData: "{#MyAppName} gcode"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.gcode\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.GCode"; ValueData: ""
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gcode"; ValueData: "GeoPlatform.GCode"
-Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal"; ValueType: string; ValueData: "GeoPlatform Journal"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal"; ValueType: string; ValueData: "{#MyAppName} Journal"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.gpjournal\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.Journal"; ValueData: ""
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gpjournal"; ValueData: "GeoPlatform.Journal"
-Root: HKA; Subkey: "Software\Classes\geoplatform"; ValueType: string; ValueData: "URL:GeoPlatform Open"
+Root: HKA; Subkey: "Software\Classes\geoplatform"; ValueType: string; ValueData: "URL:{#MyAppName} Open"
 Root: HKA; Subkey: "Software\Classes\geoplatform"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\geoplatform\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "GeoPlatform"
-Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Open STL and 3MF models and preview G-code in GeoPlatform."
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Open STL and 3MF models and preview G-code in {#MyAppName}."
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\URLAssociations"; ValueType: string; ValueName: "geoplatform"; ValueData: "geoplatform"
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "GeoPlatform"; ValueData: "Software\GeoPlatform\Capabilities"
@@ -98,8 +99,8 @@ var
   DefaultSettingsTasks: String;
 
 const
-  UserSettingsDir = '%LOCALAPPDATA%\{#MyAppName}';
-  UserSettingsFile = UserSettingsDir + '\{#MyAppName}.ini';
+  UserSettingsDir = '%LOCALAPPDATA%\{#MyInstallName}';
+  UserSettingsFile = UserSettingsDir + '\{#MyInstallName}.ini';
   UserSlicingSelection = UserSettingsDir + '\slicing\selection.conf';
 
 function RunUserSettingsCommand(const Command, WorkingDir: String;
@@ -211,7 +212,7 @@ begin
   if (CompareText(InstallDir, ExpandConstant('{commonpf64}\GPlatform')) = 0) or
      FileExists(AddBackslash(InstallDir) + 'GPlatform.exe') then
   begin
-    Result := '请选择独立的 GeoPlatform 安装目录。原程序的安装目录仍由原安装器管理。';
+    Result := '请选择独立的 {#MyAppName} 安装目录。原程序的安装目录仍由原安装器管理。';
     Exit;
   end;
   if WizardIsTaskSelected('settingsreset') = WizardIsTaskSelected('settingskeep') then

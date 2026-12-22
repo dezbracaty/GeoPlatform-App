@@ -72,7 +72,7 @@
             <key>LSHandlerRank</key><string>Alternate</string>
         </dict>
         <dict>
-            <key>CFBundleTypeName</key><string>GeoPlatform Journal</string>
+            <key>CFBundleTypeName</key><string>${MACOSX_BUNDLE_BUNDLE_NAME} Journal</string>
             <key>LSItemContentTypes</key><array><string>com.geoplatform.app.journal</string></array>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>CFBundleTypeIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
@@ -83,7 +83,7 @@
     <array>
         <dict>
             <key>UTTypeIdentifier</key><string>com.geoplatform.app.journal</string>
-            <key>UTTypeDescription</key><string>GeoPlatform Journal</string>
+            <key>UTTypeDescription</key><string>${MACOSX_BUNDLE_BUNDLE_NAME} Journal</string>
             <key>UTTypeConformsTo</key><array><string>public.json</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>

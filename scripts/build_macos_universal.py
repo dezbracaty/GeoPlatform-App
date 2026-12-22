@@ -60,7 +60,7 @@ def main(argv=None, default_source=None):
     parser.add_argument("--jobs", type=int, default=os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "4"))
     parser.add_argument("--target", action="append", dest="targets", help="Override thin build targets; defaults to the selected project build target")
     parser.add_argument("--merge-only", action="store_true", help="Deploy and merge already built thin apps")
-    parser.add_argument("--dmg", action="store_true", help="Package the audited Universal App as GeoPlatform.dmg")
+    parser.add_argument("--dmg", action="store_true", help="Package the audited Universal App as a DMG")
     args = parser.parse_args(argv)
     if platform.system() != "Darwin" or args.jobs < 1:
         parser.error("Run on macOS with a positive job count")
@@ -99,6 +99,7 @@ def main(argv=None, default_source=None):
                 ThreadPoolExecutor(max_workers=2) as deploys:
             stage = Path(temporary)
             deployments = []
+            bundle_name = None
             for arch in ARCHITECTURES:
                 override = getattr(args, arch + "_build_dir")
                 thin_preset = ('arm' if arch == 'arm64' else 'x86') + '_' + args.config.lower()
@@ -131,31 +132,39 @@ def main(argv=None, default_source=None):
                 if selected_qt is not None and selected_qt != qt_directory:
                     raise BuildError("Both architectures must use the same Qt installation")
                 selected_qt = qt_directory
-                source = build / ("GeoPlatform/GeoPlatform.app" if producer else "GeoPlatform.app")
-                if not source.is_dir():
-                    raise BuildError(f"Missing built application: {source}")
+                manifest = build / "geoplatform-app-bundle.txt"
+                if not manifest.is_file():
+                    raise BuildError(f"Missing bundle path: configure and build with {thin_preset}")
+                source = Path(manifest.read_text(encoding="utf-8").rstrip("\n"))
+                if (not source.is_absolute() or not source.is_relative_to(build)
+                        or source.resolve() != source or source.suffix != ".app" or not source.is_dir()):
+                    raise BuildError(f"Invalid built application: {source}")
+                if bundle_name is not None and source.name != bundle_name:
+                    raise BuildError("Both architectures must use the same application bundle name")
+                bundle_name = source.name
                 qt_deploy = qt_directory.parents[2] / "bin/macdeployqt"
-                deployed = stage / arch / "GeoPlatform.app"
+                deployed = stage / arch / bundle_name
                 deployments.append((arch, deploys.submit(deploy_bundle, source, deployed, build,
                     qt_deploy, work / f"{arch}-deploy.log", environment, app_source / "qml")))
                 bundles.append(deployed)
                 builds[arch] = str(build)
             for arch, deployment in deployments:
                 excluded_plugins[arch] = deployment.result()
-            merged = stage / "GeoPlatform.app"
+            merged = stage / bundle_name
             removed_rpaths = []
             merge_bundles(*bundles, merged, stage, removed_rpaths)
             run(["codesign", "--force", "--deep", "--sign", "-", merged], work / "codesign.log")
             run(["codesign", "--verify", "--deep", "--strict", merged], work / "codesign-verify.log")
             binaries = audit_bundle(merged)
+            disk_image = merged.with_suffix(".dmg")
             if args.dmg:
-                create_disk_image(merged, stage / 'GeoPlatform.dmg', work / 'dmg.log')
-            output = work / "GeoPlatform.app"
+                create_disk_image(merged, disk_image, work / 'dmg.log')
+            output = work / bundle_name
             if output.exists():
                 shutil.rmtree(output)
             merged.rename(output)
             if args.dmg:
-                (stage / 'GeoPlatform.dmg').replace(work / 'GeoPlatform.dmg')
+                disk_image.replace(work / disk_image.name)
             git_head = subprocess.run(["git", "-C", str(source_root), "rev-parse", "HEAD"],
                                       capture_output=True, text=True)
             report = {"formatVersion": 1, "status": "passed", "architectures": list(ARCHITECTURES),
