@@ -14,7 +14,7 @@ AppPopup {
     modal: true
     focus: true
     property var scenes: []
-    readonly property bool chinese: SettingsHelper.getLocale().startsWith("zh")
+    readonly property bool chinese: AppInfo.locale.startsWith("zh")
     function localized(scene, field) {
         return chinese ? (scene[field + "Zh"] || scene[field]) : scene[field]
     }

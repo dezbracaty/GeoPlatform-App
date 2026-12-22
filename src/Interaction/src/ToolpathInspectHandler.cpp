@@ -273,11 +273,11 @@ void ToolpathInspectHandler::inspectResult() {
     } else {
         const auto& diagnostic = preview->getFiberFillDiagnostics()[element.index];
         const auto type = diagnostic.kind == GPlatform::FiberDiagnosticKind::ContourCandidate
-            ? tr("原始轮廓候选") : diagnostic.kind == GPlatform::FiberDiagnosticKind::RoundedContourCandidate
-                ? tr("圆角后轮廓候选") : diagnostic.kind == GPlatform::FiberDiagnosticKind::OriginalContourRegion
-            ? tr("原始轮廓区域") : diagnostic.kind == GPlatform::FiberDiagnosticKind::MissingContourRegion
-                ? tr("候选轮廓未生成区域") : tr("被拒绝的纤维路径");
-        label = tr("%1 · 无 G-code 命令 · 区域 %2/%3 · %4")
+            ? tr("Original contour candidate") : diagnostic.kind == GPlatform::FiberDiagnosticKind::RoundedContourCandidate
+                ? tr("Rounded contour candidate") : diagnostic.kind == GPlatform::FiberDiagnosticKind::OriginalContourRegion
+            ? tr("Original contour region") : diagnostic.kind == GPlatform::FiberDiagnosticKind::MissingContourRegion
+                ? tr("Region without contour candidates") : tr("Rejected fiber path");
+        label = tr("%1 · No G-code command · Region %2/%3 · %4")
                     .arg(type).arg(diagnostic.policyGroupId).arg(diagnostic.componentId)
                     .arg(QString::fromStdString(diagnostic.reason));
     }

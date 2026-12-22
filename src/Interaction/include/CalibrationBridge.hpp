@@ -61,6 +61,7 @@ public:
 
     Q_INVOKABLE QVariantMap currentContext() const;
     Q_INVOKABLE QVariantMap parameterForm(int mode, const QVariantMap& values = {});
+    Q_INVOKABLE QVariantMap formPresentation() const;
     Q_INVOKABLE QVariantMap updateParameter(const QString& key, const QVariant& value, bool focusOut = false);
     Q_INVOKABLE QVariantMap validateParameterForm() const;
     Q_INVOKABLE void openParameters(int mode);

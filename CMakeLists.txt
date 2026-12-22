@@ -174,7 +174,6 @@ file(GLOB_RECURSE TUTORIAL_RESOURCES CONFIGURE_DEPENDS
 
 set(RESOURCES_FILES
     ${TUTORIAL_RESOURCES}
-    qml/components/CalibrationLabels.js
     res/images/logo.png
     res/images/print-bed-add.svg
     res/images/print-bed-delete.svg
@@ -341,10 +340,14 @@ qt_add_resources(${PROJECT_NAME} "gplatform_i18n"
 )
 add_dependencies(${PROJECT_NAME} gplatform_i18n_mo)
 
+set(_menu_messages "${CMAKE_CURRENT_BINARY_DIR}/menu_messages.hpp")
 add_custom_target(i18n_update
+    COMMAND ${GPLATFORM_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_menu_messages.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/config/app_menus.json" "${_menu_messages}"
     COMMAND ${GPLATFORM_PYTHON} "${TR_EXTRACT_SCRIPT}"
             --src "${CMAKE_CURRENT_SOURCE_DIR}/qml"
                   "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                  "${_menu_messages}"
                   ${GPLATFORM_I18N_EXTRA_SOURCES}
             --source-language en
             --augment-po "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n/zh_CN/gplatform.po"

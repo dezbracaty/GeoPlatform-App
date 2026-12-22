@@ -49,6 +49,76 @@
 #include <vector>
 
 namespace {
+// Audit JSON keeps its original descriptions. Use the stable stage ID to
+// localize the application view while preserving recorded audit artifacts.
+void localizeAuditStage(QVariantMap& layer) {
+    struct StageText {
+        const char* id;
+        const char* name;
+        const char* purpose;
+        const char* expected;
+    };
+    static constexpr StageText text[] = {
+        {"input_slices",
+         QT_TR_NOOP("1. Input model slices"),
+         QT_TR_NOOP("Show the oriented slice contours used by the support algorithm."),
+         QT_TR_NOOP("The contours should align with the model. The plane normal must follow the belt manufacturing direction N.")},
+        {"overhang_regions",
+         QT_TR_NOOP("2. Overhang regions"),
+         QT_TR_NOOP("Show the raw overhangs and the geometric union on each layer."),
+         QT_TR_NOOP("Retain the raw measurements. Merge duplicate regions on each layer before sampling contacts.")},
+        {"raw_contacts",
+         QT_TR_NOOP("3. Raw contact sampling"),
+         QT_TR_NOOP("Sample the union of overhang regions on each layer at the configured spacing. Overlay the inset safety core for inspection."),
+         QT_TR_NOOP("Samples must lie inside the merged overhang. Retain thin regions even if no complete inset core can be formed.")},
+        {"consolidated_contacts",
+         QT_TR_NOOP("4. Effective contacts"),
+         QT_TR_NOOP("Join continuous overhangs on adjacent slices into surface components and select effective contacts at the configured spacing."),
+         QT_TR_NOOP("Retain all raw samples and map them to effective contacts. Each mapping must stay on a connected surface and within the configured spacing radius.")},
+        {"root_projection",
+         QT_TR_NOOP("5. Root projection"),
+         QT_TR_NOOP("Project each effective contact onto the belt plane at world Z=0 along world −Z."),
+         QT_TR_NOOP("Each line starts at a contact point and ends at Z=0 with the same world X and Y coordinates.")},
+        {"reachable_corridors",
+         QT_TR_NOOP("6. Reachable corridors by layer"),
+         QT_TR_NOOP("Show the U intervals and U/V regions reachable at each layer given the branch angle and model clearance constraints."),
+         QT_TR_NOOP("Expand the previous layer by the allowable branch angle and subtract actual obstructions from the current layer. Preserve the full boundary and avoid enumerating fixed roots.")},
+        {"route_classification",
+         QT_TR_NOOP("7. Route reachability"),
+         QT_TR_NOOP("Show model obstructions and the backtracked route for each contact."),
+         QT_TR_NOOP("Prefer vertical trunks. A branch's angle to world Z must stay within the configured limit. Record the failure layer for every unreachable route.")},
+        {"tree_topology",
+         QT_TR_NOOP("8. Merged tree topology"),
+         QT_TR_NOOP("Show simplified branches within the corridors, stable joins, and trunks that reach the belt."),
+         QT_TR_NOOP("Each rooted trunk starts at world Z=0 and grows toward world +Z. Adjacent branches merge only after their sections overlap on three consecutive layers. Merged children stop generating separate roots.")},
+        {"tapered_primitives",
+         QT_TR_NOOP("9. Tapered support skeleton"),
+         QT_TR_NOOP("Show the centerlines and end sections of the rectangular tapered supports used in the next stage."),
+         QT_TR_NOOP("Sections grow monotonically from contact to root. Rooted trunks prefer world Z. Upper branches shift only as needed for clearance and merging.")},
+        {"layer_sections",
+         QT_TR_NOOP("10. Sections by layer"),
+         QT_TR_NOOP("Intersect the analytic tapered supports with each actual 45° layer plane."),
+         QT_TR_NOOP("Center each section on its skeleton and clip it to world Z ≥ 0. Actual supports must cover reachable witness points. In build-plate-only mode, record each enclosed point that cannot reach the belt and keep its support outside the model.")},
+        {"path_inputs",
+         QT_TR_NOOP("11. Toolpath inputs"),
+         QT_TR_NOOP("Show the root line, regular regions, contact regions, and fill paths generated from those contact regions."),
+         QT_TR_NOOP("The first nonempty input must be a single open root line. Interface fill paths must cover their regions. Retain the audit data.")},
+        {"final_support",
+         QT_TR_NOOP("12. Final support toolpaths"),
+         QT_TR_NOOP("Show the root line, trunk, and interface extrusion paths written to SupportLayer."),
+         QT_TR_NOOP("The first layer must consist of one open path at world Z=0. Each later extrusion footprint must connect to the previous physical layer, an anchored path on the same layer, or the belt. Verify connectivity using actual paths.")},
+    };
+    const auto id = layer.value(QStringLiteral("stageId")).toString();
+    for (const auto& stage : text) {
+        if (id != QLatin1StringView(stage.id))
+            continue;
+        layer.insert(QStringLiteral("stageName"), SlicingPreviewBridge::tr(stage.name));
+        layer.insert(QStringLiteral("purpose"), SlicingPreviewBridge::tr(stage.purpose));
+        layer.insert(QStringLiteral("expected"), SlicingPreviewBridge::tr(stage.expected));
+        return;
+    }
+}
+
 bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
     return !output.printBedId.isValid() || DocumentManager::instance()->getDB<PrintBedDB>(output.printBedId);
 }
@@ -1006,21 +1076,21 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
         optionRows.append(row);
     };
     if (cuts) {
-        optionRow(QStringLiteral("move.fiberCuts"), tr("切丝点"), QStringLiteral("#ff8c28"),
-                  preview->getShowFiberCutPoints(), tr("%1 次").arg(cuts));
-        optionRow(QStringLiteral("move.fiberTail"), tr("切丝后余丝高亮"), QStringLiteral("#b450e6"),
+        optionRow(QStringLiteral("move.fiberCuts"), tr("Fiber cut points"), QStringLiteral("#ff8c28"),
+                  preview->getShowFiberCutPoints(), tr("%1 cuts").arg(cuts));
+        optionRow(QStringLiteral("move.fiberTail"), tr("Highlight fiber remaining after cut"), QStringLiteral("#b450e6"),
                   preview->getHighlightFiberTail(), QStringLiteral("%1 mm").arg(tailLength, 0, 'f', 2));
-        optionRow(QStringLiteral("move.fiberProcess"), tr("额外空走"), QStringLiteral("#469bff"),
-                  preview->getShowFiberProcess(), tr("%1 mm\n%2 段").arg(finishLength, 0, 'f', 2).arg(finishBlocks));
+        optionRow(QStringLiteral("move.fiberProcess"), tr("Additional travel"), QStringLiteral("#469bff"),
+                  preview->getShowFiberProcess(), tr("%1 mm\n%2 segments").arg(finishLength, 0, 'f', 2).arg(finishBlocks));
     } else {
         // SDK phases remain useful when source capture or local annotations are
         // unavailable. Keep their display controls without inventing route data.
         const auto& segments = preview->getSegments();
         if (std::any_of(segments.begin(), segments.end(), GPlatform::ToolpathPreviewUtils::isFiberTail))
-            optionRow(QStringLiteral("move.fiberTail"), tr("切丝后余丝高亮"), QStringLiteral("#b450e6"),
+            optionRow(QStringLiteral("move.fiberTail"), tr("Highlight fiber remaining after cut"), QStringLiteral("#b450e6"),
                       preview->getHighlightFiberTail(), {});
         if (std::any_of(segments.begin(), segments.end(), GPlatform::ToolpathPreviewUtils::isFiberFinish))
-            optionRow(QStringLiteral("move.fiberProcess"), tr("额外空走"), QStringLiteral("#469bff"),
+            optionRow(QStringLiteral("move.fiberProcess"), tr("Additional travel"), QStringLiteral("#469bff"),
                       preview->getShowFiberProcess(), {});
     }
     result.insert(QStringLiteral("optionRows"), optionRows);
@@ -1120,15 +1190,15 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             rows.append(row);
         };
         diagnostic_row(DiagnosticKind::RejectedPath, QStringLiteral("diagnostic.fiberRejected"),
-                       tr("被拒绝的纤维路径（调试）"), QStringLiteral("#ff8000"), tr("%1 条候选路径"));
+                       tr("Rejected fiber paths (debug)"), QStringLiteral("#ff8000"), tr("%1 candidate paths"));
         diagnostic_row(DiagnosticKind::OriginalContourRegion, QStringLiteral("diagnostic.fiberOriginalRegion"),
-                       tr("原始轮廓区域（调试）"), QStringLiteral("#00c8e6"), tr("%1 个区域（包含孔洞）"));
+                       tr("Original contour regions (debug)"), QStringLiteral("#00c8e6"), tr("%1 regions (including holes)"));
         diagnostic_row(DiagnosticKind::ContourCandidate, QStringLiteral("diagnostic.fiberCandidate"),
-                       tr("原始轮廓候选（调试）"), QStringLiteral("#b480ff"), tr("%1 条路径"));
+                       tr("Original contour candidates (debug)"), QStringLiteral("#b480ff"), tr("%1 paths"));
         diagnostic_row(DiagnosticKind::RoundedContourCandidate, QStringLiteral("diagnostic.fiberRoundedCandidate"),
-                       tr("圆角后轮廓候选（调试）"), QStringLiteral("#60df80"), tr("%1 条路径"));
+                       tr("Rounded contour candidates (debug)"), QStringLiteral("#60df80"), tr("%1 paths"));
         diagnostic_row(DiagnosticKind::MissingContourRegion, QStringLiteral("diagnostic.fiberMissingRegion"),
-                       tr("候选轮廓未生成区域（调试）"), QStringLiteral("#ff3030"), tr("%1 个未铺设区域（按原因记录）"));
+                       tr("Regions without contour candidates (debug)"), QStringLiteral("#ff3030"), tr("%1 unlaid regions (recorded by reason)"));
         rows.append(optionRows);
         result.insert(QStringLiteral("optionRows"), QVariantList{});
         result.insert(QStringLiteral("featureRows"), rows);
@@ -1691,6 +1761,7 @@ QVariantMap SlicingPreviewBridge::layerInfo(int layer) const {
         for (auto it = audit.cbegin(); it != audit.cend(); ++it) {
             result.insert(it.key(), it.value());
         }
+        localizeAuditStage(result);
     }
     return result;
 }

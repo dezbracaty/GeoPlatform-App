@@ -269,7 +269,7 @@ ActionState CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!context) return ActionState::FinishedAndExit;
     if (m_cutInProgress) {
         context->setError(ActionErrorCode::SystemUnavailable,
-                          QStringLiteral("切割任务仍在运行"));
+                          tr("A cut task is still running"));
         return ActionState::FinishedAndExit;
     }
 
@@ -283,7 +283,7 @@ ActionState CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!model || !model->isValid() || model->parts().size() != 1 ||
         !model->worldBounds().valid) {
         context->setError(ActionErrorCode::TargetRequired,
-                          QStringLiteral("请选择一个有效网格模型"));
+                          tr("Select a valid mesh model"));
         return ActionState::FinishedAndExit;
     }
 
@@ -293,7 +293,7 @@ ActionState CutToolHandler::onEnter(std::shared_ptr<ActionContext> context) {
         QStringLiteral("modelInteraction.suspendSelectionInput"));
     if (!m_modelInputSuspended || !createSession(model)) {
         context->setError(ActionErrorCode::SystemUnavailable,
-                          QStringLiteral("无法创建切割平面控件"));
+                          tr("Could not create the cutting plane control"));
         return ActionState::FinishedAndExit;
     }
 
@@ -605,7 +605,7 @@ void CutToolHandler::setKeepUpper(bool value) {
     if (!isActive() || m_cutInProgress) return;
     if (!value && !m_options.keepLower) {
         CutToolBridge::instance()->projectError(
-            QStringLiteral("上部和下部至少保留一个"));
+            tr("Keep at least one of the upper and lower parts"));
         projectOptions();
         return;
     }
@@ -622,7 +622,7 @@ void CutToolHandler::setKeepLower(bool value) {
     if (!isActive() || m_cutInProgress) return;
     if (!value && !m_options.keepUpper) {
         CutToolBridge::instance()->projectError(
-            QStringLiteral("上部和下部至少保留一个"));
+            tr("Keep at least one of the upper and lower parts"));
         projectOptions();
         return;
     }
@@ -691,14 +691,14 @@ void CutToolHandler::performCut() {
         : std::shared_ptr<ModelInstanceDB>{};
     if (!source || !source->isValid() || source->parts().size() != 1) {
         CutToolBridge::instance()->projectError(
-            QStringLiteral("切割目标已经不存在或网格无效"));
+            tr("The model to cut is missing or has an invalid mesh"));
         return;
     }
 
     const auto sourceTriangles = objectLocalTriangles(source);
     if (sourceTriangles.empty()) {
         CutToolBridge::instance()->projectError(
-            QStringLiteral("切割目标没有可处理的三角形"));
+            tr("The model to cut has no usable triangles"));
         return;
     }
 
@@ -706,7 +706,7 @@ void CutToolHandler::performCut() {
     const Transform::Matrix4 planeMatrix = planeToWorld.getMatrix();
     if (std::abs(planeMatrix.determinant()) <= 1.0e-10f) {
         CutToolBridge::instance()->projectError(
-            QStringLiteral("切割平面变换无效"));
+            tr("Invalid cutting plane transform"));
         return;
     }
     const Transform::Matrix4 meshToPlane =
@@ -765,7 +765,7 @@ void CutToolHandler::performCut() {
             : std::shared_ptr<ModelInstanceDB>{};
         if (!source) {
             CutToolBridge::instance()->projectError(
-                QStringLiteral("切割完成前目标模型已被移除"));
+                tr("The model was removed before cutting finished"));
             return;
         }
 
@@ -796,7 +796,7 @@ void CutToolHandler::performCut() {
         if (pieces.size() != expectedPieces) {
             transaction.rollback();
             CutToolBridge::instance()->projectError(
-                QStringLiteral("无法创建切割后的模型对象"));
+                tr("Could not create the cut model objects"));
             return;
         }
 

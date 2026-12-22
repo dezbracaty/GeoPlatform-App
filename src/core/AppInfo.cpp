@@ -27,9 +27,9 @@ AppInfo::AppInfo(QObject* parent)
         // Reload the translator with new locale
         initTranslator();
         // Trigger QML retranslation
-        QQmlEngine* engine = qmlEngine(this);
-        if (engine) {
-            engine->retranslate();
+        if (m_engine) {
+            m_engine->setUiLanguage(m_locale);
+            m_engine->retranslate();
         }
     });
 }
@@ -92,6 +92,8 @@ void AppInfo::initializeTranslations() {
 
 void AppInfo::init(QQmlApplicationEngine* engine) {
     initializeTranslations();
+    m_engine = engine;
+    engine->setUiLanguage(m_locale);
     if ("ON" == QString(PROJECT_HOTLOAD_ENABLED)) {
         engine->setBaseUrl(QUrl(QString("file:///%1/").arg(PROJECT_SOURCE_DIR)));
     } else {
