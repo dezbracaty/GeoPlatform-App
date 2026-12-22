@@ -48,5 +48,6 @@ private:
     QString m_version;
     QString m_locale;
     QStringList m_locales;
+    QPointer<QQmlApplicationEngine> m_engine;
     QPointer<QObject> m_journalService;
 };

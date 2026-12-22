@@ -56,9 +56,9 @@ protected:
     // 任务描述（显示在状态栏）
     QString getTaskDescription() const override {
         if (!m_name.isEmpty()) {
-            return QString("正在加载 %1...").arg(m_name);
+            return tr("Loading %1...").arg(m_name);
         }
-        return QString("正在加载 GCode 文件...");
+        return tr("Loading the G-code file...");
     }
 
 private:

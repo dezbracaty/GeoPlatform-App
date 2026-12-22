@@ -181,7 +181,7 @@ void GCodeImportHandler::onBackgroundStarted() {
 
     // 更新进度：开始加载
     updateTaskProgress(0.05f);
-    updateTaskDescription(QString("正在解析 %1...").arg(m_name));
+    updateTaskDescription(tr("Parsing %1...").arg(m_name));
 
     // 延迟 300ms 后开始解析，让进度条有时间显示
     const auto epoch = m_publicationEpoch;
@@ -203,7 +203,7 @@ void GCodeImportHandler::onBackgroundStarted() {
 
 void GCodeImportHandler::parseGCodeInBackground() {
     updateTaskProgress(0.1f);
-    updateTaskDescription(QStringLiteral("正在解析 GCode 文件..."));
+    updateTaskDescription(tr("Parsing the G-code file..."));
     emit importProgress(10, QStringLiteral("Parsing GCode file..."));
 
     const std::string filePath = m_filePath.toStdString();
@@ -281,7 +281,7 @@ void GCodeImportHandler::onParseFinished() {
     LOG_INFO("GCode parsed by libslicer: {} layers, {} render segments",
              m_layerCount, m_segmentCount);
     updateTaskProgress(0.7f);
-    updateTaskDescription(QStringLiteral("正在创建刀路预览..."));
+    updateTaskDescription(tr("Creating the toolpath preview..."));
     emit importProgress(70, QStringLiteral("Creating toolpath preview..."));
     try { createToolpathPreviewDB(); }
     catch (const std::exception& error) {
@@ -306,7 +306,7 @@ void GCodeImportHandler::createToolpathPreviewDB() {
     m_acceptedOutput = SlicingPreviewBridge::instance()->currentOutput();
     m_completionEpoch = SlicingPreviewBridge::instance()->publicationEpoch();
     m_pendingOutput.reset();
-    updateTaskProgress(0.95f); updateTaskDescription(QStringLiteral("正在完成..."));
+    updateTaskProgress(0.95f); updateTaskDescription(tr("Finishing..."));
     QTimer::singleShot(0, this, [this]() { requestResumeFromBackground(); });
 }
 
@@ -324,7 +324,7 @@ ActionState GCodeImportHandler::onBackgroundCompleted() {
     if (m_success) {
         // 更新进度：完成
         updateTaskProgress(1.0f);
-        updateTaskDescription(QString("加载完成"));
+        updateTaskDescription(tr("Loading complete"));
         emit importProgress(100, "Import completed successfully");
         if (!accepted->warnings.isEmpty())
             NotificationManager::instance()->showWarning(tr("G-code import warnings"), accepted->warnings.join(QStringLiteral("\n")));

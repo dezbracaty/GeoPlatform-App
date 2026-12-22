@@ -57,9 +57,9 @@ protected:
     // 任务描述（显示在状态栏）
     QString getTaskDescription() const override {
         if (!m_name.isEmpty()) {
-            return QString("正在导入 %1...").arg(m_name);
+            return tr("Importing %1...").arg(m_name);
         }
-        return QString("正在导入模型...");
+        return tr("Importing models...");
     }
 
 private slots:

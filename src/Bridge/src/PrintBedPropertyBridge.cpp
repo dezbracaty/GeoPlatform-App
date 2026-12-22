@@ -355,7 +355,7 @@ float PrintBedPropertyBridge::lineWidth() const { return m_lineWidth; }
 void PrintBedPropertyBridge::setWidth(float width) {
     if (qFuzzyCompare(m_width, width)) return;
 
-    executeInTransaction("设置打印床宽度", [this, width]() {
+    executeInTransaction(tr("Set Build Plate Width"), [this, width]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setWidth(width);
         }
@@ -365,7 +365,7 @@ void PrintBedPropertyBridge::setWidth(float width) {
 void PrintBedPropertyBridge::setHeight(float height) {
     if (qFuzzyCompare(m_height, height)) return;
 
-    executeInTransaction("设置打印床深度", [this, height]() {
+    executeInTransaction(tr("Set Build Plate Depth"), [this, height]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setHeight(height);
         }
@@ -375,7 +375,7 @@ void PrintBedPropertyBridge::setHeight(float height) {
 void PrintBedPropertyBridge::setThickness(float thickness) {
     if (qFuzzyCompare(m_thickness, thickness)) return;
 
-    executeInTransaction("设置平台厚度", [this, thickness]() {
+    executeInTransaction(tr("Set Platform Thickness"), [this, thickness]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setThickness(thickness);
         }
@@ -385,7 +385,7 @@ void PrintBedPropertyBridge::setThickness(float thickness) {
 void PrintBedPropertyBridge::setPrintHeight(float printHeight) {
     if (qFuzzyCompare(m_printHeight, printHeight)) return;
 
-    executeInTransaction("设置可打印高度", [this, printHeight]() {
+    executeInTransaction(tr("Set Printable Height"), [this, printHeight]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setPrintHeight(printHeight);
         }
@@ -395,7 +395,7 @@ void PrintBedPropertyBridge::setPrintHeight(float printHeight) {
 void PrintBedPropertyBridge::setShowGrid(bool show) {
     if (m_showGrid == show) return;
 
-    executeInTransaction("切换网格显示", [this, show]() {
+    executeInTransaction(tr("Toggle Grid Visibility"), [this, show]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setShowGrid(show);
         }
@@ -405,7 +405,7 @@ void PrintBedPropertyBridge::setShowGrid(bool show) {
 void PrintBedPropertyBridge::setGridSpacing(float spacing) {
     if (qFuzzyCompare(m_gridSpacing, spacing)) return;
 
-    executeInTransaction("设置网格间距", [this, spacing]() {
+    executeInTransaction(tr("Set Grid Spacing"), [this, spacing]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setGridSpacing(spacing);
         }
@@ -415,7 +415,7 @@ void PrintBedPropertyBridge::setGridSpacing(float spacing) {
 void PrintBedPropertyBridge::setGridColor(const QVector3D& color) {
     if (m_gridColor == color) return;
 
-    executeInTransaction("设置网格颜色", [this, color]() {
+    executeInTransaction(tr("Set Grid Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setGridColor(Vector3(color.x(), color.y(), color.z()));
         }
@@ -425,7 +425,7 @@ void PrintBedPropertyBridge::setGridColor(const QVector3D& color) {
 void PrintBedPropertyBridge::setShowBounds(bool show) {
     if (m_showBounds == show) return;
 
-    executeInTransaction("切换边界显示", [this, show]() {
+    executeInTransaction(tr("Toggle Boundary Visibility"), [this, show]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setShowBounds(show);
         }
@@ -435,7 +435,7 @@ void PrintBedPropertyBridge::setShowBounds(bool show) {
 void PrintBedPropertyBridge::setBoundColor(const QVector3D& color) {
     if (m_boundColor == color) return;
 
-    executeInTransaction("设置边界颜色", [this, color]() {
+    executeInTransaction(tr("Set Boundary Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->setBoundColor(Vector3(color.x(), color.y(), color.z()));
         }
@@ -445,7 +445,7 @@ void PrintBedPropertyBridge::setBoundColor(const QVector3D& color) {
 void PrintBedPropertyBridge::setPlatformColor(const QVector3D& color) {
     if (m_platformColor == color) return;
 
-    executeInTransaction("设置平台颜色", [this, color]() {
+    executeInTransaction(tr("Set Platform Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setDiffuseColor(Vector3(color.x(), color.y(), color.z()));
@@ -457,7 +457,7 @@ void PrintBedPropertyBridge::setPlatformColor(const QVector3D& color) {
 void PrintBedPropertyBridge::setMetallic(float metallic) {
     if (qFuzzyCompare(m_metallic, metallic)) return;
 
-    executeInTransaction("设置金属度", [this, metallic]() {
+    executeInTransaction(tr("Set Metalness"), [this, metallic]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setMetallic(metallic);
@@ -469,7 +469,7 @@ void PrintBedPropertyBridge::setMetallic(float metallic) {
 void PrintBedPropertyBridge::setRoughness(float roughness) {
     if (qFuzzyCompare(m_roughness, roughness)) return;
 
-    executeInTransaction("设置粗糙度", [this, roughness]() {
+    executeInTransaction(tr("Set Roughness"), [this, roughness]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setRoughness(roughness);
@@ -481,7 +481,7 @@ void PrintBedPropertyBridge::setRoughness(float roughness) {
 void PrintBedPropertyBridge::setOpacity(float opacity) {
     if (qFuzzyCompare(m_opacity, opacity)) return;
 
-    executeInTransaction("设置透明度", [this, opacity]() {
+    executeInTransaction(tr("Set Transparency"), [this, opacity]() {
         if (auto printBed = getPrintBedDB()) {
             // 设置 Material 的 Opacity 属性
             if (auto material = printBed->getMaterial()) {
@@ -494,7 +494,7 @@ void PrintBedPropertyBridge::setOpacity(float opacity) {
 void PrintBedPropertyBridge::setMaterialPreset(int preset) {
     if (m_materialPreset == preset) return;
 
-    executeInTransaction("应用材质预设", [this, preset]() {
+    executeInTransaction(tr("Apply Material Preset"), [this, preset]() {
         if (auto printBed = getPrintBedDB()) {
             printBed->applyMaterialPreset(static_cast<PrintBedDB::MaterialPreset>(preset));
         }
@@ -505,7 +505,7 @@ void PrintBedPropertyBridge::setMaterialPreset(int preset) {
 void PrintBedPropertyBridge::setRenderingMode(int mode) {
     if (m_renderingMode == mode) return;
 
-    executeInTransaction("设置渲染模式", [this, mode]() {
+    executeInTransaction(tr("Set Rendering Mode"), [this, mode]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setRenderingMode(mode);
@@ -517,7 +517,7 @@ void PrintBedPropertyBridge::setRenderingMode(int mode) {
 void PrintBedPropertyBridge::setAmbient(float ambient) {
     if (qFuzzyCompare(m_ambient, ambient)) return;
 
-    executeInTransaction("设置环境光系数", [this, ambient]() {
+    executeInTransaction(tr("Set Ambient Light Coefficient"), [this, ambient]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setAmbient(ambient);
@@ -529,7 +529,7 @@ void PrintBedPropertyBridge::setAmbient(float ambient) {
 void PrintBedPropertyBridge::setDiffuse(float diffuse) {
     if (qFuzzyCompare(m_diffuse, diffuse)) return;
 
-    executeInTransaction("设置漫反射系数", [this, diffuse]() {
+    executeInTransaction(tr("Set Diffuse Reflection Coefficient"), [this, diffuse]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setDiffuse(diffuse);
@@ -541,7 +541,7 @@ void PrintBedPropertyBridge::setDiffuse(float diffuse) {
 void PrintBedPropertyBridge::setSpecular(float specular) {
     if (qFuzzyCompare(m_specular, specular)) return;
 
-    executeInTransaction("设置镜面反射系数", [this, specular]() {
+    executeInTransaction(tr("Set Specular Reflection Coefficient"), [this, specular]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setSpecular(specular);
@@ -553,7 +553,7 @@ void PrintBedPropertyBridge::setSpecular(float specular) {
 void PrintBedPropertyBridge::setSpecularPower(float power) {
     if (qFuzzyCompare(m_specularPower, power)) return;
 
-    executeInTransaction("设置镜面反射强度", [this, power]() {
+    executeInTransaction(tr("Set Specular Reflection Intensity"), [this, power]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setSpecularPower(power);
@@ -568,7 +568,7 @@ void PrintBedPropertyBridge::setAmbientColor(const QVector3D& color) {
     LOG_DEBUG("PrintBedPropertyBridge::setAmbientColor - Setting color to RGB({:.2f},{:.2f},{:.2f})",
               color.x(), color.y(), color.z());
 
-    executeInTransaction("设置环境光颜色", [this, color]() {
+    executeInTransaction(tr("Set Ambient Light Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setAmbientColor(Vector3(color.x(), color.y(), color.z()));
@@ -589,7 +589,7 @@ void PrintBedPropertyBridge::setSpecularColor(const QVector3D& color) {
     LOG_DEBUG("PrintBedPropertyBridge::setSpecularColor - Setting color to RGB({:.2f},{:.2f},{:.2f})",
               color.x(), color.y(), color.z());
 
-    executeInTransaction("设置镜面反射颜色", [this, color]() {
+    executeInTransaction(tr("Set Specular Reflection Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setSpecularColor(Vector3(color.x(), color.y(), color.z()));
@@ -606,7 +606,7 @@ void PrintBedPropertyBridge::setSpecularColor(const QVector3D& color) {
 void PrintBedPropertyBridge::setEdgeVisibility(bool visible) {
     if (m_edgeVisibility == visible) return;
 
-    executeInTransaction("切换边缘可见性", [this, visible]() {
+    executeInTransaction(tr("Toggle Edge Visibility"), [this, visible]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setEdgeVisibility(visible);
@@ -618,7 +618,7 @@ void PrintBedPropertyBridge::setEdgeVisibility(bool visible) {
 void PrintBedPropertyBridge::setEdgeColor(const QVector3D& color) {
     if (m_edgeColor == color) return;
 
-    executeInTransaction("设置边缘颜色", [this, color]() {
+    executeInTransaction(tr("Set Edge Color"), [this, color]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setEdgeColor(Vector3(color.x(), color.y(), color.z()));
@@ -630,7 +630,7 @@ void PrintBedPropertyBridge::setEdgeColor(const QVector3D& color) {
 void PrintBedPropertyBridge::setLineWidth(float width) {
     if (qFuzzyCompare(m_lineWidth, width)) return;
 
-    executeInTransaction("设置线宽", [this, width]() {
+    executeInTransaction(tr("Set Line Width"), [this, width]() {
         if (auto printBed = getPrintBedDB()) {
             if (auto material = printBed->getMaterial()) {
                 material->setLineWidth(width);

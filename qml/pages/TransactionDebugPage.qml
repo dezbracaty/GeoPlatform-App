@@ -10,7 +10,7 @@ Item {
 
     property string searchText: ""
     property string typeFilter: "ALL"
-    property string dbTypeFilter: "全部数据库"
+    property string dbTypeFilter: ""
     property string sourceFilter: "ALL"
     property string selectedTxId: ""
     property int selectedTab: 0
@@ -90,7 +90,7 @@ Item {
 
     function buildDbTypeOptions() {
         var unique = {}
-        var result = [qsTr("All Databases")]
+        var result = [""]
 
         for (var i = 0; i < txSource.length; ++i) {
             var tx = txSource[i]
@@ -121,7 +121,7 @@ Item {
     }
 
     function transactionMatchesDbType(tx, filter) {
-        if (filter === qsTr("All Databases")) {
+        if (filter === "") {
             return true
         }
         if (!tx || !tx.dbTypes) {
@@ -185,7 +185,7 @@ Item {
             if (sourceFilter !== "ALL" && row.source !== sourceFilter) {
                 continue
             }
-            if (dbTypeFilter !== qsTr("All Databases") && row.dbType !== dbTypeFilter) {
+            if (dbTypeFilter !== "" && row.dbType !== dbTypeFilter) {
                 continue
             }
 
@@ -208,7 +208,7 @@ Item {
 
     onDbTypeOptionsChanged: {
         if (dbTypeOptions.indexOf(dbTypeFilter) === -1) {
-            dbTypeFilter = qsTr("All Databases")
+            dbTypeFilter = ""
         }
     }
 
@@ -313,12 +313,15 @@ Item {
 
                 ComboBox {
                     Layout.preferredWidth: 190
-                    model: root.dbTypeOptions
+                    model: root.dbTypeOptions.map(dbType => ({
+                        text: dbType || qsTr("All Databases"), value: dbType
+                    }))
+                    textRole: "text"
                     onActivated: function(index) {
-                        root.dbTypeFilter = model[index]
+                        root.dbTypeFilter = model[index].value
                     }
                     onModelChanged: {
-                        var idx = model.indexOf(root.dbTypeFilter)
+                        var idx = root.dbTypeOptions.indexOf(root.dbTypeFilter)
                         currentIndex = idx >= 0 ? idx : 0
                     }
                     Component.onCompleted: currentIndex = 0

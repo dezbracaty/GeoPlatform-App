@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQueue>
+#include <QVariantList>
 #include <optional>
 class StartupCoordinator;
 class QQmlApplicationEngine;

@@ -977,7 +977,7 @@ ContentPage {
             RowLayout {
                 Layout.fillWidth: true
                 visible: !CalibrationBridge.resultContext.singlePlate
-                Label { text: "打印盘" }
+                Label { text: qsTr("Build plate") }
                 ComboBox {
                     objectName: "calibrationPlateSelector"
                     Layout.fillWidth: true
@@ -996,13 +996,13 @@ ContentPage {
                 wrapMode: Text.Wrap
                 font: Typography.caption
                 color: CalibrationBridge.configurationValid ? Theme.res.textFillColorSecondary : Theme.res.systemFillColorCaution
-                text: CalibrationBridge.busy ? CalibrationBridge.message : CalibrationBridge.configurationValid ? "当前盘已切片" : "配置已改变，请重新准备校准。"
+                text: CalibrationBridge.busy ? CalibrationBridge.message : CalibrationBridge.configurationValid ? qsTr("Current plate sliced") : qsTr("The configuration changed. Prepare the calibration again.")
             }
-            Button { objectName: "calibrationEditParameters"; text: "修改参数…"; Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy; onClicked: { if(root.calibrationPanel)root.calibrationPanel.edit() } }
-            Button { visible: CalibrationBridge.busy; text: "取消任务"; Layout.fillWidth: true; enabled: CalibrationBridge.state !== "cancelling"; onClicked: CalibrationBridge.cancel() }
-            Button { objectName: "calibrationRecordResult"; text: "记录校准结果…"; Layout.fillWidth: true; visible: !!CalibrationBridge.resultContext.canRecord; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: { if(root.calibrationPanel)root.calibrationPanel.record() } }
-            Button { visible: CalibrationBridge.plates.some(function(p) { return !p.ready }); text: "继续未完成盘"; Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: CalibrationBridge.retry() }
-            Button { visible: CalibrationBridge.details.length > 0; text: "查看准备提示"; flat: true; Layout.fillWidth: true; onClicked: { if(root.calibrationPanel)root.calibrationPanel.showDetails() } }
+            Button { objectName: "calibrationEditParameters"; text: qsTr("Edit parameters…"); Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy; onClicked: { if(root.calibrationPanel)root.calibrationPanel.edit() } }
+            Button { visible: CalibrationBridge.busy; text: qsTr("Cancel task"); Layout.fillWidth: true; enabled: CalibrationBridge.state !== "cancelling"; onClicked: CalibrationBridge.cancel() }
+            Button { objectName: "calibrationRecordResult"; text: qsTr("Record calibration results…"); Layout.fillWidth: true; visible: !!CalibrationBridge.resultContext.canRecord; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: { if(root.calibrationPanel)root.calibrationPanel.record() } }
+            Button { visible: CalibrationBridge.plates.some(function(p) { return !p.ready }); text: qsTr("Continue unfinished plates"); Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: CalibrationBridge.retry() }
+            Button { visible: CalibrationBridge.details.length > 0; text: qsTr("View preparation information"); flat: true; Layout.fillWidth: true; onClicked: { if(root.calibrationPanel)root.calibrationPanel.showDetails() } }
         }
     }
 

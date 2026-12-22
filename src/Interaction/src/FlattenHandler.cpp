@@ -217,7 +217,7 @@ ActionState FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!instance || !instance->isValid() || instance->isTempDB()) {
         if (context) {
             context->setError(ActionErrorCode::TargetRequired,
-                              QStringLiteral("请选择一个有效模型后再使用手动贴面"));
+                              tr("Select a valid model before using manual lay on face"));
         }
         LOG_ERROR("FlattenHandler: model {} is not a valid printable mesh",
                   modelId.getValue());
@@ -231,7 +231,7 @@ ActionState FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (context) {
             context->setError(
                 ActionErrorCode::SystemUnavailable,
-                QStringLiteral("无法暂停模型拖动，手动贴面未启动"));
+                tr("Could not pause model dragging to start manual lay on face"));
         }
         LOG_ERROR("FlattenHandler: failed to suspend model interaction");
         return ActionState::FinishedAndExit;
@@ -395,7 +395,7 @@ void FlattenHandler::startCandidateBuild(
             if (!built.success) {
                 result.error = QString::fromStdString(built.error);
             } else if (built.planes.empty()) {
-                result.error = QStringLiteral("没有面积足够的可贴合平面");
+                result.error = tr("No flat face is large enough");
             } else {
                 result.planes = std::move(built.planes);
                 result.triangles = previewTriangles(result.planes, -1, &result.triangleToPlane);

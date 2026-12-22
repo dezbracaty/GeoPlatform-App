@@ -340,7 +340,7 @@ Item {
                                 centralFragment.exportFormatId,
                                 centralFragment.toLocalFilePath(urls[0]))
                 else
-                    NotificationManager.showWarning("导出", "当前打印盘或切片结果已经改变，请重新导出。")
+                    NotificationManager.showWarning(qsTr("Export"), qsTr("The current plate or slicing result changed. Export again."))
             }
             centralFragment.exportFormatId = ""
             centralFragment.exportSourcePath = ""

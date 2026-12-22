@@ -2186,7 +2186,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
 
     SupportContactDiagnostics localDiagnostics;
     if (progressCallback) {
-        progressCallback(0.08f, QStringLiteral("正在构建支撑区域..."));
+        progressCallback(0.08f, tr("Building support regions..."));
     }
     auto points = vtkSmartPointer<vtkPoints>::New();
     auto polys = vtkSmartPointer<vtkCellArray>::New();
@@ -2232,7 +2232,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (loop.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2241,7 +2241,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (orderedLoop.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2250,7 +2250,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (exactLoop2D.size() != orderedLoop.size() || exactLoop2D.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2271,7 +2271,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (regularizedLoop2D.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2421,7 +2421,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
                     static_cast<float>(processedRowCount) / static_cast<float>(estimatedRowCount);
                 const float loopProgress =
                     loopStartProgress + (loopEndProgress - loopStartProgress) * std::clamp(rowFraction, 0.0f, 1.0f);
-                progressCallback(loopProgress, QStringLiteral("正在采样支撑区域..."));
+                progressCallback(loopProgress, tr("Sampling support regions..."));
             }
         }
 
@@ -2464,7 +2464,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
 
         ++processedLoopCount;
         if (progressCallback) {
-            progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+            progressCallback(loopEndProgress, tr("Building support regions..."));
         }
     }
 
@@ -2472,7 +2472,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
     polyData->SetPoints(points);
     polyData->SetPolys(polys);
     if (progressCallback) {
-        progressCallback(0.88f, QStringLiteral("支撑区域几何已完成"));
+        progressCallback(0.88f, tr("Support region geometry complete"));
     }
     if (diagnostics) {
         *diagnostics = localDiagnostics;
@@ -2492,7 +2492,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildContactSurfacePolyDataFo
     }
 
     if (progressCallback) {
-        progressCallback(0.9f, QStringLiteral("正在生成接触面..."));
+        progressCallback(0.9f, tr("Generating contact surfaces..."));
     }
     auto points = vtkSmartPointer<vtkPoints>::New();
     auto polys = vtkSmartPointer<vtkCellArray>::New();
@@ -2529,7 +2529,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildContactSurfacePolyDataFo
              processedTriangleCount % progressStep == 0)) {
             const float progress = 0.9f + 0.08f *
                 (static_cast<float>(processedTriangleCount) / static_cast<float>(triangleCount));
-            progressCallback(progress, QStringLiteral("正在生成接触面..."));
+            progressCallback(progress, tr("Generating contact surfaces..."));
         }
     }
 
@@ -2589,8 +2589,8 @@ void ManualSupportHandler::startSupportRegionComputation(const SupportRegionComp
     m_supportRegionTaskId = TaskStateNotifier::instance()->beginTask(
         QString("manual_support_region_%1").arg(request.generation),
         request.committed
-            ? QStringLiteral("正在计算最终支撑区域...")
-            : QStringLiteral("正在计算支撑区域..."));
+            ? tr("Calculating final support regions...")
+            : tr("Calculating support regions..."));
     TaskStateNotifier::instance()->updateProgress(m_supportRegionTaskId, 0.05f);
 
     const QString taskId = m_supportRegionTaskId;
@@ -2672,7 +2672,7 @@ void ManualSupportHandler::finishSupportRegionComputation(const SupportRegionCom
     if (finishesRunningTask) {
         if (!m_supportRegionTaskId.isEmpty()) {
             TaskStateNotifier::instance()->updateProgress(m_supportRegionTaskId, 1.0f);
-            TaskStateNotifier::instance()->updateDescription(m_supportRegionTaskId, QStringLiteral("支撑区域计算完成"));
+            TaskStateNotifier::instance()->updateDescription(m_supportRegionTaskId, tr("Support region calculation complete"));
             TaskStateNotifier::instance()->endTask(m_supportRegionTaskId);
             m_supportRegionTaskId.clear();
         }
