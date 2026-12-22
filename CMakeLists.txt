@@ -788,6 +788,19 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     endif()
     add_test(NAME RendererDBSyncExtensionCheck COMMAND RendererDBSyncExtensionCheck)
     set_tests_properties(RendererDBSyncExtensionCheck PROPERTIES TIMEOUT 25)
+    if(GPLATFORM_ENABLE_FILAMENT)
+        find_package(Qt6 REQUIRED COMPONENTS Test)
+        target_sources(RendererDBSyncExtensionCheck PRIVATE
+            tests/FilamentDBSyncExtensionCheck.cpp)
+        target_compile_definitions(RendererDBSyncExtensionCheck PRIVATE
+            GPLATFORM_TEST_FILAMENT_EXTENSION)
+        target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
+            Render RendererBackendFilament Filament::Filament Qt6::Test)
+        add_test(NAME RendererDBSyncFilamentExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --filament)
+        set_tests_properties(RendererDBSyncFilamentExtensionCheck PROPERTIES
+            TIMEOUT 35 ENVIRONMENT "GP_GRAPHICS_API=opengl")
+    endif()
 
     add_executable(PrimitivePickCheck tests/PrimitivePickCheck.cpp)
     target_link_libraries(PrimitivePickCheck PRIVATE AppDB DBRelations Qt6::Core)

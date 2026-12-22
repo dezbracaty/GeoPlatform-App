@@ -34,6 +34,8 @@ target_link_libraries(AppRendering PRIVATE
     GPlatformRendererBackendSDK RendererBackendVtk Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
 if(GPLATFORM_ENABLE_FILAMENT)
     target_sources(AppRendering PRIVATE
+        Filament/FilamentActorPresentation.cpp
+        Filament/FilamentActorPresentation.hpp
         Filament/FilamentCameraDBSync.cpp
         Filament/FilamentGlbDBSync.cpp
         Filament/FilamentLightDBSync.cpp

@@ -18,6 +18,11 @@
 #include <atomic>
 #include <array>
 #include <iostream>
+#include <string_view>
+
+#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
+int runFilamentDBSyncExtensionCheck(int argc, char** argv);
+#endif
 
 using namespace GPlatform::Rendering;
 namespace {
@@ -70,6 +75,11 @@ protected:
 }
 
 int main(int argc, char** argv) {
+#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
+    if (argc == 2 && std::string_view(argv[1]) == "--filament") {
+        return runFilamentDBSyncExtensionCheck(argc, argv);
+    }
+#endif
     QGuiApplication application(argc, argv);
     registerAppRendering();
     registerCompiledRendererBackends();
