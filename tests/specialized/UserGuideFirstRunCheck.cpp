@@ -76,16 +76,32 @@ int main(int argc, char** argv) {
         QDir().mkpath(module + "/window");
         QDir().mkpath(module + "/components");
         QDir().mkpath(module + "/dialogs");
-        // Load both production files unchanged. Only unrelated application services
-        // and renderer availability are fixtures; routing and Tour remain real.
+        QDir().mkpath(module + "/global");
+        // Load the production routing, guide and tutorial popup components unchanged.
         copy("window/MainScreen.qml", module + "/window/MainScreen.qml");
         copy("components/UserGuide.qml", module + "/components/UserGuide.qml");
-        QString qmldir = "module GPlatform\nMainScreen 1.0 window/MainScreen.qml\n";
+        copy("dialogs/TutorialCatalog.qml", module + "/dialogs/TutorialCatalog.qml");
+        copy("components/AppPopup.qml", module + "/components/AppPopup.qml");
+        copy("components/AppSurface.qml", module + "/components/AppSurface.qml");
+        copy("components/PrintPopoverHeader.qml", module + "/components/PrintPopoverHeader.qml");
+        copy("global/PrintWorkspaceStyle.qml", module + "/global/PrintWorkspaceStyle.qml");
+        QString qmldir = "module GPlatform\n"
+                         "MainScreen 1.0 window/MainScreen.qml\n"
+                         "TutorialCatalog 1.0 dialogs/TutorialCatalog.qml\n"
+                         "AppPopup 1.0 components/AppPopup.qml\n"
+                         "AppSurface 1.0 components/AppSurface.qml\n"
+                         "PrintPopoverHeader 1.0 components/PrintPopoverHeader.qml\n"
+                         "singleton PrintWorkspaceStyle 1.0 global/PrintWorkspaceStyle.qml\n";
         const auto singleton = [&](const QString& name, const QString& body) {
             write(module + '/' + name + ".qml", "pragma Singleton\nimport QtQuick\nQtObject {\n" + body + "\n}\n");
             qmldir += "singleton " + name + " 1.0 " + name + ".qml\n";
         };
         singleton("Global", "property var mainScreen: null\nproperty int displayMode: 2\nproperty var starter: null");
+        singleton("AppInfo", "readonly property string locale: 'en_US'");
+        // The isolated guide fixture has no tutorial sessions or external process launcher.
+        singleton("ExternalOpenService", "function tutorialAvailable() { return false }\n"
+            "function tutorialCatalog() { return [] }\n"
+            "function launchTutorialScene(id) { return false }");
         singleton("AIAccountBridge", "function refreshAccount() {}\nsignal accountCenterRequested(string section)");
         singleton("AIChatBridge", "property bool panelVisible: false\nproperty bool streaming: false\n"
             "function openPanel() { panelVisible = true }\nfunction closePanel() { panelVisible = false }\n"
