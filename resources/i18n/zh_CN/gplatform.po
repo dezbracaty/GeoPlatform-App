@@ -4554,6 +4554,12 @@ msgstr "导出选中模型"
 msgid "Export Current Plate"
 msgstr "导出当前盘"
 
+msgid "STL…"
+msgstr "STL 文件…"
+
+msgid "3MF…"
+msgstr "3MF 文件…"
+
 msgid "Export Owning Model"
 msgstr "导出所属模型"
 

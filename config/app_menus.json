@@ -19,8 +19,8 @@
                 {"text": "Save Project", "iconSource": "graph_Save", "actionCode": "file.save", "enabled": true},
                 {"text": "Save Project As…", "iconSource": "graph_Save", "actionCode": "file.saveAs", "enabled": true},
                 {"separator": true},
-                {"text": "Export Selected Models", "isMenu": true, "iconSource": "graph_Export", "items": [{"text": "STL…", "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true}, {"text": "3MF…", "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true}]},
-                {"text": "Export Current Plate", "isMenu": true, "iconSource": "graph_Export", "items": [{"text": "STL…", "iconSource": "graph_Export", "actionCode": "model.export.plate.stl.choose", "enabled": true}, {"text": "3MF…", "iconSource": "graph_Export", "actionCode": "model.export.plate.3mf.choose", "enabled": true}]},
+                {"text": "Export Selected Models", "translate": true, "isMenu": true, "iconSource": "graph_Export", "items": [{"text": "STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true}, {"text": "3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true}]},
+                {"text": "Export Current Plate", "translate": true, "isMenu": true, "iconSource": "graph_Export", "items": [{"text": "STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.stl.choose", "enabled": true}, {"text": "3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.3mf.choose", "enabled": true}]},
                 {"separator": true},
                 {"text": "Quit", "iconSource": "graph_Cancel", "actionCode": "file.quit", "enabled": true}
               ]
@@ -63,8 +63,8 @@
           "description": "无选择上下文菜单",
           "items": [
             {"text": "Import Models…", "iconSource": "graph_Import", "actionCode": "model.import.choose", "enabled": true},
-            {"text": "Export Current Plate as STL…", "iconSource": "graph_Export", "actionCode": "model.export.plate.stl.choose", "enabled": true},
-            {"text": "Export Current Plate as 3MF…", "iconSource": "graph_Export", "actionCode": "model.export.plate.3mf.choose", "enabled": true},
+            {"text": "Export Current Plate as STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.stl.choose", "enabled": true},
+            {"text": "Export Current Plate as 3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.3mf.choose", "enabled": true},
             {"separator": true},
             {
               "text": "Create Basic Models", "translate": true,
@@ -151,8 +151,8 @@
             {
               "separator": true
             },
-            {"text": "Export as STL…", "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true},
-            {"text": "Export as 3MF…", "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true},
+            {"text": "Export as STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true},
+            {"text": "Export as 3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true},
             {"separator": true},
             {
               "text": "Focus on Model", "translate": true,
@@ -204,9 +204,9 @@
             {
               "separator": true
             },
-            {"text": "Export as Single STL…", "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true},
-            {"text": "Export as Separate STL Files…", "iconSource": "graph_Export", "actionCode": "model.export.selection.stlIndividual.choose", "enabled": true},
-            {"text": "Export as 3MF…", "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true},
+            {"text": "Export as Single STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.stl.choose", "enabled": true},
+            {"text": "Export as Separate STL Files…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.stlIndividual.choose", "enabled": true},
+            {"text": "Export as 3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.selection.3mf.choose", "enabled": true},
             {"separator": true},
             {
               "text": "Focus on Selection", "translate": true,
@@ -219,8 +219,8 @@
         "ModelPart": {
           "description": "Part target: explicitly export the owning model",
           "items": [
-            {"text": "Export Owning Model as STL…", "iconSource": "graph_Export", "actionCode": "model.export.owner.stl.choose", "enabled": true},
-            {"text": "Export Owning Model as 3MF…", "iconSource": "graph_Export", "actionCode": "model.export.owner.3mf.choose", "enabled": true}
+            {"text": "Export Owning Model as STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.owner.stl.choose", "enabled": true},
+            {"text": "Export Owning Model as 3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.owner.3mf.choose", "enabled": true}
           ]
         }
       }
