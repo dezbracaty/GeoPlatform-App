@@ -34,7 +34,8 @@ class StartupCoordinator final : public QObject {
     Q_PROPERTY(QRect splashGeometry READ splashGeometry NOTIFY splashGeometryChanged)
     Q_PROPERTY(qint64 elapsedMs READ elapsedMs NOTIFY changed)
 public:
-    explicit StartupCoordinator(bool replayMode, QSize windowSize = {}, QObject* parent = nullptr);
+    explicit StartupCoordinator(bool replayMode, QSize windowSize = {}, bool builtInTutorial = false,
+                                QObject* parent = nullptr);
     ~StartupCoordinator() override;
     QString stage() const { return m_stage; }
     QString stageText() const { return m_text; }
@@ -77,6 +78,8 @@ signals:
     void bootstrapPresented();
     void startupReady();
     void restartRequested();
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
 private slots:
     void checkFrame();
 private:
@@ -85,6 +88,7 @@ private:
     void enablePrepareRenderer();
     void tick();
     bool configureMainWindowGeometry(QQuickWindow* window);
+    void finishExit();
 #ifdef Q_OS_WIN
     void watchMainScreen(QScreen* screen);
     void constrainMainWindowToWorkArea();
@@ -92,6 +96,7 @@ private:
     QSize m_mainMinimumSize;
 #endif
     const QSize m_requestedWindowSize;
+    const QRect m_tutorialGeometry;
 #ifdef Q_OS_MACOS
     const bool m_displaySyncCompatibility;
 #endif
@@ -106,6 +111,7 @@ private:
     bool m_sceneInitialized{false};
     bool m_mainLoadingPresented{false};
     bool m_presetsScheduled{false};
+    bool m_exitFadeActive{false};
     quint64 m_epoch{1};
     qulonglong m_viewId{0};
     qint64 m_waitMs{0};

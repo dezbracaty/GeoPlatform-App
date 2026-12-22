@@ -2068,7 +2068,7 @@ msgid "User"
 msgstr "用户"
 
 msgid "User Guide"
-msgstr "向导"
+msgstr "使用向导"
 
 msgid "VTK Ready"
 msgstr "VTK 就绪"
@@ -5910,3 +5910,81 @@ msgstr "显示真正安装到 SupportLayer 的根线、树干和接口挤出路�
 
 msgid "The first layer must consist of one open path at world Z=0. Each later extrusion footprint must connect to the previous physical layer, an anchored path on the same layer, or the belt. Verify connectivity using actual paths."
 msgstr "首层必须只有一条世界 Z=0 的开放路径；后续每个真实挤出足迹必须连接前一物理层、同层已落地路径或世界带面，不得用计划区域代替真实路径证明连通。"
+
+msgid "Guided demonstrations"
+msgstr "操作演示"
+
+msgid "Illustrated guides"
+msgstr "图文教程"
+
+msgid "Play demonstration"
+msgstr "播放演示"
+
+msgid "Interface overview"
+msgstr "界面说明"
+
+msgid "Find common tools and print settings by area."
+msgstr "按区域查找常用工具和打印设置。"
+
+msgid "Prepare workspace"
+msgstr "准备页工作区"
+
+msgid "Place models in Prepare, inspect toolpaths in Preview, and check their appearance in Realistic View."
+msgstr "在「准备」摆放模型，在「预览」检查走线，在「真实渲染」查看外观。"
+
+msgid "Add a model, or select one to use tools such as Move and Rotate."
+msgstr "添加模型，或选中模型后使用移动、旋转等工具。"
+
+msgid "Slicing Settings and Plate Status"
+msgstr "右侧设置和底部状态"
+
+msgid "Check the printer, material and process preset, and see whether the current build plate is ready."
+msgstr "查看机型、耗材与工艺预设，确认当前打印板状态。"
+
+msgid "Tutorial playing"
+msgstr "教程回放中"
+
+msgid "The demonstration did not complete."
+msgstr "演示未完成。"
+
+msgid "Demonstration complete"
+msgstr "演示完成"
+
+msgid "Press any key or click anywhere to return"
+msgstr "按任意键或点击任意位置返回"
+
+msgid "Search tutorials"
+msgstr "搜索教程"
+
+msgid "Clear search"
+msgstr "清空搜索"
+
+msgid "No tutorials match your search."
+msgstr "没有符合搜索条件的教程。"
+
+msgid "All tutorials"
+msgstr "全部"
+
+msgid "Tutorial catalog"
+msgstr "教程目录"
+
+msgid "All topics"
+msgstr "全部主题"
+
+msgid "All difficulties"
+msgstr "全部难度"
+
+msgid "Beginner"
+msgstr "初级"
+
+msgid "Intermediate"
+msgstr "中级"
+
+msgid "Search tutorials or features"
+msgstr "搜索教程或功能"
+
+msgid "No tutorials found"
+msgstr "没有匹配的教程"
+
+msgid "Not recorded"
+msgstr "尚未录制"

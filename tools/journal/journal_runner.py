@@ -438,7 +438,7 @@ td,th{{border:1px solid #bbb;padding:6px;text-align:left}}.failed{{color:#b00020
     return path
 
 
-def finish_result(summary, *, validate=False):
+def finish_result(summary):
     """Write one authoritative result after the owning workflow has finished."""
     output = Path(summary["outputPath"])
     results = summary["results"]
@@ -453,7 +453,7 @@ def finish_result(summary, *, validate=False):
     pending = any(item["status"] == "pending" for item in results)
     disabled = any(item.get("comparison", {}).get("status") == "skipped" for item in results)
     comparisons_passed = bool(validations) and all(item["status"] == "passed" for item in validations)
-    replay_passed = (validate and not validations and summary.get("nativeStatus") == "passed" and
+    replay_passed = (not summary.get("scriptStartCount") and not validations and summary.get("nativeStatus") == "passed" and
                      all(item["status"] == "passed" and item["kind"] != "capture.db" for item in results))
     # A completed human-controlled run is useful diagnostic evidence, but is
     # never a reviewable mismatch and cannot pass strict acceptance.
@@ -613,7 +613,7 @@ class JournalRunner:
         paths = self.client.paths() if output_dir is None else {}
         return JournalSessionRepository(playbacks=paths.get("playbacks")).create_playback(output_dir)
 
-    def _script_context(self, document, output, validate, *, capture_signals=False):
+    def _script_context(self, document, output, *, capture_signals=False):
         journal_path = Path(document["journalPath"])
         return {
             "document": document,
@@ -621,7 +621,7 @@ class JournalRunner:
                         "journalSha256": document["journalSha256"],
                         "totalEntries": len(document["entries"]),
                         "outputPath": str(output), "results": []},
-            "evidence": ReplayEvidence(journal_path, output, validate, self.comparisons,
+            "evidence": ReplayEvidence(journal_path, output, self.comparisons,
                                        compare_serialized_data, capture_signals=capture_signals),
         }
 
@@ -636,13 +636,13 @@ class JournalRunner:
             if key in status:
                 summary[key] = status[key]
 
-    def _submit_script(self, state, validate, manual=False, capture_signals=False):
+    def _submit_script(self, state, manual=False, capture_signals=False):
         document = state["document"]
         state["evidence"].prepare(document["entries"])
         output = Path(state["summary"]["outputPath"])
         source = runtime_document(document["source"], output, capture_signals=capture_signals)
         parameters = {
-            "document": source, "validate": validate, "manual": manual,
+            "document": source, "manual": manual,
             "sourceDirectory": str(Path(document["journalPath"]).parent),
         }
         if capture_signals:
@@ -733,20 +733,19 @@ class JournalRunner:
             else:
                 cancel_event.wait(0.05)
 
-    def run(self, document, output_dir, progress=None, validate=True, cancel_event=None,
+    def run(self, document, output_dir, progress=None, cancel_event=None,
             *, capture_signals=False, timeout=None):
         """Submit one Journal document; the application owns its dispatch."""
-        validate = validate and not capture_signals
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
             self.comparisons = ScreenshotComparisons()
-        state = self._script_context(document, Path(output_dir), validate, capture_signals=capture_signals)
+        state = self._script_context(document, Path(output_dir), capture_signals=capture_signals)
         submitted = False
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise InterruptedError("Replay cancelled by caller")
             deadline = time.monotonic() + timeout if timeout is not None else None
-            self._submit_script(state, validate, capture_signals=capture_signals)
+            self._submit_script(state, capture_signals=capture_signals)
             submitted = True
             self._await_script(state, progress, cancel_event, deadline)
             submitted = False
@@ -768,7 +767,7 @@ class JournalRunner:
                 self.comparisons = None
         return state["summary"]
 
-    def play(self, journal_path, validate=True, progress=None, *, output_dir=None):
+    def play(self, journal_path, progress=None, *, output_dir=None):
         self.cancel_steps()
         document = load_journal(journal_path)
         output = self._new_output(output_dir)
@@ -779,22 +778,22 @@ class JournalRunner:
             "outputPath": str(output), "results": [],
         }
         try:
-            summary = self.run(document, output, progress, validate)
+            summary = self.run(document, output, progress)
         except Exception as exc:
             summary["error"] = str(exc)
-        return finish_result(summary, validate=validate)
+        return finish_result(summary)
 
-    def begin_steps(self, journal_path, validate=True):
+    def begin_steps(self, journal_path):
         self.cancel_steps()
         document = load_journal(journal_path)
         output = self._new_output()
         owned_comparisons = self.comparisons is None
         if owned_comparisons:
             self.comparisons = ScreenshotComparisons()
-        state = self._script_context(document, output, validate)
+        state = self._script_context(document, output)
         state["ownedComparisons"] = owned_comparisons
         try:
-            initial = self._submit_script(state, validate, manual=True)
+            initial = self._submit_script(state, manual=True)
             if initial.get("status") != "paused":
                 raise RuntimeError(initial.get("error", "Journal did not start single-step replay"))
             if "actualWindow" in initial:
@@ -807,10 +806,10 @@ class JournalRunner:
         self._step_path = Path(document["journalPath"])
         return document
 
-    def step_journal(self, journal_path, validate=True):
+    def step_journal(self, journal_path):
         resolved = Path(journal_path).resolve()
         if self._step_state is None or resolved != self._step_path:
-            self.begin_steps(resolved, validate)
+            self.begin_steps(resolved)
         return self.step()
 
     def step(self):

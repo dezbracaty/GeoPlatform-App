@@ -5,6 +5,7 @@ import SmoothUI.Controls
 import SmoothUI.impl
 import GPlatform 1.0
 import Render 1.0
+import "../components"
 
 FramelessWindow {
     id: window
@@ -125,10 +126,21 @@ FramelessWindow {
     
     onCloseListener: function(event) {
         event.accepted = false
-        if (!StartupState.ready)
+        if (ExternalOpenService.tutorialPlaybackInProgress)
+            return
+        if (ExternalOpenService.tutorialCompletionScreenEnabled)
+            ExternalOpenService.closeTutorialPlayback()
+        else if (!StartupState.ready)
             StartupState.requestExit()
-        else
+        else if (!dialog_close.visible)
             dialog_close.open()
+    }
+
+    Shortcut {
+        enabled: Qt.platform.os !== "osx" && StartupState.ready
+        sequence: "Ctrl+Q"
+        context: Qt.ApplicationShortcut
+        onActivated: window.close()
     }
     
     Component.onCompleted: {
@@ -203,6 +215,70 @@ FramelessWindow {
         messageMaximumWidth: 380
     }
 
+    Rectangle {
+        id: tutorialPlaybackCover
+        objectName: "gplatform.tutorial.parentLock"
+        parent: window.contentItem
+        anchors.fill: parent
+        // The guide stays open beneath this cover so its current page is preserved.
+        z: Math.max(100002, (Overlay.overlay?.z ?? 0) + 1)
+        visible: ExternalOpenService.tutorialPlaybackInProgress
+        color: "#660d1624"
+        Component.onCompleted: window.framelessHelper.setHitTestVisible(tutorialPlaybackCover)
+
+        IconLabel {
+            anchors.centerIn: parent
+            spacing: 8
+            font: Typography.subtitle
+            color: "white"
+            text: qsTr("Tutorial playing")
+            icon.name: FluentIcons.graph_Play
+            icon.color: "white"
+        }
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "fixSize"
+        value: true
+        when: tutorialPlaybackCover.visible
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "buttonMaximized"
+        value: null
+        when: tutorialPlaybackCover.visible
+    }
+
+    Loader {
+        id: tutorialCompletion
+        parent: window.contentItem
+        anchors.fill: parent
+        z: tutorialPlaybackCover.z
+        active: false
+        focus: active
+        sourceComponent: JournalTutorialCompletion {
+            onDismissed: Qt.callLater(function() { ExternalOpenService.closeTutorialPlayback() })
+        }
+        onLoaded: {
+            const mask = item as JournalTutorialCompletion
+            // A click on the covered title area must reach the mask as well.
+            window.framelessHelper.setHitTestVisible(mask)
+            window.framelessHelper.buttonMaximized = null
+            window.framelessHelper.fixSize = true
+            ExternalOpenService.registerTutorialCompletionInput(mask)
+            mask.forceActiveFocus()
+        }
+    }
+
+    Connections {
+        target: ExternalOpenService
+        function onTutorialPlaybackCompleted() {
+            tutorialCompletion.active = true
+        }
+    }
+
     Connections {
         target: window.journalService
         function onRecordingChanged() {
@@ -211,7 +287,7 @@ FramelessWindow {
             }
         }
         function onReplayingChanged() {
-            if (!window.journalService.replaying) {
+            if (!window.journalService.replaying && !ExternalOpenService.tutorialCompletionScreenEnabled) {
                 infobar_manager.showInfo(TutorialPlayback ? qsTr("Demonstration ended") : qsTr("Journal replay ended"), 3000)
             }
         }
@@ -421,9 +497,7 @@ FramelessWindow {
                 objectName: "window.quit.confirm"
                 text: qsTr("Ok")
                 highlighted: true
-                onClicked: {
-                    ApplicationHelper.exit(0)
-                }
+                onClicked: StartupState.requestExit()
             }
         }
     }

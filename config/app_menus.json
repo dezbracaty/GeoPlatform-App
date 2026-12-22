@@ -46,8 +46,7 @@
               "text": "Help", "isMenu": true,
               "iconSource": "graph_Help", "displayMode": "TextBesideIcon",
               "items": [
-                {"text": "Operation Guide", "translate": true, "iconSource": "graph_ReadingMode", "actionCode": "ui.guide.start", "enabled": true},
-                {"text": "Interactive Guide", "translate": true, "iconSource": "graph_ReadingMode", "actionCode": "ui.guide.interactive", "enabled": true},
+                {"text": "User Guide", "translate": true, "iconSource": "graph_ReadingMode", "actionCode": "ui.guide.start", "enabled": true},
                 {"text": "About", "iconSource": "graph_Info", "actionCode": "help.about", "enabled": true}
               ]
             },

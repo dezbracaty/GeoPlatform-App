@@ -29,23 +29,22 @@ def runtime_document(source, output, *, capture_signals=False):
 
 
 class ReplayEvidence:
-    def __init__(self, journal_path, output, validate, comparisons, compare_db, *, capture_signals=False):
+    def __init__(self, journal_path, output, comparisons, compare_db, *, capture_signals=False):
         self.journal_path = journal_path
         self.output = output
-        self.validate = validate
         self.comparisons = comparisons
         self.compare_db = compare_db
         self.capture_signals = capture_signals
         self.screenshots = {}
 
     def prepare(self, entries):
-        if not self.validate:
+        if self.capture_signals:
             return
         for index, entry in enumerate(entries, start=1):
             actual = screenshot_action_path(entry, self.output, index)
             if entry["kind"] == "verify.screenshot":
                 actual = self.output / "screenshots" / f"screenshot_{index:03d}_actual.png"
-            if actual is not None:
+            if actual is not None and (entry["kind"] == "verify.screenshot" or "baseline" in entry["payload"]):
                 try:
                     self.screenshots[index] = self.comparisons.prepare(
                         self.journal_path, self.output, entry["payload"], index, actual)
@@ -60,7 +59,7 @@ class ReplayEvidence:
         if entry["kind"] == "action":
             result["actionCode"] = entry["payload"]["code"]
         if result["status"] == "skipped":
-            result["message"] = "validation disabled by caller"
+            result["message"] = "Old checkpoint skipped while capturing signals"
         if result["status"] != "passed":
             return result
 
@@ -71,7 +70,7 @@ class ReplayEvidence:
                 if not screenshot.is_file() or screenshot.stat().st_size == 0:
                     raise RuntimeError(f"Screenshot Action did not save an image: {screenshot}")
                 result["evidence"].append(screenshot)
-                if self.validate:
+                if not self.capture_signals and "baseline" in entry["payload"]:
                     self.compare_screenshot(result, screenshot)
                 else:
                     result.update(message="Candidate screenshot saved; not verification",
