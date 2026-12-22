@@ -18,7 +18,7 @@ ScrollablePage {
         spacing: 20
         
         Label {
-            text: "GeoPlatform"
+            text: Application.displayName
             font: Typography.title
         }
         

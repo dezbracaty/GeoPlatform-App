@@ -14,7 +14,7 @@ LifecycleWindow {
     flags: Qt.Window | Qt.FramelessWindowHint
            | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
               && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
-    title: "GeoPlatform"
+    title: Application.displayName
     color: "transparent"
     x: Math.floor(workArea.x + (workArea.width - width) / 2)
     y: Math.floor(workArea.y + (workArea.height - height) / 2)

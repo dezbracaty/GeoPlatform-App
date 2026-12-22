@@ -26,7 +26,7 @@ FramelessWindow {
     flags: Qt.Window | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
                         && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
-    title: qsTr("GeoPlatform")
+    title: qsTr(Application.displayName)
     // On macOS and Windows, reserve the title row above navigation/AI.
     // Keep the native window integration and drag target in the AppBar.
     fitsAppBarWindows: Qt.platform.os !== "windows" && Qt.platform.os !== "osx"
