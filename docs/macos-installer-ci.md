@@ -1,8 +1,12 @@
 # Installer and Regression workflows on macOS
 
-The existing manual `build-installer.yml` defaults to Windows. Select `macos`
-to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `universal_release` and
-`GPlatform_installer`. Windows keeps its existing launcher and Release preset.
+Build Installer and Run Regression default to `platform=windows` and
+`runner=auto`. With `auto`, Windows uses `gplatform-app-windows-151` and
+macOS uses `gplatform-app-macos-shared-source`. Select `windows-151` or
+`macos-shared` to choose the machine explicitly. The workflow rejects a
+platform/runner mismatch before scheduling any self-hosted job.
+Mac Installer uses `universal_release` and `GPlatform_installer`.
+Windows uses the protected launcher and Release preset.
 Both platforms accept only the workflow control ref configured by
 `GPLATFORM_CONTROL_REF` (`refs/heads/3dprinter`); other refs do not run the jobs.
 
@@ -35,8 +39,7 @@ The current [Installer](../.github/workflows/build-installer.yml) and
 [Regression](../.github/workflows/run-regression.yml) Actions require `app_ref`
 and `sdk_ref` with no defaults. Regression defaults `test_assets_ref` to `main`
 and accepts a branch or full commit SHA as an override.
-Both default `platform` to `windows`; empty `macos_cases` means all Journal
-cases. `--ref` selects the workflow control revision, not the product App.
+`--ref` selects the workflow control revision, not the product App.
 [run_task.py](../scripts/ci/run_task.py) forwards these fields to the shared
 CMake initializer as `APP_REF`, `SDK_REF` and, only for Regression,
 `TEST_ASSETS_REF`. Both workflows accept optional `libslicer_ref`, forwarded as
@@ -65,8 +68,8 @@ is retried at most three more times, after 5, 10 and 20 seconds, using the same
 produced files; CMake is not repeated for an upload retry. Each attempt records
 its outcome and a redacted failure reason. Four failed calls leave delivery
 failed and still run the existing finish/cleanup path. Windows keeps one call.
-Run Regression accepts optional `macos_cases` IDs through the existing Journal
-workbench selection; an empty selection retains the default full regression.
+Run Regression runs the full Journal plan on either platform. For targeted
+replay, select scenes in the Journal workbench or use `tools/run_acceptance.py`.
 
 ## Optional CMake source selection (Windows and Mac)
 
@@ -123,11 +126,11 @@ configure `regression`, build `regression`, then build `regression-check`
 `build-Release/installer-stage/package/`, and regression uses
 `build-Release/Testing/` and `output/regression/`, all below the selected App.
 
-With the default full selection, a ready TestAssets checkout with zero discovered
-scenarios yields a Journal skip. CI requires the current run's `no_scenarios`
-receipt with zero planned and completed cases, a successful CMake workflow, and
-passing native results. A macOS run with an explicit case selection still requires
-the selected cases to complete and pass.
+CI compares the Journal plan with every scene discovered in the selected
+TestAssets checkout and verifies that each planned case completed and passed.
+A ready checkout with zero discovered scenarios yields a Journal skip.
+CI requires the current run's `no_scenarios` receipt with zero planned and
+completed cases, a successful CMake workflow, and passing native results.
 
 Record `GPLATFORM_SELECTED_APP`, `GPLATFORM_SELECTED_LIBSLICER` and
 `GPLATFORM_SELECTED_SDK` from configure output, with their source paths; these

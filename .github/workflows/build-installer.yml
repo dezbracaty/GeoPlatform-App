@@ -10,6 +10,12 @@ on:
         default: windows
         type: choice
         options: [windows, macos]
+      runner:
+        description: Build machine (auto uses the selected platform default)
+        required: true
+        default: auto
+        type: choice
+        options: [auto, windows-151, macos-shared]
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -27,9 +33,24 @@ permissions:
   contents: read
 
 jobs:
+  invalid-runner:
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      !((inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-151')) ||
+        (inputs.platform == 'macos' && (inputs.runner == 'auto' || inputs.runner == 'macos-shared')))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject incompatible platform and runner
+        run: |
+          echo "::error::Select auto or windows-151 for windows, or auto or macos-shared for macos."
+          exit 1
   installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF && inputs.platform != 'macos'
-    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-151')
+    runs-on: [self-hosted, Windows, X64, gplatform-app-windows-151]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -47,7 +68,10 @@ jobs:
           GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
   macos-installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GPLATFORM_CONTROL_REF
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      inputs.platform == 'macos' && (inputs.runner == 'auto' || inputs.runner == 'macos-shared')
     runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:

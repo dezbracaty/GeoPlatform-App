@@ -198,10 +198,11 @@ workflow 控制代码检出到 Runner `_work` 内专用子目录，与 `S` 分�
 不能把 checkout 放在可清空共享源码的工作根。SDK 开始前只允许干净 App 的提交切换，
 先恢复宿主 App gitlink，再校验全部来源；真实修改与未跟踪源码均拒绝。
 
-Mac 回归继续执行 `cmake --workflow --preset regression`，默认全量。
-Run Regression 的可选 `macos_cases` 参数接受逗号分隔的已有 Journal ID，
-经现有工作台场景校验和回放执行；选定范围、原生测试和 Journal 计数写入摘要。
-Windows 的来源配置、构建、部署和回归范围保持既有行为。
+Build Installer 和 Run Regression 的手动派发默认使用 `platform=windows`、`runner=auto`。
+`auto` 按平台选择 Windows 151 或共享 Mac，也可以显式选择 `windows-151` 或 `macos-shared`。
+平台与机器不匹配时，工作流报错。两平台的 Run Regression 都通过
+`cmake --workflow --preset regression` 执行全量 Journal，并按所选 TestAssets 核对场景计划和结果。
+定点回放可通过 Journal 网页工作台和 `tools/run_acceptance.py` 发起。
 
 以下终端示例为 Windows/Linux；macOS 将 `release` 替换为对应架构的预设。
 在 VS Code 中也可通过 Git 界面更新，再对当前预设执行 Configure/Build。

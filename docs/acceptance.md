@@ -11,7 +11,7 @@ App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/accep
 App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输入回放、DB/截图比较、清理和
 执行报告的实现随 App 一起版本化。正式测试通过 CTest 发起。
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
-Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server。默认选择全部场景，macOS 可显式选择场景。Server 使用自动分配的本机端口，结束后关闭，结果保存在 `output/regression/`。原生测试全部通过且 Journal 通过或符合零场景跳过条件时，CMake 返回 0。任一阶段失败时在汇总后返回非零。
+Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server，回放全部活动场景。Server 使用自动分配的本机端口，结束后关闭，结果保存在 `output/regression/`。原生测试全部通过且 Journal 通过或符合零场景跳过条件时，CMake 返回 0。任一阶段失败时在汇总后返回非零。Run Regression 工作流还会核对报告中的完整计划及逐项结果。
 
 回归与普通 Release 构建共用所选源码根目录下的 `build-Release/`。同一工作区内顺序执行，回到普通构建前重新运行 `cmake --preset release` 恢复测试开关。
 App 的文档、模型、切片及界面基础检查由 `App/tests/AppCheck.cpp` 和
@@ -70,7 +70,7 @@ metadata v3 声明 `id/name/testPurpose/scope/inputs/unverifiedScopes/verificati
    同步资产分支时使用同一份源 Journal，同时同步实际依赖的模型、清单及 LFS 实体。
    按平台记录 App 和资产 SHA、场景 ID、差异依据和正式报告。
 
-依赖资产的 CTest 在启动前校验就绪检出的 Git SHA 和已登记的 LFS 文件。准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。工作流默认选择 `main`。正式回归默认选择全部场景时，已就绪的 TestAssets 经发现确认没有活动场景，CTest 将 Journal 标为跳过，`summary.json` 记录 `status=skipped`、`skipReason=no_scenarios`、计划 0 项和执行 0 项。此时无需场景 catalog。显式场景选择仍要求所选 ID 存在。只要发现了场景，就仍须满足源 Journal、metadata、catalog 和基准等执行条件。工作台可对已有目录录制及查看结果。
+依赖资产的 CTest 在启动前校验就绪检出的 Git SHA 和已登记的 LFS 文件。准备资产时，在脚本的 `-P` 前传入 `-DTEST_ASSETS_REF=<branch-or-full-sha>`。未传 ref 时只做本地预检。工作流默认选择 `main`。已就绪的 TestAssets 经发现确认没有活动场景时，CTest 将 Journal 标为跳过，`summary.json` 记录 `status=skipped`、`skipReason=no_scenarios`、计划 0 项和执行 0 项。此时无需场景 catalog。只要发现了场景，就仍须满足源 Journal、metadata、catalog 和基准等执行条件。工作台可录制、查看结果和选择已有场景回放，CLI 可通过 `--cases` 选择场景。
 
 Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence: true` 启用精简证据。每轮尝试结算后保留结果和检查记录，清理已通过检查的临时截图、DB 文件和完成验证的导出副本。Windows 在清理已通过的截图前完整解码实际 PNG，并核对图像尺寸、哈希和显示配置。失败检查已有的附件按尝试保存在 `<run>/failures/<stage>/<id>/`，复测通过后仍可查看首轮失败的报告及附件。
 
