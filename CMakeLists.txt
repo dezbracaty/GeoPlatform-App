@@ -778,24 +778,29 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     target_link_libraries(SDKConsumerExtensionCheck PRIVATE BaseDB Document BaseGeometry BaseRender Render)
     add_test(NAME SDKConsumerExtensionCheck COMMAND SDKConsumerExtensionCheck)
     set_tests_properties(SDKConsumerExtensionCheck PROPERTIES TIMEOUT 180)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(RendererDBSyncExtensionCheck tests/RendererDBSyncExtensionCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
         AppRendering RendererBackendVtk RendererBackendComposition
-        AppDB Document BaseRender Qt6::OpenGL ${VTK_LIBRARIES})
+        AppDB Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
     gplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS RendererDBSyncExtensionCheck MODULES ${VTK_LIBRARIES})
     endif()
     add_test(NAME RendererDBSyncExtensionCheck COMMAND RendererDBSyncExtensionCheck)
     set_tests_properties(RendererDBSyncExtensionCheck PROPERTIES TIMEOUT 25)
+    foreach(dpr IN ITEMS 1 2)
+        add_test(NAME RendererDBSyncWidgetDpr${dpr}ExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --vtk-widget-dpr${dpr})
+        set_tests_properties(RendererDBSyncWidgetDpr${dpr}ExtensionCheck PROPERTIES TIMEOUT 35)
+    endforeach()
     if(GPLATFORM_ENABLE_FILAMENT)
-        find_package(Qt6 REQUIRED COMPONENTS Test)
         target_sources(RendererDBSyncExtensionCheck PRIVATE
             tests/FilamentDBSyncExtensionCheck.cpp)
         target_compile_definitions(RendererDBSyncExtensionCheck PRIVATE
             GPLATFORM_TEST_FILAMENT_EXTENSION)
         target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
-            Render RendererBackendFilament Filament::Filament Qt6::Test)
+            Render RendererBackendFilament Filament::Filament)
         add_test(NAME RendererDBSyncFilamentExtensionCheck
             COMMAND RendererDBSyncExtensionCheck --filament)
         set_tests_properties(RendererDBSyncFilamentExtensionCheck PROPERTIES

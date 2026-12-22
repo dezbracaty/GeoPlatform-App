@@ -1,24 +1,27 @@
+#include "OffscreenRendererFixture.hpp"
+
 #include <ActorDB.hpp>
 #include <ActorDBSync.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <CameraDB.hpp>
-#include <DocumentManager.hpp>
-#include <DocumentManagerReadView.hpp>
-#include <RendererBackendCatalog.hpp>
 #include <VtkDBSyncFactory.hpp>
+#include <WidgetDBSync.hpp>
+#include <WindowDB.hpp>
 #include <vtkCubeSource.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
 #include <QGuiApplication>
-#include <QOffscreenSurface>
-#include <QOpenGLContext>
 #include <QOpenGLFunctions>
-#include <QSurfaceFormat>
-#include <QTimer>
+#include <QTest>
 #include <algorithm>
-#include <atomic>
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <iostream>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
 int runFilamentDBSyncExtensionCheck(int argc, char** argv);
@@ -26,14 +29,25 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv);
 
 using namespace GPlatform::Rendering;
 namespace {
-constexpr TypeID kConsumerType = static_cast<TypeID>(0x7f000002);
+constexpr TypeID kActorType = static_cast<TypeID>(0x7f000002);
+constexpr TypeID kWidgetType = static_cast<TypeID>(0x7f000004);
+constexpr int kSecondHandle = 37;
+constexpr int kLogicalSize = 96;
+std::atomic_bool wrongThread{false};
+std::atomic_bool widgetDestroyed{false};
 std::atomic<float> renderedExtent{0};
-std::atomic<bool> wrongThread{false};
 
-// Neither this DB nor its adapter is known to the already-built SDK.
+vtkSmartPointer<vtkActor> makeCube(vtkSmartPointer<vtkCubeSource> source) {
+    auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+    mapper->SetInputConnection(source->GetOutputPort());
+    auto actor = vtkSmartPointer<vtkActor>::New();
+    actor->SetMapper(mapper);
+    return actor;
+}
+
 class ConsumerActorDB final : public ActorDB {
 public:
-    TypeID getTypeID() const override { return kConsumerType; }
+    TypeID getTypeID() const override { return kActorType; }
     bool needsVTKSync() const override { return true; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
     BoundingBox localBounds() const override {
@@ -48,17 +62,14 @@ public:
         setPropertySafe(PROP_Extent(), 2.0f);
     }
 };
+
 class ConsumerActorSync final : public ActorDBSync {
 protected:
     bool isGeometryProperty(std::string_view name) const override { return name == "Extent"; }
     void createActor() override {
         auto source = vtkSmartPointer<vtkCubeSource>::New();
         m_source = source;
-        auto mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-        mapper->SetInputConnection(source->GetOutputPort());
-        m_actor = vtkSmartPointer<vtkActor>::New();
-        m_actor->SetMapper(mapper);
-        updateGeometry({});
+        m_actor = makeCube(source);
     }
     void updateGeometry(const std::string&) override {
         if (!isOnRenderThread()) wrongThread = true;
@@ -72,137 +83,283 @@ protected:
         renderedExtent = db->getExtent();
     }
 };
+
+class ConsumerWidgetDB final : public WidgetDB {
+public:
+    TypeID getTypeID() const override { return kWidgetType; }
+    std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
+};
+
+class ConsumerWidgetSync final : public WidgetDBSync {
+public:
+    ~ConsumerWidgetSync() override { widgetDestroyed = true; }
+    // World-space handles share the main camera, as the production gizmos do.
+    RenderLayer getDefaultRenderLayer() const override { return RenderLayer::OVERLAY; }
+    bool isWidget() const override { return true; }
+    bool ownsProp(vtkSmartPointer<vtkProp> prop) const override {
+        return prop && std::find(m_widgetProps.begin(), m_widgetProps.end(), prop) != m_widgetProps.end();
+    }
+    int identifyWidgetPart(vtkSmartPointer<vtkActor> actor) const override {
+        if (m_widgetProps.size() != 2) return -1;
+        if (m_widgetProps[0].GetPointer() == actor.GetPointer()) return 11;
+        return m_widgetProps[1].GetPointer() == actor.GetPointer() ? kSecondHandle : -1;
+    }
+    bool highlightPart(int part, const VisualStyle&) override {
+        if (!isOnRenderThread()) wrongThread = true;
+        if (part != kSecondHandle || m_widgetProps.size() != 2) return false;
+        vtkActor::SafeDownCast(m_widgetProps[1])->GetProperty()->SetColor(0, 1, 0);
+        return true;
+    }
+
+protected:
+    void createWidget() override {
+        if (!isOnRenderThread()) wrongThread = true;
+        const auto window = documentDB<WindowDB>(windowId());
+        if (!window || !m_vtkRenderer) return;
+        const int physicalWidth = m_vtkRenderer->GetSize()[0];
+        if (physicalWidth <= 0) return;
+        for (int side : {-1, 1}) {
+            auto source = vtkSmartPointer<vtkCubeSource>::New();
+            source->SetCenter(side, 0, 0);
+            const double width = 0.8 * window->getDevicePixelRatio() * kLogicalSize
+                / physicalWidth;
+            source->SetXLength(width);
+            source->SetZLength(0.8);
+            auto actor = makeCube(source);
+            actor->GetProperty()->LightingOff();
+            if (side < 0) actor->GetProperty()->SetColor(0, 0, 1);
+            else actor->GetProperty()->SetColor(1, 0, 0);
+            addWidgetProp(actor);
+        }
+    }
+    void onWidgetPropertyChanged(const std::string&) override {}
+};
+
+using Pixel = std::array<unsigned char, 4>;
+
+bool isDominant(const Pixel& pixel, int channel) {
+    return pixel[channel] > pixel[(channel + 1) % 3] + 50 &&
+        pixel[channel] > pixel[(channel + 2) % 3] + 50;
 }
 
-int main(int argc, char** argv) {
-#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
-    if (argc == 2 && std::string_view(argv[1]) == "--filament") {
-        return runFilamentDBSyncExtensionCheck(argc, argv);
+struct Scanline {
+    FrameId id = 0;
+    std::vector<Pixel> pixels;
+
+    int objectWidth() const {
+        return pixels.empty() ? 0 : static_cast<int>(std::count_if(
+            pixels.begin(), pixels.end(), [&](const Pixel& pixel) { return pixel != pixels.front(); }));
     }
-#endif
-    QGuiApplication application(argc, argv);
+
+    int colorWidth(int channel) const {
+        return static_cast<int>(std::count_if(pixels.begin(), pixels.end(),
+            [channel](const Pixel& pixel) { return isDominant(pixel, channel); }));
+    }
+};
+
+bool readScanline(QOpenGLContext& context, QOffscreenSurface& surface,
+                  const PresentableFrame& frame, QSize size, Scanline& latest) {
+    if (!frame.hasTexture() || frame.pixelSize != size || !context.makeCurrent(&surface)) return false;
+    auto* gl = context.functions();
+    GLuint framebuffer = 0;
+    gl->glGenFramebuffers(1, &framebuffer);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               static_cast<GLuint>(frame.nativeTexture), 0);
+    const bool complete = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        latest.id = frame.frameId;
+        latest.pixels.resize(static_cast<std::size_t>(size.width()));
+        gl->glReadPixels(0, size.height() / 2, size.width(), 1, GL_RGBA, GL_UNSIGNED_BYTE,
+                         latest.pixels.data());
+    }
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl->glDeleteFramebuffers(1, &framebuffer);
+    context.doneCurrent();
+    return complete;
+}
+
+int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     registerAppRendering();
-    registerCompiledRendererBackends();
-    auto& syncs = VtkDBSyncFactory::getInstance();
-    if (!syncs.registerDBSync(trans::TypeID(static_cast<uint32_t>(kConsumerType)),
-            [] { return std::make_shared<ConsumerActorSync>(); }, RendererRoleSets::Prepare)) return 1;
-    auto actor = AutoRegisterDB::create<ConsumerActorDB>();
+    auto& document = *DocumentManager::instance();
+    auto& factory = VtkDBSyncFactory::getInstance();
+    std::shared_ptr<ConsumerActorDB> actor;
+    std::shared_ptr<ConsumerWidgetDB> widget;
+    if (widgetDpr) {
+        if (!factory.registerDBSync(trans::TypeID(static_cast<uint32_t>(kWidgetType)),
+                [] { return std::make_shared<ConsumerWidgetSync>(); }, RendererRoleSets::Prepare)) return 1;
+        widget = AutoRegisterDB::create<ConsumerWidgetDB>();
+        if (!widget) return 2;
+    } else {
+        if (!factory.registerDBSync(trans::TypeID(static_cast<uint32_t>(kActorType)),
+                [] { return std::make_shared<ConsumerActorSync>(); }, RendererRoleSets::Prepare)) return 1;
+        actor = AutoRegisterDB::create<ConsumerActorDB>();
+        if (!actor) return 2;
+    }
+
+    const auto id = widget ? widget->getDBInstanceID() : actor->getDBInstanceID();
+    const int dpr = widget ? widgetDpr : 1;
+    const QSize size(kLogicalSize * dpr, kLogicalSize * dpr);
+    auto window = AutoRegisterDB::create<WindowDB>();
     auto camera = AutoRegisterDB::create<CameraDB>();
-    camera->setPosition({0,-6,4}); camera->setTarget({0,0,0}); camera->setUpVector({0,0,1});
+    if (!window || !camera) return 2;
+    window->setDevicePixelRatio(dpr);
+    window->setViewportSize({static_cast<float>(size.width()), static_cast<float>(size.height())});
+    // WindowDB is registered explicitly by the production viewport as well.
+    if (!document.registerDBInstance(window, TypeID::WINDOW_DB).isValid()) return 2;
+    camera->setPosition({0,-6, widget ? 0.0f : 4.0f});
+    camera->setTarget({0,0,0});
+    camera->setUpVector({0,0,1});
+    if (widget) {
+        camera->setProjectionTypeEnum(CameraDB::ProjectionType::ORTHOGRAPHIC);
+        camera->setOrthographicSize(4.0f);
+    }
 
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
-    format.setVersion(4,1); format.setProfile(QSurfaceFormat::CoreProfile);
-    format.setDepthBufferSize(24); format.setStencilBufferSize(8);
+    format.setVersion(4,1);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
     QOpenGLContext root;
     root.setFormat(format);
-    if (!root.create()) return 2;
-    QOffscreenSurface readbackSurface;
-    readbackSurface.setFormat(root.format());
-    readbackSurface.create();
-    if (!readbackSurface.isValid()) return 2;
-    auto* context = new QOpenGLContext;
-    context->setFormat(root.format()); context->setShareContext(&root);
-    if (!context->create()) { delete context; return 3; }
-    auto surface = std::make_shared<QOffscreenSurface>();
-    surface->setFormat(context->format()); surface->create();
-    if (!surface->isValid()) { delete context; return 4; }
+    if (!root.create()) return 3;
+    QOffscreenSurface readback;
+    readback.setFormat(root.format());
+    readback.create();
+    if (!readback.isValid()) return 3;
 
-    RendererSessionCreateInfo info;
-    info.physicalSize = {96,96};
-    info.rendererContext.role = RendererRole::Prepare;
-    info.rendererContext.windowId = DBInstanceID(5353);
-    info.rendererContext.cameraId = camera->getDBInstanceID();
-    info.document = std::make_shared<DocumentManagerReadView>(*DocumentManager::instance());
-    const auto device = reinterpret_cast<DeviceIdentity>(root.shareGroup());
-    if (!GraphicsRuntime::instance().configureApi(GraphicsApi::OpenGL) ||
-        !GraphicsRuntime::instance().bindDevice(GraphicsApi::OpenGL, device)) {
-        delete context; return 13;
-    }
-    info.graphicsRuntime = GraphicsRuntime::instance().profile();
-    info.graphicsContext = GraphicsContextHandle::transferred(
-        GraphicsApi::OpenGL, device, reinterpret_cast<quintptr>(context));
-    info.nativeRenderSurface = reinterpret_cast<quintptr>(surface.get());
-    info.renderSurfaceOwner = surface;
-    auto factory = RendererBackendCatalog::instance().find(u"vtk");
-    auto session = factory ? factory->createSession(info) : nullptr;
-    if (!session) { delete context; return 5; }
-    auto picker = session->pickCapability();
-    if (!picker) { session->shutdownBlocking(5000,0); return 6; }
-    int result = 7;
-    bool finished = false, firstPickSent = false, updateSent = false, secondPickSent = false;
-    FrameId lastFrame = 0;
-    FrameId frameBeforeUpdate = 0;
-    int initialWidth = 0;
-    const auto readWidth = [&](const PresentableFrame& frame) {
-        if (frame.pixelSize != QSize(96, 96) || !root.makeCurrent(&readbackSurface)) {
-            return 0;
-        }
-        auto* gl = root.functions();
-        GLuint framebuffer = 0;
-        gl->glGenFramebuffers(1, &framebuffer);
-        gl->glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-        gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   static_cast<GLuint>(frame.nativeTexture), 0);
-        std::array<std::array<unsigned char, 4>, 96> row{};
-        const bool complete = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
-                              GL_FRAMEBUFFER_COMPLETE;
-        if (complete) gl->glReadPixels(0, 48, 96, 1, GL_RGBA, GL_UNSIGNED_BYTE, row.data());
-        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        gl->glDeleteFramebuffers(1, &framebuffer);
-        root.doneCurrent();
-        return static_cast<int>(std::count_if(row.begin(), row.end(), [&](const auto& pixel) {
-            return pixel != row.front();
-        }));
-    };
-    auto finish = [&](int code) {
-        if (finished) return;
-        finished = true; result = code; application.quit();
-    };
-    QObject::connect(session.get(), &IRendererSession::renderingFailed, &application,
-        [&](const QString& error) { std::cerr << error.toStdString() << '\n'; finish(8); });
-    QObject::connect(session.get(), &IRendererSession::frameReady, &application, [&] {
-        if (finished) return;
-        auto frame = session->tryAcquireReadyFrame();
+    RendererInstanceContext context;
+    context.role = RendererRole::Prepare;
+    context.windowId = window->getDBInstanceID();
+    context.cameraId = camera->getDBInstanceID();
+    const auto session = createOffscreenRenderer(root, u"vtk", size, context);
+    if (!session) return 4;
+    const auto picker = session->pickCapability();
+    if (!picker || (widget && !(picker->capabilities() & pickFeature(PickFeature::SubTarget)))) return 4;
+
+    Scanline latest;
+    QString renderError;
+    std::optional<RenderPickResult> picked;
+    QObject::connect(session.get(), &IRendererSession::renderingFailed, &app,
+        [&](const QString& reason) { renderError = reason; }, Qt::QueuedConnection);
+    QObject::connect(session.get(), &IRendererSession::frameReady, &app, [&] {
+        const auto frame = session->tryAcquireReadyFrame();
         if (!frame) return;
-        if (!frame->hasTexture()) { finish(9); return; }
-        lastFrame = frame->frameId;
-        // ReadPixels completes our read before the texture returns to the producer.
-        const int width = readWidth(*frame);
-        session->discardFrame(frame->frameId);
-        if (!firstPickSent && width > 0) initialWidth = width;
-        if ((!firstPickSent && initialWidth > 0) ||
-            (updateSent && lastFrame > frameBeforeUpdate && renderedExtent == 3.0f &&
-             width > initialWidth + 4 && !secondPickSent)) {
-            RenderPickRequest request;
-            request.requestId = firstPickSent ? 2 : 1;
-            request.normalizedPosition = {.5,.5}; request.detail = PickDetail::Surface;
-            if (firstPickSent) secondPickSent = true;
-            if (secondPickSent) {
-                std::cout << "DB change produced frame " << lastFrame
-                          << " with width " << initialWidth << " -> " << width
-                          << " before the second pick\n";
-            }
-            firstPickSent = true;
-            picker->requestPick(request);
+        if (!readScanline(root, readback, *frame, size, latest)) {
+            renderError = QStringLiteral("could not read VTK frame");
         }
+        // The readback completed before discarding the shared texture.
+        session->discardFrame(frame->frameId);
     }, Qt::QueuedConnection);
-    QObject::connect(picker.get(), &IRenderPickCapability::pickCompleted, &application,
-        [&](const RenderPickResult& pick) {
-            if (finished) return;
-            if (pick.status != PickStatus::Hit || pick.payload.objectId != actor->getDBInstanceID()
-                || wrongThread) { finish(10); return; }
-            if (pick.requestId == 1) {
-                updateSent = true;
-                frameBeforeUpdate = lastFrame;
-                actor->setExtent(3.0f);
-            } else if (pick.requestId == 2 && renderedExtent == 3.0f) {
-                finish(0);
-            }
-        }, Qt::QueuedConnection);
-    QTimer::singleShot(15000, &application, [&] { finish(11); });
-    session->start(); session->requestRender(); application.exec();
-    if (!session->shutdownBlocking(5000,0)) return 12;
-    if (result) std::cerr << "Consumer DBSync check failed: " << result << '\n';
-    return result;
+    QObject::connect(picker.get(), &IRenderPickCapability::pickCompleted, &app,
+        [&](const RenderPickResult& result) { picked = result; }, Qt::QueuedConnection);
+
+    const auto expectFrame = [&](const char* stage, FrameId after, auto matches) {
+        const bool ready = QTest::qWaitFor([&] {
+            return !renderError.isEmpty() || (latest.id > after && matches());
+        }, 4000);
+        auto& output = ready && renderError.isEmpty() ? std::cout : std::cerr;
+        output << stage << " viewport=" << size.width() << 'x' << size.height()
+               << " DPR=" << dpr << " frame=" << latest.id << " after=" << after
+               << " object span=" << latest.objectWidth() << " RGB spans="
+               << latest.colorWidth(0) << ',' << latest.colorWidth(1) << ',' << latest.colorWidth(2)
+               << ' ' << qPrintable(renderError) << '\n';
+        return ready && renderError.isEmpty();
+    };
+
+    std::uint64_t requestId = 0;
+    const auto expectPick = [&](const char* stage, double x, PickDetail detail, bool hit,
+                                std::optional<std::uint32_t> subTarget = {}) {
+        picked.reset();
+        picker->requestPick({++requestId, {x, 0.5}, detail});
+        const bool ready = QTest::qWaitFor([&] {
+            return picked.has_value() || !renderError.isEmpty();
+        }, 3000);
+        if (!ready || !picked || !renderError.isEmpty()) {
+            std::cerr << stage << " pick failed " << qPrintable(renderError) << '\n';
+            return false;
+        }
+        std::cout << stage << " status=" << static_cast<int>(picked->status)
+                  << " object=" << picked->payload.objectId.getValue()
+                  << " subTarget=" << (picked->payload.subTarget
+                      ? std::to_string(*picked->payload.subTarget) : "none") << '\n';
+        return picked->requestId == requestId && picked->windowId == context.windowId &&
+            picked->status == (hit ? PickStatus::Hit : PickStatus::Miss) &&
+            picked->payload.objectId == (hit ? id : DBInstanceID{}) &&
+            picked->payload.subTarget == subTarget;
+    };
+
+    const double secondHandleX = .75;
+    const auto verifyActor = [&] {
+        if (!expectFrame("Actor initial", 0, [&] { return latest.objectWidth() > 0; }) ||
+            !expectPick("Actor initial", .5, PickDetail::Surface, true)) return false;
+        const int initialWidth = latest.objectWidth();
+        const FrameId before = latest.id;
+        actor->setExtent(3.0f);
+        return expectFrame("Actor updated before pick", before, [&] {
+                   return renderedExtent == 3.0f && latest.objectWidth() > initialWidth + 4;
+               }) &&
+            expectPick("Actor updated", .5, PickDetail::Object, true) &&
+            expectPick("Actor updated", .5, PickDetail::Surface, true);
+    };
+
+    const auto verifyWidget = [&] {
+        const auto handlesPresent = [&](int rightChannel) {
+            return latest.colorWidth(2) >= 15 * dpr && latest.colorWidth(rightChannel) >= 15 * dpr &&
+                isDominant(latest.pixels[size.width() / 4], 2) &&
+                isDominant(latest.pixels[size.width() * 3 / 4], rightChannel);
+        };
+        if (!expectFrame("Widget two handles", 0, [&] { return handlesPresent(0); }) ||
+            !expectPick("Widget first handle", .25, PickDetail::Object, true, 11) ||
+            !expectPick("Widget second handle", secondHandleX, PickDetail::Object, true, kSecondHandle)) {
+            return false;
+        }
+        const FrameId before = latest.id;
+        widget->setHoveredPart(kSecondHandle);
+        return expectFrame("Widget second handle green before pick", before,
+                   [&] { return handlesPresent(1) && latest.colorWidth(0) == 0; }) &&
+            expectPick("Widget hovered second handle", secondHandleX, PickDetail::Surface, true, kSecondHandle);
+    };
+
+    // Both extensions use the same visibility and retirement contract.
+    const auto verifyLifecycle = [&](auto& db, double x, std::optional<std::uint32_t> part) {
+        const auto visible = [&] {
+            return widget ? latest.colorWidth(1) >= 15 * dpr : latest.objectWidth() > 0;
+        };
+        FrameId before = latest.id;
+        db->setVisible(false);
+        if (!expectFrame("Hidden before pick", before, [&] { return latest.objectWidth() == 0; }) ||
+            !expectPick("Hidden", x, PickDetail::Object, false)) return false;
+        before = latest.id;
+        db->setVisible(true);
+        if (!expectFrame("Visible again before pick", before, visible) ||
+            !expectPick("Restored", x, PickDetail::Object, true, part)) return false;
+        before = latest.id;
+        return document.unregisterDBInstance(id) &&
+            expectFrame("Deleted before pick", before, [&] {
+                return latest.objectWidth() == 0 && (!widget || widgetDestroyed);
+            }) &&
+            expectPick("Deleted", x, PickDetail::Object, false);
+    };
+
+    session->start();
+    session->requestRender(); // Bootstrap only; mutations must produce their own frames.
+    const bool passed = widget
+        ? verifyWidget() && verifyLifecycle(widget, secondHandleX, kSecondHandle)
+        : verifyActor() && verifyLifecycle(actor, .5, {});
+    if (!session->shutdownBlocking(5000, 0)) return 5;
+    return passed && !wrongThread ? 0 : 6;
+}
+}
+
+int main(int argc, char** argv) {
+    const std::string_view mode = argc == 2 ? argv[1] : "";
+#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
+    if (mode == "--filament") return runFilamentDBSyncExtensionCheck(argc, argv);
+#endif
+    QGuiApplication app(argc, argv);
+    if (mode == "--vtk-widget-dpr1") return runVtkCheck(app, 1);
+    if (mode == "--vtk-widget-dpr2") return runVtkCheck(app, 2);
+    return runVtkCheck(app, 0);
 }

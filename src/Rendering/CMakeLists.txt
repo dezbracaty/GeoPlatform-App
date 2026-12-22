@@ -1,7 +1,10 @@
 add_library(AppRendering STATIC
     AppRenderingRegistration.cpp
     include/AppRenderingRegistration.hpp
+    include/ActorDBSync.hpp
+    include/WidgetDBSync.hpp
     Common/ModelRenderAppearanceResolver.cpp
+    Vtk/ActorDBSync.cpp
     Vtk/CameraDBSync.cpp
     Vtk/CutPlaneWidgetDBSync.cpp
     Vtk/CutPreviewDBSync.cpp
@@ -20,6 +23,7 @@ add_library(AppRendering STATIC
     Vtk/ToolpathPreviewDBSync.cpp
     Vtk/TransientPolyDataActorDBSync.cpp
     Vtk/VtkGlbDBSync.cpp
+    Vtk/WidgetDBSync.cpp
 )
 target_compile_features(AppRendering PUBLIC cxx_std_20)
 set_target_properties(AppRendering PROPERTIES
