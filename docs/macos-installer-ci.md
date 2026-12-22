@@ -1,8 +1,8 @@
 # Installer and Regression workflows on macOS
 
 Build Installer and Run Regression default to `platform=windows` and
-`runner=auto`. With `auto`, Windows uses `gplatform-app-windows-151` and
-macOS uses `gplatform-app-macos-shared-source`. Select `windows-151` or
+`runner=auto`. With `auto`, Windows uses `gplatform-cmake-app-115` and
+macOS uses `gplatform-app-macos-shared-source`. Select `windows-115` or
 `macos-shared` to choose the machine explicitly. The workflow rejects a
 platform/runner mismatch before scheduling any self-hosted job.
 Mac Installer uses `universal_release` and `GPlatform_installer`.

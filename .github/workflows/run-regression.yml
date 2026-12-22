@@ -15,7 +15,7 @@ on:
         required: true
         default: auto
         type: choice
-        options: [auto, windows-151, macos-shared]
+        options: [auto, windows-115, macos-shared]
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -42,20 +42,20 @@ jobs:
     if: >-
       github.repository == 'dezbracaty/GeoPlatform-App' &&
       github.ref == vars.GPLATFORM_CONTROL_REF &&
-      !((inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-151')) ||
+      !((inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-115')) ||
         (inputs.platform == 'macos' && (inputs.runner == 'auto' || inputs.runner == 'macos-shared')))
     runs-on: ubuntu-latest
     steps:
       - name: Reject incompatible platform and runner
         run: |
-          echo "::error::Select auto or windows-151 for windows, or auto or macos-shared for macos."
+          echo "::error::Select auto or windows-115 for windows, or auto or macos-shared for macos."
           exit 1
   regression:
     if: >-
       github.repository == 'dezbracaty/GeoPlatform-App' &&
       github.ref == vars.GPLATFORM_CONTROL_REF &&
-      inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-151')
-    runs-on: [self-hosted, Windows, X64, gplatform-app-windows-151]
+      inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-115')
+    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
