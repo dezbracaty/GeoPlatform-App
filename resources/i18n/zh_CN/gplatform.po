@@ -5127,3 +5127,27 @@ msgstr "没有符合搜索条件的教程。"
 
 msgid "All tutorials"
 msgstr "全部"
+
+msgid "Tutorial catalog"
+msgstr "教程目录"
+
+msgid "All topics"
+msgstr "全部主题"
+
+msgid "All difficulties"
+msgstr "全部难度"
+
+msgid "Beginner"
+msgstr "初级"
+
+msgid "Intermediate"
+msgstr "中级"
+
+msgid "Search tutorials or features"
+msgstr "搜索教程或功能"
+
+msgid "No tutorials found"
+msgstr "没有匹配的教程"
+
+msgid "Not recorded"
+msgstr "尚未录制"
