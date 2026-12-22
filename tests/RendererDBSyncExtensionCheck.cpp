@@ -356,7 +356,9 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
 int main(int argc, char** argv) {
     const std::string_view mode = argc == 2 ? argv[1] : "";
 #ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
-    if (mode == "--filament") return runFilamentDBSyncExtensionCheck(argc, argv);
+    if (mode == "--filament" || mode == "--filament-default" || mode == "--filament-app-non-actor") {
+        return runFilamentDBSyncExtensionCheck(argc, argv);
+    }
 #endif
     QGuiApplication app(argc, argv);
     if (mode == "--vtk-widget-dpr1") return runVtkCheck(app, 1);

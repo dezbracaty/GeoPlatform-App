@@ -6,10 +6,13 @@
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 
+#include <utility>
+
 // Uses the same context transfer and session API available to SDK consumers.
 inline std::shared_ptr<GPlatform::Rendering::IRendererSession> createOffscreenRenderer(
     QOpenGLContext& root, QStringView backend, QSize size,
-    GPlatform::Rendering::RendererInstanceContext context) {
+    GPlatform::Rendering::RendererInstanceContext context,
+    GPlatform::Rendering::PickEligibility pickEligibility = {}) {
     using namespace GPlatform::Rendering;
     registerCompiledRendererBackends();
     const auto factory = RendererBackendCatalog::instance().find(backend);
@@ -30,6 +33,7 @@ inline std::shared_ptr<GPlatform::Rendering::IRendererSession> createOffscreenRe
     info.physicalSize = size;
     info.rendererContext = context;
     info.document = std::make_shared<DocumentManagerReadView>(*DocumentManager::instance());
+    info.pickEligibility = std::move(pickEligibility);
     info.graphicsRuntime = GraphicsRuntime::instance().profile();
     info.graphicsContext = GraphicsContextHandle::transferred(
         GraphicsApi::OpenGL, device, reinterpret_cast<quintptr>(graphics.get()));

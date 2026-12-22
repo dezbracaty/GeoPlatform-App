@@ -1,5 +1,6 @@
 #include "OffscreenRendererFixture.hpp"
 
+#include <AppRenderingRegistration.hpp>
 #include <ActorDB.hpp>
 #include <FilamentDBSyncFactory.hpp>
 #include <FilamentRenderableResource.hpp>
@@ -12,7 +13,11 @@
 #include <QTest>
 
 #include <array>
+#include <chrono>
+#include <condition_variable>
 #include <iostream>
+#include <mutex>
+#include <string_view>
 #include <utility>
 
 using namespace GPlatform::Rendering;
@@ -22,7 +27,6 @@ constexpr TypeID kConsumerType = static_cast<TypeID>(0x7f000003);
 const DBInstanceID kPartId(42423);
 const QSize kViewport(96, 96);
 
-// The SDK's native picker currently reads Pickable from the public App ActorDB.
 class FilamentConsumerDB final : public ActorDB {
 public:
     TypeID getTypeID() const override { return kConsumerType; }
@@ -41,6 +45,28 @@ public:
     }
 };
 
+class PlainFilamentConsumerDB final : public AutoRegisterDB {
+public:
+    TypeID getTypeID() const override { return kConsumerType; }
+    std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
+};
+
+struct CompletionGate {
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool armed{false};
+    bool entered{false};
+    bool released{false};
+
+    void waitIfArmed() {
+        std::unique_lock lock(mutex);
+        if (!armed) return;
+        armed = false;
+        entered = true;
+        condition.wait_for(lock, std::chrono::seconds(5), [&] { return released; });
+    }
+};
+
 class FilamentConsumerSync final : public IFilamentDBSync {
 public:
     FilamentConsumerSync(DBInstanceID id, FilamentSceneAdapter& adapter)
@@ -51,7 +77,7 @@ public:
     TypeID dbType() const noexcept override { return kConsumerType; }
 
     void initialize() override {
-        const auto db = m_adapter.document()->get<FilamentConsumerDB>(m_id);
+        const auto db = m_adapter.document()->getDB(m_id);
         if (!db) return;
         FilamentGeometry geometry;
         // In App space the default Filament camera faces the XZ plane.
@@ -88,10 +114,11 @@ public:
     }
 
 private:
-    static FilamentMaterialDescriptor descriptor(const FilamentConsumerDB& db) {
+    static FilamentMaterialDescriptor descriptor(const AutoRegisterDB& db) {
         FilamentMaterialDescriptor material;
         material.unlit = true;
-        material.baseColor = db.getGreen() ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+        const auto* actor = dynamic_cast<const FilamentConsumerDB*>(&db);
+        material.baseColor = actor && actor->getGreen() ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
         return material;
     }
 
@@ -133,9 +160,16 @@ bool green(const Pixel& pixel) {
 }
 
 int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
+    const std::string_view mode = argv[1];
+    const bool defaultPolicy = mode == "--filament-default";
+    const bool useActor = mode == "--filament";
     configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
     configureGraphicsAfterApplication();
+    if (!defaultPolicy) {
+        registerAppRendering();
+        configureRenderPickEligibility(appPickEligibility());
+    }
     if (!FilamentDBSyncFactory::instance().registerDBSync(
             kConsumerType,
             [](DBInstanceID id, FilamentSceneAdapter& adapter) {
@@ -143,9 +177,13 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
             },
             RendererRoleSets::Realistic)) return 1;
 
-    auto actor = AutoRegisterDB::create<FilamentConsumerDB>();
-    if (!actor || !actor->isPickable()) return 2;
-    const auto objectId = actor->getDBInstanceID();
+    auto* document = DocumentManager::instance();
+    const auto actor = useActor ? AutoRegisterDB::create<FilamentConsumerDB>() : nullptr;
+    std::shared_ptr<AutoRegisterDB> object = actor;
+    if (!useActor) object = AutoRegisterDB::create<PlainFilamentConsumerDB>();
+    if (!object || document->getDBInstance(object->getDBInstanceID()) != object ||
+        (actor && !actor->isPickable())) return 2;
+    const auto objectId = object->getDBInstanceID();
     QOpenGLContext root;
     root.setFormat(QSurfaceFormat::defaultFormat());
     root.setShareContext(QOpenGLContext::globalShareContext());
@@ -158,8 +196,20 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
     RendererInstanceContext rendererContext;
     rendererContext.role = RendererRole::Realistic;
     rendererContext.windowId = DBInstanceID(42424);
-    const auto session = createOffscreenRenderer(root, u"filament", kViewport, rendererContext);
+    auto eligibility = renderPickEligibility();
+    if (static_cast<bool>(eligibility) == defaultPolicy) return 4;
+    const auto completionGate = std::make_shared<CompletionGate>();
+    if (actor) {
+        eligibility = [gate = completionGate, appPolicy = std::move(eligibility)](
+                          const AutoRegisterDB& db) {
+            gate->waitIfArmed();
+            return appPolicy(db);
+        };
+    }
+    const auto session = createOffscreenRenderer(
+        root, u"filament", kViewport, rendererContext, std::move(eligibility));
     if (!session) return 4;
+    configureRenderPickEligibility({}); // The running session owns its copy.
     const auto picker = session->pickCapability();
     if (!picker) return 4;
 
@@ -198,9 +248,11 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
     };
 
     std::uint64_t requestId = 0;
-    const auto expectPick = [&](const char* stage, PickDetail detail, PickStatus expected) {
+    const auto requestPick = [&](PickDetail detail) {
         picked.reset();
         picker->requestPick({++requestId, {0.5, 0.5}, detail});
+    };
+    const auto expectResult = [&](const char* stage, PickDetail detail, PickStatus expected) {
         const bool ready = QTest::qWaitFor([&] {
             return picked.has_value() || !renderError.isEmpty();
         }, 3500);
@@ -220,12 +272,12 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
         return result.payload.objectId == objectId && result.payload.partId == kPartId &&
             (detail != PickDetail::Surface || result.payload.worldPosition.has_value());
     };
+    const auto expectPick = [&](const char* stage, PickDetail detail, PickStatus expected) {
+        requestPick(detail);
+        return expectResult(stage, detail, expected);
+    };
 
-    const auto verify = [&] {
-        if (!expectFrame("initial red", 0, red) ||
-            !expectPick("initial Object", PickDetail::Object, PickStatus::Hit)) {
-            return false;
-        }
+    const auto verifyActor = [&] {
         const auto beforeColor = latestFrame;
         actor->setGreen(true);
         if (!expectFrame("DB update turned green before pick", beforeColor, green) ||
@@ -233,8 +285,24 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
             return false;
         }
         const auto beforeDisable = latestFrame;
-        actor->setPickable(false);
-        if (!expectFrame("Pickable=false still green", beforeDisable, green) ||
+        {
+            std::lock_guard lock(completionGate->mutex);
+            completionGate->armed = true;
+        }
+        requestPick(PickDetail::Surface);
+        const bool nativeCompleted = QTest::qWaitFor([&] {
+            std::lock_guard lock(completionGate->mutex);
+            return completionGate->entered;
+        }, 3500);
+        if (nativeCompleted) actor->setPickable(false);
+        {
+            std::lock_guard lock(completionGate->mutex);
+            completionGate->released = true;
+        }
+        completionGate->condition.notify_one();
+        if (!nativeCompleted ||
+            !expectResult("disabled before native acceptance", PickDetail::Surface, PickStatus::Miss) ||
+            !expectFrame("Pickable=false still green", beforeDisable, green) ||
             !expectPick("disabled Surface", PickDetail::Surface, PickStatus::Miss)) {
             return false;
         }
@@ -242,8 +310,21 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
         if (!expectPick("reenabled Surface", PickDetail::Surface, PickStatus::Hit)) {
             return false;
         }
+        return true;
+    };
+
+    const auto verify = [&] {
+        const auto initialStatus = useActor || defaultPolicy ? PickStatus::Hit : PickStatus::Miss;
+        if (!expectFrame("initial red", 0, red) ||
+            !expectPick("initial Object", PickDetail::Object, initialStatus) ||
+            (actor && !verifyActor())) {
+            return false;
+        }
+        if (!actor && !expectPick("plain object Surface", PickDetail::Surface, initialStatus)) {
+            return false;
+        }
         const auto beforeRemoval = latestFrame;
-        return DocumentManager::instance()->unregisterDBInstance(objectId) &&
+        return document->unregisterDBInstance(objectId) &&
             expectFrame("removed from frame before pick", beforeRemoval,
                         [](const Pixel& pixel) { return !red(pixel) && !green(pixel); }) &&
             expectPick("removed Object", PickDetail::Object, PickStatus::Miss);

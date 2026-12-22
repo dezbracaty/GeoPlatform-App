@@ -803,7 +803,14 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
             Render RendererBackendFilament Filament::Filament)
         add_test(NAME RendererDBSyncFilamentExtensionCheck
             COMMAND RendererDBSyncExtensionCheck --filament)
-        set_tests_properties(RendererDBSyncFilamentExtensionCheck PROPERTIES
+        add_test(NAME RendererDBSyncFilamentDefaultExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --filament-default)
+        add_test(NAME RendererDBSyncFilamentAppNonActorCheck
+            COMMAND RendererDBSyncExtensionCheck --filament-app-non-actor)
+        set_tests_properties(
+            RendererDBSyncFilamentExtensionCheck
+            RendererDBSyncFilamentDefaultExtensionCheck
+            RendererDBSyncFilamentAppNonActorCheck PROPERTIES
             TIMEOUT 35 ENVIRONMENT "GP_GRAPHICS_API=opengl")
     endif()
 

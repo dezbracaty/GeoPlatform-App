@@ -111,7 +111,9 @@ int main(int argc, char** argv) {
     GPlatform::Rendering::RendererInstanceContext context;
     context.windowId = window->getDBInstanceID();
     context.cameraId = camera->getDBInstanceID();
-    auto thread = createOffscreenRenderer(root, u"filament", QSize(192, 192), context);
+    auto thread = createOffscreenRenderer(
+        root, u"filament", QSize(192, 192), context,
+        GPlatform::Rendering::appPickEligibility());
     if (!thread) return 3;
     const auto picker = thread->pickCapability();
     if (!picker) return 13;

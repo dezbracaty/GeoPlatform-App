@@ -40,6 +40,7 @@ using Application = QGuiApplication;
 #include <QtQml/qqmldebug.h>
 #include <InteractionRuntime.hpp>
 #include <RenderingBootstrap.hpp>
+#include <AppRenderingRegistration.hpp>
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QStandardPaths>
@@ -179,6 +180,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     registerInteractionRuntime();
     GPlatform::Rendering::configureRenderViewLifecycleSink(
         interactionRenderViewLifecycleSink());
+    GPlatform::Rendering::configureRenderPickEligibility(
+        GPlatform::Rendering::appPickEligibility());
 
 #ifdef Q_OS_MACOS
     // 在 macOS 上禁用原生菜单栏，让 MenuBar 在窗口内显示

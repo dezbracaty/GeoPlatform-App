@@ -11,7 +11,8 @@
 
 #include "FilamentEnvironmentController.hpp"
 #include "FilamentSceneAdapter.hpp"
-#include <CameraDB.hpp>
+#include <ActorDB.hpp>
+#include <IDocumentReadView.hpp>
 #include <SkyboxDB.hpp>
 #include <ThemeDB.hpp>
 #include <StudioBackgroundResource.hpp>
@@ -75,6 +76,11 @@ static void registerFilamentSyncs() {
         createFilamentSkyboxDBSync,
         kSceneRoles);
     factory.setEnvironmentSynchronizer(synchronizeDefaultEnvironment);
+    factory.setPropertyChangeFilter([](const DocumentChange& change) {
+        // App pickability is checked at native completion without rebuilding
+        // the scene or waking the renderer for this property on its own.
+        return change.propertyName != ActorDB::PROP_Pickable().nameView();
+    });
 }
 
 void registerAppFilamentSyncs() {

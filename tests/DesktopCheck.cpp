@@ -1521,7 +1521,8 @@ int run(int argc, char** argv) {
     pickableMesh->setSlicingConfigDBId(slicingConfig->getDBInstanceID());
     RendererInstanceContext rendererContext;
     rendererContext.windowId = DBInstanceID(4242);
-    auto renderThread = createOffscreenRenderer(rootContext, u"filament", QSize(64, 64), rendererContext);
+    auto renderThread = createOffscreenRenderer(
+        rootContext, u"filament", QSize(64, 64), rendererContext, appPickEligibility());
     if (!renderThread) return 3;
     const auto picker = renderThread->pickCapability();
     if (!picker) return 4;
