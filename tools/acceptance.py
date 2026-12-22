@@ -559,6 +559,10 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             entry.update(kind='action', payload=dict(code='screenshot.capture', params=dict(
                 filepath=f'candidates/screenshot_{index:03d}.png', notify=False)))
             changed = True
+        if capture_candidates and entry['kind'] == 'action' and entry['payload'].get('code') == 'screenshot.capture':
+            if 'baseline' in entry['payload']:
+                entry['payload'].pop('baseline')
+                changed = True
         if entry['kind'] != 'action':
             if entry['kind'] == 'input.key':
                 value = entry['payload'].get('text')
@@ -691,8 +695,6 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
         setup = dict(environment_overrides=environment_overrides) if environment_overrides is not None else {}
         if comparisons is not None:
             setup['comparisons'] = comparisons
-        if capture_candidates:
-            setup['validate'] = False
         replay_timeout = 120 + case['document']['entries'][-1]['atMs'] / 1000
         execution = session.run(runtime_journal, application=application, output_dir=output,
                                 startup_timeout=120, replay_timeout=replay_timeout,

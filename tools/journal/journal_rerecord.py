@@ -114,7 +114,7 @@ def rerecord(source, application, output, assets, timeout, *, background=True):
         safe_to_reclaim = False
         captured = JournalExecutionSession().run(
             journal, application=application, output_dir=report_dir, environment_overrides=environment,
-            startup_timeout=120, replay_timeout=timeout, capture_signals=True, validate=False,
+            startup_timeout=120, replay_timeout=timeout, capture_signals=True,
             journal_source=runtime_source, scenario_directory=journal.parent.parent if case else None)
         safe_to_reclaim = not captured.get("cleanupErrors") and (
             "applicationPid" not in captured or owned_application_exited(captured))

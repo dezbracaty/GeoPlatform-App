@@ -396,7 +396,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize,
+                               externalOpen.tutorialCompletionScreenEnabled());
 #ifdef JOURNALSYSTEM_ENABLED
     const auto destroyJournal = [journal] {
         clearJournalEventSources();
@@ -526,9 +527,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
 #endif
     ActionManager::getInstance()->setAdmissionPolicy(
-        [&startup, &runtimeServicesReady](const QString& code, bool ai) -> QString {
+        [&startup, &externalOpen, &runtimeServicesReady](const QString& code, bool ai) -> QString {
             const auto startupError = startup.admissionError(code, ai);
             if (!startupError.isEmpty()) return startupError;
+            if (externalOpen.tutorialPlaybackInProgress())
+                return QCoreApplication::translate("ExternalOpenCoordinator", "Tutorial playing");
             if (runtimeServicesReady && SliceSettingsBridge::instance()->machinePreparationPending() &&
                 code != "screenshot.capture" && code != "camera.panRotate")
                 return QCoreApplication::translate("SliceSettingsBridge", "Printer presets are being prepared. Please wait.");
@@ -580,7 +583,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         if (const auto* menu = MenuData::getInstance()->getGroup("Menu", "normal")) {
                             for (auto* group : menu->items())
                                 for (auto* item : group->getItems())
-                                    if (item->actionCode() == "ui.journal.tutorial") {
+                                    if (item->actionCode() == "ui.guide.start") {
+                                        item->text(QCoreApplication::translate("TutorialCatalog", "User Guide"));
+                                    } else if (item->actionCode() == "ui.journal.tutorial") {
                                         item->text(QCoreApplication::translate("ExternalOpenCoordinator", "Journal Tutorial…"));
 #ifdef JOURNALSYSTEM_ENABLED
                                         item->enabled(!startupInputs.dedicatedJournal);

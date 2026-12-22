@@ -784,11 +784,13 @@ Item {
                 }
 
                 Switch {
+                    id: advancedSettingsSwitch
                     objectName: root.automationName("advancedSettingsSwitch")
                     checked: root.showAdvancedMode
                     text: checked ? qsTr("Advanced") : qsTr("Normal")
                     onClicked: {
                         root.showAdvancedMode = !root.showAdvancedMode
+                        advancedSettingsSwitch.SmoothUI.reportComponentEvent("clicked")
                     }
                 }
 

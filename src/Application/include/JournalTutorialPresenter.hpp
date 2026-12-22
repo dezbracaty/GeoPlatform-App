@@ -53,21 +53,21 @@ public:
                 [frames] { frames->ack.store(0); frames->sync.store(0); }, Qt::DirectConnection));
         }
         const bool press = cue.type == QEvent::MouseButtonPress || cue.type == QEvent::MouseButtonDblClick;
-        auto* button = cue.target ? cue.target : findButton(m_window->contentItem(), cue.point);
-        if (!cue.target && button && obscured(button, cue.point)) button = nullptr;
+        auto* highlightedItem = cue.target ? cue.target : findHighlightable(m_window->contentItem(), cue.point);
+        if (!cue.target && highlightedItem && obscured(highlightedItem, cue.point)) highlightedItem = nullptr;
         QRectF rect;
-        if (button && isButton(button) && button->isVisible() && button->isEnabled() &&
-            button->contains(button->mapFromScene(cue.point))) {
-            rect = button->mapRectToScene(QRectF(0, 0, button->width(), button->height()));
-            for (auto* parent = button->parentItem(); parent; parent = parent->parentItem())
+        if (highlightedItem && isHighlightable(highlightedItem) && highlightedItem->isVisible() && highlightedItem->isEnabled() &&
+            highlightedItem->contains(highlightedItem->mapFromScene(cue.point))) {
+            rect = highlightedItem->mapRectToScene(QRectF(0, 0, highlightedItem->width(), highlightedItem->height()));
+            for (auto* parent = highlightedItem->parentItem(); parent; parent = parent->parentItem())
                 if (parent->clip()) rect = rect.intersected(parent->mapRectToScene(QRectF(0, 0, parent->width(), parent->height())));
             rect = rect.intersected(QRectF(QPointF(), m_window->size()));
         }
-        if (m_token != cue.token || m_point != cue.point || m_rect != rect || m_button != button) {
+        if (m_token != cue.token || m_point != cue.point || m_rect != rect || m_highlightedItem != highlightedItem) {
             m_token = cue.token;
             m_point = cue.point;
             m_rect = rect;
-            m_button = button;
+            m_highlightedItem = highlightedItem;
             m_overlay->setProperty("point", cue.point);
             m_overlay->setProperty("highlight", rect);
             m_overlay->setProperty("pressedCue", press);
@@ -86,20 +86,20 @@ private:
     struct Frames {
         std::atomic<quint64> requested{0}, sync{0}, ack{0};
     };
-    bool isButton(QQuickItem* item) const {
+    bool isHighlightable(QQuickItem* item) const {
         QVariant result;
-        QMetaObject::invokeMethod(m_overlay, "isButton", Q_RETURN_ARG(QVariant, result),
+        QMetaObject::invokeMethod(m_overlay, "isHighlightable", Q_RETURN_ARG(QVariant, result),
                                  Q_ARG(QVariant, QVariant::fromValue(static_cast<QObject*>(item))));
         return result.toBool();
     }
-    QQuickItem* findButton(QQuickItem* item, const QPointF& point) const {
+    QQuickItem* findHighlightable(QQuickItem* item, const QPointF& point) const {
         if (item == m_overlay || !item->isVisible() || !item->isEnabled()) return nullptr;
         const bool inside = item->contains(item->mapFromScene(point));
         if (item->clip() && !inside) return nullptr;
-        if (inside && isButton(item)) return item;
+        if (inside && isHighlightable(item)) return item;
         QQuickItem* found = nullptr;
         for (auto* child : item->childItems()) {
-            if (auto* candidate = findButton(child, point)) {
+            if (auto* candidate = findHighlightable(child, point)) {
                 if (found && found != candidate) return nullptr;
                 found = candidate;
             }
@@ -133,7 +133,7 @@ private:
 
     QQmlEngine& m_engine;
     QPointer<QQuickWindow> m_window;
-    QPointer<QQuickItem> m_overlay, m_button;
+    QPointer<QQuickItem> m_overlay, m_highlightedItem;
     QList<QMetaObject::Connection> m_connections;
     std::shared_ptr<Frames> m_frames;
     QElapsedTimer m_confirmed;

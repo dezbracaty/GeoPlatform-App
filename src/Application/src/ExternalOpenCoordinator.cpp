@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFileOpenEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QFile>
@@ -16,6 +17,7 @@
 #include <QDirIterator>
 #include <SettingsHelper.h>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
@@ -67,6 +69,11 @@ void ExternalOpenCoordinator::initialize(StartupCoordinator* startup, QQmlApplic
         stop();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, &ExternalOpenCoordinator::stop, Qt::DirectConnection);
+    if (tutorialCompletionScreenEnabled()) {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive) m_tutorialCompletionKey.reset();
+        });
+    }
     if (m_dedicated) return;
     connect(ActionManager::getInstance(), &ActionManager::invocationCompleted, this,
         [this](const QString& id, const QVariantMap& outcome) {
@@ -121,10 +128,36 @@ bool ExternalOpenCoordinator::enqueueStartup(const QVector<ExternalOpenRequest>&
 }
 
 void ExternalOpenCoordinator::activate() {
-    if (m_startup && m_startup->ready()) m_startup->activateMainWindow();
+    if (!tutorialPlaybackInProgress() && m_startup && m_startup->ready()) m_startup->activateMainWindow();
 }
 
 bool ExternalOpenCoordinator::eventFilter(QObject* object, QEvent* event) {
+    const auto type = event->type();
+    if (m_tutorialCompletion && m_tutorialCompletion->isVisible()) {
+        auto* window = m_tutorialCompletion->window();
+        if (object == window && (type == QEvent::FocusOut || type == QEvent::WindowDeactivate))
+            m_tutorialCompletionKey.reset();
+        // Intercept at the application boundary before a modal Qt Quick
+        // popup or its window shortcut consumes the key. This isolated child
+        // may report a business popup as its focus window.
+        if (window && QGuiApplication::applicationState() == Qt::ApplicationActive &&
+            (type == QEvent::ShortcutOverride || type == QEvent::Shortcut ||
+             type == QEvent::KeyPress || type == QEvent::KeyRelease)) {
+            event->accept();
+            if (type == QEvent::KeyPress || type == QEvent::KeyRelease) {
+                const auto* key = static_cast<QKeyEvent*>(event);
+                if (!key->isAutoRepeat()) {
+                    if (type == QEvent::KeyPress && !m_tutorialCompletionKey) {
+                        m_tutorialCompletionKey = key->key();
+                    } else if (type == QEvent::KeyRelease && m_tutorialCompletionKey == key->key()) {
+                        m_tutorialCompletionKey.reset();
+                        QTimer::singleShot(0, this, &ExternalOpenCoordinator::closeTutorialPlayback);
+                    }
+                }
+            }
+            return true;
+        }
+    }
     if (object != qApp || event->type() != QEvent::FileOpen) return false;
     if (m_stopped) return true;
     const auto* open = static_cast<QFileOpenEvent*>(event);
@@ -177,7 +210,8 @@ void ExternalOpenCoordinator::forwardJournalFromReplay(const QString& file) {
 #endif
 
 void ExternalOpenCoordinator::pump() {
-    if (m_stopped || m_dedicated || !m_startup || !m_startup->ready() || m_current || m_queue.isEmpty()) return;
+    if (m_stopped || m_dedicated || tutorialPlaybackInProgress() ||
+        !m_startup || !m_startup->ready() || m_current || m_queue.isEmpty()) return;
     m_current = m_queue.dequeue();
     if (!m_current->inputError.isEmpty()) { finish(m_current->inputError); return; }
     LOG_INFO("[EXTERNAL OPEN] dispatch request={} remote={}", m_current->id.toStdString(), m_current->remote());
@@ -211,6 +245,29 @@ bool ExternalOpenCoordinator::tutorialAvailable() const {
 #endif
 }
 
+bool ExternalOpenCoordinator::tutorialCompletionScreenEnabled() const {
+    return m_dedicated && m_tutorial &&
+        qEnvironmentVariableIntValue("GPLATFORM_TUTORIAL_COMPLETION_SCREEN") == 1;
+}
+
+void ExternalOpenCoordinator::registerTutorialCompletionInput(QObject* completion) {
+    if (!tutorialCompletionScreenEnabled() || !m_startup) return;
+    auto* item = qobject_cast<QQuickItem*>(completion);
+    if (item && item->window() && item->window() == m_startup->mainWindow())
+        m_tutorialCompletion = item;
+}
+
+void ExternalOpenCoordinator::closeTutorialPlayback() {
+    if (m_stopped || !tutorialCompletionScreenEnabled()) return;
+#ifdef JOURNALSYSTEM_ENABLED
+    if (m_nativeReplay && m_journal) {
+        m_journal->cancelFileReplay();
+        return;
+    }
+#endif
+    if (m_startup) m_startup->requestExit();
+}
+
 namespace {
 const QString tutorialRoot = QStringLiteral(":/qt/qml/GPlatform/resources/tutorials/");
 }
@@ -222,7 +279,10 @@ QVariantList ExternalOpenCoordinator::tutorialCatalog() const {
 }
 
 bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
-    if (!tutorialAvailable()) return false;
+    if (tutorialPlaybackInProgress() || !tutorialAvailable() || m_current) return false;
+#ifdef JOURNALSYSTEM_ENABLED
+    if (m_journal->isRecording() || m_journal->isReplaying()) return false;
+#endif
     for (const auto& value : tutorialCatalog()) {
         const auto entry = value.toMap();
         if (entry.value("id").toString() != id) continue;
@@ -233,11 +293,13 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
         const auto config = session.filePath("config");
         QString error;
         bool copied = QDir().mkpath(config);
-        // Copy the packaged tree with its relative paths, including future sample assets.
+        // Copy the packaged content with its relative paths.
         QDirIterator resources(tutorialRoot, QDir::Files, QDirIterator::Subdirectories);
         while (copied && resources.hasNext()) {
             const auto path = resources.next();
-            const auto destination = session.filePath("content/" + QDir(tutorialRoot).relativeFilePath(path));
+            const auto relativePath = QDir(tutorialRoot).relativeFilePath(path);
+            if (relativePath.startsWith("covers/")) continue;
+            const auto destination = session.filePath("content/" + relativePath);
             copied = QDir().mkpath(QFileInfo(destination).absolutePath()) && QFile::copy(path, destination);
         }
         const auto journal = session.filePath("content/" + file);
@@ -245,6 +307,9 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
             // Keep the demo's settings separate from the user's preferences.
             QSettings settings(QDir(config).filePath("GPlatform.ini"), QSettings::IniFormat);
             settings.setValue("locale", SettingsHelper::getInstance()->getLocale());
+            const auto models = session.filePath("content/models");
+            if (QFileInfo(models).isDir())
+                settings.setValue("importFile/currentFolder", QUrl::fromLocalFile(models));
             settings.sync();
             if (launchDesktopReplay(journal, request, true, error, config)) return true;
         }
@@ -257,7 +322,7 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
 }
 
 bool ExternalOpenCoordinator::launchTutorialJournal(const QUrl& url) {
-    if (!tutorialAvailable()) return false;
+    if (tutorialPlaybackInProgress() || !tutorialAvailable()) return false;
     ExternalOpenRequest request;
     QString error;
     if (!url.isLocalFile() || !parseExternalFile(url.toLocalFile(), QDir::currentPath(), request, error)
@@ -271,19 +336,58 @@ bool ExternalOpenCoordinator::launchTutorialJournal(const QUrl& url) {
 
 bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QString& requestId,
                                                    bool tutorial, QString& error, const QString& configRoot) {
-    // A warm open owns an independent GUI and keeps it after playback.
-    // Launch its explicit one-shot input, not a second file-open event.
-    QProcess desktop;
-    desktop.setProgram(QCoreApplication::applicationFilePath());
     QStringList args{"--journal-desktop-file", file, "--journal-desktop-request", requestId};
     if (tutorial) args << "--journal-tutorial";
-    desktop.setArguments(args);
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("GPLATFORM_JOURNAL_SESSION", "1");
     environment.insert("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
     environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
     environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
-    if (!configRoot.isEmpty()) environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
+    environment.remove("GPLATFORM_TUTORIAL_COMPLETION_SCREEN");
+    environment.remove("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY");
+    if (tutorial && !configRoot.isEmpty()) {
+        auto* window = m_startup ? m_startup->mainWindow() : nullptr;
+        if (!window) {
+            error = tr("The demonstration could not be opened.");
+            return false;
+        }
+        const auto geometry = window->geometry();
+        environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
+        environment.insert("GPLATFORM_TUTORIAL_COMPLETION_SCREEN", "1");
+        environment.insert("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY", QString::fromUtf8(
+            QJsonDocument(QJsonArray{geometry.x(), geometry.y(), geometry.width(), geometry.height()})
+                .toJson(QJsonDocument::Compact)));
+        auto* process = new QProcess(this);
+        process->setProgram(QCoreApplication::applicationFilePath());
+        process->setArguments(args);
+        process->setProcessEnvironment(environment);
+        process->setProcessChannelMode(QProcess::ForwardedChannels);
+        connect(process, &QProcess::started, this, [process, requestId] {
+            LOG_INFO("[EXTERNAL OPEN] Journal native window request={} playbackPid={} started=true",
+                     requestId.toStdString(), process->processId());
+        });
+        connect(process, &QProcess::errorOccurred, this, [this, process, configRoot](QProcess::ProcessError failure) {
+            if (failure != QProcess::FailedToStart) return;
+            QDir(QFileInfo(configRoot).absolutePath()).removeRecursively();
+            finishTutorialProcess(process, process->errorString());
+        });
+        connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
+            finishTutorialProcess(process, code == 0 && status == QProcess::NormalExit ? QString() :
+                                         tr("The demonstration did not complete."));
+        });
+        m_tutorialProcess = process;
+#ifdef JOURNALSYSTEM_ENABLED
+        m_journal->setTutorialInputBlocked(true);
+#endif
+        emit tutorialPlaybackInProgressChanged();
+        process->start();
+        return true;
+    }
+
+    // A normal warm Journal owns an independent GUI and keeps it after playback.
+    QProcess desktop;
+    desktop.setProgram(QCoreApplication::applicationFilePath());
+    desktop.setArguments(args);
     desktop.setProcessEnvironment(environment);
     qint64 pid = 0;
     const bool started = desktop.startDetached(&pid);
@@ -291,6 +395,29 @@ bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QSt
         requestId.toStdString(), pid, started);
     if (!started) error = desktop.errorString();
     return started;
+}
+
+void ExternalOpenCoordinator::finishTutorialProcess(QProcess* process, const QString& error) {
+    if (m_tutorialProcess != process) return;
+    m_tutorialProcess = nullptr;
+    process->deleteLater();
+#ifdef JOURNALSYSTEM_ENABLED
+    if (m_journal) m_journal->setTutorialInputBlocked(false);
+#endif
+    emit tutorialPlaybackInProgressChanged();
+    if (m_stopped) return;
+    // Let the OS return focus on child exit. Do not take it from a different app.
+    if (QGuiApplication::applicationState() == Qt::ApplicationActive) activate();
+    if (!error.isEmpty()) NotificationManager::instance()->showError(tr("Operation Guide"), error);
+    QTimer::singleShot(0, this, &ExternalOpenCoordinator::pump);
+}
+
+void ExternalOpenCoordinator::exitTutorial(int exitCode) {
+    QTimer::singleShot(0, this, [this, exitCode] {
+        if (m_stopped || !m_startup) return;
+        m_startup->beginShutdown();
+        QCoreApplication::exit(exitCode);
+    });
 }
 
 void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& startupError) {
@@ -327,6 +454,30 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
                 const auto source = result.value("cancellationSource").toString();
                 const bool cancelled = clean && result.value("status") == "cancelled" && !source.isEmpty()
                     && result.value("error").toString() == "Replay cancelled by " + source;
+                if (tutorialCompletionScreenEnabled()
+                    && (humanOnly || (result.value("success").toBool() && result.value("acceptance") == "passed"))) {
+                    finish();
+                    // The result is persisted. Let the final input dispatch unwind
+                    // before the completion mask takes ownership of the window.
+                    QTimer::singleShot(0, this, [this] {
+                        auto* window = m_startup ? m_startup->mainWindow() : nullptr;
+                        if (m_stopped || !window) return;
+                        // Playback windows do not take keyboard focus. The completion
+                        // screen accepts keys when the demonstration is foregrounded.
+                        if (window->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
+                            window->setFlag(Qt::WindowDoesNotAcceptFocus, false);
+                        if (QGuiApplication::applicationState() == Qt::ApplicationActive)
+                            m_startup->activateMainWindow();
+                        emit tutorialPlaybackCompleted();
+                    });
+                    return;
+                }
+                if (tutorialCompletionScreenEnabled()) {
+                    const auto error = cancelled ? QString() : result.value("error").toString();
+                    finish(!cancelled && error.isEmpty() ? tr("Journal replay failed.") : error);
+                    exitTutorial(cancelled ? 0 : 1);
+                    return;
+                }
                 if (humanOnly || cancelled) {
                     NotificationManager::instance()->showInfo(
                         cancelled ? tr("Tutorial playback ended") : tr("Tutorial playback completed"),
@@ -355,6 +506,7 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
     if (!accepted) {
         m_nativeReplay = false;
         finish(error.isEmpty() ? tr("Journal replay is unavailable.") : error);
+        if (tutorialCompletionScreenEnabled()) exitTutorial(1);
     }
 #else
     Q_UNUSED(file);
@@ -412,6 +564,11 @@ void ExternalOpenCoordinator::closeDialog() {
 void ExternalOpenCoordinator::stop() {
     if (m_stopped) return;
     m_stopped = true;
+    if (m_tutorialProcess) {
+        auto* process = m_tutorialProcess;
+        process->terminate();
+        finishTutorialProcess(process);
+    }
 #ifdef JOURNALSYSTEM_ENABLED
     if (m_nativeReplay && m_journal) m_journal->cancelFileReplay();
 #endif
