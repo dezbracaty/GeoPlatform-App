@@ -2,6 +2,7 @@ add_library(AppRendering STATIC
     AppRenderingRegistration.cpp
     include/AppRenderingRegistration.hpp
     include/ActorDBSync.hpp
+    include/RenderObjectDBSync.hpp
     include/WidgetDBSync.hpp
     Common/ModelRenderAppearanceResolver.cpp
     Vtk/ActorDBSync.cpp
@@ -16,6 +17,7 @@ add_library(AppRendering STATIC
     Vtk/ModelScaleWidgetDBSync.cpp
     Vtk/ModelTranslateWidgetDBSync.cpp
     Vtk/PrintBedDBSync.cpp
+    Vtk/RenderObjectDBSync.cpp
     Vtk/SelectionBoxWidgetDBSync.cpp
     Vtk/SkyboxDBSync.cpp
     Vtk/SnapPreviewDBSync.cpp
