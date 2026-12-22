@@ -1609,7 +1609,7 @@ QVariantList SliceSettingsBridge::filamentSlotItems(const libslicer::ActiveConfi
             {QStringLiteral("index"), static_cast<qulonglong>(slot.index)},
             {QStringLiteral("number"), static_cast<qulonglong>(slot.index + 1)},
             {QStringLiteral("presetId"), QString::fromStdString(slot.preset_id)},
-            {QStringLiteral("presetName"), QString::fromStdString(slot.preset_name)},
+            {QStringLiteral("presetName"), presetName(view.compatible_filaments, slot.preset_id)},
             {QStringLiteral("presetModified"), slot.preset_modified},
             {QStringLiteral("modifiedSettingKeys"), slot.index < view.modified_filament_keys.size()
                 ? settingKeys(view.modified_filament_keys[slot.index]) : QStringList{}},

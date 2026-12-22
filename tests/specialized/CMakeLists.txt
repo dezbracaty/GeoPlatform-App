@@ -480,7 +480,7 @@ target_compile_definitions(CalibrationWorkflowCheck PRIVATE
     CALIBRATION_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
     CALIBRATION_IMPORTS="${_app_test_import_root}")
 target_link_libraries(CalibrationWorkflowCheck PRIVATE Interaction Qt6::Test Qt6::QuickControls2
-    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
+    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin miniz)
 geoplatform_link_registered_modules(CalibrationWorkflowCheck DBRelations AppDB Interaction)
 qt_add_resources(CalibrationWorkflowCheck "printer_switch_dialog" PREFIX "/qt/qml/GeoPlatform" BASE "${PROJECT_SOURCE_DIR}"
     FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
