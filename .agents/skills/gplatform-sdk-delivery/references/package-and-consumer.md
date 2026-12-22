@@ -42,7 +42,7 @@ source provenance 包括提交、dirty/diff 摘要和 managed-file 内容；检�
 - 编译器 ID 必须匹配；MSVC 主次工具版本和运行时参数有明确检查。
 - 读取 SDK 的依赖版本、feature/build-type 输入，显式冲突报错，provider 解析后再次核对。
 - `find_package(Qt6 <sdk-version> EXACT ...)` 目前要求精确 Qt 版本，Windows 保持指定 Qt6_DIR 查找。
-- `source_inputs.py` 消费模式验证 UI package 并只验证 Orca 源码输入；真实 Git checkout 可从当前 tracked files 重算，无 Git 时需要完整导出的来源清单。不要将 source-inputs.json 不存在单独解释为 checkout 必然损坏。
+- `source_inputs.py` 消费模式验证 SDK 完整的文件清单、摘要、UI package 和包内生产来源的一致性。当前 App 与 Orca 源码可独立选择。SDK 生产和打包继续核对实际受管源码、提交与来源记录。
 - runtime 部署函数跟踪 SDK 库并复制到实际应用位置；仍需核对实际运行来源。
 
 本地验证用显式候选 SDK：

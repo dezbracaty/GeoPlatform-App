@@ -35,7 +35,7 @@ git -C ../GeoPlatform-SDK lfs pull
 上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
 SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。配置时必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
 SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。
-Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要，无需导出清单；没有 Git 元数据的文件包必须提供 `ThirdParty/source-inputs.json` 并通过同一摘要校验。
+独立 App 消费时校验 SDK 的完整文件清单、摘要和 UI 包合同。当前 App 与 Orca 源码可独立选择，无需与 SDK 的生产提交或内容摘要相同。
 
 ## CMake 编译
 
@@ -109,7 +109,7 @@ Windows 只查找所选 Qt 目录，不自动改用其他安装。macOS/Linux �
 Qt 组件查找失败时会停止配置，保留原始诊断，并提示标准路径配置示例；其他 SDK 依赖错误不会被当作 Qt 配置错误。
 不在仓库中固定安装路径。Qt 版本须与 SDK 匹配；更换 Qt 或依赖 ABI 时重建配套 SDK，并使用新的项目构建目录。
 仅修改环境不会覆盖旧缓存，无需清理机器级依赖缓存。纯 build 未触发重新 configure 时不会执行这些输入检查。
-SDK 导出器只生成 SDK 文件包，不复制 App 源码或内嵌 SDK 到 App。独立 App 源码与 Orca 输入另行准备，配置时始终显式指定外置 SDK_ROOT。Git checkout 根据实际受管源码校验输入；非 Git 源码文件包须携带完整 ThirdParty/source-inputs.json 并通过相同内容摘要检查，不能伪造 Git 元数据或来源。
+SDK 导出器只生成 SDK 文件包，不复制 App 源码或内嵌 SDK 到 App。独立 App 源码与 Orca 输入另行准备，配置时始终显式指定外置 SDK_ROOT。SDK 包保留生产时的真实源码来源，消费校验直接读取 SDK 包，适用于 Git 检出和文件形式的 App 源码。
 SDK 动态库会自动复制到应用包中。Qt 开发环境由本机提供；Windows 安装包通过下面的目标完成 Qt 部署，应用签名由发布者处理。
 libslicer 运行库和预设资源由现有部署任务跟踪；增量更新运行库时，即使主程序不重新链接，也会复制到运行目录。
 `debug` 预设需要 SDK 中已有相应架构的 `Debug/` 产物，不能混用 Release 库。

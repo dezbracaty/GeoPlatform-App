@@ -32,7 +32,7 @@ description: 导出、检查或验证 GPlatform SDK 与独立 App 消费。先�
 
 - 包按架构/配置分槽；Debug 与 Release、单架构与 universal 合成流程分别核对。
 - 当前格式为 SDK 3、UI binary package 1；UI 是静态二进制及相应 QML/typeinfo/资源，Orca 仍为消费端源码输入。
-- 消费端实际核对平台、编译器、MSVC 主次版本/运行时、依赖参数、来源和 Qt 精确版本；不能沿用旧文档中更宽松的兼容假设。
+- 消费端核对平台、编译器、MSVC 主次版本与运行时、依赖参数、Qt 精确版本及 SDK 包完整性。App 与 Orca 源码独立选择，SDK 生产侧继续核对真实来源。
 - 类布局、虚函数或共享头文件变化需要重新生产匹配 SDK；不要仅复制一个 DLL/dylib 解决 ABI 不一致。
 - 文件包验证不等于正式 clone/submodule/LFS 交付验证。保留验证范围差异。
 
