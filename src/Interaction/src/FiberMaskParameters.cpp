@@ -4,7 +4,7 @@
 #include <algorithm>
 
 void FiberMaskHandler::loadConfig() {
-    const auto snapshot = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto snapshot = GeoPlatform::SlicingBackend::instance().configSnapshot();
     m_config = libslicer::Config::for_overrides(
         snapshot ? *snapshot : libslicer::Config::defaults().snapshot(),
         libslicer::ConfigScope::FiberMask);

@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <thread>
 
-using namespace GPlatform::Interaction;
+using namespace GeoPlatform::Interaction;
 
 namespace {
     void check(bool condition, const char* message) {

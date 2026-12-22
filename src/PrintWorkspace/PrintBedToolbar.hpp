@@ -14,8 +14,8 @@
 
 namespace PrintBedToolbar {
 
-inline bool enabledForRole(GPlatform::Rendering::RendererRole role) {
-    using namespace GPlatform::Rendering;
+inline bool enabledForRole(GeoPlatform::Rendering::RendererRole role) {
+    using namespace GeoPlatform::Rendering;
     return supportsRendererRole(RendererRoleSets::Prepare, role);
 }
 
@@ -26,14 +26,14 @@ struct Slot {
 };
 
 inline constexpr std::array buttonSlots{
-    Slot{Button::Add, ":/qt/qml/GPlatform/res/images/print-bed-add.svg"},
-    Slot{Button::Delete, ":/qt/qml/GPlatform/res/images/print-bed-delete.svg"},
-    Slot{Button::Orient, ":/qt/qml/GPlatform/res/images/print-bed-orient.svg"},
-    Slot{Button::Lock, ":/qt/qml/GPlatform/res/images/print-bed-lock.svg"},
-    Slot{Button::EditName, ":/qt/qml/GPlatform/res/images/print-bed-edit-name.svg"},
-    Slot{Button::MoveFront, ":/qt/qml/GPlatform/res/images/print-bed-move-front.svg"}
+    Slot{Button::Add, ":/qt/qml/GeoPlatform/res/images/print-bed-add.svg"},
+    Slot{Button::Delete, ":/qt/qml/GeoPlatform/res/images/print-bed-delete.svg"},
+    Slot{Button::Orient, ":/qt/qml/GeoPlatform/res/images/print-bed-orient.svg"},
+    Slot{Button::Lock, ":/qt/qml/GeoPlatform/res/images/print-bed-lock.svg"},
+    Slot{Button::EditName, ":/qt/qml/GeoPlatform/res/images/print-bed-edit-name.svg"},
+    Slot{Button::MoveFront, ":/qt/qml/GeoPlatform/res/images/print-bed-move-front.svg"}
 };
-inline constexpr char lockedIconResource[] = ":/qt/qml/GPlatform/res/images/print-bed-locked.svg";
+inline constexpr char lockedIconResource[] = ":/qt/qml/GeoPlatform/res/images/print-bed-locked.svg";
 
 struct Target {
     DBInstanceID bed;

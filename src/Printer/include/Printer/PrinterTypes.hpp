@@ -6,7 +6,7 @@
 #include <QString>
 #include <QVariantMap>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 struct PrinterDevice {
     QString deviceId;
@@ -48,7 +48,7 @@ struct PrinterStatus {
 
 
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer
 
-Q_DECLARE_METATYPE(GPlatform::Printer::PrinterDevice)
-Q_DECLARE_METATYPE(GPlatform::Printer::PrinterStatus)
+Q_DECLARE_METATYPE(GeoPlatform::Printer::PrinterDevice)
+Q_DECLARE_METATYPE(GeoPlatform::Printer::PrinterStatus)

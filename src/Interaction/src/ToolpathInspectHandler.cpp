@@ -91,7 +91,7 @@ bool ToolpathInspectHandler::onKeyPressEvent(QKeyEvent* event) {
     // macOS marks ordinary arrow keys as keypad input.
     const auto modifiers = event->modifiers() & ~Qt::KeyboardModifiers(Qt::KeypadModifier);
     if (modifiers == Qt::NoModifier && isActive() && inputViewId() != 0 &&
-        interactionPickService().roleForView(DBInstanceID(inputViewId())) == GPlatform::Rendering::RendererRole::Preview) {
+        interactionPickService().roleForView(DBInstanceID(inputViewId())) == GeoPlatform::Rendering::RendererRole::Preview) {
         auto* bridge = SlicingPreviewBridge::instance();
         switch (event->key()) {
         case Qt::Key_Up:    if (bridge->movePreviewLayerBy(1)) return true; break;
@@ -232,14 +232,14 @@ std::optional<ToolpathInspectHandler::SnapContext> ToolpathInspectHandler::snapC
     bridge->gcodeLines()->setPreview(preview);
     if (!preview || !preview->isVisible() || !bridge->previewPanelVisible()) return std::nullopt;
     const auto role = interactionPickService().roleForView(viewId);
-    if (role != GPlatform::Rendering::RendererRole::Preview && role != GPlatform::Rendering::RendererRole::Compatibility)
+    if (role != GeoPlatform::Rendering::RendererRole::Preview && role != GeoPlatform::Rendering::RendererRole::Compatibility)
         return std::nullopt;
     auto window = std::dynamic_pointer_cast<WindowDB>(DocumentManager::instance()->getDBInstance(viewId));
     if (!window || !window->getCoordinateSystem()) return std::nullopt;
     SnapContext context;
     context.query.projection = window->getCoordinateSystem()->projectionSnapshot();
     context.query.preferPoints = true;
-    GPlatform::Interaction::SnapTarget target;
+    GeoPlatform::Interaction::SnapTarget target;
     target.db = preview;
     target.localToWorld = preview->getTransformMatrix();
     target.eligible = [preview, visibility = preview->inspectionVisibility()](std::size_t index, const SnapFeature&) {
@@ -258,7 +258,7 @@ void ToolpathInspectHandler::inspectResult() {
         return;
     }
     const auto& element = preview->inspectionElements().at(hit->featureIndex);
-    using Kind = GPlatform::ToolpathPreviewDB::InspectionElement::Kind;
+    using Kind = GeoPlatform::ToolpathPreviewDB::InspectionElement::Kind;
     QString label;
     if (element.kind == Kind::Segment || element.kind == Kind::Endpoint) {
         const auto& segment = preview->getSegments()[element.index];
@@ -269,21 +269,21 @@ void ToolpathInspectHandler::inspectResult() {
                     .arg(element.sourceLine);
     } else if (element.kind == Kind::Event) {
         const auto& event = preview->getOptions()[element.index];
-        label = GPlatform::ToolpathPreviewUtils::fiberEventDescription(*preview, event);
+        label = GeoPlatform::ToolpathPreviewUtils::fiberEventDescription(*preview, event);
     } else {
         const auto& diagnostic = preview->getFiberFillDiagnostics()[element.index];
-        const auto type = diagnostic.kind == GPlatform::FiberDiagnosticKind::ContourCandidate
-            ? tr("Original contour candidate") : diagnostic.kind == GPlatform::FiberDiagnosticKind::RoundedContourCandidate
-                ? tr("Rounded contour candidate") : diagnostic.kind == GPlatform::FiberDiagnosticKind::OriginalContourRegion
-            ? tr("Original contour region") : diagnostic.kind == GPlatform::FiberDiagnosticKind::MissingContourRegion
+        const auto type = diagnostic.kind == GeoPlatform::FiberDiagnosticKind::ContourCandidate
+            ? tr("Original contour candidate") : diagnostic.kind == GeoPlatform::FiberDiagnosticKind::RoundedContourCandidate
+                ? tr("Rounded contour candidate") : diagnostic.kind == GeoPlatform::FiberDiagnosticKind::OriginalContourRegion
+            ? tr("Original contour region") : diagnostic.kind == GeoPlatform::FiberDiagnosticKind::MissingContourRegion
                 ? tr("Region without contour candidates") : tr("Rejected fiber path");
         label = tr("%1 · No G-code command · Region %2/%3 · %4")
                     .arg(type).arg(diagnostic.policyGroupId).arg(diagnostic.componentId)
                     .arg(QString::fromStdString(diagnostic.reason));
     }
-    const auto route = GPlatform::ToolpathPreviewUtils::fiberRouteForInspectionElement(*preview, hit->featureIndex);
+    const auto route = GeoPlatform::ToolpathPreviewUtils::fiberRouteForInspectionElement(*preview, hit->featureIndex);
     if (route && element.kind != Kind::Event) {
-        const auto lengths = GPlatform::ToolpathPreviewUtils::fiberRouteLengths(*preview, *route);
+        const auto lengths = GeoPlatform::ToolpathPreviewUtils::fiberRouteLengths(*preview, *route);
         label += tr(" · Passive tail %1 mm · Extra finish %2 mm · Cut script lines %3–%4")
             .arg(lengths.first, 0, 'f', 3).arg(lengths.second, 0, 'f', 3)
             .arg(route->cutSourceLine + 1).arg(route->tailBeginSourceLine - 1);

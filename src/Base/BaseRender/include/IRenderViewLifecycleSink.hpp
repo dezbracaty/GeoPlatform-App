@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 struct RenderViewAttachment {
     DBInstanceID viewId{INVALID_DB_ID};
@@ -40,4 +40,4 @@ public:
                                   std::uint64_t generation) = 0;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

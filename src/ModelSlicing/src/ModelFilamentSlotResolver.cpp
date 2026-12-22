@@ -6,11 +6,11 @@
 
 #include <algorithm>
 
-namespace GPlatform::Slicing {
+namespace GeoPlatform::Slicing {
 namespace {
 
 int validProjectDefault(
-    const GPlatform::SlicingConfigDB* config,
+    const GeoPlatform::SlicingConfigDB* config,
     std::size_t availableSlots) {
     const int requested = config ? config->getDefaultFilamentSlot() : 1;
     if (availableSlots == 0) return std::max(1, requested);
@@ -24,7 +24,7 @@ int validProjectDefault(
 
 ResolvedModelFilamentSlot resolveModelFilamentSlot(
     const ModelPartDB& part,
-    const GPlatform::SlicingConfigDB* slicingConfig,
+    const GeoPlatform::SlicingConfigDB* slicingConfig,
     std::size_t availableFilamentSlots) {
     if (availableFilamentSlots == 0 && slicingConfig) {
         availableFilamentSlots = slicingConfig->getFilaments().size();
@@ -50,4 +50,4 @@ ResolvedModelFilamentSlot resolveModelFilamentSlot(
     return result;
 }
 
-} // namespace GPlatform::Slicing
+} // namespace GeoPlatform::Slicing

@@ -3,7 +3,7 @@ import QtQuick.Controls as QQC
 
 FocusScope {
     id: content
-    objectName: "gplatform.startup.content"
+    objectName: "geoplatform.startup.content"
     focus: enabled
     required property bool animating
     readonly property bool dark: StartupState.loadingDark
@@ -71,7 +71,7 @@ FocusScope {
 
     Row {
         id: brand
-        objectName: "gplatform.startup.brand"
+        objectName: "geoplatform.startup.brand"
         x: content.inset
         y: content.verticalInset
         height: 44
@@ -83,7 +83,7 @@ FocusScope {
         }
         Column {
             Text {
-                text: "GPlatform"
+                text: "GeoPlatform"
                 font.pixelSize: 28
                 font.weight: Font.DemiBold
                 color: content.foregroundColor
@@ -100,7 +100,7 @@ FocusScope {
 
     Rectangle {
         id: separator
-        objectName: "gplatform.startup.separator"
+        objectName: "geoplatform.startup.separator"
         x: content.inset
         y: brand.y + brand.height + (content.shortWindow ? 6 : (content.narrow ? 12 : 16))
         width: parent.width - 2 * content.inset
@@ -110,7 +110,7 @@ FocusScope {
 
     Flickable {
         id: viewport
-        objectName: "gplatform.startup.statusViewport"
+        objectName: "geoplatform.startup.statusViewport"
         x: content.inset
         y: content.statusTop + (content.failed ? status.height + 6 : 0)
         width: parent.width - 2 * content.inset
@@ -133,7 +133,7 @@ FocusScope {
 
             Item {
                 id: status
-                objectName: "gplatform.startup.status"
+                objectName: "geoplatform.startup.status"
                 // Keep the failure heading above the scrolling details.
                 parent: content.failed ? content : message
                 x: content.failed ? content.inset : 0
@@ -161,7 +161,7 @@ FocusScope {
                 }
                 Text {
                     id: stage
-                    objectName: "gplatform.startup.stageText"
+                    objectName: "geoplatform.startup.stageText"
                     x: content.textColumn
                     width: parent.width - x
                     anchors.verticalCenter: parent.verticalCenter
@@ -176,7 +176,7 @@ FocusScope {
             }
 
             Text {
-                objectName: "gplatform.startup.slowHint"
+                objectName: "geoplatform.startup.slowHint"
                 x: content.textColumn
                 width: parent.width - x
                 visible: StartupState.elapsedMs > 10000 && !content.failed
@@ -190,7 +190,7 @@ FocusScope {
 
             TextEdit {
                 id: errorText
-                objectName: "gplatform.startup.errorText"
+                objectName: "geoplatform.startup.errorText"
                 x: content.textColumn
                 width: parent.width - x - 8
                 visible: content.failed
@@ -231,7 +231,7 @@ FocusScope {
 
     Flow {
         id: actions
-        objectName: "gplatform.startup.actions"
+        objectName: "geoplatform.startup.actions"
         x: content.inset
         y: content.height - content.verticalInset - height
         width: parent.width - 2 * content.inset
@@ -239,7 +239,7 @@ FocusScope {
         spacing: 8
         StartupButton {
             id: logs
-            objectName: "gplatform.startup.logs"
+            objectName: "geoplatform.startup.logs"
             focus: true
             text: qsTr("Logs")
             KeyNavigation.priority: KeyNavigation.BeforeItem
@@ -256,7 +256,7 @@ FocusScope {
         }
         StartupButton {
             id: restart
-            objectName: "gplatform.startup.restart"
+            objectName: "geoplatform.startup.restart"
             visible: content.failed
             text: qsTr("Restart")
             KeyNavigation.priority: KeyNavigation.BeforeItem
@@ -266,7 +266,7 @@ FocusScope {
         }
         StartupButton {
             id: exit
-            objectName: "gplatform.startup.exit"
+            objectName: "geoplatform.startup.exit"
             text: qsTr("Exit")
             primary: true
             KeyNavigation.priority: KeyNavigation.BeforeItem

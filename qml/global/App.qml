@@ -4,7 +4,7 @@ import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
-import GPlatform
+import GeoPlatform
 
 Starter {
     id: starter
@@ -168,8 +168,8 @@ Starter {
 
         // Setup window routes
         WindowRouter.routes = {
-            "/": "qrc:/qt/qml/GPlatform/qml/window/MainWindow.qml",
-            "/page": "qrc:/qt/qml/GPlatform/qml/window/PageWindow.qml"
+            "/": "qrc:/qt/qml/GeoPlatform/qml/window/MainWindow.qml",
+            "/page": "qrc:/qt/qml/GeoPlatform/qml/window/PageWindow.qml"
         }
 
         // Navigate to main window

@@ -5,7 +5,7 @@
 
 #include <QtGlobal>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 /**
  * API-tagged graphics context passed from the Qt host to a renderer backend.
@@ -33,4 +33,4 @@ struct GraphicsContextHandle {
     }
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

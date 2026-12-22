@@ -163,7 +163,7 @@ bool ExternalOpenCoordinator::eventFilter(QObject* object, QEvent* event) {
     const auto* open = static_cast<QFileOpenEvent*>(event);
     ExternalOpenRequest request; QString error;
     const auto url = open->url();
-    const bool ok = url.scheme() == "gplatform" ? parseExternalUrl(url, request, error)
+    const bool ok = url.scheme() == "geoplatform" ? parseExternalUrl(url, request, error)
         : parseExternalFile(url.isLocalFile() ? url.toLocalFile() : open->file(), QDir::currentPath(), request, error);
     const bool journal = ok && isJournalFile(request.localPath);
     if (journal)
@@ -195,9 +195,9 @@ void ExternalOpenCoordinator::forwardJournalFromReplay(const QString& file) {
     desktop.setProgram(QCoreApplication::applicationFilePath());
     desktop.setArguments({"--", file});
     auto environment = QProcessEnvironment::systemEnvironment();
-    environment.remove("GPLATFORM_JOURNAL_SESSION");
-    environment.remove("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG");
-    environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
+    environment.remove("GEOPLATFORM_JOURNAL_SESSION");
+    environment.remove("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG");
+    environment.remove("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE");
     environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
     desktop.setProcessEnvironment(environment);
     qint64 pid = 0;
@@ -247,7 +247,7 @@ bool ExternalOpenCoordinator::tutorialAvailable() const {
 
 bool ExternalOpenCoordinator::tutorialCompletionScreenEnabled() const {
     return m_dedicated && m_tutorial &&
-        qEnvironmentVariableIntValue("GPLATFORM_TUTORIAL_COMPLETION_SCREEN") == 1;
+        qEnvironmentVariableIntValue("GEOPLATFORM_TUTORIAL_COMPLETION_SCREEN") == 1;
 }
 
 void ExternalOpenCoordinator::registerTutorialCompletionInput(QObject* completion) {
@@ -269,7 +269,7 @@ void ExternalOpenCoordinator::closeTutorialPlayback() {
 }
 
 namespace {
-const QString tutorialRoot = QStringLiteral(":/qt/qml/GPlatform/resources/tutorials/");
+const QString tutorialRoot = QStringLiteral(":/qt/qml/GeoPlatform/resources/tutorials/");
 }
 
 QVariantList ExternalOpenCoordinator::tutorialCatalog() const {
@@ -305,7 +305,7 @@ bool ExternalOpenCoordinator::launchTutorialScene(const QString& id) {
         const auto journal = session.filePath("content/" + file);
         if (copied && QFileInfo(journal).isFile() && isJournalFile(journal)) {
             // Keep the demo's settings separate from the user's preferences.
-            QSettings settings(QDir(config).filePath("GPlatform.ini"), QSettings::IniFormat);
+            QSettings settings(QDir(config).filePath("GeoPlatform.ini"), QSettings::IniFormat);
             settings.setValue("locale", SettingsHelper::getInstance()->getLocale());
             const auto models = session.filePath("content/models");
             if (QFileInfo(models).isDir())
@@ -339,12 +339,12 @@ bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QSt
     QStringList args{"--journal-desktop-file", file, "--journal-desktop-request", requestId};
     if (tutorial) args << "--journal-tutorial";
     auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("GPLATFORM_JOURNAL_SESSION", "1");
-    environment.insert("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
-    environment.remove("GPLATFORM_JOURNAL_PRINTER_FIXTURE");
+    environment.insert("GEOPLATFORM_JOURNAL_SESSION", "1");
+    environment.insert("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
+    environment.remove("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE");
     environment.remove("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
-    environment.remove("GPLATFORM_TUTORIAL_COMPLETION_SCREEN");
-    environment.remove("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY");
+    environment.remove("GEOPLATFORM_TUTORIAL_COMPLETION_SCREEN");
+    environment.remove("GEOPLATFORM_TUTORIAL_WINDOW_GEOMETRY");
     if (tutorial && !configRoot.isEmpty()) {
         auto* window = m_startup ? m_startup->mainWindow() : nullptr;
         if (!window) {
@@ -352,9 +352,9 @@ bool ExternalOpenCoordinator::launchDesktopReplay(const QString& file, const QSt
             return false;
         }
         const auto geometry = window->geometry();
-        environment.insert("GPLATFORM_CONFIG_ROOT", configRoot);
-        environment.insert("GPLATFORM_TUTORIAL_COMPLETION_SCREEN", "1");
-        environment.insert("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY", QString::fromUtf8(
+        environment.insert("GEOPLATFORM_CONFIG_ROOT", configRoot);
+        environment.insert("GEOPLATFORM_TUTORIAL_COMPLETION_SCREEN", "1");
+        environment.insert("GEOPLATFORM_TUTORIAL_WINDOW_GEOMETRY", QString::fromUtf8(
             QJsonDocument(QJsonArray{geometry.x(), geometry.y(), geometry.width(), geometry.height()})
                 .toJson(QJsonDocument::Compact)));
         auto* process = new QProcess(this);
@@ -515,7 +515,7 @@ void ExternalOpenCoordinator::replayJournal(const QString& file, const QString& 
 #endif
 }
 
-void ExternalOpenCoordinator::finish(const QString& error) {
+void ExternalOpenCoordinator::finish(QString error) {
     if (!m_current) return;
     if (m_current->id == m_startupJournalRequest) m_startupJournalRequest.clear();
     LOG_INFO("[EXTERNAL OPEN] finished request={} error={}", m_current->id.toStdString(), !error.isEmpty());
@@ -529,7 +529,7 @@ void ExternalOpenCoordinator::showDownload() {
     if (!m_current || !m_engine || !m_startup->mainWindow()) return;
     auto* item = m_downloads->getDownload(m_current->id);
     if (!item || (item->status() != "downloading" && item->status() != "paused")) return;
-    QQmlComponent component(m_engine, QUrl("qrc:/qt/qml/GPlatform/qml/dialogs/ExternalDownloadDialog.qml"));
+    QQmlComponent component(m_engine, QUrl("qrc:/qt/qml/GeoPlatform/qml/dialogs/ExternalDownloadDialog.qml"));
     m_dialog = component.createWithInitialProperties({
         {"hostItem", QVariant::fromValue(m_startup->mainWindow()->contentItem())},
         {"downloadItem", QVariant::fromValue(item)}, {"fileName", m_current->downloadFileName},

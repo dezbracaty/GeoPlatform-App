@@ -148,7 +148,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatformTestStyle 1.0
+import GeoPlatformTestStyle 1.0
 ApplicationWindow {
  id: root
  SmoothUI.theme: Theme.of(root)
@@ -254,7 +254,7 @@ ApplicationWindow {
 )QML");
         qmlRegisterSingletonType(
             QUrl::fromLocalFile(QStringLiteral(PRINTER_QML_ROOT) + "/global/PrintWorkspaceStyle.qml"),
-            "GPlatformTestStyle", 1, 0, "PrintWorkspaceStyle");
+            "GeoPlatformTestStyle", 1, 0, "PrintWorkspaceStyle");
         QQmlEngine engine;
         engine.addImportPath(QStringLiteral(PRINTER_TEST_IMPORTS));
         QStringList qmlWarnings;

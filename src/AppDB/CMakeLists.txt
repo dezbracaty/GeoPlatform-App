@@ -139,8 +139,8 @@ if(COMMAND vtk_module_autoinit)
     vtk_module_autoinit(TARGETS AppDB MODULES ${VTK_LIBRARIES})
 endif()
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET AppDB
     HEADER AppDBRegistration.hpp
-    FUNCTION GPlatform::AppDB::registerModule
+    FUNCTION GeoPlatform::AppDB::registerModule
 )

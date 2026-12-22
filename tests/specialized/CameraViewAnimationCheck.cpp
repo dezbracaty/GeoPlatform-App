@@ -47,9 +47,9 @@ int main(int argc, char** argv) {
     try {
         const QTemporaryDir config;
         check(config.isValid(), "Could not isolate shortcut configuration");
-        qputenv("GPLATFORM_CONFIG_ROOT", config.path().toUtf8());
-        GPlatform::AppDB::registerModule();
-        GPlatform::Interaction::registerModule();
+        qputenv("GEOPLATFORM_CONFIG_ROOT", config.path().toUtf8());
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::Interaction::registerModule();
 
         auto* document = DocumentManager::instance();
         TransientUpdateGuard transient;

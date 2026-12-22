@@ -6,7 +6,7 @@
 #include "FilamentSpace.hpp"
 #include "ManualSupportDB.hpp"
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 class FilamentManualSupportDBSync final : public IFilamentDBSync {
@@ -137,4 +137,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentManualSupportDBSync(
     return std::make_unique<FilamentManualSupportDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

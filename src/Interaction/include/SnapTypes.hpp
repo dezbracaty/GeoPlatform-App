@@ -10,7 +10,7 @@
 
 class AutoRegisterDB;
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 
     struct SnapTarget {
         std::shared_ptr<const AutoRegisterDB> db;
@@ -76,4 +76,4 @@ namespace GPlatform::Interaction {
         double pointAcquirePixels{6};
     };
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

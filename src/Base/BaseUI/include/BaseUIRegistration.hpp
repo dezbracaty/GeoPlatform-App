@@ -3,14 +3,14 @@
 #include "ModuleRegistration.hpp"
 #include "QmlRegistration.hpp"
 
-namespace GPlatform::BaseUI {
+namespace GeoPlatform::BaseUI {
 
 ModuleRegistrationList& moduleRegistrations();
 void registerModule();
 
-} // namespace GPlatform::BaseUI
+} // namespace GeoPlatform::BaseUI
 
 #define REGISTER_BASE_UI_QML_SINGLETON_CUSTOM(ClassName, QmlName, Creator)       \
-    GPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                 \
-        GPlatform::BaseUI::moduleRegistrations, "GPlatform", 1, 0,             \
+    GEOPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                 \
+        GeoPlatform::BaseUI::moduleRegistrations, "GeoPlatform", 1, 0,             \
         ClassName, QmlName, Creator)

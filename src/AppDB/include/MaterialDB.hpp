@@ -162,19 +162,19 @@ public:
     }
 
 private:
-#define GPLATFORM_MATERIAL_PROP(name)                                \
+#define GEOPLATFORM_MATERIAL_PROP(name)                                \
     static const trans::Prop& PROP_##name() {                        \
         static const trans::Prop prop(typeid(MaterialDB), #name);    \
         return prop;                                                  \
     }
-    GPLATFORM_MATERIAL_PROP(DiffuseColor)
-    GPLATFORM_MATERIAL_PROP(Ambient)
-    GPLATFORM_MATERIAL_PROP(Diffuse)
-    GPLATFORM_MATERIAL_PROP(Specular)
-    GPLATFORM_MATERIAL_PROP(SpecularPower)
-    GPLATFORM_MATERIAL_PROP(Metallic)
-    GPLATFORM_MATERIAL_PROP(Roughness)
-    GPLATFORM_MATERIAL_PROP(Opacity)
-    GPLATFORM_MATERIAL_PROP(RenderingMode)
-#undef GPLATFORM_MATERIAL_PROP
+    GEOPLATFORM_MATERIAL_PROP(DiffuseColor)
+    GEOPLATFORM_MATERIAL_PROP(Ambient)
+    GEOPLATFORM_MATERIAL_PROP(Diffuse)
+    GEOPLATFORM_MATERIAL_PROP(Specular)
+    GEOPLATFORM_MATERIAL_PROP(SpecularPower)
+    GEOPLATFORM_MATERIAL_PROP(Metallic)
+    GEOPLATFORM_MATERIAL_PROP(Roughness)
+    GEOPLATFORM_MATERIAL_PROP(Opacity)
+    GEOPLATFORM_MATERIAL_PROP(RenderingMode)
+#undef GEOPLATFORM_MATERIAL_PROP
 };

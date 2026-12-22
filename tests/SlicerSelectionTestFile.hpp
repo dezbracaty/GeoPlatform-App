@@ -12,7 +12,7 @@
 // fixtures directly also lets the tests exercise deleted/invalid presets.
 inline QString slicerSelectionTestPath()
 {
-    return QDir(GPlatform::SlicingSettingsDirectory().configPath()).filePath(QStringLiteral("selection.conf"));
+    return QDir(GeoPlatform::SlicingSettingsDirectory().configPath()).filePath(QStringLiteral("selection.conf"));
 }
 
 inline QJsonObject readSlicerSelectionTestFile()

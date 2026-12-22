@@ -4,7 +4,7 @@
 
 #include <BaseID.hpp>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 struct RendererInstanceContext {
     RendererRole role{RendererRole::Compatibility};
@@ -12,4 +12,4 @@ struct RendererInstanceContext {
     DBInstanceID cameraId{INVALID_DB_ID};
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -243,7 +243,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             name + ": full coverage differs from model section");
     require(window->getCoordinateSystem()->projectionSnapshot().isValid(),
             "Fixture projection invalid before entering");
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    GeoPlatform::Rendering::RenderViewAttachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
@@ -400,7 +400,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     // Settle deferred selection-widget cleanup from the preceding fixture before measuring drafts.
     transactions.clear();
     bridge->request("new", {{"shape", 0}});
-    const auto beforeGlobal = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto beforeGlobal = GeoPlatform::SlicingBackend::instance().configSnapshot();
     const auto parameter = [&](const QString& key) {
         for (const auto& value : bridge->parameters())
             if (value.toMap().value("key").toString() == key)
@@ -490,7 +490,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(beforeGlobal.has_value(), "Base configuration is unavailable for mask priority regression");
     const auto baseFiberWidth = beforeGlobal->value("fiber_width");
     require(baseFiberWidth.has_value(), "Base fiber width is unavailable");
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const std::string changedBaseWidth = *baseFiberWidth == "2" ? "3" : "2";
     require(bool(backend.setConfigValue("fiber_width", changedBaseWidth)), "Cannot change the base configuration");
     require(QMetaObject::invokeMethod(SliceSettingsBridge::instance(), "settingsChanged"),
@@ -582,7 +582,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!std::dynamic_pointer_cast<TransientPolyDataActorDB>(mask),
             "Authored MaskDB still uses the runtime preview base");
     if (beforeGlobal)
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->values() ==
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->values() ==
                     beforeGlobal->values(),
                 "Regional edit mutated global slicer configuration");
     require(transactions.undo(), "Create undo unavailable");
@@ -660,8 +660,8 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "The interactive preview was created as a persistent DB");
     const std::vector<DBInstanceID> previewCandidates{selectedPreview()->getDBInstanceID()};
     const auto previewPick = interactionPickService().pickCpuForView(window->getDBInstanceID(), grab,
-        GPlatform::Rendering::PickDetail::Object, &previewCandidates);
-    require(previewPick.status == GPlatform::Rendering::PickStatus::Hit &&
+        GeoPlatform::Rendering::PickDetail::Object, &previewCandidates);
+    require(previewPick.status == GeoPlatform::Rendering::PickStatus::Hit &&
             previewPick.payload.objectId == selectedPreview()->getDBInstanceID(),
             "Common CPU picking returned the formal DB instead of the visible preview");
     const auto thresholdPreview = selectedPreview();
@@ -1387,7 +1387,7 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     require(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind pose save camera");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     require(doc->setActiveWindow(window->getDBInstanceID()), "Cannot activate pose save view");
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    GeoPlatform::Rendering::RenderViewAttachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
@@ -1539,7 +1539,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
                 "Cleanup viewport was not registered in the document");
         require(window->bindCameraId(camera->getDBInstanceID()), "Cleanup camera binding failed");
         window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        GeoPlatform::Rendering::RenderViewAttachment attachment;
         attachment.viewId = window->getDBInstanceID();
         attachment.generation = 1;
         attachment.logicalSize = QSizeF(900, 700);
@@ -1623,13 +1623,13 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    qputenv("GPLATFORM_JOURNAL_SESSION", "1");
+    qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
     try {
-        GPlatform::AppDB::registerModule();
-        GPlatform::DBRelations::registerModule();
-        GPlatform::Interaction::registerModule();
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::DBRelations::registerModule();
+        GeoPlatform::Interaction::registerModule();
         require(ActionManager::getInstance()->triggerAction("camera.panRotate"),
                 "Background camera activation failed");
         geometryCheck();

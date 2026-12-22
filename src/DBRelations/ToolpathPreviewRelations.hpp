@@ -10,7 +10,7 @@ inline constexpr const char* PrintBedPreviewsRelation =
     "PrintBedToolpathPreviews";
 
 inline constexpr const char* SourceModelsRelation =
-    GPlatform::ToolpathPreviewDB::kSourceModelsRelation;
+    GeoPlatform::ToolpathPreviewDB::kSourceModelsRelation;
 
 // Document-thread checks shared by publication and derived-result cleanup.
 bool sourceModelsAvailable(const std::vector<DBInstanceID>& ids, DBInstanceID bedId);

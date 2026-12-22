@@ -233,4 +233,4 @@ void LightDBSync::dispatchVTKOperation(std::function<void()> operation) {
 
 // 注册到工厂
 REGISTER_VTK_DBSYNC(TypeID::LIGHT_DB, LightDBSync,
-                        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)
+                        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

@@ -23,14 +23,14 @@
 #include <SystemTypes.hpp>
 #include <TransDBSerialization.hpp>
 #include <QGuiApplication>
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include <QApplication>
 using Application = QApplication;
 #else
 using Application = QGuiApplication;
 #endif
 #include "NotificationManager.h"
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include "QtTrayNotificationBackend.hpp"
 #include <QPainter>
 #endif
@@ -87,16 +87,16 @@ void installJournalEventSources(JournalSystem& journal, QGuiApplication& app,
         [&startup](QSize size, QString& error) {
             return startup.applyJournalWindowSize(size, error);
         });
-    journal.setRenderFrameRequester(GPlatform::Rendering::requestActiveViewFrame);
+    journal.setRenderFrameRequester(GeoPlatform::Rendering::requestActiveViewFrame);
     const auto reportComponent = [journal = QPointer<JournalSystem>(&journal)](
         const QString& source, const QString& event) {
         // The control tool is not part of the business signal stream.
-        if (journal && source != QStringLiteral("gplatform.journal.control.pause") &&
-            source != QStringLiteral("gplatform.journal.control.step") &&
-            source != QStringLiteral("gplatform.journal.control.stop"))
+        if (journal && source != QStringLiteral("geoplatform.journal.control.pause") &&
+            source != QStringLiteral("geoplatform.journal.control.step") &&
+            source != QStringLiteral("geoplatform.journal.control.stop"))
             journal->reportEvent(source, event);
     };
-    GPlatform::Rendering::configureRenderDbRefreshReporter([reportComponent, &app] {
+    GeoPlatform::Rendering::configureRenderDbRefreshReporter([reportComponent, &app] {
         QMetaObject::invokeMethod(&app, [reportComponent] {
             reportComponent(QStringLiteral("render.db"), QStringLiteral("refreshed"));
         }, Qt::QueuedConnection);
@@ -113,7 +113,7 @@ void installJournalEventSources(JournalSystem& journal, QGuiApplication& app,
 
 void clearJournalEventSources()
 {
-    GPlatform::Rendering::configureRenderDbRefreshReporter({});
+    GeoPlatform::Rendering::configureRenderDbRefreshReporter({});
     SmoothUI::setComponentEventReporter({});
     ActionManager::getInstance()->setActionEventFactory({});
 }
@@ -211,7 +211,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     };
     // ========== 启动性能追踪结束 ==========
 
-    GPlatform::Rendering::configureGraphicsBeforeApplication();
+    GeoPlatform::Rendering::configureGraphicsBeforeApplication();
 
 #ifdef SMOOTHUI_BUILD_STATIC_LIB
     // Initialize static Qt resources for SmoothUI modules
@@ -219,7 +219,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #endif
 
     qputenv("QT_QUICK_CONTROLS_STYLE", "SmoothUI");
-    QGuiApplication::setOrganizationName(PROJECT_COMPANY);
+    QGuiApplication::setOrganizationName(PROJECT_APP_NAME);
     QGuiApplication::setOrganizationDomain(PROJECT_DOMAIN);
     QGuiApplication::setApplicationName(PROJECT_APP_NAME);
     QGuiApplication::setApplicationDisplayName(PROJECT_APP_NAME);
@@ -242,8 +242,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     }
     const bool nativeDesktopReplay = !startupInputs.desktopJournal.localPath.isEmpty();
     if (nativeDesktopReplay) {
-        qputenv("GPLATFORM_JOURNAL_SESSION", "1");
-        qputenv("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
+        qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
+        qputenv("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
     }
     LocalInstanceEndpoint desktopEndpoint;
     ExternalOpenCoordinator externalOpen(startupInputs.dedicatedJournal, startupInputs.desktopJournal);
@@ -276,7 +276,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     logElapsed("QGuiApplication created");
 
 #if QT_CONFIG(qml_debug)
-    if (qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1) {
+    if (qEnvironmentVariableIntValue("GEOPLATFORM_STARTUP_PROFILE") == 1) {
         // Configure the connector after Qt has the real application arguments,
         // and before either QML engine is constructed. Keep only profiling
         // services; a listener requires an explicit -qmljsdebugger argument.
@@ -290,7 +290,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     registerInteractionRuntime();
-    GPlatform::Rendering::configureRenderViewLifecycleSink(
+    GeoPlatform::Rendering::configureRenderViewLifecycleSink(
         interactionRenderViewLifecycleSink());
 
 #ifdef Q_OS_MACOS
@@ -338,16 +338,16 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     JournalSystem* journal = nullptr;
 #endif
 
-    GPlatform::Rendering::configureGraphicsAfterApplication();
+    GeoPlatform::Rendering::configureGraphicsAfterApplication();
     logElapsed("Graphics and interaction configured");
 
     // Load the saved locale and gettext catalogs before the splash engine.
-    SettingsHelper::getInstance()->init(argv);
+    SettingsHelper::getInstance()->init();
     logElapsed("Settings and locale initialized");
 
     NotificationManager::initialize(app);
     auto* notificationManager = NotificationManager::instance();
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
     QIcon trayIcon;
 #ifdef Q_OS_MACOS
     // The product supplies a template icon; the reusable backend owns no resources.
@@ -363,12 +363,12 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     trayIcon = QIcon(pixmap);
     trayIcon.setIsMask(true);
 #elif defined(Q_OS_WIN)
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GPlatform/res/icons/favicon/favicon.ico"));
+    trayIcon = QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.ico"));
 #else
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GPlatform/res/icons/favicon/favicon.png"));
+    trayIcon = QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.png"));
 #endif
     notificationManager->configureDesktopNotifications(
-        std::make_unique<GPlatform::Notifications::QtTrayNotificationBackend>(trayIcon), [] {
+        std::make_unique<GeoPlatform::Notifications::QtTrayNotificationBackend>(trayIcon), [] {
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) return false;
             // macOS can remain active with every window minimized.
             for (auto* window : QGuiApplication::topLevelWindows()) {
@@ -421,7 +421,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     startup.startPresetPreparation();
     QQmlApplicationEngine splashEngine;
     splashEngine.rootContext()->setContextProperty("StartupState", &startup);
-    splashEngine.load(QUrl("qrc:/gplatform/startup/StartupWindow.qml"));
+    splashEngine.load(QUrl("qrc:/geoplatform/startup/StartupWindow.qml"));
     if (splashEngine.rootObjects().isEmpty()) return 1;
     startup.setSplash(qobject_cast<QQuickWindow*>(splashEngine.rootObjects().first()));
     logElapsed("Splash QML created");
@@ -493,7 +493,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             return true;
         }
         QQmlComponent component(&engine,
-            QUrl("qrc:/qt/qml/GPlatform/qml/window/JournalReplayControl.qml"), QQmlComponent::PreferSynchronous);
+            QUrl("qrc:/qt/qml/GeoPlatform/qml/window/JournalReplayControl.qml"), QQmlComponent::PreferSynchronous);
         auto* object = component.isReady() ? component.createWithInitialProperties(
             {{"journalControlService", QVariant::fromValue(journal)}}) : nullptr;
         auto* control = qobject_cast<QQuickWindow*>(object);
@@ -567,7 +567,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         AppInfo::getInstance()->init(&engine);
                         logElapsed("AppInfo initialized");
 
-                        const QUrl url(u"qrc:/qt/qml/GPlatform/qml/global/App.qml"_s);
+                        const QUrl url(u"qrc:/qt/qml/GeoPlatform/qml/global/App.qml"_s);
                         QObject::connect(
                             &engine, &QQmlApplicationEngine::objectCreated, &app,
                             [url, &startup](QObject* obj, const QUrl& objUrl) {
@@ -579,7 +579,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                             Qt::QueuedConnection);
                         // Load application menus before QML captures groups from MenuData.
                         LOG_INFO("Loading application menu configuration...");
-                        MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GPlatform/config/app_menus.json");
+                        MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GeoPlatform/config/app_menus.json");
                         if (const auto* menu = MenuData::getInstance()->getGroup("Menu", "normal")) {
                             for (auto* group : menu->items())
                                 for (auto* item : group->getItems())

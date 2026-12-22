@@ -4,7 +4,7 @@ import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
-import GPlatform
+import GeoPlatform
 import com.kdab.dockwidgets as KDDW
 import "../components"
 import "../dialogs"
@@ -848,13 +848,13 @@ ContentPage {
         id: dockArea
         anchors.fill: parent
         options: SmoothUIDock.MainWindowOption_HasCentralGroup
-        uniqueName: "gplatform.print.workspace"
+        uniqueName: "geoplatform.print.workspace"
         contentsMargin: 0
         titleBarContentsMargin: 0
 
         DockWidget {
             id: prepareDock
-            uniqueName: "gplatform.print.prepare"
+            uniqueName: "geoplatform.print.prepare"
             title: qsTr("Prepare")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -881,7 +881,7 @@ ContentPage {
 
         DockWidget {
             id: previewDock
-            uniqueName: "gplatform.print.preview"
+            uniqueName: "geoplatform.print.preview"
             title: qsTr("Preview")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -912,7 +912,7 @@ ContentPage {
 
         DockWidget {
             id: realisticDock
-            uniqueName: "gplatform.print.realistic"
+            uniqueName: "geoplatform.print.realistic"
             title: qsTr("Realistic")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 

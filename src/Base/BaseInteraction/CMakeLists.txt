@@ -50,8 +50,8 @@ target_link_libraries(BaseInteraction
         spdlog::spdlog
 )
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET BaseInteraction
     HEADER BaseInteractionRegistration.hpp
-    FUNCTION GPlatform::BaseInteraction::registerModule
+    FUNCTION GeoPlatform::BaseInteraction::registerModule
 )

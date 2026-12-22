@@ -10,7 +10,7 @@
 #include <optional>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 QString describeSlicingProgress(const libslicer::SliceProgress& progress);
 
@@ -125,4 +125,4 @@ private:
     std::vector<libslicer::BuildPlateOption> m_buildPlateOptions;
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

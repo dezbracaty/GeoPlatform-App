@@ -105,7 +105,7 @@ int fail(const char* message) {
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto* document = DocumentManager::instance();
     auto* actionManager = ActionManager::getInstance();

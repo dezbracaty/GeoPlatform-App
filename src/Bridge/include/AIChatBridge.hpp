@@ -11,7 +11,7 @@
 #include <vector>
 
 class AIChatBridge : public bridge::BridgeBase,
-                     private GPlatform::AI::IAgentEventSink {
+                     private GeoPlatform::AI::IAgentEventSink {
     Q_OBJECT
     Q_PROPERTY(bool panelVisible READ panelVisible WRITE setPanelVisible NOTIFY panelVisibleChanged)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged)
@@ -87,8 +87,8 @@ private:
     void setStreaming(bool streaming);
     void requestModelReply();
     QVariantMap loadAiRuntimeConfigFile() const;
-    GPlatform::AI::IAgentBackend* resolveConfiguredBackend() const;
-    std::vector<GPlatform::AI::AgentToolDefinition> buildToolDefinitions() const;
+    GeoPlatform::AI::IAgentBackend* resolveConfiguredBackend() const;
+    std::vector<GeoPlatform::AI::AgentToolDefinition> buildToolDefinitions() const;
     QVariantMap executeToolCall(const QString& functionName,
                                 const QVariantMap& arguments,
                                 const QString& callId,
@@ -109,9 +109,9 @@ private:
     QString latestUserMessage() const;
     void submitToolResult(const QString& callId, const QVariantMap& result);
 
-    void onAgentTextDelta(const GPlatform::AI::AgentTextDelta& delta) override;
-    void onAgentToolCall(const GPlatform::AI::AgentToolCall& call) override;
-    void onAgentTurnFinished(const GPlatform::AI::AgentTurnResult& result) override;
+    void onAgentTextDelta(const GeoPlatform::AI::AgentTextDelta& delta) override;
+    void onAgentToolCall(const GeoPlatform::AI::AgentToolCall& call) override;
+    void onAgentTurnFinished(const GeoPlatform::AI::AgentTurnResult& result) override;
 
     bool m_panelVisible = false;
     bool m_streaming = false;
@@ -121,7 +121,7 @@ private:
     QString m_activeTurnId;
     QString m_latestRetryableTurnId;
     QString m_latestCompletedTurnId;
-    GPlatform::AI::IAgentBackend* m_agentBackend = nullptr;
+    GeoPlatform::AI::IAgentBackend* m_agentBackend = nullptr;
     bool m_agentTurnInFlight = false;
     QVariantList m_agentActionTrace;
     QVariantMap m_agentLatestActionExecution;

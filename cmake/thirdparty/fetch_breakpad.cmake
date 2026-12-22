@@ -31,7 +31,7 @@ if(ENABLE_BREAKPAD AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         set(BREAKPAD_ACTUAL_BUILD_TYPE "Debug")
     endif()
 
-    gplatform_resolve_fetch_cache(
+    geoplatform_resolve_fetch_cache(
         BREAKPAD "breakpad" "${BREAKPAD_VERSION}" "${BREAKPAD_ACTUAL_BUILD_TYPE}")
     set(BREAKPAD_ZIP_FILE "${BREAKPAD_CACHE_DIR}/breakpad-${BREAKPAD_TAG}.tar.gz")
 
@@ -102,7 +102,7 @@ if(ENABLE_BREAKPAD AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         if(NOT HAS_ZIP)
             set(BREAKPAD_DOWNLOAD_URL "https://github.com/google/breakpad/archive/refs/tags/${BREAKPAD_TAG}.tar.gz")
             message(STATUS "Breakpad: downloading ${BREAKPAD_DOWNLOAD_URL}")
-            gplatform_download(
+            geoplatform_download(
                 "${BREAKPAD_DOWNLOAD_URL}"
                 "${BREAKPAD_ZIP_FILE}"
                 EXPECTED_HASH "SHA256=${BREAKPAD_EXPECTED_SHA256}"

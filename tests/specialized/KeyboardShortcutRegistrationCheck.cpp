@@ -28,14 +28,14 @@ void require(bool condition, const char* message) {
 int main(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("Shortcut-" + QUuid::createUuid().toString(QUuid::Id128));
     const QTemporaryDir configDirectory;
     auto* manager = ActionManager::getInstance();
     auto& registry = ActionHandlerRegistry::instance();
     try {
         require(configDirectory.isValid(), "Cannot create isolated configuration directory");
-        qputenv("GPLATFORM_CONFIG_ROOT", configDirectory.path().toUtf8());
+        qputenv("GEOPLATFORM_CONFIG_ROOT", configDirectory.path().toUtf8());
         const bool userOverride = app.arguments().contains("--user-override");
         if (userOverride) {
             QFile config(QDir(configDirectory.path()).filePath("keyboard_shortcuts.json"));

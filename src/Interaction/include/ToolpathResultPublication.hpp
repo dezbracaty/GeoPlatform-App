@@ -3,7 +3,7 @@
 #include <SliceOutputRecord.hpp>
 #include <ToolpathPreviewDB.hpp>
 
-namespace GPlatform {
+namespace GeoPlatform {
 enum class PreviewPublicationStage { Create, Register, Attach, Commit, RemovePrevious, AfterRemovePrevious };
 struct ToolpathPublicationResult {
     bool accepted = false;

@@ -70,7 +70,7 @@ bool ModelMeshSnapshot::appendGeometry(const ModelGeometryDB::ReadHandle& geomet
     const vtkIdType pointCount = polyData->GetNumberOfPoints();
     std::vector<std::uint32_t> sourcePointToVertex(
         static_cast<std::size_t>(pointCount));
-    GPlatform::SliceVertexWelder weldedVertices(
+    GeoPlatform::SliceVertexWelder weldedVertices(
         static_cast<std::size_t>(pointCount));
 
     // Imported triangle data may store three independent VTK points per face.

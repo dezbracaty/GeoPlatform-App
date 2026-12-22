@@ -79,12 +79,12 @@ private:
 
     // 创建的对象 ID
     QString m_createdObjectId;
-    GPlatform::PreparedToolpathPreview m_prepared;
-    std::shared_ptr<GPlatform::SliceOutputRecord> m_pendingOutput;
-    std::weak_ptr<const GPlatform::SliceOutputRecord> m_acceptedOutput;
+    GeoPlatform::PreparedToolpathPreview m_prepared;
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> m_pendingOutput;
+    std::weak_ptr<const GeoPlatform::SliceOutputRecord> m_acceptedOutput;
     std::uint64_t m_completionEpoch{0};
     std::uint64_t m_publicationEpoch{0};
-    std::unique_ptr<QFutureWatcher<GPlatform::PreparedToolpathPreview>> m_parseWatcher;
+    std::unique_ptr<QFutureWatcher<GeoPlatform::PreparedToolpathPreview>> m_parseWatcher;
     std::shared_ptr<std::atomic_bool> m_cancelRequested;
 
     // 在 QtConcurrent 工作线程中请求 libslicer 生成统一刀路预览。

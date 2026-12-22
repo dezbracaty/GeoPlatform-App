@@ -29,7 +29,7 @@ struct AgentLifetime {
     int shutdownCalls{0};
 };
 
-class FakePrinterAgent final : public GPlatform::PrinterCore::IPrinterAgent {
+class FakePrinterAgent final : public GeoPlatform::PrinterCore::IPrinterAgent {
 public:
     explicit FakePrinterAgent(std::shared_ptr<AgentLifetime> lifetime)
         : lifetime(std::move(lifetime)) {}
@@ -50,7 +50,7 @@ public:
         ++loginCalls;
     }
     void logout() override { ++logoutCalls; }
-    void selectDevice(const GPlatform::PrinterCore::Device& device) override {
+    void selectDevice(const GeoPlatform::PrinterCore::Device& device) override {
         lastDevice = device;
         ++selectCalls;
     }
@@ -62,11 +62,11 @@ public:
         ++releaseCalls;
         ++lifetime->releaseCalls;
     }
-    GPlatform::PrinterCore::Capabilities capabilities() const override {
+    GeoPlatform::PrinterCore::Capabilities capabilities() const override {
         return caps;
     }
     std::vector<std::string> supportedPrintFormats() const override { return formats; }
-    void submitJob(const GPlatform::PrinterCore::PrintJob& job) override {
+    void submitJob(const GeoPlatform::PrinterCore::PrintJob& job) override {
         lastJob = job;
         ++submittedJobs;
     }
@@ -79,38 +79,38 @@ public:
         lastAction = action;
         ++controlCalls;
     }
-    void controlDevice(const GPlatform::PrinterCore::DeviceCommand& command) override {
+    void controlDevice(const GeoPlatform::PrinterCore::DeviceCommand& command) override {
         lastDeviceCommand = command;
         ++deviceCommandCalls;
     }
-    GPlatform::PrinterCore::DeviceCommand lastDeviceCommand;
+    GeoPlatform::PrinterCore::DeviceCommand lastDeviceCommand;
     int deviceCommandCalls{0};
     void setCameraStreamEnabled(bool enabled) override {
         cameraEnabled = enabled;
         ++cameraControlCalls;
     }
 
-    GPlatform::PrinterCore::Event contextual(GPlatform::PrinterCore::Event event) const {
+    GeoPlatform::PrinterCore::Event contextual(GeoPlatform::PrinterCore::Event event) const {
         event.deviceId = lastDevice.deviceId;
         event.sessionId = lastDevice.sessionId;
-        if (event.type == GPlatform::PrinterCore::EventType::DeviceCommandFinished && event.requestId == 0) event.requestId = lastDeviceCommand.requestId;
+        if (event.type == GeoPlatform::PrinterCore::EventType::DeviceCommandFinished && event.requestId == 0) event.requestId = lastDeviceCommand.requestId;
         if (event.requestId == 0)
             event.requestId = event.command == "send" ? lastJob.requestId : lastControlRequestId;
         return event;
     }
-    void publish(const GPlatform::PrinterCore::Event& event) { publishRaw(contextual(event)); }
-    void publishRaw(const GPlatform::PrinterCore::Event& event) { if (m_sink) m_sink(event); }
+    void publish(const GeoPlatform::PrinterCore::Event& event) { publishRaw(contextual(event)); }
+    void publishRaw(const GeoPlatform::PrinterCore::Event& event) { if (m_sink) m_sink(event); }
     EventSink sinkCopy() const { return m_sink; }
 
-    GPlatform::PrinterCore::Capabilities caps{true, true, true, true, true, true, true, true, true};
+    GeoPlatform::PrinterCore::Capabilities caps{true, true, true, true, true, true, true, true, true};
     std::vector<std::string> formats{"gcode-3mf", "gcode"};
     uint64_t lastControlRequestId{0};
     std::string lastUsername;
     std::string lastPassword;
     std::string lastCredential;
     std::string lastAction;
-    GPlatform::PrinterCore::Device lastDevice;
-    GPlatform::PrinterCore::PrintJob lastJob;
+    GeoPlatform::PrinterCore::Device lastDevice;
+    GeoPlatform::PrinterCore::PrintJob lastJob;
     int initializeCalls{0};
     int shutdownCalls{0};
     int scanCalls{0};
@@ -140,8 +140,8 @@ bool require(bool condition, const char* message) {
 }
 
 bool deviceControlAndConnectionChecks() {
-    using namespace GPlatform::PrinterCore;
-    using Facade = GPlatform::Printer::PrinterQtFacade;
+    using namespace GeoPlatform::PrinterCore;
+    using Facade = GeoPlatform::Printer::PrinterQtFacade;
     auto lifetime = std::make_shared<AgentLifetime>();
     auto agent = std::make_unique<FakePrinterAgent>(lifetime);
     auto* fake = agent.get();
@@ -208,8 +208,8 @@ bool deviceControlAndConnectionChecks() {
     return true;
 }
 bool manualRefreshConnectionNotificationChecks() {
-    using namespace GPlatform::PrinterCore;
-    using Facade = GPlatform::Printer::PrinterQtFacade;
+    using namespace GeoPlatform::PrinterCore;
+    using Facade = GeoPlatform::Printer::PrinterQtFacade;
     auto lifetime = std::make_shared<AgentLifetime>();
     auto agent = std::make_unique<FakePrinterAgent>(lifetime);
     auto* fake = agent.get();
@@ -247,16 +247,16 @@ bool manualRefreshConnectionNotificationChecks() {
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
 
-    GPlatform::Printer::registerModule();
-    if (!require(qmlTypeId("GPlatform", 1, 0, "PrinterService") >= 0,
-                 "PrinterService was not registered as a GPlatform QML singleton")) {
+    GeoPlatform::Printer::registerModule();
+    if (!require(qmlTypeId("GeoPlatform", 1, 0, "PrinterService") >= 0,
+                 "PrinterService was not registered as a GeoPlatform QML singleton")) {
         return EXIT_FAILURE;
     }
 
     auto lifetime = std::make_shared<AgentLifetime>();
     auto agent = std::make_unique<FakePrinterAgent>(lifetime);
     auto* fake = agent.get();
-    auto facade = std::make_unique<GPlatform::Printer::PrinterQtFacade>(std::move(agent));
+    auto facade = std::make_unique<GeoPlatform::Printer::PrinterQtFacade>(std::move(agent));
     const int jobFileNameIndex = facade->metaObject()->indexOfProperty("jobFileName");
     if (!require(jobFileNameIndex >= 0
                      && facade->metaObject()->property(jobFileNameIndex).notifySignal().name() == "jobChanged",
@@ -273,37 +273,37 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event discovered;
-    discovered.type = GPlatform::PrinterCore::EventType::ScanFinished;
-    GPlatform::PrinterCore::Device offlineDevice;
+    GeoPlatform::PrinterCore::Event discovered;
+    discovered.type = GeoPlatform::PrinterCore::EventType::ScanFinished;
+    GeoPlatform::PrinterCore::Device offlineDevice;
     offlineDevice.deviceId = "offline-printer";
     offlineDevice.name = "A offline printer";
     offlineDevice.online = false;
-    GPlatform::PrinterCore::Device onlineDevice;
+    GeoPlatform::PrinterCore::Device onlineDevice;
     onlineDevice.deviceId = "online-printer";
     onlineDevice.name = "Z online printer";
     onlineDevice.online = true;
-    onlineDevice.route = GPlatform::PrinterCore::DeviceRoute::LocalNetwork;
+    onlineDevice.route = GeoPlatform::PrinterCore::DeviceRoute::LocalNetwork;
     discovered.devices = {offlineDevice, onlineDevice};
     fake->publish(discovered);
     const QModelIndex firstDevice = facade->devices()->index(0, 0);
     if (!require(facade->devices()->data(
-                     firstDevice, GPlatform::Printer::PrinterDeviceModel::OnlineRole).toBool(),
+                     firstDevice, GeoPlatform::Printer::PrinterDeviceModel::OnlineRole).toBool(),
                  "online printers were not grouped before offline printers")
         || !require(facade->devices()->data(
-                        firstDevice, GPlatform::Printer::PrinterDeviceModel::RouteRole).toInt()
+                        firstDevice, GeoPlatform::Printer::PrinterDeviceModel::RouteRole).toInt()
                         == static_cast<int>(
-                            GPlatform::PrinterCore::DeviceRoute::LocalNetwork),
+                            GeoPlatform::PrinterCore::DeviceRoute::LocalNetwork),
                     "the generic device route was not exposed by the model")) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event partialRefresh = discovered;
+    GeoPlatform::PrinterCore::Event partialRefresh = discovered;
     partialRefresh.success = true;
     partialRefresh.error = "cloud refresh failed";
     fake->publish(partialRefresh);
     if (!require(facade->discoveryState()
-                     == GPlatform::Printer::PrinterQtFacade::DiscoveryWarning,
+                     == GeoPlatform::Printer::PrinterQtFacade::DiscoveryWarning,
                  "partial refresh did not expose a warning state")
         || !require(facade->devices()->rowCount() == 2,
                     "partial refresh discarded the available device results")) {
@@ -319,13 +319,13 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event connected;
-    connected.type = GPlatform::PrinterCore::EventType::ConnectionChanged;
+    GeoPlatform::PrinterCore::Event connected;
+    connected.type = GeoPlatform::PrinterCore::EventType::ConnectionChanged;
     connected.success = true;
     fake->publish(connected);
 
-    GPlatform::PrinterCore::Event cameraStatus;
-    cameraStatus.type = GPlatform::PrinterCore::EventType::StatusChanged;
+    GeoPlatform::PrinterCore::Event cameraStatus;
+    cameraStatus.type = GeoPlatform::PrinterCore::EventType::StatusChanged;
     cameraStatus.status.state = "ready";
     cameraStatus.status.cameraAvailable = true;
     cameraStatus.status.cameraStreamUrl = "http://127.0.0.1/expired.m3u8";
@@ -334,18 +334,18 @@ int main(int argc, char* argv[]) {
     if (!require(fake->cameraControlCalls == 1 && fake->cameraEnabled,
                  "starting video did not send the camera open command")
         || !require(facade->cameraSessionState()
-                        == GPlatform::Printer::PrinterQtFacade::CameraOpening,
+                        == GeoPlatform::Printer::PrinterQtFacade::CameraOpening,
                     "camera session did not enter the opening state")) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event cameraOpened;
-    cameraOpened.type = GPlatform::PrinterCore::EventType::CameraStreamCommandFinished;
+    GeoPlatform::PrinterCore::Event cameraOpened;
+    cameraOpened.type = GeoPlatform::PrinterCore::EventType::CameraStreamCommandFinished;
     cameraOpened.command = "open";
     cameraOpened.success = true;
     fake->publish(cameraOpened);
     if (!require(facade->cameraSessionState()
-                     == GPlatform::Printer::PrinterQtFacade::CameraLoading,
+                     == GeoPlatform::Printer::PrinterQtFacade::CameraLoading,
                  "camera session did not wait for its stream URL")) {
         return EXIT_FAILURE;
     }
@@ -353,7 +353,7 @@ int main(int argc, char* argv[]) {
     cameraStatus.status.cameraStreamUrl = "rtsp://127.0.0.1/live";
     fake->publish(cameraStatus);
     if (!require(facade->cameraSessionState()
-                     == GPlatform::Printer::PrinterQtFacade::CameraReady,
+                     == GeoPlatform::Printer::PrinterQtFacade::CameraReady,
                  "camera session did not become ready when its URL arrived")
         || !require(facade->cameraStreamUrl()
                         == QStringLiteral("rtsp://127.0.0.1/live"),
@@ -365,18 +365,18 @@ int main(int argc, char* argv[]) {
     if (!require(fake->cameraControlCalls == 2 && !fake->cameraEnabled,
                  "stopping video did not send the camera close command")
         || !require(facade->cameraSessionState()
-                        == GPlatform::Printer::PrinterQtFacade::CameraClosing,
+                        == GeoPlatform::Printer::PrinterQtFacade::CameraClosing,
                     "camera session did not enter the closing state")) {
         return EXIT_FAILURE;
     }
-    GPlatform::PrinterCore::Event cameraClosed;
-    cameraClosed.type = GPlatform::PrinterCore::EventType::CameraStreamCommandFinished;
+    GeoPlatform::PrinterCore::Event cameraClosed;
+    cameraClosed.type = GeoPlatform::PrinterCore::EventType::CameraStreamCommandFinished;
     cameraClosed.command = "close";
     cameraClosed.success = true;
     fake->publish(cameraClosed);
     fake->publish(cameraOpened);
     if (!require(facade->cameraSessionState()
-                     == GPlatform::Printer::PrinterQtFacade::CameraIdle,
+                     == GeoPlatform::Printer::PrinterQtFacade::CameraIdle,
                  "a late camera-open completion revived a stopped video session")) {
         return EXIT_FAILURE;
     }
@@ -406,9 +406,9 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    using Facade = GPlatform::Printer::PrinterQtFacade;
-    using Event = GPlatform::PrinterCore::Event;
-    using EventType = GPlatform::PrinterCore::EventType;
+    using Facade = GeoPlatform::Printer::PrinterQtFacade;
+    using Event = GeoPlatform::PrinterCore::Event;
+    using EventType = GeoPlatform::PrinterCore::EventType;
     if (!require(!facade->printing() && facade->transferBusy(), "upload was mistaken for physical printing")) return EXIT_FAILURE;
     auto readyDuringUpload = cameraStatus;
     readyDuringUpload.status.cameraStreamUrl.clear();
@@ -432,8 +432,8 @@ int main(int argc, char* argv[]) {
     if (!require(facade->transferState() == Facade::TransferStarting && !facade->printing(),
                  "SDK acceptance was mistaken for confirmed printing")) return EXIT_FAILURE;
 
-    GPlatform::PrinterCore::Event printing;
-    printing.type = GPlatform::PrinterCore::EventType::StatusChanged;
+    GeoPlatform::PrinterCore::Event printing;
+    printing.type = GeoPlatform::PrinterCore::EventType::StatusChanged;
     printing.status.state = "printing";
     printing.status.jobId = "job-1";
     printing.status.fileName = "print package.gcode.3mf";
@@ -448,8 +448,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event commandFailure;
-    commandFailure.type = GPlatform::PrinterCore::EventType::JobCommandFinished;
+    GeoPlatform::PrinterCore::Event commandFailure;
+    commandFailure.type = GeoPlatform::PrinterCore::EventType::JobCommandFinished;
     commandFailure.command = "pause";
     commandFailure.error = "temporary control failure";
     facade->pausePrint();
@@ -459,8 +459,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event connectionLost;
-    connectionLost.type = GPlatform::PrinterCore::EventType::ConnectionChanged;
+    GeoPlatform::PrinterCore::Event connectionLost;
+    connectionLost.type = GeoPlatform::PrinterCore::EventType::ConnectionChanged;
     connectionLost.error = "status polling failed";
     fake->publish(connectionLost);
     if (!require(!facade->connected(), "connection failure left the facade connected")
@@ -470,8 +470,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    GPlatform::PrinterCore::Event upload;
-    upload.type = GPlatform::PrinterCore::EventType::TransferProgress;
+    GeoPlatform::PrinterCore::Event upload;
+    upload.type = GeoPlatform::PrinterCore::EventType::TransferProgress;
     upload.progress = 0.5;
     fake->publish(upload);
     if (!require(!facade->printing(), "late upload progress revived a disconnected job")) {
@@ -685,7 +685,7 @@ int main(int argc, char* argv[]) {
             return EXIT_FAILURE;
         if (!require(changing.submissionDisplayName() == "user-name.gcode", "pending send lost its readable name")) return EXIT_FAILURE;
         Event renamed = sent;
-        renamed.status.fileName = "gplatform-unique.gcode";
+        renamed.status.fileName = "geoplatform-unique.gcode";
         neutral->publish(renamed);
         Event renamedStatus = printing;
         renamedStatus.status.fileName = "user-name.gcode";
@@ -889,11 +889,11 @@ int main(int argc, char* argv[]) {
         {" HTTPS://printer.local/moonraker ", "HTTPS://printer.local/moonraker"}
     };
     for (const auto& endpoint : endpoints) {
-        if (!require(GPlatform::Printer::normalizeMoonrakerEndpointInput(endpoint.first)
+        if (!require(GeoPlatform::Printer::normalizeMoonrakerEndpointInput(endpoint.first)
                          == endpoint.second,
                      "endpoint completion changed an explicit scheme, port or path")) return EXIT_FAILURE;
         auto lifetime = std::make_shared<AgentLifetime>();
-        GPlatform::Printer::PrinterQtFacade inputFacade(std::make_unique<FakePrinterAgent>(lifetime));
+        GeoPlatform::Printer::PrinterQtFacade inputFacade(std::make_unique<FakePrinterAgent>(lifetime));
         if (!require(inputFacade.connectMoonraker(endpoint.first, ""),
                      "completed endpoint was rejected by facade")) return EXIT_FAILURE;
     }
@@ -905,7 +905,7 @@ int main(int argc, char* argv[]) {
     };
     for (const auto& endpoint : invalidEndpoints) {
         auto lifetime = std::make_shared<AgentLifetime>();
-        GPlatform::Printer::PrinterQtFacade inputFacade(std::make_unique<FakePrinterAgent>(lifetime));
+        GeoPlatform::Printer::PrinterQtFacade inputFacade(std::make_unique<FakePrinterAgent>(lifetime));
         if (!require(!inputFacade.connectMoonraker(endpoint, ""),
                      "endpoint completion bypassed strict validation")) return EXIT_FAILURE;
     }

@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 namespace {
 

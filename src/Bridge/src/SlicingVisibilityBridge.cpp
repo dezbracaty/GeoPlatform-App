@@ -81,7 +81,7 @@ void SlicingVisibilityBridge::setOriginalModelActor(std::shared_ptr<ActorDB> act
     }
 }
 
-void SlicingVisibilityBridge::setToolpathPreviewDB(std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) {
+void SlicingVisibilityBridge::setToolpathPreviewDB(std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) {
     m_currentPreview = preview;
 }
 

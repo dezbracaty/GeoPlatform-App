@@ -42,7 +42,7 @@
 
 REGISTER_PERSISTENT_INTERACTION_ACTION(FiberMaskHandler, "model.fiberMask")
 namespace {
-using namespace GPlatform::Interaction;
+using namespace GeoPlatform::Interaction;
 using Shape = FiberMaskDB::Shape;
 void colorCells(vtkPolyData* mesh, Vector3 color, unsigned char alpha) {
     auto colors = vtkSmartPointer<vtkUnsignedCharArray>::New();

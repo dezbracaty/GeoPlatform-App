@@ -97,7 +97,7 @@ void AppInfo::init(QQmlApplicationEngine* engine) {
     if ("ON" == QString(PROJECT_HOTLOAD_ENABLED)) {
         engine->setBaseUrl(QUrl(QString("file:///%1/").arg(PROJECT_SOURCE_DIR)));
     } else {
-        engine->setBaseUrl(QUrl("qrc:/qt/qml/GPlatform/"));
+        engine->setBaseUrl(QUrl("qrc:/qt/qml/GeoPlatform/"));
     }
 }
 
@@ -110,7 +110,7 @@ void AppInfo::initTranslator() {
     if (m_locale.startsWith(QStringLiteral("zh"), Qt::CaseInsensitive)) {
         const QString basePath = QStringLiteral(":/i18n/zh_CN/");
         const bool appLoaded = gettext_bridge::loadCatalogFromResource(
-            basePath + QStringLiteral("gplatform.mo"));
+            basePath + QStringLiteral("geoplatform.mo"));
         const bool libslicerLoaded = gettext_bridge::loadCatalogFromResource(
             basePath + QStringLiteral("libslicer.mo"), "libslicer");
         gettext_bridge::loadCatalogFromResource(basePath + QStringLiteral("calibration.mo"), "calibration");

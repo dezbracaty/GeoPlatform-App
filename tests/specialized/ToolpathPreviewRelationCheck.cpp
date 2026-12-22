@@ -38,10 +38,10 @@ int main(int argc, char** argv) {
     registry.clear();
     chain.clear();
     transactions.clear();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto bed = trans::TransDB::create<PrintBedDB>();
-    auto preview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
+    auto preview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
     if (!bed || !preview) return fail("failed to create preview aggregate");
 
     if (!document->attachOwnedChild(
@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
         model->setParentPrintBedDBId(bed->getDBInstanceID());
         sources.push_back(model->getDBInstanceID());
     }
-    preview->setSourceScope(GPlatform::ToolpathPreviewSourceScope::Plate);
+    preview->setSourceScope(GeoPlatform::ToolpathPreviewSourceScope::Plate);
     {
         ImmediateNotifyGuard immediate;
         preview->setSourceModelDBIds({sources[0], sources[1]});
@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
         if (!ToolpathPreviewRelations::sourceEdgesMatch(preview->getDBInstanceID(), {sources[1], sources[2]}))
             return fail("vector reconciliation retained old source or lost a new source");
     }
-    const auto clone = std::dynamic_pointer_cast<GPlatform::ToolpathPreviewDB>(preview->clone());
+    const auto clone = std::dynamic_pointer_cast<GeoPlatform::ToolpathPreviewDB>(preview->clone());
     if (!clone || !clone->getSourceModelDBIds().empty() || clone->getSourceModelDBId().isValid())
         return fail("clone inherited unmapped source references");
     const auto cloneMaterial = clone->getMaterial();
@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
         TransactionGuard transaction("copy bed with multi-source preview");
         const auto copied = DBCopyService(*document).copy({bed->getDBInstanceID(), sources[0], sources[1], sources[2]});
         if (!copied.success) { std::cerr << copied.error << '\n'; return fail("copy multi-source bed failed"); }
-        const auto copiedPreview = document->getDB<GPlatform::ToolpathPreviewDB>(copied.idMap.at(preview->getDBInstanceID()));
+        const auto copiedPreview = document->getDB<GeoPlatform::ToolpathPreviewDB>(copied.idMap.at(preview->getDBInstanceID()));
         if (!copiedPreview || !ToolpathPreviewRelations::sourceEdgesMatch(copiedPreview->getDBInstanceID(),
                 {copied.idMap.at(sources[1]), copied.idMap.at(sources[2])}) ||
                 !ToolpathPreviewRelations::sourceModelsAvailable(copiedPreview->getSourceModelDBIds(), copied.idMap.at(bed->getDBInstanceID())))

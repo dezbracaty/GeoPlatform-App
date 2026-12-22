@@ -28,7 +28,7 @@ else()
     set(FILAMENT_ACTUAL_BUILD_TYPE "Release")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     FILAMENT "filament" "${FILAMENT_VERSION}" "${FILAMENT_ACTUAL_BUILD_TYPE}")
 
 # Select exactly one official platform distribution.
@@ -89,7 +89,7 @@ if(MSVC)
     endif()
 endif()
 
-function(_gplatform_find_filament_library_dir OUTPUT_VARIABLE)
+function(_geoplatform_find_filament_library_dir OUTPUT_VARIABLE)
     set(_arch_candidates "${FETCH_CACHE_ARCH}")
     if(FETCH_CACHE_ARCH STREQUAL "x64")
         list(APPEND _arch_candidates x86_64)
@@ -134,14 +134,14 @@ endfunction()
 
 # Filament 1.75's macOS binary distribution contains arm64 only. Build the
 # same release for Intel rather than changing versions or disabling a backend.
-function(_gplatform_build_filament_macos_intel)
+function(_geoplatform_build_filament_macos_intel)
     if(NOT FILAMENT_VERSION STREQUAL "1.75.0")
         message(FATAL_ERROR "Register a verified source archive for Filament ${FILAMENT_VERSION}/x86_64")
     endif()
     set(_source_archive "${FILAMENT_CACHE_DIR}/filament-v${FILAMENT_VERSION}-source.tar.gz")
     set(_source_sha "f16dd10b061cc6dc69e228cf74fe6342d74a3055b992f0578c25aed4bc9b3b73")
     if(NOT EXISTS "${_source_archive}")
-        gplatform_download(
+        geoplatform_download(
             "https://codeload.github.com/google/filament/tar.gz/refs/tags/v${FILAMENT_VERSION}"
             "${_source_archive}" EXPECTED_HASH "SHA256=${_source_sha}"
             STATUS _download_status)
@@ -158,8 +158,8 @@ function(_gplatform_build_filament_macos_intel)
         file(ARCHIVE_EXTRACT INPUT "${_source_archive}" DESTINATION "${FILAMENT_CACHE_DIR}")
         file(RENAME "${FILAMENT_CACHE_DIR}/filament-${FILAMENT_VERSION}" "${FILAMENT_SOURCE_DIR}")
     endif()
-    if(COMMAND gplatform_check_cache_contract)
-        gplatform_check_cache_contract("${FILAMENT_BUILD_DIR}")
+    if(COMMAND geoplatform_check_cache_contract)
+        geoplatform_check_cache_contract("${FILAMENT_BUILD_DIR}")
     endif()
     message(STATUS "Filament: building matching x86_64 libraries and tools from verified source")
     string(TOUPPER "${FILAMENT_ACTUAL_BUILD_TYPE}" _objcxx_config)
@@ -181,12 +181,12 @@ endfunction()
 
 if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND FETCH_CACHE_ARCH STREQUAL "x86_64")
     file(LOCK "${FILAMENT_ARCH_DIR}/build.lock" GUARD FILE TIMEOUT 3600)
-    if(EXISTS "${FILAMENT_BUILD_DIR}/CMakeCache.txt" AND COMMAND gplatform_check_cache_contract)
-        gplatform_check_cache_contract("${FILAMENT_BUILD_DIR}")
+    if(EXISTS "${FILAMENT_BUILD_DIR}/CMakeCache.txt" AND COMMAND geoplatform_check_cache_contract)
+        geoplatform_check_cache_contract("${FILAMENT_BUILD_DIR}")
     endif()
 endif()
 
-_gplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
+_geoplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
 set(HAS_INSTALL FALSE)
 set(HAS_ZIP FALSE)
 
@@ -224,7 +224,7 @@ message(STATUS "Filament strategy: ${FILAMENT_STATUS}")
 if(FILAMENT_STATUS STREQUAL "NONE")
     message(STATUS "Filament: downloading official ${FILAMENT_ASSET_PLATFORM} package")
     message(STATUS "  URL: ${FILAMENT_DOWNLOAD_URL}")
-    gplatform_download(
+    geoplatform_download(
         "${FILAMENT_DOWNLOAD_URL}"
         "${FILAMENT_ARCHIVE_FILE}"
         EXPECTED_HASH "SHA256=${FILAMENT_EXPECTED_SHA256}"
@@ -278,7 +278,7 @@ if(FILAMENT_STATUS STREQUAL "ZIP_ONLY")
     endif()
     file(REMOVE_RECURSE "${FILAMENT_STAGING_DIR}")
 
-    _gplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
+    _geoplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
     if(NOT EXISTS "${FILAMENT_INSTALL_DIR}/include/filament/Engine.h")
         message(FATAL_ERROR "Filament platform package installation is incomplete")
     endif()
@@ -286,15 +286,15 @@ endif()
 
 if(NOT FILAMENT_LIBRARY_DIR AND APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"
    AND FETCH_CACHE_ARCH STREQUAL "x86_64")
-    _gplatform_build_filament_macos_intel()
-    _gplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
+    _geoplatform_build_filament_macos_intel()
+    _geoplatform_find_filament_library_dir(FILAMENT_LIBRARY_DIR)
 endif()
 if(NOT FILAMENT_LIBRARY_DIR)
     message(FATAL_ERROR "Filament ${FILAMENT_VERSION} has no library for ${FETCH_CACHE_ARCH}")
 endif()
 
-_gplatform_fetch_renderer_environment_asset(
-    GPLATFORM_RENDERER_MONKEY_OBJ
+_geoplatform_fetch_renderer_environment_asset(
+    GEOPLATFORM_RENDERER_MONKEY_OBJ
     "monkey.obj"
     "assets/models/monkey/monkey.obj"
     "7b754119aa286ff618b9ac30038c8aa9a093e2820242913728c8b20d8000ca88")

@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "description": "GPlatform Application Menu Configuration",
+  "description": "GeoPlatform Application Menu Configuration",
   "defaultEnvironment": "normal",
   "environments": {
     "normal": {

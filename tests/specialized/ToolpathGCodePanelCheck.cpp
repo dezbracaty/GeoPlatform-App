@@ -44,14 +44,14 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     gettext_bridge::install();
-    if (!gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/gplatform.mo"))) {
+    if (!gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/geoplatform.mo"))) {
         std::cerr << "Could not load the Chinese toolpath catalog\n";
         return 84;
     }
     NotificationManager::initialize(app);
-    GPlatform::DBRelations::registerModule();
-    qmlRegisterSingletonInstance("GPlatform", 1, 0, "SlicingPreviewBridge", SlicingPreviewBridge::instance());
-    qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(PANEL_QML_ROOT "/global/PrintWorkspaceStyle.qml")), "GPlatform", 1, 0, "PrintWorkspaceStyle");
+    GeoPlatform::DBRelations::registerModule();
+    qmlRegisterSingletonInstance("GeoPlatform", 1, 0, "SlicingPreviewBridge", SlicingPreviewBridge::instance());
+    qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(PANEL_QML_ROOT "/global/PrintWorkspaceStyle.qml")), "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
     QQmlEngine engine;
     engine.addImportPath(QStringLiteral(PANEL_IMPORTS));
     bool warning = false;
@@ -77,21 +77,21 @@ int main(int argc, char** argv) {
         return 2;
     file.write("G90\nG1 X1\nG1 X2\n");
     file.close();
-    auto preview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
-    GPlatform::ToolpathPreviewData data;
+    auto preview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
+    GeoPlatform::ToolpathPreviewData data;
     data.printGCodePath = file.fileName().toStdString();
-    data.gcodeSource = GPlatform::captureToolpathSource(file.fileName()).source;
-    GPlatform::ToolpathPreviewLayer firstLayer;
+    data.gcodeSource = GeoPlatform::captureToolpathSource(file.fileName()).source;
+    GeoPlatform::ToolpathPreviewLayer firstLayer;
     firstLayer.id = 0;
     firstLayer.segmentCount = 3;
     data.layers.push_back(firstLayer);
-    GPlatform::ToolpathPreviewLayer secondLayer;
+    GeoPlatform::ToolpathPreviewLayer secondLayer;
     secondLayer.id = 1;
     secondLayer.segmentBegin = 3;
     secondLayer.segmentCount = 2;
     data.layers.push_back(secondLayer);
     for (int i = 0; i < 5; ++i) {
-        GPlatform::ToolpathPreviewSegment segment;
+        GeoPlatform::ToolpathPreviewSegment segment;
         segment.layerId = i < 3 ? 0 : 1;
         segment.sourceCommandId = i < 3 ? i + 1 : 3;
         data.segments.push_back(segment);
@@ -341,13 +341,13 @@ int main(int argc, char** argv) {
     // another full vendor catalog here duplicates its cold-start I/O and memory.
     QElapsedTimer backendSetup;
     backendSetup.start();
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     if (!backend.available()) return 71;
     std::cerr << "Backend fixture initialization=" << backendSetup.elapsed() << " ms" << std::endl;
     const auto imported = backend.loadGCodePreview({fiberFile.fileName().toStdString()});
     if (!imported.success || !imported.preview) return 41;
-    auto fiberPreview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
-    auto prepared = GPlatform::prepareToolpathPreview(*imported.preview, GPlatform::captureToolpathSource(fiberFile.fileName()));
+    auto fiberPreview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
+    auto prepared = GeoPlatform::prepareToolpathPreview(*imported.preview, GeoPlatform::captureToolpathSource(fiberFile.fileName()));
     if (!prepared.error.isEmpty()) return 62;
     fiberPreview->setPreviewData(std::move(prepared.data));
     if (!fiberPreview->getShowFiberProcess()) return 61;
@@ -436,8 +436,8 @@ int main(int argc, char** argv) {
         zeroFile.write(zeroFinish); zeroFile.close();
         const auto zero = backend.loadGCodePreview({zeroFile.fileName().toStdString()});
         if (!zero.success || !zero.preview) return 59;
-        auto zeroPreview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
-        auto zeroPrepared = GPlatform::prepareToolpathPreview(*zero.preview, GPlatform::captureToolpathSource(zeroFile.fileName()));
+        auto zeroPreview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
+        auto zeroPrepared = GeoPlatform::prepareToolpathPreview(*zero.preview, GeoPlatform::captureToolpathSource(zeroFile.fileName()));
         if (!zeroPrepared.error.isEmpty()) return 63;
         zeroPreview->setPreviewData(std::move(zeroPrepared.data));
         bridge->addToolpathPreview(101, "zero finish", zeroPreview);

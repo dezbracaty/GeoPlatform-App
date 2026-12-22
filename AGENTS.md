@@ -1,4 +1,4 @@
-# GPlatform 应用开发
+# GeoPlatform 应用开发
 
 从 `README.md` 确认独立 App 的源码与 SDK 边界。所有项目技能与引导文件均随 App 维护；完整源码宿主可以直接读取同一份文件。
 
@@ -12,15 +12,15 @@
 
 ## 技能选择
 
-- 所有代码变更先读取 `.agents/skills/gplatform-bugfix/SKILL.md`，执行其中的修改范围检查点；bug 修复与回归处理同时执行完整的问题定位与验证流程，再按涉及模块组合下列技能。
-- 页面、面板、弹窗、主题、QML 与 Bridge 接线：`.agents/skills/gplatform-ui/SKILL.md`；先查现有页面和 SmoothUI 组件，优先复用控件、主题与交互，只补需求确有必要的能力。
-- DB、事务、Action、撤销重做、业务注册：`.agents/skills/gplatform-db-action/SKILL.md`。
-- 切片请求、配置、SDK、内核、连续纤维与预览：`.agents/skills/gplatform-slicing/SKILL.md`；算法库能力先定义输入输出契约，再查原始 GUI/内核调用链，优先提取复用并做必要协议封装。
-- 配置、编译、运行与相关测试：`.agents/skills/gplatform-build/SKILL.md`。
-- VTK/Filament、DBSync、拾取与帧交换：`.agents/skills/gplatform-rendering/SKILL.md`。
-- 真实程序 Journal 编写、回放与验收：`.agents/skills/gplatform-journal/SKILL.md`。
-- SDK 导出、独立 App 消费与交付：`.agents/skills/gplatform-sdk-delivery/SKILL.md`。
-- 同名临时分支交付、跨仓提交推送与关联 MR 回归：`.agents/skills/gplatform-mr-delivery/SKILL.md`。
+- 所有代码变更先读取 `.agents/skills/geoplatform-bugfix/SKILL.md`，执行其中的修改范围检查点；bug 修复与回归处理同时执行完整的问题定位与验证流程，再按涉及模块组合下列技能。
+- 页面、面板、弹窗、主题、QML 与 Bridge 接线：`.agents/skills/geoplatform-ui/SKILL.md`；先查现有页面和 SmoothUI 组件，优先复用控件、主题与交互，只补需求确有必要的能力。
+- DB、事务、Action、撤销重做、业务注册：`.agents/skills/geoplatform-db-action/SKILL.md`。
+- 切片请求、配置、SDK、内核、连续纤维与预览：`.agents/skills/geoplatform-slicing/SKILL.md`；算法库能力先定义输入输出契约，再查原始 GUI/内核调用链，优先提取复用并做必要协议封装。
+- 配置、编译、运行与相关测试：`.agents/skills/geoplatform-build/SKILL.md`。
+- VTK/Filament、DBSync、拾取与帧交换：`.agents/skills/geoplatform-rendering/SKILL.md`。
+- 真实程序 Journal 编写、回放与验收：`.agents/skills/geoplatform-journal/SKILL.md`。
+- SDK 导出、独立 App 消费与交付：`.agents/skills/geoplatform-sdk-delivery/SKILL.md`。
+- 同名临时分支交付、跨仓提交推送与关联 MR 回归：`.agents/skills/geoplatform-mr-delivery/SKILL.md`。
 
 按任务组合；小型文本或布局修改不自动升级成完整设计、审查或性能分析流程。
 处理 `qml/`、`src/Bridge/`、`src/Interaction/` 时先读对应目录的 `AGENTS.md`。
@@ -33,7 +33,7 @@
 
 ## 源码与依赖
 
-独立 App 必须通过 GPLATFORM_SDK_ROOT 显式选择 SDK。完整宿主提供源码构建与 SDK 导出。TestAssets 仅在显式传入 TEST_ASSETS_REF 时初始化；未传 ref 时只读取已就绪目录，不自动下载或选择平台分支。
+独立 App 必须通过 GEOPLATFORM_SDK_ROOT 显式选择 SDK。完整宿主提供源码构建与 SDK 导出。TestAssets 仅在显式传入 TEST_ASSETS_REF 时初始化；未传 ref 时只读取已就绪目录，不自动下载或选择平台分支。
 
 - 所有本次改动先进入功能分支；涉及修改的 App、源码库使用同名功能分支；SDK 由各入口选择，测试资产显式选择平台适用分支或 SHA，实际依赖以完整 SHA 固定。完整宿主的[统一提交与合并流程](https://github.com/dezbracaty/GPlatform/blob/3dprinter/docs/Development/Task_Execution_Workflow.md)规定：功能分支提交推送后，应固定候选并在 Mac mini 和 Windows 执行全量回归，审查及当前候选强制检查全部通过才允许合并；新候选不能沿用旧通过记录。独立 App 无宿主权限时仍遵循上述约束，并明确跨仓库证据缺口。
 - 分别记录实际 App、宿主、SDK 和测试资产 SHA。SDK 保留真实生产来源，源码与依赖分别校验。

@@ -37,13 +37,13 @@ void registerPersistentActionHandler(std::initializer_list<const char*> actionCo
     }
 }
 
-#define GPLATFORM_ACTION_REGISTRATION(ModuleAccessor, HandlerClass, ...)         \
-    GPLATFORM_ADD_MODULE_REGISTRATION(                                          \
+#define GEOPLATFORM_ACTION_REGISTRATION(ModuleAccessor, HandlerClass, ...)         \
+    GEOPLATFORM_ADD_MODULE_REGISTRATION(                                          \
         ModuleAccessor,                                                         \
         registerSharedActionHandler<HandlerClass>({__VA_ARGS__}))
 
-#define GPLATFORM_PERSISTENT_ACTION_REGISTRATION(                               \
+#define GEOPLATFORM_PERSISTENT_ACTION_REGISTRATION(                               \
     ModuleAccessor, HandlerClass, ...)                                          \
-    GPLATFORM_ADD_MODULE_REGISTRATION(                                          \
+    GEOPLATFORM_ADD_MODULE_REGISTRATION(                                          \
         ModuleAccessor,                                                         \
         registerPersistentActionHandler<HandlerClass>({__VA_ARGS__}))

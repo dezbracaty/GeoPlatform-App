@@ -202,14 +202,14 @@ int main(int argc, char** argv) {
         const QString initialLocale = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QStringLiteral("en_US");
         settings->saveLocale(initialLocale);
         auto* info = AppInfo::getInstance();
-        qmlRegisterSingletonType<AppInfo>("GPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo", &AppInfo::create);
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(TOOLBAR_MENU_CONFIG));
-        qmlRegisterSingletonType<ModelFileController>("GPlatform", 1, 0, "ModelFileController",
+        qmlRegisterSingletonType<ModelFileController>("GeoPlatform", 1, 0, "ModelFileController",
                                                        &ModelFileController::create);
-        qmlRegisterSingletonType<SelectionBridge>("GPlatform", 1, 0, "SelectionBridge", &SelectionBridge::create);
-        GPlatform::BaseUI::registerModule();
+        qmlRegisterSingletonType<SelectionBridge>("GeoPlatform", 1, 0, "SelectionBridge", &SelectionBridge::create);
+        GeoPlatform::BaseUI::registerModule();
         qmlRegisterSingletonType(QUrl::fromLocalFile(TOOLBAR_QML_ROOT "/global/PrintWorkspaceStyle.qml"),
-                                 "GPlatform", 1, 0, "PrintWorkspaceStyle");
+                                 "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
         qmlRegisterModule("Render", 1, 0);
         int localeChanges = 0;
         bool warnings = false;
@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
         checkStartupMenu(startup, chineseStartup);
         checkConditionalLabels(toolbar.get(), chineseStartup);
         QQmlComponent probe(&engine);
-        probe.setData("import QtQuick\nimport GPlatform 1.0\nQtObject { property string label: qsTr(\"Paint Model\"); property string locale: AppInfo.locale }", QUrl());
+        probe.setData("import QtQuick\nimport GeoPlatform 1.0\nQtObject { property string label: qsTr(\"Paint Model\"); property string locale: AppInfo.locale }", QUrl());
         std::unique_ptr<QObject> binding(probe.create());
         require(bool(binding), probe.errorString());
         const auto checkBinding = [&](const QString& locale) {

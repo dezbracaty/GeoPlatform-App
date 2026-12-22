@@ -91,10 +91,10 @@ bool ModelFileExportHandler::onInitialize() {
         if(!captured->individual && QFileInfo(path).suffix().isEmpty())path+='.'+format;
         if(!captured->individual && QFileInfo(path).suffix().compare(format,Qt::CaseInsensitive)!=0)throw std::runtime_error("File extension does not match export format");
         captured->request.path=QFileInfo(path).absoluteFilePath().toStdString();
-        auto snapshot=GPlatform::SlicingBackend::instance().configSnapshot();
+        auto snapshot=GeoPlatform::SlicingBackend::instance().configSnapshot();
         if(!snapshot)throw std::runtime_error("No active slicing configuration is available");
         captured->request.config=*snapshot;
-        if (auto config=DocumentManager::instance()->getDB<GPlatform::SlicingConfigDB>(ModelCreationUtil::activeSlicingConfigId()))
+        if (auto config=DocumentManager::instance()->getDB<GeoPlatform::SlicingConfigDB>(ModelCreationUtil::activeSlicingConfigId()))
             captured->request.scene.default_filament_slot=config->getDefaultFilamentSlot();
         auto* document=DocumentManager::instance();
         auto ids=params.contains("modelIds") ? params.value("modelIds").toList() : ModelFileController::instance()->exportTargets(scope);
@@ -248,7 +248,7 @@ void ModelFileExportHandler::onBackgroundStarted() {
             } else jobs.push_back(std::move(request));
             libslicer::SliceCallbacks callbacks;callbacks.is_cancelled=[cancelled]{return cancelled->load();};
             for(const auto& job:jobs) {
-                check();const auto result=GPlatform::SlicingBackend::instance().writeProject(job,callbacks);
+                check();const auto result=GeoPlatform::SlicingBackend::instance().writeProject(job,callbacks);
                 for(const auto& diagnostic:result.diagnostics)if(diagnostic.severity=="warning")warnings.append(QString::fromStdString(diagnostic.message));
                 if(!result)throw std::runtime_error(result.diagnostics.empty()?"Model export failed":result.diagnostics.back().message);
                 files.append(QString::fromStdString(result.path));

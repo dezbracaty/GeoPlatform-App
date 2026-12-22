@@ -39,7 +39,7 @@ else()
     message(STATUS "   未指定构建类型，默认使用 Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     VTK "vtk" "${VTK_VERSION}" "${VTK_ACTUAL_BUILD_TYPE}")
 set(VTK_ZIP_FILE "${VTK_CACHE_DIR}/VTK-${VTK_VERSION}.tar.gz")
 
@@ -499,7 +499,7 @@ else()
     message(STATUS "📥 正在下载 VTK (约200MB)...")
     message(STATUS "   URL: ${VTK_DOWNLOAD_URL}")
 
-    gplatform_download(
+    geoplatform_download(
         ${VTK_DOWNLOAD_URL}
         ${VTK_ZIP_FILE}
         EXPECTED_HASH SHA256=${VTK_EXPECTED_SHA256}

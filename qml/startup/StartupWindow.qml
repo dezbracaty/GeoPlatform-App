@@ -2,11 +2,11 @@ import QtQuick
 import QtQuick.Window
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 
 LifecycleWindow {
     id: root
-    objectName: "gplatform.startup"
+    objectName: "geoplatform.startup"
     readonly property rect workArea: StartupState.splashWorkArea
     width: workArea.width > 0 ? Math.min(startupContent.implicitWidth, workArea.width) : startupContent.implicitWidth
     height: workArea.height > 0 ? Math.min(startupContent.implicitHeight, workArea.height) : startupContent.implicitHeight
@@ -14,7 +14,7 @@ LifecycleWindow {
     flags: Qt.Window | Qt.FramelessWindowHint
            | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
               && StartupState.backgroundReplay ? Qt.WindowDoesNotAcceptFocus : 0)
-    title: "GPlatform"
+    title: "GeoPlatform"
     color: "transparent"
     x: Math.floor(workArea.x + (workArea.width - width) / 2)
     y: Math.floor(workArea.y + (workArea.height - height) / 2)

@@ -1,7 +1,7 @@
 #include "BaseUIRegistration.hpp"
 #include "NotificationManager.h"
 
-namespace GPlatform::BaseUI {
+namespace GeoPlatform::BaseUI {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -13,4 +13,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::BaseUI
+} // namespace GeoPlatform::BaseUI

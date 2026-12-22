@@ -309,9 +309,9 @@ bool ModelInteractionHandler::onMousePressEvent(QMouseEvent* event) {
     const auto* scope = m_scopeOwner && m_pointerScope && m_pointerScope->viewId == viewId
         ? &*m_pointerScope : nullptr;
     const auto pick = interactionPickService().pickCpuForView(
-        viewId, pressPosition, GPlatform::Rendering::PickDetail::Object,
+        viewId, pressPosition, GeoPlatform::Rendering::PickDetail::Object,
         scope ? &scope->candidates : nullptr);
-    if (pick.status == GPlatform::Rendering::PickStatus::Miss) {
+    if (pick.status == GeoPlatform::Rendering::PickStatus::Miss) {
         if (event->buttons() == Qt::LeftButton && event->modifiers() == Qt::NoModifier) {
             const auto bed = !scope && ActionManager::getInstance()->currentEnvironment() == "normal"
                 ? interactionPickService().pickPrintBedForView(viewId, pressPosition)
@@ -323,7 +323,7 @@ bool ModelInteractionHandler::onMousePressEvent(QMouseEvent* event) {
         }
         return false;
     }
-    if (pick.status != GPlatform::Rendering::PickStatus::Hit ||
+    if (pick.status != GeoPlatform::Rendering::PickStatus::Hit ||
         pick.payload.subTarget.has_value() ||
         !pick.payload.objectId.isValid()) {
         return false;
@@ -495,7 +495,7 @@ bool ModelInteractionHandler::onMouseReleaseEvent(QMouseEvent* event) {
             if (!m_scopeOwner && actions->currentEnvironment() == "normal" &&
                 picks.pickPrintBedForView(click.viewId, position) == click.printBedId &&
                 (position == click.pressPosition.toPoint() ||
-                 picks.pickCpuForView(click.viewId, position).status == GPlatform::Rendering::PickStatus::Miss)) {
+                 picks.pickCpuForView(click.viewId, position).status == GeoPlatform::Rendering::PickStatus::Miss)) {
                 // The middleware action changes ActionManager's handler list.
                 // Dispatch after the release has also reached the camera handler.
                 QMetaObject::invokeMethod(this, [this, click] {

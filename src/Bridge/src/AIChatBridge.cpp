@@ -1448,7 +1448,7 @@ void AIChatBridge::requestModelReply() {
     const QByteArray turnIdBytes = m_activeTurnId.toUtf8();
     const QByteArray inputBytes = latestUserMessage().toUtf8();
     const QByteArray instructionsBytes = instructions.toUtf8();
-    GPlatform::AI::AgentTurnRequest request;
+    GeoPlatform::AI::AgentTurnRequest request;
     request.applicationTurnId =
         std::string(turnIdBytes.constData(), static_cast<std::size_t>(turnIdBytes.size()));
     request.input =
@@ -1459,7 +1459,7 @@ void AIChatBridge::requestModelReply() {
     request.tools = buildToolDefinitions();
 
     m_agentTurnInFlight = true;
-    const GPlatform::AI::AgentTurnStartResult startResult =
+    const GeoPlatform::AI::AgentTurnStartResult startResult =
         m_agentBackend->startTurn(request);
     if (!startResult.accepted) {
         m_agentTurnInFlight = false;
@@ -1483,7 +1483,7 @@ void AIChatBridge::submitToolResult(const QString& callId, const QVariantMap& re
     const QByteArray payload =
         QJsonDocument::fromVariant(result).toJson(QJsonDocument::Compact);
     const bool submitted = m_agentBackend->submitToolResult(
-        GPlatform::AI::AgentToolResult{
+        GeoPlatform::AI::AgentToolResult{
             std::string(callIdBytes.constData(),
                         static_cast<std::size_t>(callIdBytes.size())),
             result.value("success").toBool(),
@@ -1495,7 +1495,7 @@ void AIChatBridge::submitToolResult(const QString& callId, const QVariantMap& re
     }
 }
 
-void AIChatBridge::onAgentTextDelta(const GPlatform::AI::AgentTextDelta& delta) {
+void AIChatBridge::onAgentTextDelta(const GeoPlatform::AI::AgentTextDelta& delta) {
     const QString turnId = QString::fromUtf8(
         delta.applicationTurnId.data(),
         static_cast<qsizetype>(delta.applicationTurnId.size()));
@@ -1516,7 +1516,7 @@ void AIChatBridge::onAgentTextDelta(const GPlatform::AI::AgentTextDelta& delta) 
     }
 }
 
-void AIChatBridge::onAgentToolCall(const GPlatform::AI::AgentToolCall& call) {
+void AIChatBridge::onAgentToolCall(const GeoPlatform::AI::AgentToolCall& call) {
     const QString turnId = QString::fromUtf8(
         call.applicationTurnId.data(),
         static_cast<qsizetype>(call.applicationTurnId.size()));
@@ -1531,7 +1531,7 @@ void AIChatBridge::onAgentToolCall(const GPlatform::AI::AgentToolCall& call) {
     if (!m_agentTurnInFlight || turnId != m_activeTurnId) {
         submitToolResult(callId,
                          QVariantMap{{"success", false},
-                                     {"error", "GPlatform has no matching active Agent turn."},
+                                     {"error", "GeoPlatform has no matching active Agent turn."},
                                      {"error_code", "TURN_NOT_ACTIVE"}});
         return;
     }
@@ -1587,7 +1587,7 @@ void AIChatBridge::onAgentToolCall(const GPlatform::AI::AgentToolCall& call) {
     submitToolResult(callId, toolResult);
 }
 
-void AIChatBridge::onAgentTurnFinished(const GPlatform::AI::AgentTurnResult& result) {
+void AIChatBridge::onAgentTurnFinished(const GeoPlatform::AI::AgentTurnResult& result) {
     const QString turnId = QString::fromUtf8(
         result.applicationTurnId.data(),
         static_cast<qsizetype>(result.applicationTurnId.size()));
@@ -1881,9 +1881,9 @@ bool AIChatBridge::rollbackUndoSteps(qulonglong undoSteps,
 }
 
 QVariantMap AIChatBridge::loadAiRuntimeConfigFile() const {
-    QFile file(":/qt/qml/GPlatform/config/ai_provider.json");
+    QFile file(":/qt/qml/GeoPlatform/config/ai_provider.json");
     if (!file.open(QIODevice::ReadOnly)) {
-        LOG_WARN("[AI Config] failed to open resource config: :/qt/qml/GPlatform/config/ai_provider.json");
+        LOG_WARN("[AI Config] failed to open resource config: :/qt/qml/GeoPlatform/config/ai_provider.json");
         return QVariantMap{};
     }
 
@@ -1900,7 +1900,7 @@ QVariantMap AIChatBridge::loadAiRuntimeConfigFile() const {
     return doc.object().toVariantMap();
 }
 
-GPlatform::AI::IAgentBackend* AIChatBridge::resolveConfiguredBackend() const {
+GeoPlatform::AI::IAgentBackend* AIChatBridge::resolveConfiguredBackend() const {
     const QVariantMap root = loadAiRuntimeConfigFile();
     if (root.isEmpty()) {
         LOG_ERROR("[AI Config] cannot resolve Agent backend from an empty configuration");
@@ -1927,24 +1927,24 @@ GPlatform::AI::IAgentBackend* AIChatBridge::resolveConfiguredBackend() const {
         return nullptr;
     }
 
-    GPlatform::AI::IAgentBackend* backend =
-        GPlatform::AI::AgentBackendCatalog::instance().backend(backendId.toStdString());
+    GeoPlatform::AI::IAgentBackend* backend =
+        GeoPlatform::AI::AgentBackendCatalog::instance().backend(backendId.toStdString());
     if (!backend) {
         LOG_ERROR("[AI Config] unknown Agent backend '{}'", backendId.toStdString());
         return nullptr;
     }
 
-    const GPlatform::AI::AgentDescriptor descriptor = backend->descriptor();
-    const GPlatform::AI::AgentCapabilities capabilities = backend->capabilities();
+    const GeoPlatform::AI::AgentDescriptor descriptor = backend->descriptor();
+    const GeoPlatform::AI::AgentCapabilities capabilities = backend->capabilities();
     const bool supportsRequiredCapabilities =
-        GPlatform::AI::hasCapability(capabilities,
-                                     GPlatform::AI::AgentCapability::ToolCalls) &&
-        GPlatform::AI::hasCapability(capabilities,
-                                     GPlatform::AI::AgentCapability::ToolResults) &&
-        GPlatform::AI::hasCapability(capabilities,
-                                     GPlatform::AI::AgentCapability::Cancellation) &&
-        GPlatform::AI::hasCapability(capabilities,
-                                     GPlatform::AI::AgentCapability::SessionReset);
+        GeoPlatform::AI::hasCapability(capabilities,
+                                     GeoPlatform::AI::AgentCapability::ToolCalls) &&
+        GeoPlatform::AI::hasCapability(capabilities,
+                                     GeoPlatform::AI::AgentCapability::ToolResults) &&
+        GeoPlatform::AI::hasCapability(capabilities,
+                                     GeoPlatform::AI::AgentCapability::Cancellation) &&
+        GeoPlatform::AI::hasCapability(capabilities,
+                                     GeoPlatform::AI::AgentCapability::SessionReset);
     if (!supportsRequiredCapabilities) {
         LOG_ERROR("[AI Config] Agent backend '{}' lacks required chat capabilities",
                   descriptor.id);
@@ -1956,15 +1956,15 @@ GPlatform::AI::IAgentBackend* AIChatBridge::resolveConfiguredBackend() const {
     return backend;
 }
 
-std::vector<GPlatform::AI::AgentToolDefinition>
+std::vector<GeoPlatform::AI::AgentToolDefinition>
 AIChatBridge::buildToolDefinitions() const {
-    std::vector<GPlatform::AI::AgentToolDefinition> tools;
+    std::vector<GeoPlatform::AI::AgentToolDefinition> tools;
     auto appendTool = [&tools](const char* name,
                                const char* description,
                                const QJsonObject& schema) {
         const QByteArray schemaBytes =
             QJsonDocument(schema).toJson(QJsonDocument::Compact);
-        tools.push_back(GPlatform::AI::AgentToolDefinition{
+        tools.push_back(GeoPlatform::AI::AgentToolDefinition{
             name,
             description,
             std::string(schemaBytes.constData(),
@@ -2042,7 +2042,7 @@ QString AIChatBridge::buildSystemPrompt() const {
         QJsonDocument::fromVariant(buildCapabilitySnapshot()).toJson(QJsonDocument::Compact));
 
     // The prompt is required configuration. Invalid input must stop the turn.
-    QFile promptFile(":/qt/qml/GPlatform/config/ai_system_prompt.json");
+    QFile promptFile(":/qt/qml/GeoPlatform/config/ai_system_prompt.json");
     if (promptFile.open(QIODevice::ReadOnly)) {
         const QByteArray bytes = promptFile.readAll();
         promptFile.close();
@@ -2089,8 +2089,8 @@ QVariantMap AIChatBridge::buildCapabilitySnapshot() const {
     // Parametric geometry: expose available operator names only.
     // Full operator schema is available via the parametric capability query tool.
     QVariantList parametricOps;
-    const auto capabilityResult = GPlatform::Parametric::GeometryCommandBridge::instance().executeQuery(
-        GPlatform::Parametric::CommandNames::capabilityList());
+    const auto capabilityResult = GeoPlatform::Parametric::GeometryCommandBridge::instance().executeQuery(
+        GeoPlatform::Parametric::CommandNames::capabilityList());
     if (capabilityResult.success) {
         const QVariant delta = capabilityResult.delta;
         if (delta.canConvert<QVariantList>()) {

@@ -55,7 +55,7 @@ void DownloadItem::start(QNetworkAccessManager* manager) {
     m_manager = manager;
     delete m_file; m_file = nullptr;
     m_ownsFile = false;
-    const QString modelPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GPlatform/Models";
+    const QString modelPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GeoPlatform/Models";
     if (!QDir().mkpath(modelPath)) { finish("failed", "Cannot create the download directory"); return; }
     if (!m_externalFileName.isEmpty()) {
         const QUrl url(m_url, QUrl::StrictMode);
@@ -64,7 +64,7 @@ void DownloadItem::start(QNetworkAccessManager* manager) {
             m_externalFileName.contains('\\') || m_externalFileName.contains(QChar(0))) {
             finish("failed", "Invalid external download"); return;
         }
-        auto* temporary = new QTemporaryFile(modelPath + "/.gplatform-XXXXXX");
+        auto* temporary = new QTemporaryFile(modelPath + "/.geoplatform-XXXXXX");
         m_file = temporary;
         if (!temporary->open()) { finish("failed", "Cannot open the temporary download file"); return; }
         m_ownsFile = true;
@@ -102,7 +102,7 @@ void DownloadItem::start(QNetworkAccessManager* manager) {
 
 void DownloadItem::beginRequest(const QUrl& url) {
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "GPlatform/1.0");
+    request.setRawHeader("User-Agent", "GeoPlatform/1.0");
     if (!m_externalFileName.isEmpty())
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     m_reply = m_manager->get(request);
@@ -181,7 +181,7 @@ DownloadManager::DownloadManager(QObject* parent)
     m_networkManager = new QNetworkAccessManager(this);
 
     QString downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    m_downloadPath = downloadsPath + "/GPlatform/Models";
+    m_downloadPath = downloadsPath + "/GeoPlatform/Models";
     QDir().mkpath(m_downloadPath);
 
     QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -251,7 +251,7 @@ void DownloadManager::fetchPolyHavenDownloadUrl(const QJsonObject& modelData) {
     QUrl url(QString("https://api.polyhaven.com/files/%1").arg(modelId));
 
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "GPlatform/1.0");
+    request.setRawHeader("User-Agent", "GeoPlatform/1.0");
 
     auto* reply = m_networkManager->get(request);
 
@@ -604,7 +604,7 @@ void DownloadManager::downloadThumbnail(const QString& modelId, const QString& t
 
     QNetworkRequest request;
     request.setUrl(QUrl(thumbnailUrl));
-    request.setRawHeader("User-Agent", "GPlatform/1.0");
+    request.setRawHeader("User-Agent", "GeoPlatform/1.0");
 
     auto* reply = m_networkManager->get(request);
 

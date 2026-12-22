@@ -36,7 +36,7 @@
 #include <variant>
 #include <vector>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 using PrinterCore::Device;
 using PrinterCore::Event;
@@ -1401,7 +1401,8 @@ FlashforgeAvailability FlashforgePrinterAgent::Impl::sdkInitialize(
         return {false, {}, resultError(result, QStringLiteral("fnet_initlize failed"))};
     }
     sdkState->initialized = true;
-    sdkState->api.setUserAgent("GPlatform/1.0 (Flashforge)");
+    sdkState->api.setUserAgent("GeoPlatform/1.0 (Flashforge)");
+    // Existing printers use this identifier for the paired client.
     sdkState->clientId = QStringLiteral("pc_gplatform_%1")
         .arg(QUuid::createUuid().toString(QUuid::Id128)).toUtf8();
     return {true, stringValue(sdkState->api.getVersion()), {}};
@@ -1765,7 +1766,7 @@ FlashforgeStringResult FlashforgePrinterAgent::Impl::sdkSendJob(
         return output;
     }
 
-    QTemporaryFile thumbnail(QDir::tempPath() + QStringLiteral("/gplatform-print-XXXXXX.png"));
+    QTemporaryFile thumbnail(QDir::tempPath() + QStringLiteral("/geoplatform-print-XXXXXX.png"));
     thumbnail.setAutoRemove(true);
     if (!extractThumbnail(packagePath, thumbnail)) {
         output.error = QStringLiteral("The sliced 3MF does not contain a usable print thumbnail");
@@ -2216,4 +2217,4 @@ void FlashforgePrinterAgent::setCameraStreamEnabled(bool enabled) {
     m_impl->setCameraStreamEnabled(enabled);
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

@@ -3,7 +3,7 @@ import SmoothUI.Controls
 
 FocusScope {
     id: completion
-    objectName: "gplatform.tutorial.completion"
+    objectName: "geoplatform.tutorial.completion"
     signal dismissed()
     property bool dismissalRequested: false
 

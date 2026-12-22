@@ -1,7 +1,7 @@
 #include "DBRelationsRegistration.hpp"
 #include "ModelGraphRelations.hpp"
 
-namespace GPlatform::DBRelations {
+namespace GeoPlatform::DBRelations {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -13,4 +13,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::DBRelations
+} // namespace GeoPlatform::DBRelations

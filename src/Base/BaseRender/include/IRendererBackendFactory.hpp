@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class IRendererBackendFactory {
 public:
@@ -16,4 +16,4 @@ public:
         const RendererSessionCreateInfo& createInfo) const = 0;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

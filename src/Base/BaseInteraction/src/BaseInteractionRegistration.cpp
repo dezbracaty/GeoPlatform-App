@@ -1,6 +1,6 @@
 #include "BaseInteractionRegistration.hpp"
 
-namespace GPlatform::BaseInteraction {
+namespace GeoPlatform::BaseInteraction {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::BaseInteraction
+} // namespace GeoPlatform::BaseInteraction

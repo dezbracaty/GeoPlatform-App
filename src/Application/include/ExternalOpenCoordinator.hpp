@@ -50,7 +50,7 @@ private:
 #ifdef Q_OS_MACOS
     void forwardJournalFromReplay(const QString& file);
 #endif
-    void finish(const QString& error = {});
+    void finish(QString error = {});
     void closeDialog();
     void cancelCurrentDownload(const QString& id);
     void showDownload();

@@ -8,7 +8,7 @@
 #include <QSize>
 #include <QtGlobal>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 /**
  * A backend-produced GPU resource that a Qt presenter can import.
@@ -33,6 +33,6 @@ struct PresentableFrame {
     }
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering
 
-Q_DECLARE_METATYPE(GPlatform::Rendering::PresentableFrame)
+Q_DECLARE_METATYPE(GeoPlatform::Rendering::PresentableFrame)

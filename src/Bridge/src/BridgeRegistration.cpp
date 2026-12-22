@@ -1,6 +1,6 @@
 #include "BridgeRegistration.hpp"
 
-namespace GPlatform::Bridge {
+namespace GeoPlatform::Bridge {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::Bridge
+} // namespace GeoPlatform::Bridge

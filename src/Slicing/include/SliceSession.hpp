@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 struct SlicingProfileSnapshot {
     std::uint64_t revision{0};
@@ -40,4 +40,4 @@ struct SliceSession {
     }
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

@@ -85,12 +85,12 @@ int main(int argc, char** argv) {
     Log::setup(argv, "ModelImportCheck");
     try {
         ModelGraphRelations::registerRelations();
-        GPlatform::DBRelations::PrintBedRelations::registerRelations();
+        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
         auto* document = DocumentManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(220); definition->setHeight(220); definition->setOrigin({0,0,7});
         auto bed = trans::TransDB::create<PrintBedDB>(); bed->setTemplateDBId(definition->getDBInstanceID());
-        auto config = trans::TransDB::create<GPlatform::SlicingConfigDB>();
+        auto config = trans::TransDB::create<GeoPlatform::SlicingConfigDB>();
         QTemporaryDir directory;
         const QString path = directory.filePath("unitless.stl");
         writeStl(path, box(0.02f,0.02f,0.02f));

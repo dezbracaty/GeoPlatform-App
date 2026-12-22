@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 ColumnLayout {
     id: root
@@ -562,7 +562,7 @@ ColumnLayout {
         title: qsTr("Disconnect from this device?")
         Label {
             width: disconnectDialog.availableWidth
-            text: qsTr("Only GPlatform will disconnect. Printing and heating on the printer will continue.")
+            text: qsTr("Only GeoPlatform will disconnect. Printing and heating on the printer will continue.")
             wrapMode: Text.Wrap
         }
         footer: DialogButtonBox {

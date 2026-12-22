@@ -7,10 +7,10 @@
 #include <QOpenGLContext>
 
 // Uses the same context transfer and session API available to SDK consumers.
-inline std::shared_ptr<GPlatform::Rendering::IRendererSession> createOffscreenRenderer(
+inline std::shared_ptr<GeoPlatform::Rendering::IRendererSession> createOffscreenRenderer(
     QOpenGLContext& root, QStringView backend, QSize size,
-    GPlatform::Rendering::RendererInstanceContext context) {
-    using namespace GPlatform::Rendering;
+    GeoPlatform::Rendering::RendererInstanceContext context) {
+    using namespace GeoPlatform::Rendering;
     registerCompiledRendererBackends();
     const auto factory = RendererBackendCatalog::instance().find(backend);
     const auto device = reinterpret_cast<DeviceIdentity>(root.shareGroup());

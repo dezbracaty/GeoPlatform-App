@@ -22,20 +22,20 @@
 #include <algorithm>
 #include <cmath>
 
-class ReadbackCompleted final : public GPlatform::Rendering::IFrameCompletion {
+class ReadbackCompleted final : public GeoPlatform::Rendering::IFrameCompletion {
 public:
-    GPlatform::Rendering::CompletionStatus poll() noexcept override {
-        return GPlatform::Rendering::CompletionStatus::Complete;
+    GeoPlatform::Rendering::CompletionStatus poll() noexcept override {
+        return GeoPlatform::Rendering::CompletionStatus::Complete;
     }
     bool wait() noexcept override { return true; }
 };
 
 // Exercise the real backend, including glyph colors and filter-driven selection invalidation.
 int main(int argc, char** argv) {
-    GPlatform::Rendering::registerAppRendering();
+    GeoPlatform::Rendering::registerAppRendering();
     QGuiApplication app(argc, argv);
     const bool overlap = app.arguments().contains("--overlap");
-    GPlatform::AppDB::registerModule();
+    GeoPlatform::AppDB::registerModule();
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(4, 1);
@@ -49,35 +49,35 @@ int main(int argc, char** argv) {
     if (!root.makeCurrent(&surface)) return 2;
     root.doneCurrent();
 
-    auto preview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
-    GPlatform::ToolpathPreviewData data;
+    auto preview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
+    GeoPlatform::ToolpathPreviewData data;
     data.layers.push_back({0, 0, 4, .2f, .2f, 0});
     Vector3 points[]{{-20,-10,.2f},{-10,-10,.2f},{10,-10,.2f},{10,10,.2f},{-20,10,.2f}};
     if (overlap) points[3] = {-5,-10,.2f};
     for (int i = 0; i < 4; ++i) {
-        GPlatform::ToolpathPreviewSegment s;
+        GeoPlatform::ToolpathPreviewSegment s;
         s.startMm = points[i]; s.endMm = points[i+1]; s.id = i; s.runId = i+1;
         s.sourceCommandId = 10 + i*10;
-        s.deposition = i == 0 ? GPlatform::ToolpathDepositionKind::ContinuousFiberPowered :
-            i == 1 ? GPlatform::ToolpathDepositionKind::ContinuousFiberPassive : GPlatform::ToolpathDepositionKind::None;
-        s.fiberPhase = i == 0 ? GPlatform::ToolpathFiberPhase::Powered : i == 1 ? GPlatform::ToolpathFiberPhase::Tail :
-            i == 2 ? GPlatform::ToolpathFiberPhase::Finish : GPlatform::ToolpathFiberPhase::None;
+        s.deposition = i == 0 ? GeoPlatform::ToolpathDepositionKind::ContinuousFiberPowered :
+            i == 1 ? GeoPlatform::ToolpathDepositionKind::ContinuousFiberPassive : GeoPlatform::ToolpathDepositionKind::None;
+        s.fiberPhase = i == 0 ? GeoPlatform::ToolpathFiberPhase::Powered : i == 1 ? GeoPlatform::ToolpathFiberPhase::Tail :
+            i == 2 ? GeoPlatform::ToolpathFiberPhase::Finish : GeoPlatform::ToolpathFiberPhase::None;
         s.extrusionRole = i < 2 ? 20 : 0; s.fiberDisplayRole = i < 3 ? 20 : 0;
         s.widthMm = 1; s.heightMm = .2f;
         data.segments.push_back(s);
     }
-    auto route = std::make_shared<GPlatform::ToolpathFiberRoute>();
+    auto route = std::make_shared<GeoPlatform::ToolpathFiberRoute>();
     route->beginSourceLine = 1; route->cutSourceLine = 11; route->depletedSourceLine = 21; route->endSourceLine = 31;
     route->tailRanges.push_back({1,2}); route->finishRanges.push_back({2,3});
     for (int i = 0; i < 2; ++i) {
-        GPlatform::ToolpathPreviewOption e;
+        GeoPlatform::ToolpathPreviewOption e;
         e.positionMm = points[i == 0 ? 1 : 2]; e.afterSegment = i+1;
-        e.kind = i == 0 ? GPlatform::ToolpathEventKind::FiberCut : GPlatform::ToolpathEventKind::FiberDepleted;
+        e.kind = i == 0 ? GeoPlatform::ToolpathEventKind::FiberCut : GeoPlatform::ToolpathEventKind::FiberDepleted;
         e.sourceCommandId = i == 0 ? 11 : 21; e.fiberDisplayRole = 20; e.fiberRoute = route;
         data.options.push_back(e);
     }
     preview->setPreviewData(std::move(data));
-    preview->setColorMode(GPlatform::ToolpathPreviewColorMode::FeatureType);
+    preview->setColorMode(GeoPlatform::ToolpathPreviewColorMode::FeatureType);
     preview->setShowFiberCutPoints(true); preview->setHighlightFiberTail(true); preview->setShowFiberProcess(true);
     preview->setShowTravel(false);
     auto camera = trans::TransDB::create<CameraDB>();
@@ -87,8 +87,8 @@ int main(int argc, char** argv) {
     if (!window->bindCameraId(camera->getDBInstanceID())) return 4;
     window->getCoordinateSystem()->setLogicalViewportSize({512,512}); window->updateActiveCamera();
     DocumentManager::instance()->setActiveWindow(window->getDBInstanceID());
-    GPlatform::Rendering::RendererInstanceContext context;
-    context.role = GPlatform::Rendering::RendererRole::Preview;
+    GeoPlatform::Rendering::RendererInstanceContext context;
+    context.role = GeoPlatform::Rendering::RendererRole::Preview;
     context.cameraId = camera->getDBInstanceID(); context.windowId = window->getDBInstanceID();
     auto thread = createOffscreenRenderer(root, u"vtk", QSize(512, 512), context);
     if (!thread) return 3;
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
         finished = true; result = status; heartbeat.stop();
         thread->requestShutdown(); app.quit();
     };
-    QObject::connect(thread.get(), &GPlatform::Rendering::IRendererSession::frameReady, &app, [&] {
+    QObject::connect(thread.get(), &GeoPlatform::Rendering::IRendererSession::frameReady, &app, [&] {
         if (finished) return;
         const auto acquired = thread->tryAcquireReadyFrame();
         if (!acquired) return;
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
         if (phase == 1) {
             const auto& elements = preview->inspectionElements();
             for (std::size_t i=0; i<elements.size(); ++i)
-                if (elements[i].kind == GPlatform::ToolpathPreviewDB::InspectionElement::Kind::Event && elements[i].index == 0)
+                if (elements[i].kind == GeoPlatform::ToolpathPreviewDB::InspectionElement::Kind::Event && elements[i].index == 0)
                     preview->setInspectedElementIndex(int(i));
         } else if (phase == 2) preview->setShowFiberCutPoints(false);
         else if (phase == 3) { preview->setShowFiberCutPoints(true); preview->setHiddenExtrusionRoles({20}); }

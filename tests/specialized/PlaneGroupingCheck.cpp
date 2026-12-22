@@ -14,15 +14,15 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-GPlatform::Interaction::FlattenResult build(GPlatform::Geometry::TriangleMesh mesh) {
-    GPlatform::Interaction::FlattenRequest request;
+GeoPlatform::Interaction::FlattenResult build(GeoPlatform::Geometry::TriangleMesh mesh) {
+    GeoPlatform::Interaction::FlattenRequest request;
     request.volumes.push_back(std::move(mesh));
-    const auto result = GPlatform::Interaction::buildFlattenPlanes(request);
+    const auto result = GeoPlatform::Interaction::buildFlattenPlanes(request);
     require(result.success, result.error.c_str());
     return result;
 }
 
-void checkCaps(const GPlatform::Interaction::FlattenResult& result, int expected, float radius,
+void checkCaps(const GeoPlatform::Interaction::FlattenResult& result, int expected, float radius,
                int sides, float height) {
     int caps = 0;
     const double expectedArea = .5 * sides * radius * radius * std::sin(2. * std::acos(-1.) / sides);
@@ -66,11 +66,11 @@ int main() {
 
                 // Translation must not change grouping, normal or area. Rotation
                 // is performed on instance pose, after object-space grouping.
-                GPlatform::Interaction::FlattenRequest request;
+                GeoPlatform::Interaction::FlattenRequest request;
                 request.volumes.push_back(mesh);
                 constexpr double c = .8660254037844386, s = .5;
                 request.model_to_world = {1,0,0,10000, 0,c,-s,-20000, 0,s,c,100, 0,0,0,1};
-                const auto placed = GPlatform::Interaction::buildFlattenPlanes(request);
+                const auto placed = GeoPlatform::Interaction::buildFlattenPlanes(request);
                 require(placed.success && placed.planes.size() == result.planes.size(),
                         "Instance rotation/translation changed Orca plane grouping");
                 std::vector<bool> matchedCaps(placed.planes.size(), false);
@@ -111,10 +111,10 @@ int main() {
         }
         // Scale/mirror must preserve outward normals, world-space filtering
         // and the outward offset; translation is deliberately large.
-        GPlatform::Interaction::FlattenRequest mirrored;
+        GeoPlatform::Interaction::FlattenRequest mirrored;
         mirrored.volumes.push_back(testRoundMesh(128, 20, 0, 40));
         mirrored.model_to_world = {-2,0,0,10000, 0,1,0,20000, 0,0,-.5,50, 0,0,0,1};
-        const auto mirrorResult = GPlatform::Interaction::buildFlattenPlanes(mirrored);
+        const auto mirrorResult = GeoPlatform::Interaction::buildFlattenPlanes(mirrored);
         require(mirrorResult.success && !mirrorResult.planes.empty(), "Scaled/mirrored cone has no planes");
         const auto& cap = mirrorResult.planes.front();
         require(cap.normal[2] > .9999, "Mirroring did not flip the cap's outward normal");
@@ -136,21 +136,21 @@ int main() {
 
         const auto tiny = build(testRoundMesh(32, .5f, 0, 1.2f));
         require(tiny.planes.empty(), "Sub-5mm2 faces bypassed Orca area filtering");
-        GPlatform::Interaction::FlattenRequest bad;
+        GeoPlatform::Interaction::FlattenRequest bad;
         bad.volumes.push_back(testRoundMesh(32, 20, 0, 40));
         bad.volumes[0].triangles[0].vertex_a = 999999;
-        require(!GPlatform::Interaction::buildFlattenPlanes(bad).success, "Invalid triangle index was accepted");
+        require(!GeoPlatform::Interaction::buildFlattenPlanes(bad).success, "Invalid triangle index was accepted");
         bad.volumes[0] = testRoundMesh(32, 20, 0, 40);
         bad.model_to_world[0] = 0.;
-        require(!GPlatform::Interaction::buildFlattenPlanes(bad).success, "Singular instance pose was accepted");
+        require(!GeoPlatform::Interaction::buildFlattenPlanes(bad).success, "Singular instance pose was accepted");
         bad = {};
-        require(!GPlatform::Interaction::buildFlattenPlanes(bad).success, "Empty geometry was accepted");
+        require(!GeoPlatform::Interaction::buildFlattenPlanes(bad).success, "Empty geometry was accepted");
         bad.volumes.push_back(testRoundMesh(32, 20, 0, 40));
         bad.volumes[0].vertices[0].x = std::numeric_limits<float>::quiet_NaN();
-        require(!GPlatform::Interaction::buildFlattenPlanes(bad).success, "Non-finite geometry was accepted");
+        require(!GeoPlatform::Interaction::buildFlattenPlanes(bad).success, "Non-finite geometry was accepted");
         bad.volumes[0] = testRoundMesh(32, 20, 0, 40);
         for (auto& point : bad.volumes[0].vertices) point.z = 0;
-        require(!GPlatform::Interaction::buildFlattenPlanes(bad).success, "A planar mesh was accepted as a solid hull");
+        require(!GeoPlatform::Interaction::buildFlattenPlanes(bad).success, "A planar mesh was accepted as a solid hull");
         std::puts("Orca flatten solids, transforms, offsets, filters and invalid inputs passed");
         return 0;
     } catch (const std::exception& error) {

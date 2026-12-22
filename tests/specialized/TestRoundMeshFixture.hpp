@@ -5,9 +5,9 @@
 
 // Closed regular solids of revolution, in mm, with outward winding. The same
 // analytic fixtures exercise the App geometry calculation and the real App Handler.
-inline GPlatform::Geometry::TriangleMesh testRoundMesh(int sides, float bottomRadius,
+inline GeoPlatform::Geometry::TriangleMesh testRoundMesh(int sides, float bottomRadius,
                                                 float topRadius, float height) {
-    GPlatform::Geometry::TriangleMesh mesh;
+    GeoPlatform::Geometry::TriangleMesh mesh;
     for (int ring = 0; ring < (topRadius > 0.f ? 2 : 1); ++ring) {
         const float radius = ring ? topRadius : bottomRadius;
         for (int i = 0; i < sides; ++i) {

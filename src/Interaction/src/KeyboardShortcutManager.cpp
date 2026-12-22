@@ -2,14 +2,12 @@
 #include "CameraNavigationActionHandler.hpp"
 #include "InteractionRegistration.hpp"
 #include "../../AppConfigPaths.hpp"
-#include "../../core/SettingsMigration.hpp"
 
 REGISTER_INTERACTION_QML_SINGLETON(KeyboardShortcutManager, "KeyboardShortcutManager")
 #include "ActionHandlerRegistry.hpp"
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
-#include <QStandardPaths>
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -100,7 +98,6 @@ void KeyboardShortcutManager::saveUserConfiguration() {
 void KeyboardShortcutManager::resetToDefaults() {
     LOG_INFO("Resetting keyboard shortcuts to defaults");
 
-    // Keep an empty override so an older configuration is not migrated again.
     saveConfigToFile(QJsonObject{{"shortcuts", QJsonObject{}}}, getUserConfigPath());
 
     // 重新加载配置
@@ -247,12 +244,12 @@ QPair<int, int> KeyboardShortcutManager::stringToKeyEvent(const QString& keySequ
 }
 
 QString KeyboardShortcutManager::getUserConfigPath() {
-    return GPlatform::KeyboardShortcutSettingsFile().configPath();
+    return GeoPlatform::KeyboardShortcutSettingsFile().configPath();
 }
 
 QString KeyboardShortcutManager::getAppConfigPath() {
     // 应用配置文件位于Qt资源系统中
-    return ":/qt/qml/GPlatform/config/default_shortcuts.json";
+    return ":/qt/qml/GeoPlatform/config/default_shortcuts.json";
 }
 
 void KeyboardShortcutManager::loadApplicationConfig() {
@@ -263,13 +260,7 @@ void KeyboardShortcutManager::loadApplicationConfig() {
 }
 
 void KeyboardShortcutManager::loadUserConfig() {
-    const auto path = getUserConfigPath();
-    if (GPlatform::canMigrateDesktopSettings()) {
-        const auto previousRoot = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-        if (!previousRoot.isEmpty())
-            GPlatform::copyLegacySettingsFile(QDir(previousRoot).filePath(QFileInfo(path).fileName()), path);
-    }
-    QJsonObject shortcuts = loadConfigFromFile(path, "user");
+    QJsonObject shortcuts = loadConfigFromFile(getUserConfigPath(), "user");
     loadShortcutConfig(shortcuts, QStringLiteral("user"), true);
 
     LOG_DEBUG("Loaded {} user config shortcuts", shortcuts.size());

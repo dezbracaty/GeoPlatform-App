@@ -11,7 +11,7 @@ add_library(BaseUI STATIC
     include/Notifications/NotificationTypes.hpp
     include/Notifications/IDesktopNotificationBackend.hpp
 )
-add_library(GPlatform::BaseUI ALIAS BaseUI)
+add_library(GeoPlatform::BaseUI ALIAS BaseUI)
 
 target_include_directories(BaseUI
     PUBLIC
@@ -31,8 +31,8 @@ set_target_properties(BaseUI PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET BaseUI
     HEADER BaseUIRegistration.hpp
-    FUNCTION GPlatform::BaseUI::registerModule
+    FUNCTION GeoPlatform::BaseUI::registerModule
 )

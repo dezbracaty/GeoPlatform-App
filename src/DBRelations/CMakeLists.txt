@@ -43,8 +43,8 @@ set_target_properties(DBRelations PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET DBRelations
     HEADER DBRelationsRegistration.hpp
-    FUNCTION GPlatform::DBRelations::registerModule
+    FUNCTION GeoPlatform::DBRelations::registerModule
 )

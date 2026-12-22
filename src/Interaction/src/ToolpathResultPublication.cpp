@@ -8,7 +8,7 @@
 #include <ImmediateNotifyGuard.hpp>
 #include <stdexcept>
 
-namespace GPlatform {
+namespace GeoPlatform {
 ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecord> output,
     PreparedToolpathPreview prepared, std::uint64_t epoch,
     const std::function<void(PreviewPublicationStage)>& beforeOperation) {

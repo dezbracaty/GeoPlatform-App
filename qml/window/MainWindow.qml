@@ -3,13 +3,13 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../components"
 
 FramelessWindow {
     id: window
-    objectName: "gplatform.main"
+    objectName: "geoplatform.main"
     property int notificationRestoreVisibility: Window.Windowed
     onVisibilityChanged: {
         if (visibility === Window.Windowed || visibility === Window.Maximized || visibility === Window.FullScreen)
@@ -26,7 +26,7 @@ FramelessWindow {
     flags: Qt.Window | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
                         && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
-    title: qsTr("GPlatform")
+    title: qsTr("GeoPlatform")
     // On macOS and Windows, reserve the title row above navigation/AI.
     // Keep the native window integration and drag target in the AppBar.
     fitsAppBarWindows: Qt.platform.os !== "windows" && Qt.platform.os !== "osx"
@@ -115,7 +115,7 @@ FramelessWindow {
         }
     }
     
-    initialItem: "qrc:/qt/qml/GPlatform/qml/window/MainScreen.qml"
+    initialItem: "qrc:/qt/qml/GeoPlatform/qml/window/MainScreen.qml"
     
     onNewInit: (argument) => {
         if (argument.type === 0) {
@@ -156,7 +156,7 @@ FramelessWindow {
         focus: active && !StartupState.ready
         sourceComponent: WorkspaceLoadingFrame {
             id: startupCover
-            objectName: "gplatform.startup.mainCover"
+            objectName: "geoplatform.startup.mainCover"
             ItemLifecycle { item: startupCover }
             anchors.fill: parent
             visible: !StartupState.ready || startupReveal.running
@@ -217,7 +217,7 @@ FramelessWindow {
 
     Rectangle {
         id: tutorialPlaybackCover
-        objectName: "gplatform.tutorial.parentLock"
+        objectName: "geoplatform.tutorial.parentLock"
         parent: window.contentItem
         anchors.fill: parent
         // The guide stays open beneath this cover so its current page is preserved.
@@ -295,7 +295,7 @@ FramelessWindow {
 
     NotificationOverlay {
         id: notification_overlay
-        objectName: "gplatform.notificationOverlay"
+        objectName: "geoplatform.notificationOverlay"
         // Parameter editing uses a modal Popup on the Controls overlay. Keep
         // rejection messages visible above that popup, not behind its content.
         parent: Overlay.overlay
@@ -526,7 +526,7 @@ FramelessWindow {
     // Load the verification failure dialog component dynamically
     Loader {
         id: dialog_verification_failure_loader
-        source: "qrc:/qt/qml/GPlatform/qml/dialogs/VerificationFailureDialog.qml"
+        source: "qrc:/qt/qml/GeoPlatform/qml/dialogs/VerificationFailureDialog.qml"
         active: false
         property int stepNumber: 0
         property string stepDescription: ""
@@ -563,7 +563,7 @@ FramelessWindow {
 
     Item {
         id: infobar_layer
-        objectName: "gplatform.infoBarOverlay"
+        objectName: "geoplatform.infoBarOverlay"
         parent: window.contentItem
         anchors.fill: parent
         z: 65535

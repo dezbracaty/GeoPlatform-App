@@ -16,7 +16,7 @@
 #include <atomic>
 #include <iostream>
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 namespace {
 constexpr TypeID kConsumerType = static_cast<TypeID>(0x7f000002);
 std::atomic<float> renderedExtent{0};

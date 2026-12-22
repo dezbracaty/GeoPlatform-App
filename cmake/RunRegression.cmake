@@ -1,8 +1,8 @@
-set(task_key "$ENV{GPLATFORM_CI_TASK_KEY}")
+set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 if(CMAKE_HOST_APPLE AND NOT task_key)
     string(RANDOM LENGTH 32 ALPHABET 0123456789abcdef nonce)
     set(task_key "local-macos-${nonce}-regression")
-    set(local_task_environment "GPLATFORM_CI_TASK_KEY=${task_key}")
+    set(local_task_environment "GEOPLATFORM_CI_TASK_KEY=${task_key}")
 endif()
 if(task_key)
     if((NOT local_task_environment AND NOT task_key MATCHES "^[0-9]+-[0-9]+-[0-9]+-regression$") OR
@@ -24,13 +24,13 @@ if(task_key)
     set(native_options --output-junit "${native_junit}" --output-log "${TESTING_DIRECTORY}/ci-native.log")
     set(journal_options --output-log "${TESTING_DIRECTORY}/ci-journal.log")
     set(journal_environment "${CMAKE_COMMAND}" -E env ${local_task_environment}
-        "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
+        "GEOPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
 set(native_environment)
 if(CMAKE_HOST_APPLE)
     # A Journal selection must not change native/unit-test fixture discovery.
-    set(native_environment --unset=GPLATFORM_REGRESSION_CASES)
+    set(native_environment --unset=GEOPLATFORM_REGRESSION_CASES)
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${native_environment}
     --modify "PATH=path_list_prepend:${APP_RUNTIME_DIRECTORY}"
@@ -51,7 +51,7 @@ if(task_key)
     file(WRITE "${receipt}.tmp"
         "{\"task_key\":\"${task_key}\",\"native_exit\":${native_result},\"journal_exit\":${journal_result}}\n")
     file(RENAME "${receipt}.tmp" "${receipt}")
-    message(STATUS "GPLATFORM_TASK_RESULT=${receipt}")
+    message(STATUS "GEOPLATFORM_TASK_RESULT=${receipt}")
 endif()
 
 message(STATUS "Regression results: native=${native_result}, Journal=${journal_result}")

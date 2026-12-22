@@ -421,12 +421,12 @@ bool UnifiedModelImportHandler::showUnitDialog() {
         return false;
     }
     QQuickWindow* window = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
-    if (!window || window->property("gplatformReplayControlWindow").toBool() ||
+    if (!window || window->property("geoPlatformReplayControlWindow").toBool() ||
         !window->isVisible() || !qmlEngine(window)) {
         window = nullptr;
         for (auto* candidate : QGuiApplication::allWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(candidate);
-            if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+            if (quick && !quick->property("geoPlatformReplayControlWindow").toBool() &&
                 quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
         }
     }
@@ -443,7 +443,7 @@ bool UnifiedModelImportHandler::showUnitDialog() {
             locale.toString(value.y, 'g', 6), locale.toString(value.z, 'g', 6));
     };
     QQmlComponent component(qmlEngine(window),
-        QUrl(QStringLiteral("qrc:/qt/qml/GPlatform/qml/dialogs/ImportUnitDialog.qml")));
+        QUrl(QStringLiteral("qrc:/qt/qml/GeoPlatform/qml/dialogs/ImportUnitDialog.qml")));
     auto* dialog = component.createWithInitialProperties({
         {"hostItem", QVariant::fromValue(window->contentItem())},
         {"fileName", QFileInfo(m_filePath).fileName()},

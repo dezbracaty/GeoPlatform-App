@@ -6,7 +6,7 @@
 
 #include <mutex>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 using DeviceIdentity = quintptr;
 
@@ -46,4 +46,4 @@ private:
     GraphicsRuntimeProfile m_profile;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

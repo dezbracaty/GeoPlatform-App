@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace GPlatform::Geometry {
+namespace GeoPlatform::Geometry {
 struct MeshVertex { float x, y, z; };
 struct MeshTriangle { std::uint32_t vertex_a, vertex_b, vertex_c; };
 struct TriangleMesh {

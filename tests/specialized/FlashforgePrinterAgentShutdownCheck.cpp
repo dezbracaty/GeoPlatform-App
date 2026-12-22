@@ -17,8 +17,8 @@
 bool Log::g_initialized = false;
 
 namespace {
-using namespace GPlatform::Printer;
-using namespace GPlatform::PrinterCore;
+using namespace GeoPlatform::Printer;
+using namespace GeoPlatform::PrinterCore;
 std::mutex gateMutex;
 std::condition_variable gate;
 int calls = 0;
@@ -75,7 +75,7 @@ void pumpUntil(Predicate predicate) {
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    using Agent = GPlatform::Printer::FlashforgePrinterAgent;
+    using Agent = GeoPlatform::Printer::FlashforgePrinterAgent;
     auto agent = std::make_unique<Agent>();
     auto* impl = agent->m_impl.get();
     std::weak_ptr<Agent::Impl> lifetime = agent->m_impl;

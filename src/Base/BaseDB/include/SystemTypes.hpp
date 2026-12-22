@@ -51,7 +51,7 @@ enum class TypeID : uint32_t {
     SNAP_PREVIEW_DB = 34, // 视口内临时吸附高亮，使用后端无关点线数据
     FIBER_MASK_DB = 35, // Model-owned regional fiber parameters (not printable geometry)
 
-    // GPlatform specific types
+    // GeoPlatform specific types
     POINT_DATA_DB = 100,
     BATCH_DATA_DB = 101,
 

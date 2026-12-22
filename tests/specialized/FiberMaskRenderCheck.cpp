@@ -28,11 +28,11 @@
 #include <iostream>
 
 int main(int argc, char** argv) {
-    GPlatform::Rendering::registerAppRendering();
+    GeoPlatform::Rendering::registerAppRendering();
     QGuiApplication app(argc, argv);
-    GPlatform::AppDB::registerModule();
-    GPlatform::DBRelations::registerModule();
-    GPlatform::Interaction::registerModule();
+    GeoPlatform::AppDB::registerModule();
+    GeoPlatform::DBRelations::registerModule();
+    GeoPlatform::Interaction::registerModule();
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(3, 2);
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
             Qt::ControlModifier | Qt::AltModifier, false, screen.x, screen.y, screen.x,
             screen.y, screen.x, screen.y);
     };
-    GPlatform::Rendering::RendererInstanceContext context;
+    GeoPlatform::Rendering::RendererInstanceContext context;
     context.windowId = window->getDBInstanceID();
     context.cameraId = camera->getDBInstanceID();
     auto thread = createOffscreenRenderer(root, u"filament", QSize(192, 192), context);
@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
     heartbeat.setInterval(40);
     QObject::connect(&heartbeat, &QTimer::timeout, [&] { thread->requestRender(); });
     QObject::connect(
-        thread.get(), &GPlatform::Rendering::IRendererSession::frameReady, &app,
+        thread.get(), &GeoPlatform::Rendering::IRendererSession::frameReady, &app,
         [&] {
             const auto acquired = thread->tryAcquireReadyFrame();
             if (!acquired) return;
@@ -180,14 +180,14 @@ int main(int argc, char** argv) {
                     } else if (stage == 20 && frames >= 4 && red >= 12) {
                         stage = 23;
                         const auto p = window->getCoordinateSystem()->screenFromWorld({.9f, 0, 1.1f});
-                        GPlatform::Rendering::RenderPickRequest request;
+                        GeoPlatform::Rendering::RenderPickRequest request;
                         request.requestId = 71;
                         request.normalizedPosition = QPointF(p.x / size.width(), p.y / size.height());
                         picker->requestPick(request);
                     } else if (stage == 21 && red >= 12) {
                         stage = 22;
                         const auto p = window->getCoordinateSystem()->screenFromWorld({.9f, 0, 1.1f});
-                        GPlatform::Rendering::RenderPickRequest request;
+                        GeoPlatform::Rendering::RenderPickRequest request;
                         request.requestId = 72;
                         request.normalizedPosition = QPointF(p.x / size.width(), p.y / size.height());
                         picker->requestPick(request);
@@ -275,12 +275,12 @@ int main(int argc, char** argv) {
             thread->discardFrame(acquired->frameId);
         },
         Qt::QueuedConnection);
-    QObject::connect(picker.get(), &GPlatform::Rendering::IRenderPickCapability::pickCompleted, &app,
-        [&](const GPlatform::Rendering::RenderPickResult& pick) {
+    QObject::connect(picker.get(), &GeoPlatform::Rendering::IRenderPickCapability::pickCompleted, &app,
+        [&](const GeoPlatform::Rendering::RenderPickResult& pick) {
             if (pick.requestId != 71 && pick.requestId != 72) return;
             const bool correct = pick.requestId == 71
-                ? pick.status == GPlatform::Rendering::PickStatus::Miss
-                : pick.status == GPlatform::Rendering::PickStatus::Hit &&
+                ? pick.status == GeoPlatform::Rendering::PickStatus::Miss
+                : pick.status == GeoPlatform::Rendering::PickStatus::Hit &&
                   pick.payload.objectId == draft->getDBInstanceID();
             if (!correct) {
                 std::cerr << "Temporary actor Pickable-only GPU update failed: request=" << pick.requestId
@@ -302,7 +302,7 @@ int main(int argc, char** argv) {
             }
         }, Qt::QueuedConnection);
     QObject::connect(
-        thread.get(), &GPlatform::Rendering::IRendererSession::renderingFailed, &app,
+        thread.get(), &GeoPlatform::Rendering::IRendererSession::renderingFailed, &app,
         [&] {
             result = 6;
             app.quit();

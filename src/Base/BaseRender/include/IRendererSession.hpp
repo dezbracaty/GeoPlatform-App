@@ -16,7 +16,7 @@
 class FPSMonitor;
 class IDocumentReadView;
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 enum class RenderVisualMode {
     Standard,
@@ -99,4 +99,4 @@ signals:
     void renderingFailed(const QString& reason);
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

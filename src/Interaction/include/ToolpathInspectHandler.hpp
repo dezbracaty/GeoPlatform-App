@@ -26,8 +26,8 @@ protected:
 
 private:
     struct SnapContext {
-        GPlatform::Interaction::SnapPointerQuery query;
-        std::vector<GPlatform::Interaction::SnapTarget> targets;
+        GeoPlatform::Interaction::SnapPointerQuery query;
+        std::vector<GeoPlatform::Interaction::SnapTarget> targets;
     };
     bool canQuery() const;
     void syncEnabled();
@@ -40,8 +40,8 @@ private:
     void handleKey(const QKeyEvent& event);
     std::optional<SnapContext> snapContext(DBInstanceID viewId);
     void inspectResult();
-    GPlatform::Interaction::SnapPreviewHandler m_snapPreview;
-    std::optional<GPlatform::Interaction::SnapResult> m_snapResult;
+    GeoPlatform::Interaction::SnapPreviewHandler m_snapPreview;
+    std::optional<GeoPlatform::Interaction::SnapResult> m_snapResult;
     DBInstanceID m_viewId;
     QPointF m_position;
     Qt::KeyboardModifiers m_modifiers{Qt::NoModifier};

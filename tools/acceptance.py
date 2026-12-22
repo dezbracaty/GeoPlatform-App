@@ -554,7 +554,7 @@ def materialize_journal(case, output, export_root, *, capture_candidates=False, 
             entry.update(kind='capture.db', payload=dict(dbInstanceId=entry['payload']['dbInstanceId']))
             changed = True
         elif capture_candidates and entry['kind'] == 'verify.screenshot':
-            require(entry['payload'].get('window') in (None, {'objectName': 'gplatform.main'}),
+            require(entry['payload'].get('window') in (None, {'objectName': 'geoplatform.main'}),
                     'Candidate screenshot capture supports the main application window only')
             entry.update(kind='action', payload=dict(code='screenshot.capture', params=dict(
                 filepath=f'candidates/screenshot_{index:03d}.png', notify=False)))
@@ -649,7 +649,7 @@ def run_case(root, name, application, output, exports, session, journal_loader, 
             result['provenance']['environmentOverrides'] = dict(environment_overrides)
         app_root = Path(__file__).resolve().parents[1]
         result['provenance']['slicerSource'] = git_identity(app_root / 'ThirdParty/OrcaSlicer')
-        result['provenance']['sdkSource'] = git_identity(app_root / 'ThirdParty/libs/GPlatformSDK')
+        result['provenance']['sdkSource'] = git_identity(app_root / 'ThirdParty/libs/GeoPlatformSDK')
         if (app_root.parent / 'Core').is_dir():
             result['provenance']['hostSource'] = git_identity(app_root.parent)
         require(application.is_file(), f'Missing application: {application}')

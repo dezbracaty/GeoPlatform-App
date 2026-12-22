@@ -1,6 +1,6 @@
 #include "CoreRegistration.hpp"
 
-namespace GPlatform::Core {
+namespace GeoPlatform::Core {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::Core
+} // namespace GeoPlatform::Core

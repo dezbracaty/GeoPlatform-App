@@ -9,7 +9,7 @@
 #include <string>
 #include <unordered_set>
 
-namespace GPlatform::ToolpathPreviewUtils {
+namespace GeoPlatform::ToolpathPreviewUtils {
 namespace {
 
 constexpr std::uint16_t kInvalidSmallId = 0xffffu;
@@ -638,4 +638,4 @@ const char* colorModeName(ToolpathPreviewColorMode mode) {
     }
 }
 
-} // namespace GPlatform::ToolpathPreviewUtils
+} // namespace GeoPlatform::ToolpathPreviewUtils

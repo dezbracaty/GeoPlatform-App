@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 PrinterDeviceModel::PrinterDeviceModel(QObject* parent)
     : QAbstractListModel(parent) {}
@@ -66,4 +66,4 @@ const PrinterDevice* PrinterDeviceModel::findById(const QString& deviceId) const
     return nullptr;
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

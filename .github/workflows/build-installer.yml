@@ -28,8 +28,8 @@ permissions:
 
 jobs:
   installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GPLATFORM_CONTROL_REF && inputs.platform != 'macos'
-    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GEOPLATFORM_CONTROL_REF && inputs.platform != 'macos'
+    runs-on: [self-hosted, Windows, X64, geoplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -42,13 +42,13 @@ jobs:
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
-          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
+          GEOPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
-          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
-          GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
+          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
+          GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
   macos-installer:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GPLATFORM_CONTROL_REF
-    runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
+    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GEOPLATFORM_CONTROL_REF
+    runs-on: [self-hosted, macOS, ARM64, geoplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -60,7 +60,7 @@ jobs:
         with:
           repository: dezbracaty/GeoPlatform-App
           ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
-          token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
+          token: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
           persist-credentials: false
           path: .mac-installer-control/.mac-guard
           sparse-checkout: |
@@ -69,7 +69,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Identify shared Mac source
         run: |
-          python3 -c 'import os; print("GPlatform source root:", os.environ["GPLATFORM_CI_SOURCE_ROOT"])'
+          python3 -c 'import os; print("GeoPlatform source root:", os.environ["GEOPLATFORM_CI_SOURCE_ROOT"])'
       - uses: ./.mac-installer-control/.github/actions/run-cmake-task
         with:
           task: installer
@@ -77,9 +77,9 @@ jobs:
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
-          GPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-installer-control
+          GEOPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-installer-control
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
-          GPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-installer-control/.mac-guard/scripts/ci
-          GPLATFORM_PYTHON: python3
-          GPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
-          GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}
+          GEOPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-installer-control/.mac-guard/scripts/ci
+          GEOPLATFORM_PYTHON: python3
+          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
+          GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS: ${{ vars.GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS }}

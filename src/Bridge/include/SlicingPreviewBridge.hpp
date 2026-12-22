@@ -21,7 +21,7 @@
 class MaterialDB;
 class QFileSystemWatcher;
 
-namespace GPlatform {
+namespace GeoPlatform {
     enum class ToolpathPreviewColorMode : int;
     class ToolpathPreviewDB;
 }
@@ -74,28 +74,28 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
     QML_SINGLETON
 
 public:
-    std::shared_ptr<const GPlatform::SliceOutputRecord> currentOutput() const;
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> currentOutput() const;
     std::uint64_t publicationEpoch() const { return m_publicationEpoch.load(); }
     std::uint64_t beginOutputTask();
     void queueDocumentRecheck(const std::vector<DBInstanceID>& models = {});
     void queuePrintBedRecheck(const std::vector<DBInstanceID>& beds);
     void notifyDocumentEditFinished();
-    std::shared_ptr<GPlatform::TemporaryPrintOutput> findOutputLease(const QString& path) const;
+    std::shared_ptr<GeoPlatform::TemporaryPrintOutput> findOutputLease(const QString& path) const;
     bool retireInvalidOutputForReplacement(std::uint64_t epoch, QString* error);
     void clearPreviewForAction(const std::function<void()>& settleTask);
     bool acceptsPublication(std::uint64_t epoch) const { return !m_shuttingDown.load() && epoch == publicationEpoch(); }
     void beginShutdown();
     void notifyCalibrationOutputInvalidated();
     struct PreparedOutputPublication {
-        std::shared_ptr<GPlatform::SliceOutputRecord> output;
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview;
+        std::shared_ptr<GeoPlatform::SliceOutputRecord> output;
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview;
         QString modelName;
         QString artifactPath;
         int displayModelId = -1;
     };
     std::optional<PreparedOutputPublication> prepareOutputPublication(
-        std::shared_ptr<GPlatform::SliceOutputRecord> output,
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview,
+        std::shared_ptr<GeoPlatform::SliceOutputRecord> output,
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview,
         std::uint64_t epoch, QString* error) const;
     void installCommittedOutput(PreparedOutputPublication prepared);
     bool geometryAvailable() const { return bool(getCurrentPreview()); }
@@ -108,8 +108,8 @@ public:
     Q_INVOKABLE void fitPlateView(qulonglong viewId, double availableWidth);
     void selectPrintBed(DBInstanceID id);
     void markPlateSliceFailed(DBInstanceID id);
-    std::shared_ptr<const GPlatform::SliceOutputRecord> outputOnPrintBed(DBInstanceID id) const;
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> previewToReplace(const GPlatform::SliceOutputRecord& output) const;
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> outputOnPrintBed(DBInstanceID id) const;
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> previewToReplace(const GeoPlatform::SliceOutputRecord& output) const;
     QString previewStatusMessage() const;
     GCodeLineModel* gcodeLines() const { return m_gcodeLines; }
     static SlicingPreviewBridge* instance();
@@ -145,7 +145,7 @@ public:
                              const QString& printOutputPath,
                              int modelId,
                              const QString& modelName,
-                             std::shared_ptr<GPlatform::ToolpathPreviewDB> preview);
+                             std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview);
     void failPreviewLoad(const QString& artifactPath, const QString& errorMessage);
     void cancelPreviewLoad();
     Q_INVOKABLE void clearPreview();
@@ -184,7 +184,7 @@ public:
     Q_INVOKABLE void setPreviewPanelFolded(bool folded);
     QString previewPanelViewType() const { return m_previewPanelViewType; }
     Q_INVOKABLE bool setPreviewPanelViewType(const QString& viewType);
-    static std::optional<GPlatform::ToolpathPreviewColorMode> previewPanelColorModeForViewType(
+    static std::optional<GeoPlatform::ToolpathPreviewColorMode> previewPanelColorModeForViewType(
         const QString& viewType);
     bool previewDetailsVisible() const { return m_previewDetailsVisible; }
     Q_INVOKABLE void setPreviewDetailsVisible(bool visible);
@@ -210,11 +210,11 @@ public:
     void setColorMode(int mode);
     bool showTravel() const;
     void setShowTravel(bool show);
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> currentToolpathPreview() const;
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> currentToolpathPreview() const;
     void updatePlaybackPlaying(bool playing);
     void updatePlaybackSpeed(float speed);
     void updatePlaybackLooping(bool looping);
-    void addToolpathPreview(int modelId, const QString& modelName, std::shared_ptr<GPlatform::ToolpathPreviewDB> preview);
+    void addToolpathPreview(int modelId, const QString& modelName, std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview);
     void removeToolpathPreview(int modelId);
     void clearAllToolpathPreviews();
     void clearAllDBReferences();
@@ -267,15 +267,15 @@ private:
     SlicingPreviewBridge(SlicingPreviewBridge&&) = delete;
     SlicingPreviewBridge& operator=(SlicingPreviewBridge&&) = delete;
 
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> getCurrentPreview() const;
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> getCurrentPreview() const;
     void refreshAlgorithmAuditCache(
-        const std::shared_ptr<GPlatform::ToolpathPreviewDB>& preview) const;
+        const std::shared_ptr<GeoPlatform::ToolpathPreviewDB>& preview) const;
     QString resolveCurrentPrintOutputPath() const;
     QString resolveCurrentPrintOutputPath(const QString& formatId) const;
     struct RetiredPreview {
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview;
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview;
         std::shared_ptr<MaterialDB> material;
-        std::shared_ptr<const GPlatform::SliceOutputRecord> output;
+        std::shared_ptr<const GeoPlatform::SliceOutputRecord> output;
         bool dataCleared = false;
     };
     void clearAllToolpathPreviewsInternal(int preservedModelId, const std::function<void()>& settleTask = {});
@@ -285,12 +285,12 @@ private:
     void activateOutput(PreparedOutputPublication prepared, bool publication);
     void refreshOutputWatches();
     void notifyPlateThumbnails();
-    std::shared_ptr<const GPlatform::SliceOutputRecord> displayedOrCachedPlateOutput(DBInstanceID id) const;
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> displayedOrCachedPlateOutput(DBInstanceID id) const;
     QString makePlateSceneThumbnail(DBInstanceID id) const;
     struct PlateThumbnail {
         std::optional<QString> scene;
         QString package;
-        std::weak_ptr<const GPlatform::SliceOutputRecord> output;
+        std::weak_ptr<const GeoPlatform::SliceOutputRecord> output;
         quint64 request = 0;
     };
     DBInstanceID selectedPlateId() const;
@@ -304,12 +304,12 @@ private:
     std::map<DBInstanceID, PlateState> m_plateStates;
     DBInstanceID m_selectedPlate;
     struct HistoricalSource {
-        std::weak_ptr<GPlatform::ToolpathPreviewDB> preview;
-        GPlatform::SliceOutputRecord provenance;
+        std::weak_ptr<GeoPlatform::ToolpathPreviewDB> preview;
+        GeoPlatform::SliceOutputRecord provenance;
     };
     std::map<DBInstanceID, HistoricalSource> m_historicalSources;
-    std::vector<std::weak_ptr<GPlatform::ToolpathPreviewDB>> m_restoredPreviews;
-    std::vector<std::shared_ptr<const GPlatform::SliceOutputRecord>> m_outputLeaseScopes;
+    std::vector<std::weak_ptr<GeoPlatform::ToolpathPreviewDB>> m_restoredPreviews;
+    std::vector<std::shared_ptr<const GeoPlatform::SliceOutputRecord>> m_outputLeaseScopes;
     std::set<DBInstanceID> m_changedModels;
     std::set<DBInstanceID> m_changedBeds;
     std::set<DBInstanceID> m_deletedPreviews;
@@ -328,22 +328,22 @@ private:
     std::size_t m_committedListenerId = 0;
     DocumentManager::ListenerID m_documentListenerId{0};
     PreparedOutputPublication makeOutputPublication(
-        std::shared_ptr<GPlatform::SliceOutputRecord> output,
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) const;
+        std::shared_ptr<GeoPlatform::SliceOutputRecord> output,
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) const;
     bool replaceLegacyToolpathPreview(int modelId, const QString& modelName,
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> preview,
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview,
         const QString& artifactPath, const QString& printOutputPath, QString* error);
     void navigateGCode(bool layerStart);
     bool isValidPreviewPanelViewType(const QString& viewType) const;
     bool applyPreviewPanelRenderStateForViewType(const QString& viewType,
                                                  bool restoreFeatureVisibility,
                                                  bool logWhenUnavailable);
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> m_activePreview;
-    std::shared_ptr<GPlatform::SliceOutputRecord> m_currentOutput;
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> m_activePreview;
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> m_currentOutput;
     std::atomic<std::uint64_t> m_publicationEpoch{1};
     std::atomic_bool m_shuttingDown{false};
     void notifyCurrentOutput();
-    mutable std::weak_ptr<GPlatform::ToolpathPreviewDB> m_cachedAuditPreview;
+    mutable std::weak_ptr<GeoPlatform::ToolpathPreviewDB> m_cachedAuditPreview;
     mutable std::uint64_t m_cachedAuditPreviewGeneration{0};
     mutable QVariantList m_cachedAuditStages;
     QString m_activePreviewName;

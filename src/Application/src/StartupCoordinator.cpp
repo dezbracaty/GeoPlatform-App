@@ -42,7 +42,7 @@ QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
 }
 
 QRect tutorialWindowGeometry() {
-    const auto values = QJsonDocument::fromJson(qgetenv("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY")).array();
+    const auto values = QJsonDocument::fromJson(qgetenv("GEOPLATFORM_TUTORIAL_WINDOW_GEOMETRY")).array();
     if (values.size() != 4 || values.at(2).toInt() <= 0 || values.at(3).toInt() <= 0) return {};
     return {values.at(0).toInt(), values.at(1).toInt(), values.at(2).toInt(), values.at(3).toInt()};
 }
@@ -78,7 +78,7 @@ StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, bool b
                 LOG_INFO("[STARTUP STATE] applicationState={} elapsedMs={}",
                          int(state), elapsedMs());
         });
-    m_text = tr("Starting GPlatform…");
+    m_text = tr("Starting GeoPlatform…");
     m_timer.setInterval(250);
     connect(&m_timer, &QTimer::timeout, this, &StartupCoordinator::tick);
     m_timer.start();
@@ -159,7 +159,7 @@ void StartupCoordinator::preparePresets(std::function<void()> continuation) {
     startPresetPreparation();
     setStage("Presets", tr("Loading printer and filament presets…"));
     const auto epoch = m_epoch;
-    auto* watcher = new QFutureWatcher<GPlatform::SlicingConfigActivationResult>(this);
+    auto* watcher = new QFutureWatcher<GeoPlatform::SlicingConfigActivationResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this,
         [this, watcher, epoch, continuation=std::move(continuation)] {
             watcher->deleteLater();
@@ -221,7 +221,7 @@ QString StartupCoordinator::admissionError(const QString& code, bool ai) const {
 }
 
 void StartupCoordinator::attachMainWindow(QObject* object) {
-    const bool profile = qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1;
+    const bool profile = qEnvironmentVariableIntValue("GEOPLATFORM_STARTUP_PROFILE") == 1;
     QElapsedTimer profileTimer;
     if (profile) profileTimer.start();
     qint64 previousUs = 0;
@@ -473,7 +473,7 @@ void StartupCoordinator::activateMainWindow() {
 }
 
 void StartupCoordinator::activateMainWindowFromReplayControl() {
-    if (!ready() || !m_main || m_main->objectName() != QStringLiteral("gplatform.main")) return;
+    if (!ready() || !m_main || m_main->objectName() != QStringLiteral("geoplatform.main")) return;
     // This is separately called only after a human click in the registered
     // control window. Never change the background startup policy otherwise.
     if (m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus))

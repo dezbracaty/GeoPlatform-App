@@ -9,7 +9,7 @@
 class SnapPreviewDB;
 class QWindow;
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 
 // Presents a caller-supplied result. Input policy, scheduling and queries belong
 // to the operation handler; this class never calls SnapService.
@@ -35,4 +35,4 @@ private:
     std::shared_ptr<SnapPreviewDB> m_display;
 };
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

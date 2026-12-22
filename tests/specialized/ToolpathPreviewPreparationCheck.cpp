@@ -7,7 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 void write(const QString& path, const QByteArray& code) {

@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 /**
  * Optional, Session-owned asynchronous picking capability.
@@ -26,7 +26,7 @@ public:
     virtual void cancelPick(std::uint64_t requestId) = 0;
 
 signals:
-    void pickCompleted(const GPlatform::Rendering::RenderPickResult& result);
+    void pickCompleted(const GeoPlatform::Rendering::RenderPickResult& result);
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

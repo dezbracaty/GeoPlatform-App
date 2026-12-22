@@ -36,7 +36,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 
 void checkToolpathPreviewPreparation(const QString& path);
 namespace {
@@ -200,11 +200,11 @@ namespace {
         ViewportCoordinateSystem coordinates;
         coordinates.setActiveCamera(camera);
         coordinates.setLogicalViewportSize({1200, 800});
-        GPlatform::Interaction::SnapPointerQuery query;
+        GeoPlatform::Interaction::SnapPointerQuery query;
         query.projection = coordinates.projectionSnapshot();
         query.forPicking = false;
         query.preferPoints = true;
-        GPlatform::Interaction::SnapTarget target{preview};
+        GeoPlatform::Interaction::SnapTarget target{preview};
         target.eligible = [preview, visibility = preview->inspectionVisibility()](std::size_t i, const auto&) { return preview->inspectionElementVisible(i, visibility); };
         std::vector<double> durations;
         const auto& segments = preview->getSegments();
@@ -282,15 +282,15 @@ namespace {
         bridge->setPreviewInspectorTab("invalid");
         check(bridge->previewInspectorTab() == "types", "Invalid tab accepted");
         auto previewView = trans::TransDB::create<WindowDB>();
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        GeoPlatform::Rendering::RenderViewAttachment attachment;
         attachment.viewId = previewView->getDBInstanceID();
         attachment.generation = 1;
-        attachment.role = GPlatform::Rendering::RendererRole::Preview;
+        attachment.role = GeoPlatform::Rendering::RendererRole::Preview;
         interactionPickService().attachRenderView(attachment);
         auto prepareView = trans::TransDB::create<WindowDB>();
         auto prepareAttachment = attachment;
         prepareAttachment.viewId = prepareView->getDBInstanceID();
-        prepareAttachment.role = GPlatform::Rendering::RendererRole::Prepare;
+        prepareAttachment.role = GeoPlatform::Rendering::RendererRole::Prepare;
         interactionPickService().attachRenderView(prepareAttachment);
         {
             ToolpathInspectHandler handler;
@@ -419,13 +419,13 @@ namespace {
         camera->setTarget({}); camera->setUpVector({0,1,0});
         ViewportCoordinateSystem coordinates;
         coordinates.setActiveCamera(camera); coordinates.setLogicalViewportSize({800,600});
-        GPlatform::Interaction::SnapPointerQuery query;
+        GeoPlatform::Interaction::SnapPointerQuery query;
         query.projection = coordinates.projectionSnapshot(); query.preferPoints = true;
         const auto position = [&](Vector3 p) {
             const auto screen = query.projection.screenFromWorld(p);
             return QPointF(screen.x, screen.y);
         };
-        GPlatform::Interaction::SnapTarget target{preview};
+        GeoPlatform::Interaction::SnapTarget target{preview};
         const auto visibility = [&] {
             target.eligible = [preview, state=preview->inspectionVisibility()](auto i, const auto&) {
                 return preview->inspectionElementVisible(i, state);
@@ -447,7 +447,7 @@ namespace {
         check(hit && hit->kind == SnapFeatureKind::Segment, "Speed boundary was exposed as a snap point");
         const auto render = [&](Vector3 point, unsigned expectedLines) {
             query.position = position(point);
-            GPlatform::Interaction::SnapPreviewHandler snap;
+            GeoPlatform::Interaction::SnapPreviewHandler snap;
             const auto result = interactionSnapService().query(query, {target});
             check(result.has_value(), "No command hit");
             snap.show(DBInstanceID(991), query, {target}, result);
@@ -473,7 +473,7 @@ namespace {
               "Snap cursor followed raw input instead of the path");
         {
             query.position = {790,590};
-            GPlatform::Interaction::SnapPreviewHandler snap;
+            GeoPlatform::Interaction::SnapPreviewHandler snap;
             snap.setShowCursor(true);
             const auto result = interactionSnapService().query(query, {target});
             check(!result, "Distant cursor remained snapped");
@@ -510,9 +510,9 @@ namespace {
         camera->setTarget({}); camera->setUpVector({0,1,0});
         ViewportCoordinateSystem coordinates;
         coordinates.setActiveCamera(camera); coordinates.setLogicalViewportSize({800,600});
-        GPlatform::Interaction::SnapPointerQuery query;
+        GeoPlatform::Interaction::SnapPointerQuery query;
         query.projection = coordinates.projectionSnapshot(); query.position = {400,300};
-        GPlatform::Interaction::SnapPreviewHandler first, second;
+        GeoPlatform::Interaction::SnapPreviewHandler first, second;
         first.setShowCursor(true); second.setShowCursor(true);
         const auto result = interactionSnapService().query(query, {{preview}});
         check(result.has_value(), "Operation could not snap");
@@ -580,11 +580,11 @@ namespace {
         check(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind hover camera");
         window->getCoordinateSystem()->setLogicalViewportSize({800, 600});
         const auto view = window->getDBInstanceID();
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        GeoPlatform::Rendering::RenderViewAttachment attachment;
         attachment.viewId = view;
         attachment.generation = 1;
         attachment.logicalSize = {800, 600};
-        attachment.role = GPlatform::Rendering::RendererRole::Preview;
+        attachment.role = GeoPlatform::Rendering::RendererRole::Preview;
         interactionPickService().attachRenderView(attachment);
         const auto pump = [] {QElapsedTimer timer;timer.start();while(timer.elapsed()<70) {QCoreApplication::processEvents();QThread::msleep(1);} };
         transient.reset();
@@ -914,7 +914,7 @@ void fiberProcessPreview(const QString& path) {
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
-    qmlRegisterSingletonInstance("GPlatform", 1, 0, "ViewportInputRouter", ViewportInputRouter::getInstance());
+    qmlRegisterSingletonInstance("GeoPlatform", 1, 0, "ViewportInputRouter", ViewportInputRouter::getInstance());
     try {
         if (argc > 1) {
             exportedJob(QString::fromLocal8Bit(argv[1]));

@@ -39,7 +39,7 @@
 #include <map>
 #include <stdexcept>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 Q_IMPORT_QML_PLUGIN(SmoothUIPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_ControlsPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
@@ -562,11 +562,11 @@ QObject* control(QObject* root,const QString& name) {
     return nullptr;
 }
 std::unique_ptr<QQmlEngine> flowParameterControls() {
-    qmlRegisterSingletonType<CalibrationBridge>("GPlatform",1,0,"CalibrationBridge",&CalibrationBridge::create);
-    qmlRegisterSingletonType<SliceSettingsBridge>("GPlatform",1,0,"SliceSettingsBridge",&SliceSettingsBridge::create);
-    qmlRegisterSingletonType<TaskStateNotifier>("GPlatform",1,0,"TaskStateNotifier",&TaskStateNotifier::create);
+    qmlRegisterSingletonType<CalibrationBridge>("GeoPlatform",1,0,"CalibrationBridge",&CalibrationBridge::create);
+    qmlRegisterSingletonType<SliceSettingsBridge>("GeoPlatform",1,0,"SliceSettingsBridge",&SliceSettingsBridge::create);
+    qmlRegisterSingletonType<TaskStateNotifier>("GeoPlatform",1,0,"TaskStateNotifier",&TaskStateNotifier::create);
     qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/global/PrintWorkspaceStyle.qml")),
-        "GPlatform",1,0,"PrintWorkspaceStyle");
+        "GeoPlatform",1,0,"PrintWorkspaceStyle");
     auto engine=std::make_unique<QQmlEngine>();
     engine->addImportPath(QStringLiteral(CALIBRATION_IMPORTS));
     QQmlComponent component(engine.get(),QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/components/CalibrationPanel.qml")));
@@ -729,15 +729,15 @@ int main(int argc,char** argv) {
     std::unique_ptr<QQmlEngine> qmlLifetime;
     QTemporaryDir dir;
     QStandardPaths::setTestModeEnabled(true);
-    QCoreApplication::setOrganizationName("GPlatformCalibrationTests");
+    QCoreApplication::setOrganizationName("GeoPlatformCalibrationTests");
     QCoreApplication::setApplicationName("CalibrationWorkflow");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
     try {
         require(dir.isValid(),"temporary directory");
-        qputenv("GPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
+        qputenv("GEOPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
         DBRelations::registerModule();
-        GPlatform::Interaction::registerModule();
+        GeoPlatform::Interaction::registerModule();
         auto definition=trans::TransDB::create<PrintBedTemplateDB>();
         auto bed=trans::TransDB::create<PrintBedDB>();
         require(bool(bed) && bool(definition),"print bed");

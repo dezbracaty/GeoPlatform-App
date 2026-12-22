@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 struct ToolpathTemporaryArtifactLease {
     explicit ToolpathTemporaryArtifactLease(std::string ownedPath)
@@ -726,4 +726,4 @@ bool ToolpathPreviewDB::inspectionElementVisible(std::size_t featureIndex,
     return ToolpathPreviewUtils::passesSegmentFilters(m_segments[item.index],visibility);
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 enum class ToolpathAnnotationStatus : std::uint8_t { NotApplicable, Ready, Partial, Unavailable };
 
 enum class ToolpathMotionKind : std::uint8_t {
@@ -315,4 +315,4 @@ struct ToolpathPreviewData {
     ToolpathPreviewBounds bounds;
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

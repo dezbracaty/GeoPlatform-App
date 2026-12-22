@@ -2,13 +2,13 @@
 
 #include "ModuleRegistration.hpp"
 
-namespace GPlatform::DBRelations {
+namespace GeoPlatform::DBRelations {
 
 ModuleRegistrationList& moduleRegistrations();
 void registerModule();
 
-} // namespace GPlatform::DBRelations
+} // namespace GeoPlatform::DBRelations
 
 #define REGISTER_DB_RELATIONS(RegistrationCall)                                  \
-    GPLATFORM_ADD_MODULE_REGISTRATION(                                            \
-        GPlatform::DBRelations::moduleRegistrations, RegistrationCall)
+    GEOPLATFORM_ADD_MODULE_REGISTRATION(                                            \
+        GeoPlatform::DBRelations::moduleRegistrations, RegistrationCall)

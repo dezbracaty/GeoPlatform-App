@@ -116,7 +116,7 @@ private:
     qulonglong m_viewId{0};
     qint64 m_waitMs{0};
     qint64 m_lastTick{0};
-    QFuture<GPlatform::SlicingConfigActivationResult> m_presetTask;
+    QFuture<GeoPlatform::SlicingConfigActivationResult> m_presetTask;
     QElapsedTimer m_clock;
     QTimer m_timer;
     QPointer<QQuickWindow> m_splash;

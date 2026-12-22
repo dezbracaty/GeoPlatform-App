@@ -23,7 +23,7 @@ int fail(const char* message) {
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     auto* document = DocumentManager::instance();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     TransactionManager::instance().clear();
 
     auto topology = std::make_shared<OrcaIndexedMesh>();

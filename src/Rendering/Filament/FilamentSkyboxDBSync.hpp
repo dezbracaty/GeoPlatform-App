@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentSceneAdapter;
 
@@ -12,4 +12,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentSkyboxDBSync(
     DBInstanceID id,
     FilamentSceneAdapter& adapter);
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -6,7 +6,7 @@
 #include <ImmediateNotifyGuard.hpp>
 #include <cmath>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
     namespace {
         // Only one preview may replace the native pointer at a time.
         QPointer<SnapPreviewHandler> cursorOwner;

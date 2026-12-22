@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform::PrinterCore {
+namespace GeoPlatform::PrinterCore {
 
 enum class DeviceRoute {
     Unknown,
@@ -129,4 +129,4 @@ struct Event {
     bool cancelled{false}; // The local submission was stopped before dispatching print/start.
 };
 
-} // namespace GPlatform::PrinterCore
+} // namespace GeoPlatform::PrinterCore

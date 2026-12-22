@@ -160,7 +160,7 @@ void QuickActionController::handleRightClickForView(const QPointF& position, std
     // Preserve a multi-selection when its existing member is right-clicked.
     if (m_menuData->currentEnvironment() == "normal" && viewId != 0) {
         const auto hit=interactionPickService().pickCpuForView(DBInstanceID(viewId),position.toPoint());
-        using GPlatform::Rendering::PickStatus;
+        using GeoPlatform::Rendering::PickStatus;
         if (hit.status==PickStatus::Miss) m_selectionBridge->clearSelection();
         else if (hit.status==PickStatus::Hit && !hit.payload.subTarget) {
             auto* document=DocumentManager::instance();

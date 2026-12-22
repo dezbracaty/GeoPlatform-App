@@ -42,27 +42,27 @@ target_link_libraries(Printer PUBLIC
 )
 target_link_libraries(Printer PRIVATE MoonrakerPrinter miniz)
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET Printer
     HEADER Printer/PrinterRegistration.hpp
-    FUNCTION GPlatform::Printer::registerModule
+    FUNCTION GeoPlatform::Printer::registerModule
 )
 
-if(GPLATFORM_BUILD_TESTS)
+if(GEOPLATFORM_BUILD_TESTS)
     add_executable(PrinterQtFacadeCheck
         tests/PrinterQtFacadeCheck.cpp
     )
     target_compile_features(PrinterQtFacadeCheck PRIVATE cxx_std_17)
     target_link_libraries(PrinterQtFacadeCheck PRIVATE Printer Qt6::Core)
-    gplatform_link_registered_modules(
+    geoplatform_link_registered_modules(
         PrinterQtFacadeCheck Printer)
     add_test(NAME PrinterQtFacadeCheck COMMAND PrinterQtFacadeCheck)
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
+if(GEOPLATFORM_BUILD_TESTS)
     set_tests_properties(PrinterQtFacadeCheck PROPERTIES TIMEOUT 15)
     if(WIN32)
         set_tests_properties(PrinterQtFacadeCheck PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>")
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>")
     endif()
 endif()

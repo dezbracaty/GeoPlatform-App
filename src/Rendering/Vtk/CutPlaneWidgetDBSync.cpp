@@ -260,4 +260,4 @@ bool CutPlaneWidgetDBSync::clearPartHighlight(int partId) {
 }
 
 REGISTER_VTK_DBSYNC(TypeID::CUT_PLANE_WIDGET_DB, CutPlaneWidgetDBSync,
-                    GPlatform::Rendering::RendererRoleSets::Prepare)
+                    GeoPlatform::Rendering::RendererRoleSets::Prepare)

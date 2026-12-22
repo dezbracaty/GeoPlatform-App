@@ -254,7 +254,7 @@ CutToolHandler::CutToolHandler(QObject* parent)
             snapshot.viewId != m_interactionViewId) {
             return;
         }
-        updateHover(snapshot.status == GPlatform::Rendering::PickStatus::Hit
+        updateHover(snapshot.status == GeoPlatform::Rendering::PickStatus::Hit
                         ? snapshot.result
                         : PickResult{});
     });
@@ -373,14 +373,14 @@ bool CutToolHandler::onMousePressEvent(QMouseEvent* event) {
     m_interactionViewId = DBInstanceID(inputViewId());
     if (!interactionPickService().supportsFeature(
             m_interactionViewId,
-            GPlatform::Rendering::PickFeature::SubTarget)) {
+            GeoPlatform::Rendering::PickFeature::SubTarget)) {
         return false;
     }
 
     const auto picked = interactionPickService().pickRendererForViewBlocking(
         m_interactionViewId, event->position().toPoint(),
-        GPlatform::Rendering::PickDetail::Object);
-    if (picked.status != GPlatform::Rendering::PickStatus::Hit ||
+        GeoPlatform::Rendering::PickDetail::Object);
+    if (picked.status != GeoPlatform::Rendering::PickStatus::Hit ||
         picked.payload.objectId != m_widget->getDBInstanceID() ||
         !picked.payload.subTarget) {
         return false;
@@ -439,12 +439,12 @@ bool CutToolHandler::onMouseMoveEvent(QMouseEvent* event) {
     if (event->buttons() != Qt::NoButton ||
         !interactionPickService().supportsFeature(
             m_interactionViewId,
-            GPlatform::Rendering::PickFeature::SubTarget)) {
+            GeoPlatform::Rendering::PickFeature::SubTarget)) {
         return false;
     }
     interactionPickService().requestForView(
         m_interactionViewId, event->position().toPoint(), PickChannel::Hover,
-        GPlatform::Rendering::PickDetail::Object, PickDelivery::LatestOnly);
+        GeoPlatform::Rendering::PickDetail::Object, PickDelivery::LatestOnly);
     return false;
 }
 

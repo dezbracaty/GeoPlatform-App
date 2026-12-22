@@ -1,5 +1,5 @@
 {
-  "name": "gplatform-cmake-task",
+  "name": "geoplatform-cmake-task",
   "private": true,
   "type": "module",
   "scripts": {

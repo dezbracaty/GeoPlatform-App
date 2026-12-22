@@ -3,8 +3,8 @@
 
 REGISTER_INTERACTION_ACTION(
     SceneHandler, "scene.init", "scene.skybox.preset", "scene.skybox.colors")
-GPLATFORM_ADD_MODULE_REGISTRATION(
-    GPlatform::Interaction::moduleRegistrations,
+GEOPLATFORM_ADD_MODULE_REGISTRATION(
+    GeoPlatform::Interaction::moduleRegistrations,
     ActionHandlerRegistry::instance().registerFactory(
         QStringLiteral("scene.theme.set"), [] {
             return std::make_shared<SceneHandler>(nullptr, HandlerType::Background);
@@ -68,7 +68,7 @@ struct PrinterModelConfig {
             // 2. Windows 可执行文件同目录
             QCoreApplication::applicationDirPath() + "/resources/models/blackbelt_platform.STL",
             // 3. Linux 相对路径
-            QCoreApplication::applicationDirPath() + "/../share/GPlatform/models/blackbelt_platform.STL",
+            QCoreApplication::applicationDirPath() + "/../share/GeoPlatform/models/blackbelt_platform.STL",
             // 4. 开发时相对路径
             "resources/models/blackbelt_platform.STL",
             // 5. 用户下载目录（开发时可能存在）
@@ -341,7 +341,7 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
         const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
         const auto first = beds.empty() ? DBInstanceID{} : beds.front()->getDBInstanceID();
         for (const auto& value : document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
-            const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(value);
+            const auto config = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(value);
             if (config && !document->getDB<PrintBedDB>(config->getActivePrintBedDBId()))
                 config->setActivePrintBedDBId(first);
         }

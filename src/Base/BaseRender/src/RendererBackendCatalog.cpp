@@ -1,6 +1,6 @@
 #include "RendererBackendCatalog.hpp"
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 RendererBackendCatalog& RendererBackendCatalog::instance() {
     static RendererBackendCatalog catalog;
@@ -45,4 +45,4 @@ QStringList RendererBackendCatalog::backendIds() const {
     return m_registrationOrder;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

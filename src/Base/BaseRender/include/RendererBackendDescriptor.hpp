@@ -5,7 +5,7 @@
 #include <QList>
 #include <QString>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 struct RendererBackendDescriptor {
     QString backendId;
@@ -17,4 +17,4 @@ struct RendererBackendDescriptor {
     }
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

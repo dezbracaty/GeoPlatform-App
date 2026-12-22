@@ -1,7 +1,7 @@
 #pragma once
 #include "SnapTypes.hpp"
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 
 // Stateless calculation entry point. Geometry/indexes belong to DBs; operation
 // history and presentation belong to the caller. No scene discovery or writes.
@@ -15,4 +15,4 @@ public:
         const std::optional<SnapResult>& previous = std::nullopt) const;
 };
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

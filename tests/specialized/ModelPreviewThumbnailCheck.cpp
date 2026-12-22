@@ -16,7 +16,7 @@
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    QCoreApplication::setOrganizationName("GPlatformTests");
+    QCoreApplication::setOrganizationName("GeoPlatformTests");
     QCoreApplication::setApplicationName("ModelPreviewThumbnailCheck");
     QStandardPaths::setTestModeEnabled(true);
     const QDir fixtures(QStringLiteral(MODEL_PREVIEW_FIXTURES));

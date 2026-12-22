@@ -30,7 +30,7 @@ void WindowDB::initializeProperties() {
     setSize(Vector2(800.0f, 600.0f));               // 默认窗口尺寸
     setViewportSize(Vector2(800.0f, 600.0f));       // 默认视口尺寸
     setState(static_cast<int>(WindowState::NORMAL)); // 正常状态
-    setTitle("GPlatform Window");                    // 默认标题
+    setTitle("GeoPlatform Window");                    // 默认标题
     setIsVisible(true);                              // 默认可见
 
     // 视口属性默认值

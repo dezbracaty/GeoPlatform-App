@@ -1,16 +1,16 @@
 {
   "entries": [
-    "#gplatform.startup.opened",
+    "#geoplatform.startup.opened",
     "#scene.init.completed",
-    "#gplatform.startup.closed",
-    "#gplatform.main.opened",
+    "#geoplatform.startup.closed",
+    "#geoplatform.main.opened",
     "#camera.panRotate.completed",
     "#interaction.model.completed",
     "#preview.inspect.completed",
     "#scene.theme.set.completed",
-    {"atMs": 1200, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "move", "button": 0, "buttons": 0}},
-    {"atMs": 1950, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "press", "button": 1, "buttons": 1}},
-    {"atMs": 2200, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "printNormalPrimaryButton", "event": "release", "button": 1, "buttons": 0}},
+    {"atMs": 1200, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "printNormalPrimaryButton", "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 1950, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "printNormalPrimaryButton", "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 2200, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "printNormalPrimaryButton", "event": "release", "button": 1, "buttons": 0}},
     "#printNormalPrimaryButton.clicked",
     "#smoothui.fileBrowser.ready",
     {"atMs": 3500, "kind": "input.mouse", "payload": {"window": {"objectName": "smoothui.fileBrowser"}, "position": {"x": 350, "y": 152}, "event": "move", "button": 0, "buttons": 0}},
@@ -22,9 +22,9 @@
     "#smoothui.fileBrowser.closed",
     "#fileBrowserAccept.clicked",
     "#file.import.completed",
-    {"atMs": 8500, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "move", "button": 0, "buttons": 0}},
-    {"atMs": 9250, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "press", "button": 1, "buttons": 1}},
-    {"atMs": 9500, "kind": "input.mouse", "payload": {"window": {"objectName": "gplatform.main"}, "target": "print.configuration.objectsTab", "event": "release", "button": 1, "buttons": 0}},
+    {"atMs": 8500, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "print.configuration.objectsTab", "event": "move", "button": 0, "buttons": 0}},
+    {"atMs": 9250, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "print.configuration.objectsTab", "event": "press", "button": 1, "buttons": 1}},
+    {"atMs": 9500, "kind": "input.mouse", "payload": {"window": {"objectName": "geoplatform.main"}, "target": "print.configuration.objectsTab", "event": "release", "button": 1, "buttons": 0}},
     "#print.configuration.objectsTab.clicked"
   ]
 }

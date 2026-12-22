@@ -51,10 +51,10 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     try {
-        qmlRegisterSingletonType<FiberMaskBridge>("GPlatform", 1, 0, "FiberMaskBridge",
+        qmlRegisterSingletonType<FiberMaskBridge>("GeoPlatform", 1, 0, "FiberMaskBridge",
                                                   &FiberMaskBridge::create);
         qmlRegisterSingletonType(
-            QUrl::fromLocalFile(FIBER_QML_ROOT "/global/PrintWorkspaceStyle.qml"), "GPlatform", 1,
+            QUrl::fromLocalFile(FIBER_QML_ROOT "/global/PrintWorkspaceStyle.qml"), "GeoPlatform", 1,
             0, "PrintWorkspaceStyle");
         QQmlEngine engine;
         engine.addImportPath(FIBER_TEST_IMPORTS);
@@ -150,8 +150,8 @@ int main(int argc, char** argv) {
         require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskDoneButton"), "clicked"),
                 "Done action missing");
         require(operation == "finish", "Done invokes cancel instead of saving and finishing");
-        GPlatform::AppDB::registerModule();
-        GPlatform::DBRelations::registerModule();
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::DBRelations::registerModule();
         const auto graph = createTestModelGraph(testModelTriangle(), "list owner");
         auto mask = trans::TransDB::create<FiberMaskDB>();
         mask->setDisplayName("Saved mask");
@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
 import QtQuick
 import SmoothUI
 import SmoothUI.Controls
-import GPlatform 1.0
+import GeoPlatform 1.0
 import "../../../components"
 Item {
     id: centralFragment

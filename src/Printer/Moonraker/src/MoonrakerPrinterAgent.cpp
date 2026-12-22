@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 using namespace PrinterCore;
 
 MoonrakerPrinterAgentImpl::MoonrakerPrinterAgentImpl(QUrl endpoint, QByteArray apiKey, int timeoutMs, int pollMs, int uploadTimeoutMs)
@@ -621,10 +621,10 @@ void MoonrakerPrinterAgentImpl::controlDevice(const DeviceCommand& command) {
         } else if (a == "home") script = "G28";
         else if (a == "fan") script = "M106 S" + QString::number(std::round(v * 255 / 100));
         else {
-            script = "SAVE_GCODE_STATE NAME=GPLATFORM_CONTROL\n";
+            script = "SAVE_GCODE_STATE NAME=GEOPLATFORM_CONTROL\n";
             if (a == "move") script += "G91\nG1 " + QString::fromStdString(command.axis).toUpper() + number + " F600\n";
             else script += "M83\nG1 E" + number + " F120\n";
-            script += "RESTORE_GCODE_STATE NAME=GPLATFORM_CONTROL";
+            script += "RESTORE_GCODE_STATE NAME=GEOPLATFORM_CONTROL";
         }
         m_statusFresh = false; m_statusFence = m_querySerial;
         json("/printer/gcode/script", {{"script", script}}, true, true, [this, command](Response response) {
@@ -641,9 +641,9 @@ void MoonrakerPrinterAgentImpl::setCameraStreamEnabled(bool enabled) {
     if (enabled) event.error = "Moonraker camera is not supported";
     publish(event);
 }
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 class MoonrakerPrinterAgent::Impl final : public MoonrakerPrinterAgentImpl {
 public:
     explicit Impl(const MoonrakerConfig& config)
@@ -677,4 +677,4 @@ bool MoonrakerPrinterAgent::refreshStatus() { return m_impl->refreshStatus(); }
 void MoonrakerPrinterAgent::controlJob(const std::string& action, uint64_t id) { m_impl->controlJob(action, id); }
 void MoonrakerPrinterAgent::controlDevice(const PrinterCore::DeviceCommand& command) { m_impl->controlDevice(command); }
 void MoonrakerPrinterAgent::setCameraStreamEnabled(bool enabled) { m_impl->setCameraStreamEnabled(enabled); }
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

@@ -1,6 +1,6 @@
 #include "GraphicsRuntime.hpp"
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 GraphicsRuntime& GraphicsRuntime::instance() {
     static GraphicsRuntime runtime;
@@ -54,4 +54,4 @@ bool GraphicsRuntime::matches(
            m_profile.deviceIdentity == deviceIdentity;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

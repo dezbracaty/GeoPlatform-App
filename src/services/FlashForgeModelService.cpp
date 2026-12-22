@@ -63,7 +63,7 @@ QString qtCompatibleImageUrl(QString url)
 FlashForgeModelService::FlashForgeModelService(QObject* parent)
     : IModelService(parent)
     , m_networkManager(new QNetworkAccessManager(this))
-    , m_anonymousDeviceId(QStringLiteral("gplatform-%1").arg(
+    , m_anonymousDeviceId(QStringLiteral("geoplatform-%1").arg(
           QUuid::createUuid().toString(QUuid::WithoutBraces)))
 {
     m_categories = QJsonArray{
@@ -148,7 +148,7 @@ void FlashForgeModelService::setErrorMessage(const QString& message)
 QNetworkRequest FlashForgeModelService::createRequest(const QUrl& url) const
 {
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GPlatform/1.0"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GeoPlatform/1.0"));
     request.setRawHeader("Accept", "application/json");
     request.setRawHeader("Accept-Language", languageCode().toUtf8());
     request.setRawHeader("Language", languageCode().toUtf8());

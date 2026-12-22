@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 enum class GraphicsApi : std::uint8_t {
     Unknown = 0,
@@ -18,4 +18,4 @@ enum class NativeHandleOwnership : std::uint8_t {
     Transferred
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 import Render 1.0
 import "../components"
 import "../workspaces/normal/components"
@@ -275,7 +275,7 @@ Item {
                 id: centralFragmentLoader
                 anchors.fill: parent
                 z: 50
-                source: "qrc:/qt/qml/GPlatform/qml/workspaces/" + root.workspaceName + "/centralPart.qml"
+                source: "qrc:/qt/qml/GeoPlatform/qml/workspaces/" + root.workspaceName + "/centralPart.qml"
             }
 
             AppSurface {
