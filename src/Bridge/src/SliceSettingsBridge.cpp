@@ -1379,21 +1379,33 @@ QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchTe
             continue;
         const QString label = definition.value(QStringLiteral("label")).toString();
         const QString description = definition.value(QStringLiteral("description")).toString();
-        const QString haystack = definition.value(QStringLiteral("key")).toString() + QLatin1Char(' ') + label +
-                                 QLatin1Char(' ') + description + QLatin1Char(' ') + translatedSettingText(label) +
-                                 QLatin1Char(' ') + translatedSettingText(description);
+        const QString key = definition.value(QStringLiteral("key")).toString();
+        const QString localizedLabel = translatedSettingText(label);
+        const QString haystack = key + QLatin1Char(' ') + label + QLatin1Char(' ') + description +
+                                 QLatin1Char(' ') + localizedLabel + QLatin1Char(' ') +
+                                 translatedSettingText(description);
         if (!haystack.toLower().contains(needle))
             continue;
+        const bool exactKey = key.compare(needle, Qt::CaseInsensitive) == 0;
+        const bool directMatch = key.contains(needle, Qt::CaseInsensitive) ||
+                                 label.contains(needle, Qt::CaseInsensitive) ||
+                                 localizedLabel.contains(needle, Qt::CaseInsensitive);
         QVariantMap row = rowForDefinitionLocked(definition);
+        // Preserve description matches while prioritizing names and keys.
+        row.insert(QStringLiteral("searchMatchRank"), exactKey ? 0 : (directMatch ? 1 : 2));
         row.insert(QStringLiteral("tabOrder"), tabOrder(row.value(QStringLiteral("tab")).toString()));
         results.push_back(row);
     }
     std::sort(results.begin(), results.end(), [](const QVariant& left, const QVariant& right) {
         const auto l = left.toMap();
         const auto r = right.toMap();
+        if (l.value(QStringLiteral("searchMatchRank")) != r.value(QStringLiteral("searchMatchRank")))
+            return l.value(QStringLiteral("searchMatchRank")).toInt() < r.value(QStringLiteral("searchMatchRank")).toInt();
         if (l.value(QStringLiteral("tabOrder")) != r.value(QStringLiteral("tabOrder")))
             return l.value(QStringLiteral("tabOrder")).toInt() < r.value(QStringLiteral("tabOrder")).toInt();
-        return l.value(QStringLiteral("label")).toString() < r.value(QStringLiteral("label")).toString();
+        if (l.value(QStringLiteral("label")) != r.value(QStringLiteral("label")))
+            return l.value(QStringLiteral("label")).toString() < r.value(QStringLiteral("label")).toString();
+        return l.value(QStringLiteral("key")).toString() < r.value(QStringLiteral("key")).toString();
     });
     return results;
 }
