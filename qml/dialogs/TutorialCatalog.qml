@@ -37,7 +37,7 @@ AppPopup {
               text: qsTr("Check the printer, material and process preset, and see whether the current build plate is ready.") }
         ]
     })
-    readonly property var topics: scenes.concat([interfaceTopic])
+    readonly property var topics: [interfaceTopic].concat(scenes)
     readonly property var currentTopic: topics.find(topic => topic.id === selectedTopicId) || interfaceTopic
 
     function localized(data, field) {
@@ -47,8 +47,7 @@ AppPopup {
     onSelectedTopicIdChanged: detailsScroll.contentY = 0
     onAboutToShow: {
         scenes = ExternalOpenService.tutorialCatalog()
-        const preferredTopic = scenes.find(topic => topic.id === "process-settings")
-        selectedTopicId = preferredTopic ? preferredTopic.id : (scenes.length ? scenes[0].id : interfaceTopic.id)
+        selectedTopicId = interfaceTopic.id
         detailsScroll.contentY = 0
         wasOpened = false
     }
@@ -100,7 +99,7 @@ AppPopup {
                                 Layout.leftMargin: Theme.space12
                                 Layout.topMargin: topicEntry.index > 0 ? Theme.space12 : 0
                                 Layout.bottomMargin: Theme.space4
-                                visible: topicEntry.index === 0 || topicEntry.interfaceEntry
+                                visible: topicEntry.interfaceEntry || topicEntry.index === 1
                                 text: topicEntry.interfaceEntry ? qsTr("Illustrated guides") : qsTr("Guided demonstrations")
                                 font: Typography.caption
                                 color: Theme.res.textFillColorSecondary
