@@ -150,7 +150,7 @@ protected:
      * 子类可以覆盖此方法提供更友好的描述
      */
     virtual QString getTaskDescription() const {
-        return QString("正在处理...");
+        return tr("Processing...");
     }
 
     // 子类用于请求恢复的接口

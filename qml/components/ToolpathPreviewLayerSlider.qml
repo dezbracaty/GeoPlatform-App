@@ -46,6 +46,7 @@ Item {
     }
 
     function rangeText() {
+        const language = Qt.uiLanguage
         var startIndex = SlicingPreviewBridge.layerRangeStart
         var endIndex = SlicingPreviewBridge.layerRangeEnd
         var stage = SlicingPreviewBridge.layerInfo(endIndex)
@@ -163,7 +164,10 @@ Item {
                 id: firstHandle
                 anchors.fill: parent
                 readonly property int layerIndex: slider.startValue
-                readonly property var layerData: SlicingPreviewBridge.layerInfo(layerIndex)
+                readonly property var layerData: {
+                    const language = Qt.uiLanguage
+                    return SlicingPreviewBridge.layerInfo(layerIndex)
+                }
                 radius: root.SmoothUI.radius
                 color: root.SmoothUI.theme.res.controlSolidFillColorDefault
                 border.width: slider.firstPressed ? 2 : 1
@@ -195,7 +199,10 @@ Item {
                 id: secondHandle
                 anchors.fill: parent
                 readonly property int layerIndex: slider.endValue
-                readonly property var layerData: SlicingPreviewBridge.layerInfo(layerIndex)
+                readonly property var layerData: {
+                    const language = Qt.uiLanguage
+                    return SlicingPreviewBridge.layerInfo(layerIndex)
+                }
                 radius: root.SmoothUI.radius
                 color: root.SmoothUI.theme.res.controlSolidFillColorDefault
                 border.width: slider.secondPressed ? 2 : 1

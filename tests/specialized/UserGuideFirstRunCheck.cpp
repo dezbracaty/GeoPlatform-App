@@ -1,4 +1,5 @@
 #include "ApplicationHelper.h"
+#include "AppInfo.h"
 #include "IsolatedSettingsFixture.hpp"
 #include <QDir>
 #include <QFile>
@@ -68,6 +69,12 @@ int main(int argc, char** argv) {
     auto* settings = settingsFixture.reopen();
     qmlRegisterSingletonType<SettingsHelper>("GPlatform", 1, 0, "SettingsHelper",
         [](QQmlEngine*, QJSEngine*) -> QObject* { return SettingsHelper::getInstance(); });
+    qmlRegisterSingletonType<AppInfo>("GPlatform", 1, 0, "AppInfo",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* info = AppInfo::getInstance();
+            QQmlEngine::setObjectOwnership(info, QQmlEngine::CppOwnership);
+            return info;
+        });
     const QString scenario = argc > 1 ? QString::fromLocal8Bit(argv[1]) : "fresh";
     try {
         QTemporaryDir fixture;
@@ -76,18 +83,25 @@ int main(int argc, char** argv) {
         QDir().mkpath(module + "/window");
         QDir().mkpath(module + "/components");
         QDir().mkpath(module + "/dialogs");
-        // Load the production guides and popup unchanged. Only application services
-        // and renderer availability are fixtures.
+        QDir().mkpath(module + "/global");
+        const auto tutorialCovers = fixture.path() + "/resources/tutorials/covers";
+        check(QDir().mkpath(tutorialCovers), "Cannot create tutorial cover directory");
+        copy("../resources/tutorials/covers/interface.jpg", tutorialCovers + "/interface.jpg");
+        // Load the production routing, guide and tutorial popup components unchanged.
         copy("window/MainScreen.qml", module + "/window/MainScreen.qml");
         copy("components/UserGuide.qml", module + "/components/UserGuide.qml");
+        copy("dialogs/TutorialCatalog.qml", module + "/dialogs/TutorialCatalog.qml");
         copy("components/AppPopup.qml", module + "/components/AppPopup.qml");
         copy("components/AppSurface.qml", module + "/components/AppSurface.qml");
         copy("components/PrintPopoverHeader.qml", module + "/components/PrintPopoverHeader.qml");
-        copy("dialogs/TutorialCatalog.qml", module + "/dialogs/TutorialCatalog.qml");
-        copy("global/PrintWorkspaceStyle.qml", module + "/PrintWorkspaceStyle.qml");
-        QString qmldir = "module GPlatform\nMainScreen 1.0 window/MainScreen.qml\n"
-            "AppPopup 1.0 components/AppPopup.qml\n"
-            "singleton PrintWorkspaceStyle 1.0 PrintWorkspaceStyle.qml\n";
+        copy("global/PrintWorkspaceStyle.qml", module + "/global/PrintWorkspaceStyle.qml");
+        QString qmldir = "module GPlatform\n"
+                         "MainScreen 1.0 window/MainScreen.qml\n"
+                         "TutorialCatalog 1.0 dialogs/TutorialCatalog.qml\n"
+                         "AppPopup 1.0 components/AppPopup.qml\n"
+                         "AppSurface 1.0 components/AppSurface.qml\n"
+                         "PrintPopoverHeader 1.0 components/PrintPopoverHeader.qml\n"
+                         "singleton PrintWorkspaceStyle 1.0 global/PrintWorkspaceStyle.qml\n";
         const auto singleton = [&](const QString& name, const QString& body) {
             write(module + '/' + name + ".qml", "pragma Singleton\nimport QtQuick\nQtObject {\n" + body + "\n}\n");
             qmldir += "singleton " + name + " 1.0 " + name + ".qml\n";
@@ -105,8 +119,10 @@ int main(int argc, char** argv) {
         singleton("CalibrationBridge", "signal changed()");
         singleton("StartupState", QString("property bool ready: %1\nproperty bool replayMode: false")
             .arg(scenario == "fresh" ? "false" : "true"));
+        // The isolated guide fixture has no tutorial sessions or external process launcher.
         singleton("ExternalOpenService", "readonly property bool tutorialPlaybackInProgress: false\n"
-            "function tutorialCatalog() { return [] }\nfunction tutorialAvailable() { return false }");
+            "function tutorialCatalog() { return [] }\nfunction tutorialAvailable() { return false }\n"
+            "function launchTutorialScene(id) { return false }");
         write(module + "/components/CalibrationPanel.qml", "import QtQuick\nItem { property var printHost: null }\n");
         write(module + "/components/AIAssistantPanel.qml", R"(
 import QtQuick
@@ -427,6 +443,15 @@ Starter {
             waitFor(catalog, "opened");
             check(!eval(object, "screen.userGuide.running").toBool(), "First run started the old tour");
             check(settings->printGuideHandled() == (scenario == "handled"), "Opening a guide marked handled");
+            if (scenario == "handled") {
+                auto* info = AppInfo::getInstance();
+                const auto locale = info->locale();
+                const auto restoreLocale = qScopeGuard([info, locale] { info->setLocale(locale); });
+                info->setLocale(QStringLiteral("en_US"));
+                check(!catalog->property("chinese").toBool(), "Open catalog did not switch to English");
+                info->setLocale(QStringLiteral("zh_CN"));
+                check(catalog->property("chinese").toBool(), "Open catalog did not switch to Chinese");
+            }
             if (scenario == "reload") {
                 window->setVisible(false);
                 waitFor(catalog, "!visible");

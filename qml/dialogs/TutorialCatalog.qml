@@ -19,7 +19,7 @@ AppPopup {
     property string selectedPageId: "interface"
     property bool wasOpened: false
 
-    readonly property bool chinese: SettingsHelper.getLocale().startsWith("zh")
+    readonly property bool chinese: AppInfo.locale.startsWith("zh")
     readonly property bool canPlay: StartupState.ready && ExternalOpenService.tutorialAvailable()
     readonly property color accent: Theme.accentColor.defaultBrushFor()
     readonly property var interfaceTopic: ({
@@ -336,7 +336,7 @@ AppPopup {
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: 1
-                                source: "qrc:/qt/qml/GPlatform/resources/tutorials/" + catalog.interfaceTopic.cover
+                                source: Qt.resolvedUrl("../../resources/tutorials/" + catalog.interfaceTopic.cover)
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                             }

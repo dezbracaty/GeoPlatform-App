@@ -181,9 +181,14 @@ target_compile_definitions(ToolpathGCodePanelCheck PRIVATE
     PANEL_FIXTURES="${GPLATFORM_TEST_ASSETS_DIR}/models/basic"
     PANEL_IMPORTS="${_app_test_import_root}")
 target_link_libraries(ToolpathGCodePanelCheck PRIVATE
-    Interaction Qt6::Test Qt6::QuickControls2
+    Interaction GPlatform::Core Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 gplatform_link_registered_modules(ToolpathGCodePanelCheck AppDB DBRelations)
+set(_app_zh_catalog "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo")
+set_source_files_properties("${_app_zh_catalog}" PROPERTIES GENERATED TRUE)
+qt_add_resources(ToolpathGCodePanelCheck "toolpath_panel_i18n"
+    PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES "${_app_zh_catalog}")
+add_dependencies(ToolpathGCodePanelCheck gplatform_i18n_mo)
 add_test(NAME ToolpathGCodePanelCheck COMMAND ToolpathGCodePanelCheck)
 set_tests_properties(ToolpathGCodePanelCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
 set_tests_properties(ToolpathGCodePanelCheck PROPERTIES
@@ -484,6 +489,9 @@ set_tests_properties(CalibrationWorkflowCheck PROPERTIES ENVIRONMENT "QT_QPA_PLA
 target_compile_features(ToolpathLifecycleCheck PRIVATE cxx_std_17)
 target_link_libraries(ToolpathLifecycleCheck PRIVATE Interaction GPlatform::Core Qt6::Test)
 gplatform_link_registered_modules(ToolpathLifecycleCheck DBRelations AppDB)
+qt_add_resources(ToolpathLifecycleCheck "toolpath_lifecycle_i18n"
+    PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES "${_app_zh_catalog}")
+add_dependencies(ToolpathLifecycleCheck gplatform_i18n_mo)
 add_test(NAME ToolpathResultLifecycleCheck COMMAND ToolpathLifecycleCheck)
 add_test(NAME ToolpathResultHelperExitCheck COMMAND ToolpathLifecycleCheck --output-helper-exit)
 add_test(NAME ToolpathSliceQtExitCheck COMMAND ToolpathLifecycleCheck --slice-qt-exit)

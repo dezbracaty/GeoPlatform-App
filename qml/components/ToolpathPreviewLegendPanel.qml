@@ -14,6 +14,8 @@ PanelSurface {
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Toolpath Types")
     readonly property bool codeTab: SlicingPreviewBridge.previewInspectorTab === "gcode"
+    readonly property string language: Qt.uiLanguage
+    onLanguageChanged: refresh()
     property var panelData: ({})
     property real maximumExpandedHeight: 560
     property int plateNumber: 0
@@ -29,8 +31,10 @@ PanelSurface {
     readonly property int shownPreviewStepNumber: totalPreviewSteps > 0
                                                    ? shownPreviewStep + 1 : 0
     readonly property string viewType: SlicingPreviewBridge.previewPanelViewType
-    readonly property var auditStage: SlicingPreviewBridge.layerInfo(
-                                          SlicingPreviewBridge.currentLayer)
+    readonly property var auditStage: {
+        const language = Qt.uiLanguage
+        return SlicingPreviewBridge.layerInfo(SlicingPreviewBridge.currentLayer)
+    }
     readonly property var localizedViewTypes: {
         var source = SlicingPreviewBridge.previewPanelViewTypes || []
         var result = []

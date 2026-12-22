@@ -1,4 +1,5 @@
 #include <NotificationManager.h>
+#include <GettextBridge.h>
 #include <GCodeLineModel.hpp>
 #include <SlicingPreviewBridge.hpp>
 #include <ToolpathInspectHandler.hpp>
@@ -42,6 +43,11 @@ QQuickItem* visualItem(QQuickItem* root, const QString& name) {
 int main(int argc, char** argv) {
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
+    gettext_bridge::install();
+    if (!gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/gplatform.mo"))) {
+        std::cerr << "Could not load the Chinese toolpath catalog\n";
+        return 84;
+    }
     NotificationManager::initialize(app);
     GPlatform::DBRelations::registerModule();
     qmlRegisterSingletonInstance("GPlatform", 1, 0, "SlicingPreviewBridge", SlicingPreviewBridge::instance());

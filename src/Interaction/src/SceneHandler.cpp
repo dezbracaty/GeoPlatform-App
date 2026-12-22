@@ -477,7 +477,7 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
     // 注册任务到 TaskStateNotifier
     QString taskId = TaskStateNotifier::instance()->beginTask(
         QStringLiteral("printer_model_load_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces)),
-        QString("正在加载打印机模型..."));
+        tr("Loading the printer model..."));
 
     // 使用 QtConcurrent 在后台线程加载 STL
     const auto context = m_context;

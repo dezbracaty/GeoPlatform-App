@@ -42,6 +42,7 @@ REGISTER_INTERACTION_ACTION(
 #include "ScopedTransactionContextMetadata.hpp"
 #include "NotificationManager.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QFile>
 #include <QDir>
@@ -213,7 +214,7 @@ ActionState SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
             LOG_INFO("SlicingHandler: Requested cancellation of running slice");
             if (!m_taskId.isEmpty()) {
                 TaskStateNotifier::instance()->updateDescription(
-                    m_taskId, QStringLiteral("正在取消切片，等待当前操作结束…"));
+                    m_taskId, tr("Cancelling slicing. Waiting for the current operation to finish…"));
             }
             return ActionState::Pending;
         }
@@ -810,12 +811,12 @@ bool SlicingHandler::startSliceTaskForModel(const QString& modelId, QString* err
              sessionRequest.modelIds.size(), captureMs);
 
     QString taskDescription = m_useManualSupportMeshForSlice
-        ? QString("正在使用手动支撑切片 %1...").arg(m_modelName)
-        : QString("正在切片 %1...").arg(m_modelName);
+        ? tr("Slicing %1 with manual supports...").arg(m_modelName)
+        : tr("Slicing %1...").arg(m_modelName);
     if (m_sliceAllMode) {
         int processedCount = qMax(1, m_sliceAllTotalCount - m_pendingModelIds.size());
         int totalCount = qMax(processedCount, m_sliceAllTotalCount);
-        taskDescription = QString("正在切片 %1 (%2/%3)...")
+        taskDescription = tr("Slicing %1 (%2/%3)...")
             .arg(m_modelName)
             .arg(processedCount)
             .arg(totalCount);
@@ -914,7 +915,7 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
     LOG_INFO("SlicingHandler: captured immutable plate slice sources models={} documentMs={}",
              sessionRequest.modelIds.size(), captureMs);
 
-    const QString taskDescription = QStringLiteral("正在整板切片 %1 个模型...")
+    const QString taskDescription = tr("Slicing %1 models on the plate...")
         .arg(validModelIds.size());
     if (m_batch) {
         TaskStateNotifier::instance()->updateDescription(m_taskId,
@@ -1013,7 +1014,7 @@ void SlicingHandler::performSlice() {
         }, Qt::QueuedConnection);
     };
 
-    updateProgress(0.1f, QString("正在生成切片几何快照..."));
+    updateProgress(0.1f, tr("Capturing the slicing geometry..."));
     auto captured = m_sliceSessionCapture;
     if (!captured) {
         m_success = false;
@@ -1048,7 +1049,7 @@ void SlicingHandler::performSlice() {
     LOG_INFO("SlicingHandler: materialized immutable session={} profileRevision={} models={} in workerMs={}",
              session->id, session->profileRevision, session->sources.size(), snapshotMs);
 
-    updateProgress(0.2f, QString("正在切片 %1...").arg(m_modelName));
+    updateProgress(0.2f, tr("Slicing %1...").arg(m_modelName));
     libslicer::SliceCallbacks callbacks;
     callbacks.progress_details = [&updateProgress](const libslicer::SliceProgress& progress) {
         // libslicer reports progress relative to its own slicing phase. Map it
@@ -1059,7 +1060,7 @@ void SlicingHandler::performSlice() {
     };
     callbacks.is_cancelled = cancelled;
 
-    updateProgress(0.3f, QString("执行 libslicer 切片..."));
+    updateProgress(0.3f, tr("Slicing with libslicer..."));
     const auto result = GPlatform::SlicingBackend::instance().slice(*session, callbacks);
     m_success = result.success;
     m_gcodePath = QString::fromStdString(result.output.path);
@@ -1116,7 +1117,7 @@ void SlicingHandler::performSlice() {
     for (const auto& diagnostic : result.diagnostics) {
         if (diagnostic.warning) {
             LOG_WARN("Slicing warning [{}]: {}", diagnostic.code, diagnostic.message);
-            m_sliceWarnings.push_back(QString::fromStdString(diagnostic.message));
+            m_sliceWarnings.push_back(QCoreApplication::translate("LibSlicerSettings", diagnostic.message.c_str()));
         } else if (diagnostic.code == "fiber_infill_summary") {
             LOG_INFO("{}", diagnostic.message);
         }
@@ -1125,7 +1126,7 @@ void SlicingHandler::performSlice() {
         QStringList messages;
         for (const auto& diagnostic : result.diagnostics) {
             if (!diagnostic.warning) {
-                messages.push_back(QString::fromStdString(diagnostic.message));
+                messages.push_back(QCoreApplication::translate("LibSlicerSettings", diagnostic.message.c_str()));
             }
         }
         m_errorMessage = result.cancelled
@@ -1157,7 +1158,7 @@ void SlicingHandler::performSlice() {
     cleanupTemporaryInputs();
 
     if (m_success) {
-        updateProgress(0.9f, QString("创建可视化..."));
+        updateProgress(0.9f, tr("Creating the visualization..."));
         LOG_INFO("SlicingHandler: Slicing completed successfully");
         LOG_INFO("  GCode: {}", m_gcodePath.toStdString());
         LOG_INFO("  GCode 3MF: {}", m_gcode3mfPath.toStdString());
@@ -1279,8 +1280,8 @@ void SlicingHandler::onTaskCompleted() {
 
         // Snapshot the result now; publish only after this invocation's cleanup.
         completionNotification = GPlatform::Notifications::Notification{
-            m_success ? tr("切片完成") : tr("切片失败"),
-            m_success ? tr("切片结果已生成，可返回程序查看。") : m_errorMessage,
+            m_success ? tr("Slicing complete") : tr("Slicing failed"),
+            m_success ? tr("Slicing is complete. Return to the application to view the results.") : m_errorMessage,
             m_success ? GPlatform::Notifications::Severity::Success
                       : GPlatform::Notifications::Severity::Error};
 
@@ -1293,7 +1294,7 @@ void SlicingHandler::onTaskCompleted() {
 
             if (!m_taskId.isEmpty()) {
                 TaskStateNotifier::instance()->updateProgress(m_taskId, 1.0f);
-                TaskStateNotifier::instance()->updateDescription(m_taskId, "切片完成");
+                TaskStateNotifier::instance()->updateDescription(m_taskId, tr("Slicing complete"));
             }
 
             const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(

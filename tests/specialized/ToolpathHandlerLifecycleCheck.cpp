@@ -6,6 +6,7 @@
 #include <SliceSettingsBridge.hpp>
 #include <ToolpathResultPublication.hpp>
 #include <ApplicationHelper.h>
+#include <GettextBridge.h>
 #include <ActionManager.hpp>
 #include <ActionHandlerRegistry.hpp>
 #include <DocumentManager.hpp>
@@ -123,6 +124,9 @@ public:
 };
 
 void checkToolpathHandlerCompletion() {
+    gettext_bridge::install();
+    require(gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/gplatform.mo")),
+        "load the Chinese catalog used by the notification checks");
     HandlerFixture fixture;
     auto backend = std::make_unique<NotificationBackend>();
     auto* notifications = backend.get();

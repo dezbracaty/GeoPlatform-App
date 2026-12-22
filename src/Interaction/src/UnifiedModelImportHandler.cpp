@@ -264,7 +264,7 @@ void UnifiedModelImportHandler::onBackgroundStarted() {
 
     // 更新进度：开始加载
     updateTaskProgress(0.05f);
-    updateTaskDescription(QString("正在加载 %1...").arg(m_name));
+    updateTaskDescription(tr("Loading %1...").arg(m_name));
 
     // 延迟 300ms 后开始加载，让进度条有时间显示
     QTimer::singleShot(300, this, [this]() {
@@ -275,7 +275,7 @@ void UnifiedModelImportHandler::onBackgroundStarted() {
 void UnifiedModelImportHandler::loadModelInBackground() {
     // 更新进度：正在读取文件
     updateTaskProgress(0.15f);
-    updateTaskDescription(QString("正在读取 %1...").arg(m_name));
+    updateTaskDescription(tr("Reading %1...").arg(m_name));
     emit importProgress(15, "Loading file...");
 
     if (m_isGlbImport) {
@@ -311,7 +311,7 @@ void UnifiedModelImportHandler::loadModelInBackground() {
         // 更新进度：模型加载完成（延迟让进度可见）
         QTimer::singleShot(400, this, [this]() {
             updateTaskProgress(0.5f);
-            updateTaskDescription(QString("已加载 %1 顶点, %2 面")
+            updateTaskDescription(tr("Loaded %1 vertices, %2 faces")
                                        .arg(m_loadResult.vertexCount)
                                        .arg(m_loadResult.faceCount));
             emit importProgress(50, QString("Loaded %1 vertices, %2 faces")
@@ -323,13 +323,13 @@ void UnifiedModelImportHandler::loadModelInBackground() {
             // 再延迟后更新进度
             QTimer::singleShot(400, this, [this]() {
                 updateTaskProgress(0.7f);
-                updateTaskDescription(QString("正在创建模型..."));
+                updateTaskDescription(tr("Creating models..."));
                 emit importProgress(70, "Creating model...");
 
                 // 最后延迟后请求返回前台
                 QTimer::singleShot(300, this, [this]() {
                     updateTaskProgress(0.85f);
-                    updateTaskDescription(QString("正在创建模型对象..."));
+                    updateTaskDescription(tr("Creating model objects..."));
                     requestResumeFromBackground();
                 });
             });
@@ -364,14 +364,14 @@ ActionState UnifiedModelImportHandler::onBackgroundCompleted() {
         }
         // 更新进度：正在创建对象
         updateTaskProgress(0.95f);
-        updateTaskDescription(QString("正在创建模型对象..."));
+        updateTaskDescription(tr("Creating model objects..."));
 
         createModelFromResult();
 
         if (!m_createdObjectId.isEmpty()) {
             // 更新进度：完成
             updateTaskProgress(1.0f);
-            updateTaskDescription(QString("导入完成"));
+            updateTaskDescription(tr("Import complete"));
             emit importProgress(100, "Import completed successfully");
             emit importCompleted(m_createdObjectId, true);
             LOG_INFO("Model imported successfully with ID: {}",

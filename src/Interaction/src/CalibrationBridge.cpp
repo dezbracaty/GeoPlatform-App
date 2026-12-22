@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
@@ -39,31 +40,64 @@ QString first(const libslicer::ConfigSnapshot& config, const char* key) {
 }
 QString title(libslicer::CalibMode mode) {
     switch (mode) {
-    case libslicer::CalibMode::Calib_PA_Line: return QStringLiteral("压力提前 · PA Line");
-    case libslicer::CalibMode::Calib_PA_Pattern: return QStringLiteral("压力提前 · PA Pattern");
-    case libslicer::CalibMode::Calib_PA_Tower: return QStringLiteral("压力提前 · PA Tower");
-    case libslicer::CalibMode::Calib_Flow_Rate: return QStringLiteral("流量比例");
-    case libslicer::CalibMode::Calib_Temp_Tower: return QStringLiteral("温度");
-    case libslicer::CalibMode::Calib_Vol_speed_Tower: return QStringLiteral("最大体积流量");
+    case libslicer::CalibMode::Calib_PA_Line: return CalibrationBridge::tr("Pressure advance · PA Line");
+    case libslicer::CalibMode::Calib_PA_Pattern: return CalibrationBridge::tr("Pressure advance · PA Pattern");
+    case libslicer::CalibMode::Calib_PA_Tower: return CalibrationBridge::tr("Pressure advance · PA Tower");
+    case libslicer::CalibMode::Calib_Flow_Rate: return CalibrationBridge::tr("Flow ratio");
+    case libslicer::CalibMode::Calib_Temp_Tower: return CalibrationBridge::tr("Temperature");
+    case libslicer::CalibMode::Calib_Vol_speed_Tower: return CalibrationBridge::tr("Maximum volumetric flow");
     case libslicer::CalibMode::Calib_VFA_Tower: return QStringLiteral("VFA");
-    case libslicer::CalibMode::Calib_Retraction_tower: return QStringLiteral("回抽");
-    case libslicer::CalibMode::Calib_Input_shaping_freq: return QStringLiteral("输入整形 · 频率");
-    case libslicer::CalibMode::Calib_Input_shaping_damp: return QStringLiteral("输入整形 · 阻尼");
-    case libslicer::CalibMode::Calib_Cornering: return QStringLiteral("转角");
-    case libslicer::CalibMode::Calib_Tolerance_Model: return QStringLiteral("公差测试");
+    case libslicer::CalibMode::Calib_Retraction_tower: return CalibrationBridge::tr("Retraction");
+    case libslicer::CalibMode::Calib_Input_shaping_freq: return CalibrationBridge::tr("Input shaping · Frequency");
+    case libslicer::CalibMode::Calib_Input_shaping_damp: return CalibrationBridge::tr("Input shaping · Damping");
+    case libslicer::CalibMode::Calib_Cornering: return CalibrationBridge::tr("Cornering");
+    case libslicer::CalibMode::Calib_Tolerance_Model: return CalibrationBridge::tr("Tolerance test");
     case libslicer::CalibMode::Calib_Fiber_Landing: return CalibrationBridge::tr("Fiber landing calibration");
     case libslicer::CalibMode::Calib_Fiber_Temperature: return CalibrationBridge::tr("Fiber temperature calibration");
-    case libslicer::CalibMode::Calib_Fiber_Turn_Radius: return QStringLiteral("纤维丝最小转弯半径");
-    case libslicer::CalibMode::Calib_Fiber_VFA: return QStringLiteral("五臂 VFA 铺纤速度");
-    case libslicer::CalibMode::Calib_Fiber_Closed_Loop: return QStringLiteral("纤维丝闭环对接");
-    case libslicer::CalibMode::Calib_Fiber_Turn_Flow: return QStringLiteral("纤维丝转弯流量");
-    default: return QStringLiteral("校准");
+    case libslicer::CalibMode::Calib_Fiber_Turn_Radius: return CalibrationBridge::tr("Minimum fiber turn radius");
+    case libslicer::CalibMode::Calib_Fiber_VFA: return CalibrationBridge::tr("Five-arm VFA fiber laydown speed");
+    case libslicer::CalibMode::Calib_Fiber_Closed_Loop: return CalibrationBridge::tr("Fiber closed-loop joining");
+    case libslicer::CalibMode::Calib_Fiber_Turn_Flow: return CalibrationBridge::tr("Fiber turn flow");
+    default: return CalibrationBridge::tr("Calibration");
     }
+}
+QString calibrationMessage(const std::string& source) {
+    const auto text = QString::fromStdString(source);
+    if (source == "Loop calibration samples do not fit in one column")
+        return CalibrationBridge::tr("Loop calibration samples do not fit in one column");
+    static const QRegularExpression radiusRange(
+        QStringLiteral("^Loop radius must be between (.+) and (.+) mm for this configuration$"));
+    const auto radius = radiusRange.match(text);
+    if (radius.hasMatch()) {
+        return CalibrationBridge::tr("Loop radius must be between %1 and %2 mm for this configuration")
+            .arg(radius.captured(1), radius.captured(2));
+    }
+
+    struct DiagnosticTemplate {
+        const char* prefix;
+        const char* message;
+    };
+    static constexpr DiagnosticTemplate templates[] = {
+        {"Minimum fiber trial spacing: ", QT_TR_NOOP("Minimum fiber trial spacing: %1. Leave room for recessed labels and fiber.")},
+        {"Fiber heater temperature limits: ", QT_TR_NOOP("Fiber heater temperature limits: %1")},
+        {"Invalid numeric calibration input: ", QT_TR_NOOP("Enter a valid number: %1")},
+        {"Unknown calibration choice: ", QT_TR_NOOP("Select a valid option: %1")},
+        {"Expected comma-separated positive integers: ", QT_TR_NOOP("Enter integers separated by commas: %1")},
+    };
+    for (const auto& entry : templates) {
+        const QLatin1StringView prefix(entry.prefix);
+        if (text.startsWith(prefix)) {
+            const auto detail = text.mid(prefix.size()).toUtf8();
+            return CalibrationBridge::tr(entry.message)
+                .arg(QCoreApplication::translate("Calibration", detail.constData()));
+        }
+    }
+    return QCoreApplication::translate("Calibration", source.c_str());
 }
 QString diagnostics(const std::vector<libslicer::SliceDiagnostic>& messages) {
     QStringList result;
     for (const auto& item : messages)
-        if (!item.warning) result << QString::fromStdString(item.message);
+        if (!item.warning) result << calibrationMessage(item.message);
     return result.join('\n');
 }
 std::string serialized(const QVariant& value) {
@@ -85,7 +119,7 @@ QVariantMap formValues(const libslicer::CalibrationParameters& form) {
 QVariantMap formDiagnostics(const std::vector<libslicer::SliceDiagnostic>& diagnostics) {
     QStringList errors, warnings;
     for (const auto& d : diagnostics) {
-        const auto message = QCoreApplication::translate("Calibration", d.message.c_str());
+        const auto message = calibrationMessage(d.message);
         (d.warning ? warnings : errors) << message;
     }
     return {{"error", errors.join('\n')}, {"warnings", warnings}};
@@ -260,11 +294,11 @@ bool CalibrationBridge::canContinueRefinement() const { return m_session && m_se
 QVariantMap CalibrationBridge::refinementForm() {
     if (!canContinueRefinement() || !m_session->canRefine || !m_session->appliedRevision ||
         TaskStateNotifier::instance()->isBusy() || !GPlatform::SlicingBackend::instance().configurationChangesAllowed())
-        return {{"error", QStringLiteral("本轮结果尚不可继续精调。")}};
+        return {{"error", tr("This result is not yet available for fine-tuning.")}};
     const auto session = m_session;
     const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!profile || profile->revision != *session->appliedRevision) {
-        invalidate(); return {{"error", QStringLiteral("配置已改变，请重新校准。")}};
+        invalidate(); return {{"error", tr("The configuration changed. Recalibrate.")}};
     }
     try {
         auto form = libslicer::calibration_parameters(session->request.mode, profile->config, parameterValues(m_parameters));
@@ -272,7 +306,7 @@ QVariantMap CalibrationBridge::refinementForm() {
         m_form = std::move(form);
         m_formRevision = profile->revision;
         return formView(*m_form);
-    } catch (const std::exception& e) { return {{"error", QString::fromUtf8(e.what())}}; }
+    } catch (const std::exception& e) { return {{"error", calibrationMessage(e.what())}}; }
 }
 bool CalibrationBridge::previewActive() const {
     const auto output = SlicingPreviewBridge::instance()->currentOutput();
@@ -290,7 +324,7 @@ QVariantMap CalibrationBridge::currentContext() const {
 }
 QVariantMap CalibrationBridge::parameterForm(int mode, const QVariantMap& values) {
     if (TaskStateNotifier::instance()->isBusy() || !GPlatform::SlicingBackend::instance().configurationChangesAllowed())
-        return {{"error", QStringLiteral("任务运行中，请等待完成后编辑参数。")}};
+        return {{"error", tr("Wait for the running task to finish before editing parameters.")}};
     try {
         const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
         if (!profile) throw std::runtime_error("Calibration has no configuration");
@@ -298,20 +332,23 @@ QVariantMap CalibrationBridge::parameterForm(int mode, const QVariantMap& values
         m_formRevision = profile->revision;
         return formView(*m_form);
     } catch (const std::exception& e) {
-        m_form.reset(); return {{"error", QString::fromUtf8(e.what())}};
+        m_form.reset(); return {{"error", calibrationMessage(e.what())}};
     }
 }
 QVariantMap CalibrationBridge::updateParameter(const QString& key, const QVariant& value, bool focusOut) {
-    if (!m_form) return {{"error", QStringLiteral("请先载入校准参数。")}};
+    if (!m_form) return {{"error", tr("Load the calibration parameters first.")}};
     try {
         // Pure SDK operation on the captured snapshot; no synchronous query is
         // enqueued behind a long-running slicing job on each text edit.
         m_form = libslicer::update_calibration_parameters(*m_form, key.toStdString(), serialized(value), focusOut);
         return formView(*m_form);
-    } catch (const std::exception& e) { return {{"error", QString::fromUtf8(e.what())}}; }
+    } catch (const std::exception& e) { return {{"error", calibrationMessage(e.what())}}; }
+}
+QVariantMap CalibrationBridge::formPresentation() const {
+    return m_form ? formView(*m_form) : QVariantMap{};
 }
 QVariantMap CalibrationBridge::validateParameterForm() const {
-    if (!m_form) return {{"error", QStringLiteral("请先载入校准参数。")}};
+    if (!m_form) return {{"error", tr("Load the calibration parameters first.")}};
     return formDiagnostics(libslicer::validate_calibration_parameters(*m_form).diagnostics);
 }
 void CalibrationBridge::openParameters(int mode) {
@@ -324,10 +361,10 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
     const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
     session->bed = printBed();
     if (!profile || !profile->valid() || !session->bed.isValid()) {
-        m_error = QStringLiteral("请先选择有效的打印配置并打开准备工作区。"); emit changed(); return false;
+        m_error = tr("Select a valid print configuration and open the Prepare workspace first."); emit changed(); return false;
     }
     if (m_form && parameters == formValues(*m_form) && m_formRevision != profile->revision) {
-        m_error = QStringLiteral("打印配置已改变，请重新载入配置后核对参数。"); emit changed(); return false;
+        m_error = tr("The print configuration changed. Reload it and review the parameters."); emit changed(); return false;
     }
     session->profile = *profile;
     try {
@@ -339,11 +376,11 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
         session->canRefine = form.can_refine;
         m_form = form;
         m_formRevision = profile->revision;
-    } catch (const std::exception& e) { m_error = QString::fromUtf8(e.what()); emit changed(); return false; }
+    } catch (const std::exception& e) { m_error = calibrationMessage(e.what()); emit changed(); return false; }
     const auto materials = SliceSettingsBridge::instance()->filamentSlots();
     const auto slot = session->request.fiber ? session->request.fiber->fiber_filament_slot :
         session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? session->request.flow_filament_slot : 0;
-    if (slot >= std::size_t(materials.size())) { m_error = QStringLiteral("目标材料不存在。"); emit changed(); return false; }
+    if (slot >= std::size_t(materials.size())) { m_error = tr("The target material no longer exists."); emit changed(); return false; }
     session->materialName = materials[qsizetype(slot)].toMap().value("presetName").toString();
     session->request.config = profile->config;
     invalidate();
@@ -358,7 +395,7 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
 void CalibrationBridge::cancel() {
     if (!m_running || !m_session) return;
     if (m_session->cancelled.exchange(true)) return;
-    m_state = "cancelling"; m_message = QStringLiteral("正在取消，等待当前操作结束…");
+    m_state = "cancelling"; m_message = tr("Cancelling. Waiting for the current operation to finish…");
     if (!m_taskId.isEmpty()) TaskStateNotifier::instance()->updateDescription(m_taskId, m_message);
     emit changed();
 }
@@ -405,7 +442,7 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
     m_running = true; m_error.clear(); m_progress = -1;
     const auto generation = ++m_generation;
     m_state = prepareTask ? "preparing" : plate >= 0 ? "loading" : "slicing";
-    m_message = prepareTask ? QStringLiteral("正在准备校准模型与排盘…") : plate >= 0 ? QStringLiteral("正在加载打印盘 %1…").arg(plate+1) : QStringLiteral("正在切片校准任务…");
+    m_message = prepareTask ? tr("Preparing calibration models and arranging plates…") : plate >= 0 ? tr("Loading build plate %1…").arg(plate+1) : tr("Slicing calibration task…");
     m_taskId = TaskStateNotifier::instance()->beginTask("calibration_"+session->id, m_message);
     emit changed();
     const QPointer<CalibrationBridge> self(this);
@@ -433,7 +470,7 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
                 session->task = std::move(prepared.task);
                 session->plates.clear(); session->plates.resize(session->task->plates().size());
             }
-            if (!session->task || session->plates.empty()) { session->error = QStringLiteral("原版准备逻辑没有返回可用打印盘。"); return; }
+            if (!session->task || session->plates.empty()) { session->error = tr("The original preparation routine returned no usable plates."); return; }
             if (plate < 0) {
                 const auto count = session->plates.size();
                 for (std::size_t i = 0; i < count; ++i) {
@@ -441,10 +478,10 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
                     auto& item = session->plates[i];
                     if (item.output) continue; // Retry only incomplete plates, using the same native task.
                     session->failed = int(i);
-                    update("slicing", float(i)/float(count), QStringLiteral("正在切片打印盘 %1 / %2…").arg(i+1).arg(count));
+                    update("slicing", float(i)/float(count), tr("Slicing build plate %1 / %2…").arg(i+1).arg(count));
                     callbacks.progress_details = [update, i, count](const libslicer::SliceProgress& progress) {
                         update("slicing", (float(i)+std::clamp(progress.progress,0.0f,1.0f))/float(count),
-                            QStringLiteral("打印盘 %1 / %2 · %3").arg(i+1).arg(count).arg(GPlatform::describeSlicingProgress(progress)));
+                            tr("Build plate %1 / %2 · %3").arg(i+1).arg(count).arg(GPlatform::describeSlicingProgress(progress)));
                     };
                     libslicer::CalibrationOutputOptions options;
                     options.generate_preview = true; options.generate_gcode_3mf = true;
@@ -477,12 +514,12 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
             }
             session->failed = -1;
             auto& selected = session->plates.at(std::size_t(session->target));
-            if (!selected.output) { session->error = QStringLiteral("该打印盘尚未切片成功。"); return; }
-            update("loading", -1, QStringLiteral("正在加载打印盘 %1 的预览…").arg(session->target+1));
+            if (!selected.output) { session->error = tr("This build plate has not been sliced successfully."); return; }
+            update("loading", -1, tr("Loading preview for build plate %1…").arg(session->target+1));
             if (selected.preview) {
                 auto source = GPlatform::captureToolpathSource(selected.output->gcode.path, cancelled);
                 session->prepared = GPlatform::prepareToolpathPreview(*selected.preview, std::move(source), cancelled);
-            } else session->prepared.error = QStringLiteral("校准输出可用，但没有工具路径预览。");
+            } else session->prepared.error = tr("Calibration output is available without a toolpath preview.");
             if (selected.output->requiresPreview && !session->prepared.geometryAvailable && !cancelled()) {
                 session->error = session->prepared.error.isEmpty() ? tr("Fiber calibration has no drawable preview.") : session->prepared.error;
                 selected.output.reset();
@@ -491,8 +528,8 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
             }
             session->cancelled.store(cancelled() || session->prepared.cancelled);
             session->success = !session->cancelled.load();
-        } catch (const std::exception& e) { session->error = QString::fromUtf8(e.what()); }
-        catch (...) { session->error = QStringLiteral("校准任务发生未知错误。"); }
+        } catch (const std::exception& e) { session->error = calibrationMessage(e.what()); }
+        catch (...) { session->error = tr("The calibration task encountered an unknown error."); }
     }));
 }
 void CalibrationBridge::refreshPlates() {
@@ -500,7 +537,7 @@ void CalibrationBridge::refreshPlates() {
     if (!m_session) return;
     for (std::size_t i=0; i<m_session->plates.size(); ++i) {
         const auto& p=m_session->plates[i];
-        m_plates << QVariantMap{{"index",int(i)},{"name",QStringLiteral("打印盘 %1").arg(i+1)},
+        m_plates << QVariantMap{{"index",int(i)},{"name",tr("Build plate %1").arg(i+1)},
             {"ready",bool(p.output)},{"error",p.error}, {"objects",int(m_session->task->plates()[i].objects.size())}};
     }
 }
@@ -539,8 +576,8 @@ void CalibrationBridge::finishWork() {
                 std::move(session->prepared),session->epoch);
             accepted=result.accepted;
             if (!accepted) session->error=result.error;
-        } catch (const std::exception& e) { session->error=QString::fromUtf8(e.what()); }
-        catch (...) { session->error=QStringLiteral("校准预览发布失败。"); }
+        } catch (const std::exception& e) { session->error=calibrationMessage(e.what()); }
+        catch (...) { session->error=tr("Failed to publish the calibration preview."); }
     }
     m_running=false;
     if (!m_taskId.isEmpty()) TaskStateNotifier::instance()->endTask(m_taskId);
@@ -549,15 +586,15 @@ void CalibrationBridge::finishWork() {
     m_details = session->details.join('\n');
     if (accepted) {
         m_selectedPlate=session->target; m_state="ready"; m_progress=1;
-        m_message=QStringLiteral("校准切片完成"); m_error.clear();
+        m_message=tr("Calibration slicing complete"); m_error.clear();
         SliceSettingsBridge::instance()->markAsSlicedForRevision(session->profile.revision,active->revision);
         EnvironmentSwitchHandler::switchEnvironment("preview");
     } else {
         m_state=!session->valid->load()?"stale":session->cancelled.load()?"cancelled":"failed";
         m_error=session->error;
-        if (m_error.isEmpty() && m_state=="failed") m_error=QStringLiteral("校准失败，未返回详细诊断。");
-        m_message=m_state=="cancelled"?QStringLiteral("校准已取消"):m_state=="stale"?QStringLiteral("配置已变更，请重新准备校准。"):QStringLiteral("校准失败");
-        if (session->failed>=0 && !m_error.isEmpty()) m_error.prepend(QStringLiteral("打印盘 %1：\n").arg(session->failed+1));
+        if (m_error.isEmpty() && m_state=="failed") m_error=tr("Calibration failed without detailed diagnostics.");
+        m_message=m_state=="cancelled"?tr("Calibration cancelled"):m_state=="stale"?tr("The configuration has changed. Prepare the calibration again."):tr("Calibration failed");
+        if (session->failed>=0 && !m_error.isEmpty()) m_error.prepend(tr("Build plate %1:\n").arg(session->failed+1));
     }
     refreshFlowSamples();
     emit changed(); emit completed(accepted);
@@ -585,7 +622,9 @@ QVariantMap CalibrationBridge::resultContext() const {
             last = &sample;
         }
     }
+    const auto entry = libslicer::calibration_entry(mode);
     return {{"title",title(mode)},{"mode",int(mode)},
+        {"guidance", QCoreApplication::translate("Calibration", entry.guidance.c_str())},
         {"key",key},{"oldValue",oldValue},
         {"singlePlate",libslicer::is_fiber_calibration(mode)},
         {"canRecord",!libslicer::is_fiber_calibration(mode) || !processKey.isEmpty()},
@@ -608,9 +647,9 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     const auto session = m_session;
     m_error.clear();
     const auto fail=[this](const QString& error){m_error=error;emit changed();return false;};
-    if (!observation.value("observed").toBool()) return fail(QStringLiteral("请先检查试打印实物。"));
+    if (!observation.value("observed").toBool()) return fail(tr("Inspect the test print first."));
     const auto active=GPlatform::SlicingBackend::instance().activeProfileSnapshot();
-    if (!active || active->revision!=m_session->profile.revision) { invalidate(); return fail(QStringLiteral("材料或打印配置已经改变，请重新校准。")); }
+    if (!active || active->revision!=m_session->profile.revision) { invalidate(); return fail(tr("The material or print configuration changed. Recalibrate.")); }
     const auto key=resultKey(m_session->request.mode);
     const auto processKey=turnProcessKey(m_session->request.mode);
     const auto input=observation.value("value").toString().trimmed();
@@ -625,7 +664,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         const int plateIndex = observation.value("plateIndex").toInt(&plateOk);
         if (observation.value("taskId").toString() != m_session->id || !indexOk || !plateOk ||
             plateIndex != m_selectedPlate || sampleIndex < 0)
-            return fail(QStringLiteral("请选择当前打印盘的校准样块。"));
+            return fail(tr("Select a calibration sample from the current build plate."));
         if (flow) {
             flowResult = m_session->task->flow_result(std::size_t(plateIndex), std::size_t(sampleIndex));
             if (!flowResult) return fail(diagnostics(flowResult.diagnostics));
@@ -633,16 +672,16 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         } else {
             const auto& samples = m_session->task->plates()[plateIndex].fiber_samples;
             if (std::size_t(sampleIndex) >= samples.size() || !samples[sampleIndex].process_value)
-                return fail(QStringLiteral("请选择本轮打印盘上的试线标记。"));
+                return fail(tr("Select a test line label from this build plate."));
             turnSample = &samples[sampleIndex];
         }
-    } else if (input.isEmpty()) return fail(QStringLiteral("请填写观察结果。"));
+    } else if (input.isEmpty()) return fail(tr("Enter your observations."));
     if (m_session->request.mode==libslicer::CalibMode::Calib_Input_shaping_freq ||
         m_session->request.mode==libslicer::CalibMode::Calib_Input_shaping_damp) {
         const double maximum=m_session->request.mode==libslicer::CalibMode::Calib_Input_shaping_freq?500:1;
         for(const auto& field:{QStringLiteral("value"),QStringLiteral("valueY")}) {
             bool ok=false;const double n=observation.value(field).toString().toDouble(&ok);
-            if(!ok || !std::isfinite(n) || n<0 || n>maximum) return fail(QStringLiteral("请填写有效的 X、Y 轴结果。"));
+            if(!ok || !std::isfinite(n) || n<0 || n>maximum) return fail(tr("Enter valid results for both the X and Y axes."));
         }
     }
     std::vector<std::pair<std::string,std::string>> patch = flowResult.config_patch;
@@ -653,7 +692,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         if (!ok || !std::isfinite(number) || number<0 ||
             ((key=="filament_flow_ratio" || key=="filament_max_volumetric_speed") && number<=0) ||
             (key=="nozzle_temperature" && (number>500 || number!=std::floor(number))))
-            return fail(QStringLiteral("请输入有效的校准结果，温度使用整数。"));
+            return fail(tr("Enter a valid calibration result. Use a whole number for temperature."));
         const auto replaceFirst=[&](const QString& k,const QString& v){
             auto items=value(active->config,k.toUtf8().constData()).split(',');
             if(items.isEmpty())items<<v;else items[0]=v;
@@ -662,14 +701,14 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         replaceFirst(key,QString::number(number,'g',15));
         if(key=="pressure_advance") {
             if (!observation.value("enablePressureAdvance").toBool() && first(active->config,"enable_pressure_advance")!="1")
-                return fail(QStringLiteral("采纳 PA 值前，请确认启用当前材料的压力提前。"));
+                return fail(tr("Confirm that pressure advance will be enabled for the current material before applying the PA value."));
             replaceFirst("enable_pressure_advance","1");
         }
         if(key=="filament_retraction_length" && !observation.value("overrideRetraction").toBool())
-            return fail(QStringLiteral("请确认覆盖当前材料继承的回抽长度。"));
+            return fail(tr("Confirm the override of the retraction length inherited by the current material."));
     }
     const auto directory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/calibration";
-    if (!QDir().mkpath(directory)) return fail(QStringLiteral("无法创建校准记录目录。"));
+    if (!QDir().mkpath(directory)) return fail(tr("Could not create the calibration records folder."));
     const auto path=directory+"/"+m_session->id+".json";
     const auto slot = turnSample ? m_session->request.fiber->fiber_filament_slot :
         flow ? m_session->request.flow_filament_slot : 0;
@@ -695,7 +734,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         record.insert("processValue", *turnSample->process_value);
     }
     const auto write=[&](){QSaveFile f(path);f.setDirectWriteFallback(false);if(!f.open(QIODevice::WriteOnly))return false;const auto data=QJsonDocument(record).toJson();return f.write(data)==data.size() && f.commit();};
-    if(!write()) return fail(QStringLiteral("校准观察记录保存失败，未修改配置。"));
+    if(!write()) return fail(tr("Could not save calibration observations. The configuration was left unchanged."));
     m_recordPath=path;
     if (!patch.empty()) {
         m_session->canContinue = false;
@@ -704,7 +743,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
             if (std::any_of(result.settings.diagnostics.begin(), result.settings.diagnostics.end(),
                 [](const auto& d) { return d.key == "revision"; })) invalidate();
             QStringList errors;for(const auto& d:result.settings.diagnostics)errors<<QString::fromStdString(d.message);
-            return fail(errors.isEmpty()?QStringLiteral("校准值未通过配置校验。"):errors.join('\n'));
+            return fail(errors.isEmpty()?tr("The calibration value did not pass configuration validation."):errors.join('\n'));
         }
         session->appliedRevision = result.appliedRevision;
         invalidate();
@@ -718,8 +757,8 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
             session->canContinue = current && current->revision == result.appliedRevision;
         }
         if (m_session == session && !m_closing) {
-            if(!refreshed)m_error=QStringLiteral("当前配置已更新，但界面刷新失败；请重新载入配置。预设尚未保存。");
-            if(!saved)m_error=QStringLiteral("当前配置已更新，但记录状态更新失败；观察记录仍保留，预设尚未保存。");
+            if(!refreshed)m_error=tr("The current configuration was updated, but the interface could not refresh. Reload the configuration. The preset has yet to be saved.");
+            if(!saved)m_error=tr("The current configuration was updated, but the record status could not be updated. The observations were retained. The preset has yet to be saved.");
         }
     }
     if (m_session == session && !m_closing) {

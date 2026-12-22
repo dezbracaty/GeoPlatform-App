@@ -5044,6 +5044,873 @@ msgstr "操作演示结果需复核"
 msgid "Operation Guide"
 msgstr "操作引导"
 
+msgid "Interactive Guide"
+msgstr "交互式引导"
+
+msgid "Learn by watching a demonstration"
+msgstr "观看演示，快速上手"
+
+msgid "Each lesson opens a separate workspace. Pause or step through at your own pace."
+msgstr "每个演示在独立工作区播放，可随时暂停或单步观看。"
+
+msgid "No demonstrations are available."
+msgstr "暂无可用演示。"
+
+msgid "The demonstration could not be opened."
+msgstr "无法打开操作演示。"
+
+msgid "Demonstration playing"
+msgstr "操作演示播放中"
+
+msgid "Demonstration ended"
+msgstr "操作演示已结束"
+
+msgid "Demonstration"
+msgstr "操作演示"
+
+msgid "Ready to continue"
+msgstr "准备继续播放"
+
+msgid "Watch the workspace"
+msgstr "请观看工作区"
+
+
+msgid "Preview completed %1"
+msgstr "预览已完成的%1"
+
+msgid "%1 · Record results"
+msgstr "%1 · 记录结果"
+
+msgid "Baseline: %1 → Suggested flow ratio: %2"
+msgstr "本轮基准：%1 → 建议流量比例：%2"
+
+msgid "Inherited from printer (%1 mm)"
+msgstr "继承打印机（%1 mm）"
+
+msgid "Apply to: Material slot %1 / %2\nCurrent value: %3"
+msgstr "应用位置：材料槽 %1 / %2\n当前值：%3"
+
+msgid "The print configuration changed. Reload it and review the parameters."
+msgstr "打印配置已改变，请重新载入配置后核对参数。"
+
+msgid "Calibration guide"
+msgstr "校准指南"
+
+msgid "Reload configuration"
+msgstr "重新载入配置"
+
+msgid "Prepare and slice"
+msgstr "准备并切片"
+
+msgid "Cornering value information"
+msgstr "转角数值提示"
+
+msgid "Temperature range information"
+msgstr "温度范围提示"
+
+msgid "Calibration · Prepare and slice"
+msgstr "校准 · 准备与切片"
+
+msgid "Model trimming or arrangement may need to finish its current step before cancellation."
+msgstr "模型裁剪或排盘可能需要完成当前步骤后才能响应取消。"
+
+msgid "Run the original calibration task one plate at a time and load each preview."
+msgstr "使用原版校准任务，逐盘处理并加载预览。"
+
+msgid "Back to parameters"
+msgstr "返回参数"
+
+msgid "Retry unfinished plates"
+msgstr "重试未完成盘"
+
+msgid "Cancelling…"
+msgstr "正在取消…"
+
+msgid "Cancel task"
+msgstr "取消任务"
+
+msgid "The current process configuration was updated. The process preset has yet to be saved."
+msgstr "当前工艺配置已更新，工艺预设尚未保存。"
+
+msgid "The current material configuration was updated. The material preset has yet to be saved."
+msgstr "当前材料配置已更新，材料预设尚未保存。"
+
+msgid "Observations saved. Use device settings to apply and save device parameters."
+msgstr "观察结果已保存。设备参数的应用与保存请在设备设置中处理。"
+
+msgid "Observations saved. Slicing parameters were left unchanged."
+msgstr "观察结果已保存，未自动修改切片参数。"
+
+msgid "After the test print, inspect the sample and enter the results."
+msgstr "完成试打印后，观察实物并填写结果。"
+
+msgid "X-axis result"
+msgstr "X 轴结果"
+
+msgid "Final flow ratio"
+msgstr "最终流量比例"
+
+msgid "Calibration result"
+msgstr "本次结果"
+
+msgid "Enter the value from the printed sample"
+msgstr "根据实物填写"
+
+msgid "Best sample label"
+msgstr "最佳样块标记"
+
+msgid "Selected test line label"
+msgstr "选中的试线标记"
+
+msgid "Select the printed sample with the smoothest top surface and most evenly joined lines."
+msgstr "请选择实物顶面最平整、线条连接均匀的样块。"
+
+msgid "Y-axis result"
+msgstr "Y 轴结果"
+
+msgid "Observation notes"
+msgstr "观察备注"
+
+msgid "Print quality, selected label or speed range"
+msgstr "实物表现、选中的标记或速度区间"
+
+msgid "This records your observations only. Device settings and slicing parameters stay unchanged."
+msgstr "本次仅记录观察，不自动写入设备或推断切片参数。"
+
+msgid "Also enable pressure advance for the current material"
+msgstr "同时启用当前材料的压力提前"
+
+msgid "Override the inherited retraction length for the current material"
+msgstr "覆盖当前材料继承的回抽长度"
+
+msgid "I completed the test print and inspected the sample"
+msgstr "已完成试打印，并检查实物"
+
+msgid "Also apply to the current process"
+msgstr "同时应用到当前工艺"
+
+msgid "The configuration changed. Recalibrate before applying the result."
+msgstr "配置已改变，请重新校准后采纳结果。"
+
+msgid "Skip applying"
+msgstr "暂不采纳"
+
+msgid "Save and apply"
+msgstr "保存并应用"
+
+msgid "Apply to current material"
+msgstr "应用到当前材料"
+
+msgid "Save observations"
+msgstr "保存观察记录"
+
+msgid "Continue fine-tuning"
+msgstr "继续精调"
+
+msgid "Go to parameter settings"
+msgstr "前往参数设置"
+
+msgid "Calibration preparation information"
+msgstr "校准准备提示"
+
+msgid "Build plate"
+msgstr "打印盘"
+
+msgid "Current plate sliced"
+msgstr "当前盘已切片"
+
+msgid "The configuration changed. Prepare the calibration again."
+msgstr "配置已改变，请重新准备校准。"
+
+msgid "Edit parameters…"
+msgstr "修改参数…"
+
+msgid "Record calibration results…"
+msgstr "记录校准结果…"
+
+msgid "Continue unfinished plates"
+msgstr "继续未完成盘"
+
+msgid "View preparation information"
+msgstr "查看准备提示"
+
+msgid "The current plate or slicing result changed. Export again."
+msgstr "当前打印盘或切片结果已经改变，请重新导出。"
+
+msgid "Pressure advance · PA Line"
+msgstr "压力提前 · PA Line"
+
+msgid "Pressure advance · PA Pattern"
+msgstr "压力提前 · PA Pattern"
+
+msgid "Pressure advance · PA Tower"
+msgstr "压力提前 · PA Tower"
+
+msgid "Flow ratio"
+msgstr "流量比例"
+
+msgid "Maximum volumetric flow"
+msgstr "最大体积流量"
+
+msgid "Retraction"
+msgstr "回抽"
+
+msgid "Input shaping · Frequency"
+msgstr "输入整形 · 频率"
+
+msgid "Input shaping · Damping"
+msgstr "输入整形 · 阻尼"
+
+msgid "Cornering"
+msgstr "转角"
+
+msgid "Tolerance test"
+msgstr "公差测试"
+
+msgid "Minimum fiber turn radius"
+msgstr "纤维丝最小转弯半径"
+
+msgid "Five-arm VFA fiber laydown speed"
+msgstr "五臂 VFA 铺纤速度"
+
+msgid "Fiber closed-loop joining"
+msgstr "纤维丝闭环对接"
+
+msgid "Fiber turn flow"
+msgstr "纤维丝转弯流量"
+
+msgid "This result is not yet available for fine-tuning."
+msgstr "本轮结果尚不可继续精调。"
+
+msgid "The configuration changed. Recalibrate."
+msgstr "配置已改变，请重新校准。"
+
+msgid "Wait for the running task to finish before editing parameters."
+msgstr "任务运行中，请等待完成后编辑参数。"
+
+msgid "Load the calibration parameters first."
+msgstr "请先载入校准参数。"
+
+msgid "Select a valid print configuration and open the Prepare workspace first."
+msgstr "请先选择有效的打印配置并打开准备工作区。"
+
+msgid "The target material no longer exists."
+msgstr "目标材料不存在。"
+
+msgid "Cancelling. Waiting for the current operation to finish…"
+msgstr "正在取消，等待当前操作结束…"
+
+msgid "Preparing calibration models and arranging plates…"
+msgstr "正在准备校准模型与排盘…"
+
+msgid "Loading build plate %1…"
+msgstr "正在加载打印盘 %1…"
+
+msgid "Slicing calibration task…"
+msgstr "正在切片校准任务…"
+
+msgid "The original preparation routine returned no usable plates."
+msgstr "原版准备逻辑没有返回可用打印盘。"
+
+msgid "Slicing build plate %1 / %2…"
+msgstr "正在切片打印盘 %1 / %2…"
+
+msgid "Build plate %1 / %2 · %3"
+msgstr "打印盘 %1 / %2 · %3"
+
+msgid "This build plate has not been sliced successfully."
+msgstr "该打印盘尚未切片成功。"
+
+msgid "Loading preview for build plate %1…"
+msgstr "正在加载打印盘 %1 的预览…"
+
+msgid "Calibration output is available without a toolpath preview."
+msgstr "校准输出可用，但没有工具路径预览。"
+
+msgid "The calibration task encountered an unknown error."
+msgstr "校准任务发生未知错误。"
+
+msgid "Build plate %1"
+msgstr "打印盘 %1"
+
+msgid "Failed to publish the calibration preview."
+msgstr "校准预览发布失败。"
+
+msgid "Calibration slicing complete"
+msgstr "校准切片完成"
+
+msgid "Calibration failed without detailed diagnostics."
+msgstr "校准失败，未返回详细诊断。"
+
+msgid "Calibration cancelled"
+msgstr "校准已取消"
+
+msgid "The configuration has changed. Prepare the calibration again."
+msgstr "配置已变更，请重新准备校准。"
+
+msgid "Calibration failed"
+msgstr "校准失败"
+
+msgid "Build plate %1:\n"
+msgstr "打印盘 %1：\n"
+
+msgid "Inspect the test print first."
+msgstr "请先检查试打印实物。"
+
+msgid "The material or print configuration changed. Recalibrate."
+msgstr "材料或打印配置已经改变，请重新校准。"
+
+msgid "Select a calibration sample from the current build plate."
+msgstr "请选择当前打印盘的校准样块。"
+
+msgid "Select a test line label from this build plate."
+msgstr "请选择本轮打印盘上的试线标记。"
+
+msgid "Enter your observations."
+msgstr "请填写观察结果。"
+
+msgid "Enter valid results for both the X and Y axes."
+msgstr "请填写有效的 X、Y 轴结果。"
+
+msgid "Enter a valid calibration result. Use a whole number for temperature."
+msgstr "请输入有效的校准结果，温度使用整数。"
+
+msgid "Confirm that pressure advance will be enabled for the current material before applying the PA value."
+msgstr "采纳 PA 值前，请确认启用当前材料的压力提前。"
+
+msgid "Confirm the override of the retraction length inherited by the current material."
+msgstr "请确认覆盖当前材料继承的回抽长度。"
+
+msgid "Could not create the calibration records folder."
+msgstr "无法创建校准记录目录。"
+
+msgid "Could not save calibration observations. The configuration was left unchanged."
+msgstr "校准观察记录保存失败，未修改配置。"
+
+msgid "The calibration value did not pass configuration validation."
+msgstr "校准值未通过配置校验。"
+
+msgid "The current configuration was updated, but the interface could not refresh. Reload the configuration. The preset has yet to be saved."
+msgstr "当前配置已更新，但界面刷新失败；请重新载入配置。预设尚未保存。"
+
+msgid "The current configuration was updated, but the record status could not be updated. The observations were retained. The preset has yet to be saved."
+msgstr "当前配置已更新，但记录状态更新失败；观察记录仍保留，预设尚未保存。"
+
+
+msgid "Fiber cut points"
+msgstr "切丝点"
+
+msgid "%1 cuts"
+msgstr "%1 次"
+
+msgid "Highlight fiber remaining after cut"
+msgstr "切丝后余丝高亮"
+
+msgid "Additional travel"
+msgstr "额外空走"
+
+msgid "%1 mm\n%2 segments"
+msgstr "%1 mm\n%2 段"
+
+msgid "Rejected fiber paths (debug)"
+msgstr "被拒绝的纤维路径（调试）"
+
+msgid "%1 candidate paths"
+msgstr "%1 条候选路径"
+
+msgid "Original contour regions (debug)"
+msgstr "原始轮廓区域（调试）"
+
+msgid "%1 regions (including holes)"
+msgstr "%1 个区域（包含孔洞）"
+
+msgid "Original contour candidates (debug)"
+msgstr "原始轮廓候选（调试）"
+
+msgid "%1 paths"
+msgstr "%1 条路径"
+
+msgid "Rounded contour candidates (debug)"
+msgstr "圆角后轮廓候选（调试）"
+
+msgid "Regions without contour candidates (debug)"
+msgstr "候选轮廓未生成区域（调试）"
+
+msgid "%1 unlaid regions (recorded by reason)"
+msgstr "%1 个未铺设区域（按原因记录）"
+
+msgid "Original contour candidate"
+msgstr "原始轮廓候选"
+
+msgid "Rounded contour candidate"
+msgstr "圆角后轮廓候选"
+
+msgid "Original contour region"
+msgstr "原始轮廓区域"
+
+msgid "Region without contour candidates"
+msgstr "候选轮廓未生成区域"
+
+msgid "Rejected fiber path"
+msgstr "被拒绝的纤维路径"
+
+msgid "%1 · No G-code command · Region %2/%3 · %4"
+msgstr "%1 · 无 G-code 命令 · 区域 %2/%3 · %4"
+
+msgid "A cut task is still running"
+msgstr "切割任务仍在运行"
+
+msgid "Select a valid mesh model"
+msgstr "请选择一个有效网格模型"
+
+msgid "Could not create the cutting plane control"
+msgstr "无法创建切割平面控件"
+
+msgid "Keep at least one of the upper and lower parts"
+msgstr "上部和下部至少保留一个"
+
+msgid "The model to cut is missing or has an invalid mesh"
+msgstr "切割目标已经不存在或网格无效"
+
+msgid "The model to cut has no usable triangles"
+msgstr "切割目标没有可处理的三角形"
+
+msgid "Invalid cutting plane transform"
+msgstr "切割平面变换无效"
+
+msgid "The model was removed before cutting finished"
+msgstr "切割完成前目标模型已被移除"
+
+msgid "Could not create the cut model objects"
+msgstr "无法创建切割后的模型对象"
+
+msgid "Select a valid model before using manual lay on face"
+msgstr "请选择一个有效模型后再使用手动贴面"
+
+msgid "Could not pause model dragging to start manual lay on face"
+msgstr "无法暂停模型拖动，手动贴面未启动"
+
+msgid "No flat face is large enough"
+msgstr "没有面积足够的可贴合平面"
+
+msgid "Parsing %1..."
+msgstr "正在解析 %1..."
+
+msgid "Parsing the G-code file..."
+msgstr "正在解析 GCode 文件..."
+
+msgid "Creating the toolpath preview..."
+msgstr "正在创建刀路预览..."
+
+msgid "Finishing..."
+msgstr "正在完成..."
+
+msgid "Loading complete"
+msgstr "加载完成"
+
+msgid "Loading %1..."
+msgstr "正在加载 %1..."
+
+msgid "Loading the G-code file..."
+msgstr "正在加载 GCode 文件..."
+
+msgid "Importing %1..."
+msgstr "正在导入 %1..."
+
+msgid "Importing models..."
+msgstr "正在导入模型..."
+
+msgid "Reading %1..."
+msgstr "正在读取 %1..."
+
+msgid "Loaded %1 vertices, %2 faces"
+msgstr "已加载 %1 顶点, %2 面"
+
+msgid "Creating models..."
+msgstr "正在创建模型..."
+
+msgid "Creating model objects..."
+msgstr "正在创建模型对象..."
+
+msgid "Import complete"
+msgstr "导入完成"
+
+msgid "Building support regions..."
+msgstr "正在构建支撑区域..."
+
+msgid "Sampling support regions..."
+msgstr "正在采样支撑区域..."
+
+msgid "Support region geometry complete"
+msgstr "支撑区域几何已完成"
+
+msgid "Generating contact surfaces..."
+msgstr "正在生成接触面..."
+
+msgid "Calculating final support regions..."
+msgstr "正在计算最终支撑区域..."
+
+msgid "Calculating support regions..."
+msgstr "正在计算支撑区域..."
+
+msgid "Support region calculation complete"
+msgstr "支撑区域计算完成"
+
+msgid "Loading the printer model..."
+msgstr "正在加载打印机模型..."
+
+msgid "Screenshot saved to: %1"
+msgstr "截图已保存到: %1"
+
+msgid "Screenshot captured"
+msgstr "截图成功"
+
+msgid "Screenshot failed"
+msgstr "截图失败"
+
+msgid "Could not save the screenshot. Check your permissions."
+msgstr "无法保存截图，请检查权限设置"
+
+msgid "Cancelling slicing. Waiting for the current operation to finish…"
+msgstr "正在取消切片，等待当前操作结束…"
+
+msgid "Slicing %1 with manual supports..."
+msgstr "正在使用手动支撑切片 %1..."
+
+msgid "Slicing %1..."
+msgstr "正在切片 %1..."
+
+msgid "Slicing %1 (%2/%3)..."
+msgstr "正在切片 %1 (%2/%3)..."
+
+msgid "Slicing %1 models on the plate..."
+msgstr "正在整板切片 %1 个模型..."
+
+msgid "Capturing the slicing geometry..."
+msgstr "正在生成切片几何快照..."
+
+msgid "Slicing with libslicer..."
+msgstr "执行 libslicer 切片..."
+
+msgid "Creating the visualization..."
+msgstr "创建可视化..."
+
+msgid "Slicing complete"
+msgstr "切片完成"
+
+msgid "Slicing is complete. Return to the application to view the results."
+msgstr "切片结果已生成，可返回程序查看。"
+
+# Calibration diagnostics with runtime parameters
+msgid "Loop calibration samples do not fit in one column"
+msgstr "样本无法在打印区域内排成一列，请缩小范围或增大步进。"
+
+msgid "Loop radius must be between %1 and %2 mm for this configuration"
+msgstr "当前配置允许的半径范围为 %1–%2 mm。"
+
+msgid "Minimum fiber trial spacing: %1. Leave room for recessed labels and fiber."
+msgstr "试线中心距至少需要 %1，请给凹字和纤维留出间隔。"
+
+msgid "Fiber heater temperature limits: %1"
+msgstr "纤维喷头温度范围：%1"
+
+msgid "Enter a valid number: %1"
+msgstr "请输入有效数值：%1"
+
+msgid "Select a valid option: %1"
+msgstr "请选择有效选项：%1"
+
+msgid "Enter integers separated by commas: %1"
+msgstr "请使用整数与英文逗号填写：%1"
+
+
+msgid "Create Basic Models"
+msgstr "创建基础模型"
+
+msgid "Cube"
+msgstr "立方体"
+
+msgid "Add Sphere"
+msgstr "球体"
+
+msgid "Add Cylinder"
+msgstr "圆柱体"
+
+msgid "Cone"
+msgstr "圆锥体"
+
+msgid "Reset View"
+msgstr "重置视角"
+
+msgid "Save Screenshot"
+msgstr "截图保存"
+
+msgid "Clear All Models"
+msgstr "清除所有模型"
+
+msgid "Move Model"
+msgstr "移动模型"
+
+msgid "Rotate Model"
+msgstr "旋转模型"
+
+msgid "Scale Model"
+msgstr "缩放模型"
+
+msgid "Copy Model"
+msgstr "复制模型"
+
+msgid "Paste Model"
+msgstr "粘贴模型"
+
+msgid "Focus on Model"
+msgstr "聚焦到模型"
+
+msgid "Align Models"
+msgstr "对齐模型"
+
+msgid "Group Models"
+msgstr "组合模型"
+
+msgid "Copy Selection"
+msgstr "复制选中"
+
+msgid "Delete Selection"
+msgstr "删除选中"
+
+msgid "Focus on Selection"
+msgstr "聚焦到选中"
+
+msgid "Return to Normal Mode"
+msgstr "返回正常模式"
+
+msgid "Preview Layers"
+msgstr "预览层级"
+
+msgid "Slicing Settings"
+msgstr "切片设置"
+
+msgid "Batch Slice"
+msgstr "批量切片"
+
+msgid "Split Model"
+msgstr "分割模型"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Merge Models"
+msgstr "合并模型"
+
+msgid "Generate Supports Automatically"
+msgstr "自动生成支撑"
+
+msgid "Generate Automatically"
+msgstr "自动生成"
+
+msgid "Add Supports Manually"
+msgstr "手动添加支撑"
+
+msgid "Remove All Supports"
+msgstr "移除所有支撑"
+
+msgid "Batch Generate Automatically"
+msgstr "批量自动生成"
+
+msgid "Play Animation"
+msgstr "播放动画"
+
+msgid "View Layer by Layer"
+msgstr "逐层查看"
+
+msgid "Show Travel Paths"
+msgstr "显示移动路径"
+
+msgid "Play All"
+msgstr "全部播放"
+
+
+msgid "Set Build Plate Width"
+msgstr "设置打印床宽度"
+
+msgid "Set Build Plate Depth"
+msgstr "设置打印床深度"
+
+msgid "Set Platform Thickness"
+msgstr "设置平台厚度"
+
+msgid "Set Printable Height"
+msgstr "设置可打印高度"
+
+msgid "Toggle Grid Visibility"
+msgstr "切换网格显示"
+
+msgid "Set Grid Spacing"
+msgstr "设置网格间距"
+
+msgid "Set Grid Color"
+msgstr "设置网格颜色"
+
+msgid "Toggle Boundary Visibility"
+msgstr "切换边界显示"
+
+msgid "Set Boundary Color"
+msgstr "设置边界颜色"
+
+msgid "Set Platform Color"
+msgstr "设置平台颜色"
+
+msgid "Set Metalness"
+msgstr "设置金属度"
+
+msgid "Set Roughness"
+msgstr "设置粗糙度"
+
+msgid "Set Transparency"
+msgstr "设置透明度"
+
+msgid "Apply Material Preset"
+msgstr "应用材质预设"
+
+msgid "Set Rendering Mode"
+msgstr "设置渲染模式"
+
+msgid "Set Ambient Light Coefficient"
+msgstr "设置环境光系数"
+
+msgid "Set Diffuse Reflection Coefficient"
+msgstr "设置漫反射系数"
+
+msgid "Set Specular Reflection Coefficient"
+msgstr "设置镜面反射系数"
+
+msgid "Set Specular Reflection Intensity"
+msgstr "设置镜面反射强度"
+
+msgid "Set Ambient Light Color"
+msgstr "设置环境光颜色"
+
+msgid "Set Specular Reflection Color"
+msgstr "设置镜面反射颜色"
+
+msgid "Toggle Edge Visibility"
+msgstr "切换边缘可见性"
+
+msgid "Set Edge Color"
+msgstr "设置边缘颜色"
+
+msgid "Set Line Width"
+msgstr "设置线宽"
+
+
+msgid "1. Input model slices"
+msgstr "1. 输入模型切层"
+
+msgid "Show the oriented slice contours used by the support algorithm."
+msgstr "显示支撑算法实际读取的定向切层轮廓。"
+
+msgid "The contours should align with the model. The plane normal must follow the belt manufacturing direction N."
+msgstr "轮廓应与模型重合，层面法向必须是 Belt 制造方向 N。"
+
+msgid "2. Overhang regions"
+msgstr "2. 过悬区域"
+
+msgid "Show the raw overhangs and the geometric union on each layer."
+msgstr "显示检测器原始悬垂以及同层几何并集。"
+
+msgid "Retain the raw measurements. Merge duplicate regions on each layer before sampling contacts."
+msgstr "原始事实永久保留；同一物理区域在同层必须并集去重后才能进入接触采样。"
+
+msgid "3. Raw contact sampling"
+msgstr "3. 原始接触采样"
+
+msgid "Sample the union of overhang regions on each layer at the configured spacing. Overlay the inset safety core for inspection."
+msgstr "在同层并集后的完整过悬区域中按配置间距采样，并叠加显示内缩安全核作为诊断证据。"
+
+msgid "Samples must lie inside the merged overhang. Retain thin regions even if no complete inset core can be formed."
+msgstr "采样点必须位于并集后的过悬区域内；薄区域即使无法形成完整内缩核也不能被静默丢弃。"
+
+msgid "4. Effective contacts"
+msgstr "4. 有效接触点"
+
+msgid "Join continuous overhangs on adjacent slices into surface components and select effective contacts at the configured spacing."
+msgstr "把相邻切层上的连续悬垂区域连接成表面分量，并按配置接触间距选择有效接触。"
+
+msgid "Retain all raw samples and map them to effective contacts. Each mapping must stay on a connected surface and within the configured spacing radius."
+msgstr "原始采样必须全部保留并显式映射到有效接触；映射不得跨越不连续表面，距离不得超过配置间距半径。"
+
+msgid "5. Root projection"
+msgstr "5. 根投影"
+
+msgid "Project each effective contact onto the belt plane at world Z=0 along world −Z."
+msgstr "沿世界 -Z 把每个有效接触点投影到世界带面 Z=0。"
+
+msgid "Each line starts at a contact point and ends at Z=0 with the same world X and Y coordinates."
+msgstr "每条线起于接触点、止于 Z=0，世界 X/Y 必须保持不变。"
+
+msgid "6. Reachable corridors by layer"
+msgstr "6. 逐层可达走廊"
+
+msgid "Show the U intervals and U/V regions reachable at each layer given the branch angle and model clearance constraints."
+msgstr "显示分支在侧向角和模型避让约束下逐层仍可到达的 U 区间与 U/V 区域。"
+
+msgid "Expand the previous layer by the allowable branch angle and subtract actual obstructions from the current layer. Preserve the full boundary and avoid enumerating fixed roots."
+msgstr "每个可达集合必须来自上一层按侧向角预算扩张后减去本层真实阻挡；禁止固定根点穷举或有损简化权威边界。"
+
+msgid "7. Route reachability"
+msgstr "7. 路径可达性"
+
+msgid "Show model obstructions and the backtracked route for each contact."
+msgstr "显示模型阻挡区间以及每个接触点的路径回溯结果。"
+
+msgid "Prefer vertical trunks. A branch's angle to world Z must stay within the configured limit. Record the failure layer for every unreachable route."
+msgstr "主干优先保持世界竖直；树枝相对世界 Z 的倾角不得超过配置分支角，不可达路径必须记录具体失败层。"
+
+msgid "8. Merged tree topology"
+msgstr "8. 合并后树拓扑"
+
+msgid "Show simplified branches within the corridors, stable joins, and trunks that reach the belt."
+msgstr "显示走廊内简化后的分支、稳定合并点和真正到达带面的根干。"
+
+msgid "Each rooted trunk starts at world Z=0 and grows toward world +Z. Adjacent branches merge only after their sections overlap on three consecutive layers. Merged children stop generating separate roots."
+msgstr "每条落床根干必须从世界 Z=0 沿世界 +Z 生长；相邻分支只在连续三层截面重叠后合并，合并后的子分支不得继续各自生成根。"
+
+msgid "9. Tapered support skeleton"
+msgstr "9. 锥台骨架"
+
+msgid "Show the centerlines and end sections of the rectangular tapered supports used in the next stage."
+msgstr "显示后续解析矩形锥台的中心线和端部截面。"
+
+msgid "Sections grow monotonically from contact to root. Rooted trunks prefer world Z. Upper branches shift only as needed for clearance and merging."
+msgstr "截面从接触端向根部单调增大，落地主干优先沿世界 Z 生长，只有上部树枝为避障和合并发生必要偏移。"
+
+msgid "10. Sections by layer"
+msgstr "10. 逐层截面"
+
+msgid "Intersect the analytic tapered supports with each actual 45° layer plane."
+msgstr "把解析锥台与每一个真实 45° 层面求交。"
+
+msgid "Center each section on its skeleton and clip it to world Z ≥ 0. Actual supports must cover reachable witness points. In build-plate-only mode, record each enclosed point that cannot reach the belt and keep its support outside the model."
+msgstr "每个截面应围绕对应骨架中心并裁到世界 Z>=0；可达见证点必须被实际支撑覆盖；build-plate-only 下被模型封闭而无法落地的点必须逐点保留排除证据，不得穿模补齐。"
+
+msgid "11. Toolpath inputs"
+msgstr "11. 路径生成输入"
+
+msgid "Show the root line, regular regions, contact regions, and fill paths generated from those contact regions."
+msgstr "显示根线、普通区、接触区以及由接触区实际生成的填充路径。"
+
+msgid "The first nonempty input must be a single open root line. Interface fill paths must cover their regions. Retain the audit data."
+msgstr "首个非空输入只能是一条开放根线；接口必须生成覆盖区域的真实填充路径，不能只有闭合轮廓；审计数据永久保留。"
+
+msgid "12. Final support toolpaths"
+msgstr "12. 最终支撑路径"
+
+msgid "Show the root line, trunk, and interface extrusion paths written to SupportLayer."
+msgstr "显示真正安装到 SupportLayer 的根线、树干和接口挤出路径。"
+
+msgid "The first layer must consist of one open path at world Z=0. Each later extrusion footprint must connect to the previous physical layer, an anchored path on the same layer, or the belt. Verify connectivity using actual paths."
+msgstr "首层必须只有一条世界 Z=0 的开放路径；后续每个真实挤出足迹必须连接前一物理层、同层已落地路径或世界带面，不得用计划区域代替真实路径证明连通。"
+
 msgid "Guided demonstrations"
 msgstr "操作演示"
 
@@ -5074,47 +5941,17 @@ msgstr "右侧设置和底部状态"
 msgid "Check the printer, material and process preset, and see whether the current build plate is ready."
 msgstr "查看机型、耗材与工艺预设，确认当前打印板状态。"
 
-msgid "Interactive Guide"
-msgstr "交互式引导"
-
-msgid "Learn by watching a demonstration"
-msgstr "观看演示，快速上手"
-
-msgid "Each lesson opens a separate workspace. Pause or step through at your own pace."
-msgstr "每个演示在独立工作区播放，可随时暂停或单步观看。"
-
-msgid "No demonstrations are available."
-msgstr "暂无可用演示。"
-
-msgid "The demonstration could not be opened."
-msgstr "无法打开操作演示。"
-
-msgid "Demonstration playing"
-msgstr "操作演示播放中"
-
 msgid "Tutorial playing"
 msgstr "教程回放中"
 
 msgid "The demonstration did not complete."
 msgstr "演示未完成。"
 
-msgid "Demonstration ended"
-msgstr "操作演示已结束"
-
 msgid "Demonstration complete"
 msgstr "演示完成"
 
 msgid "Press any key or click anywhere to return"
 msgstr "按任意键或点击任意位置返回"
-
-msgid "Demonstration"
-msgstr "操作演示"
-
-msgid "Ready to continue"
-msgstr "准备继续播放"
-
-msgid "Watch the workspace"
-msgstr "请观看工作区"
 
 msgid "Search tutorials"
 msgstr "搜索教程"

@@ -225,9 +225,9 @@ void ScreenshotHandler::showScreenshotNotification(bool success, const QString& 
     }
 
     if (success) {
-        QString message = QString("截图已保存到: %1").arg(QFileInfo(filepath).fileName());
-        notificationManager->showSuccess("截图成功", message);
+        QString message = tr("Screenshot saved to: %1").arg(QFileInfo(filepath).fileName());
+        notificationManager->showSuccess(tr("Screenshot captured"), message);
     } else {
-        notificationManager->showError("截图失败", "无法保存截图，请检查权限设置");
+        notificationManager->showError(tr("Screenshot failed"), tr("Could not save the screenshot. Check your permissions."));
     }
 }
