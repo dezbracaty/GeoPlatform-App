@@ -282,6 +282,7 @@ if (WIN32)
     set(APP_ICON_RESOURCE_WINDOWS ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
     set_source_files_properties("${APP_ICON_RESOURCE_WINDOWS}" PROPERTIES OBJECT_DEPENDS "${APP_ICON}")
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON_RESOURCE_WINDOWS})
+    target_link_libraries(${PROJECT_NAME} PRIVATE dwmapi)
 elseif(APPLE)
     list(APPEND SOURCE_FILES src/Application/src/MacMainWindowSwapInterval.mm
         src/Application/src/MacReplayWindowActivation.mm)

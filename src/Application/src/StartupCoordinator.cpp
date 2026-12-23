@@ -28,6 +28,7 @@
 #include <utility>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#include <dwmapi.h>
 #endif
 
 namespace {
@@ -525,6 +526,16 @@ void StartupCoordinator::checkFrame() {
 #endif
         m_main->setFlags(flags);
         m_main->setOpacity(1.0);
+#ifdef Q_OS_WIN
+        if (!backgroundReplay()) {
+            // The custom frame fills the normal window's client area. Opt in
+            // once the transparent precomposition surface is gone, and leave
+            // corner rendering for maximized and snapped windows to DWM.
+            const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+            DwmSetWindowAttribute(reinterpret_cast<HWND>(m_main->winId()),
+                                  DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+        }
+#endif
     }
     setStage("Ready", tr("Ready"));
     m_timer.stop();
