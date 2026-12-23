@@ -8,6 +8,7 @@
 #include <DBRelationsRegistration.hpp>
 #include <DocumentManager.hpp>
 #include <DocumentManagerReadView.hpp>
+#include <FPSMonitor.hpp>
 #include <PickService.hpp>
 #include <RendererBackendCatalog.hpp>
 #include <RenderView.hpp>
@@ -16,6 +17,7 @@
 #include <WindowDB.hpp>
 
 #include <QGuiApplication>
+#include <QElapsedTimer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -207,6 +209,8 @@ int main(int argc, char** argv) {
 #ifdef Q_OS_MACOS
     qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
 #endif
+    if (!qEnvironmentVariableIsSet("GPLATFORM_BACKGROUND_RENDERING"))
+        qputenv("GPLATFORM_BACKGROUND_RENDERING", "1");
     QStandardPaths::setTestModeEnabled(true);
     GPlatform::Rendering::configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
@@ -291,6 +295,39 @@ int main(int argc, char** argv) {
     // starting the second. Both windows remain live for the routed picks.
     second->show();
     if (!QTest::qWaitFor([&] { return views.back()->state().hasPresentedFrame; }, 10000)) return 15;
+    if (app.arguments().contains("--on-demand")) {
+        views.front()->setFramePolicy({FrameMode::OnDemand, {}});
+        views.back()->setFramePolicy({FrameMode::OnDemand, {}});
+        auto* monitor = window->property("viewport").value<QObject*>()->findChild<FPSMonitor*>();
+        if (!monitor) return 26;
+        QTest::qWait(500);
+        const auto idleFrames = monitor->totalFrames();
+        QTest::qWait(500);
+        if (monitor->totalFrames() != idleFrames) return 26;
+        firstCamera->setFieldOfView(36.0f);
+        if (!QTest::qWaitFor([&] { return monitor->totalFrames() > idleFrames; }, 5000)) return 27;
+    }
+    if (app.arguments().contains("--frame-rate")) {
+        auto* firstMonitor = window->property("viewport").value<QObject*>()->findChild<FPSMonitor*>();
+        auto* secondMonitor = second->property("viewport").value<QObject*>()->findChild<FPSMonitor*>();
+        if (!firstMonitor || !secondMonitor) return 25;
+        QTest::qWait(2000);
+        for (int sample = 0; sample < 3; ++sample) {
+            const auto firstStart = firstMonitor->totalFrames();
+            const auto secondStart = secondMonitor->totalFrames();
+            QElapsedTimer elapsed;
+            elapsed.start();
+            QTest::qWait(5000);
+            const double seconds = elapsed.nsecsElapsed() / 1e9;
+            std::cout << "FrameRate backend=" << expectedBackend.toStdString()
+                      << " size=" << views.front()->state().physicalSize.width() << 'x'
+                      << views.front()->state().physicalSize.height()
+                      << " sample=" << sample + 1
+                      << " first=" << (firstMonitor->totalFrames() - firstStart) / seconds
+                      << " second=" << (secondMonitor->totalFrames() - secondStart) / seconds
+                      << std::endl;
+        }
+    }
     auto& sdkPicks = renderPickService();
     std::vector<RenderPickSnapshot> native;
     QObject::connect(&sdkPicks, &RenderPickService::pickCompleted, &app, [&](const auto& snapshot) {
