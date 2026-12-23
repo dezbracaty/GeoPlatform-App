@@ -1,4 +1,5 @@
 #include "ModelOrientationWidgetDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
 #include "Foundation/Log.h"
@@ -650,5 +651,5 @@ void ModelOrientationWidgetDBSync::cleanup(const DBInstanceID& id) {
 }
 
 // 静态注册
-REGISTER_VTK_DBSYNC(TypeID::MODEL_ORIENTATION_WIDGET_DB, ModelOrientationWidgetDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::MODEL_ORIENTATION_WIDGET_DB, ModelOrientationWidgetDBSync,
                         GPlatform::Rendering::RendererRoleSets::Prepare)

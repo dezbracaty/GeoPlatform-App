@@ -1,4 +1,5 @@
 #include <FiberMaskGeometryUtils.hpp>
+#include <AppDBTypes.hpp>
 #include <FiberMaskDB.hpp>
 #include <FiberMaskHandler.hpp>
 #include <TransientPolyDataActorDB.hpp>
@@ -207,7 +208,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     camera->setUpVector({0, 0, 1});
     camera->setProjectionTypeEnum(CameraDB::ProjectionType::PERSPECTIVE);
     auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     require(window->bindCameraId(camera->getDBInstanceID()), "Camera binding failed");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     window->updateActiveCamera();
@@ -360,7 +361,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Ctrl drawing in empty space still requires a model hit");
     const auto cameraDuringDrawing = camera->getPosition();
     const auto draftBody = [&] {
-        for (const auto& object : doc->getDBInstancesByType(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+        for (const auto& object : doc->getDBInstancesByType(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
             const auto actor = std::dynamic_pointer_cast<TransientPolyDataActorDB>(object);
             if (actor && actor->getVisible() && actor->usesCellColors())
                 return actor;
@@ -709,7 +710,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Shared mask drag failed to persist position and pending edits, or moved the camera");
     transactions.removeTransactionCommittedListener(historyListener);
     require(!temporaryPropertyRecorded, "Preview properties polluted persistent undo history");
-    for (const auto& object : doc->getDBInstancesByType(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto& object : doc->getDBInstancesByType(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = std::dynamic_pointer_cast<TransientPolyDataActorDB>(object);
         require(!actor || !actor->getVisible() || actor->usesCellColors(),
                 "Saved-mask preview still shows an axis gizmo");
@@ -799,7 +800,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!bridge->active() && !transactions.isInTransaction() && mask->getTransform() == beforeMove &&
                 SelectionBridge::instance()->selectedId() == graph.instance->getDBInstanceID(),
             "Tool exit left a live drag transaction or failed to restore owner selection");
-    require(doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB).empty(),
+    require(doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB).empty(),
             "Tool exit left registered preview mask actors");
     require(bridge->selectMask(ids.front().getValue()), "Cannot reenter after cancelling a drag");
     bridge->request("name", {{"value", QString::fromStdString(mask->getDisplayName())}});
@@ -841,13 +842,13 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         for (int col = 0; col < 3; ++col)
             require(std::abs(heightInput.mask_to_object[row * 4 + col] - editedPose.getMatrix()(row, col)) < .001,
                     "App slicing input lost Box rotation");
-    const auto previewsBeforeCopy = doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB);
+    const auto previewsBeforeCopy = doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB);
     bridge->request("copy");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, anchor), Qt::ControlModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, screen(window, anchor));
     // Inspect immediately: a later position edit must not hide a placement bug.
     std::shared_ptr<TransientPolyDataActorDB> copyPreview;
-    for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
         if (std::find(previewsBeforeCopy.begin(), previewsBeforeCopy.end(), id) == previewsBeforeCopy.end() &&
             actor && actor->getVisible() && actor->usesCellColors())
@@ -964,7 +965,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
                 "Radial footprint became elliptical");
         if (shape == 1) {
             bool depthArrow = false;
-            for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+            for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
                 const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
                 depthArrow |= actor && actor->isVisible() && !actor->usesCellColors() &&
                               actor->getGeometry() && actor->getGeometry()->GetNumberOfCells() > 0;
@@ -992,7 +993,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     dispatch.deactivateActiveHandler();
     require(!bridge->active(), "Tool did not exit");
     require(bool(doc->getDB<FiberMaskDB>(ids.front())), "Tool exit removed confirmed mask");
-    require(doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB).empty() && mask->getVisible(),
+    require(doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB).empty() && mask->getVisible(),
             "Exiting the handler did not hide masks or changed authored visibility");
     require(bridge->selectMask(ids.front().getValue()) && bridge->active(),
             "List cannot reopen a saved mask for editing");
@@ -1383,7 +1384,7 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     camera->setPosition({0, 0, 80});
     camera->setUpVector({0, 1, 0});
     const auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     require(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind pose save camera");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     require(doc->setActiveWindow(window->getDBInstanceID()), "Cannot activate pose save view");
@@ -1534,7 +1535,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
     auto first = trans::TransDB::create<WindowDB>();
     auto second = trans::TransDB::create<WindowDB>();
     for (const auto& window : {first, second}) {
-        doc->registerDBInstance(window, TypeID::WINDOW_DB);
+        doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         require(doc->getDB<WindowDB>(window->getDBInstanceID()) == window,
                 "Cleanup viewport was not registered in the document");
         require(window->bindCameraId(camera->getDBInstanceID()), "Cleanup camera binding failed");

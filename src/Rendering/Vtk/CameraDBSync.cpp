@@ -1,4 +1,5 @@
 #include "CameraDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "VtkDBSyncFactory.hpp"
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <cmath>
@@ -317,6 +318,6 @@ bool matchesRendererCamera(
 
 // 静态注册
 REGISTER_VTK_DBSYNC_FILTERED(
-    TypeID::CAMERA_DB, CameraDBSync,
+    AppDBTypes::CAMERA_DB, CameraDBSync,
     GPlatform::Rendering::RendererRoleSets::PrepareAndPreview,
     matchesRendererCamera)

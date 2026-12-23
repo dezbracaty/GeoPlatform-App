@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <Geometry.hpp>
 #include <SystemTypes.hpp>
@@ -20,8 +22,8 @@ public:
     FIELD_VALUE_SIMPLE(ModelSurfaceColorDB, int, Revision)
     FIELD_VALUE_SIMPLE(ModelSurfaceColorDB, int, DataVersion)
 
-    TypeID getTypeID() const override {
-        return TypeID::MODEL_SURFACE_COLOR_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::MODEL_SURFACE_COLOR_DB;
     }
 
     // This is semantic child data, not an independently rendered object.

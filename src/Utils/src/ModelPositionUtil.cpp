@@ -1,4 +1,5 @@
 #include "ModelPositionUtil.hpp"
+#include <AppDBTypes.hpp>
 #include "ActorDB.hpp"
 #include "Foundation/Log.h"
 #include "PrintBedDB.hpp"
@@ -21,7 +22,7 @@ namespace {
             return {DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_CENTER};
         }
 
-        auto printBeds = docManager->getDBInstancesByType(TypeID::PRINT_BED_DB);
+        auto printBeds = docManager->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
         if (printBeds.empty()) {
             LOG_DEBUG("未找到 PrintBedDB，使用默认平台尺寸 {}x{}", DEFAULT_WIDTH, DEFAULT_HEIGHT);
             return {DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_CENTER};

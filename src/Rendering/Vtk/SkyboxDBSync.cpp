@@ -1,4 +1,5 @@
 #include "SkyboxDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "VtkDBSyncFactory.hpp"
 #include <SkyboxDB.hpp>
 #include <ThemeDB.hpp>
@@ -338,7 +339,7 @@ bool SkyboxDBSync::darkTheme() {
     const auto& document = documentReadView();
     if (!m_themeDiscovered && document) {
         m_themeDiscovered = true;
-        const auto themes = document->getDBs(TypeID::THEME_DB);
+        const auto themes = document->getDBs(AppDBTypes::THEME_DB);
         if (!themes.empty() && themes.front()) {
             m_themeId = themes.front()->getDBInstanceID();
         }
@@ -733,5 +734,5 @@ void SkyboxDBSync::dispatchVTKOperation(std::function<void()> operation) {
 }
 
 // 静态注册
-REGISTER_VTK_DBSYNC(TypeID::SKYBOX_DB, SkyboxDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::SKYBOX_DB, SkyboxDBSync,
                         GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

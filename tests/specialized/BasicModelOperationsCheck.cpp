@@ -1,4 +1,5 @@
 #include "ApplicationModuleRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "ActionHandlerRegistry.hpp"
 #include "ActionManager.hpp"
 #include "PrintBedDB.hpp"
@@ -267,7 +268,7 @@ void numericCase(const Fixture& fixture, const NumericReference& reference) {
     traceStage("numeric-control-check.begin");
     require(graphState(fixture.control) == control && points(worldMesh(fixture.control.instance->getDBInstanceID())) == controlMesh,
             "Operation or history modified the unselected control graph");
-    require(DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == 2,
+    require(DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == 2,
             "Operation unexpectedly changed instance count");
     if (operationId.startsWith("mirror-")) {
         traceStage("numeric-second-mirror.begin");
@@ -394,7 +395,7 @@ void toolLifecycle(const Fixture& fixture) {
     QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
     require(actions->onKeyPressEvent(&escape),"Transform tool did not consume Escape");
     require(graphState(fixture.subject)==original,"Closing transform tools modified model data");
-    for (auto type : {TypeID::MODEL_TRANSLATE_WIDGET_DB,TypeID::MODEL_ORIENTATION_WIDGET_DB,TypeID::MODEL_SCALE_WIDGET_DB})
+    for (auto type : {AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,AppDBTypes::MODEL_SCALE_WIDGET_DB})
         require(DocumentManager::instance()->getDBInstancesByType(type).empty(),"Transform tool left an orphan widget");
     require(TransactionManager::instance().getUndoStackSize()==0,"Opening/closing transform tools polluted business undo history");
     require(TransactionManager::instance().getRedoStackSize()==1,"Opening/closing transform tools erased a pending redo branch");
@@ -408,7 +409,7 @@ void toolLifecycle(const Fixture& fixture) {
         require(TransactionManager::instance().isInTransaction(),"Tool lifecycle replaced the external transaction");
         external.rollback();
         require(graphState(fixture.subject)==original,"Tool lifecycle committed the unrelated material edit");
-        for (auto type : {TypeID::MODEL_TRANSLATE_WIDGET_DB,TypeID::MODEL_ORIENTATION_WIDGET_DB,TypeID::MODEL_SCALE_WIDGET_DB})
+        for (auto type : {AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,AppDBTypes::MODEL_SCALE_WIDGET_DB})
             require(DocumentManager::instance()->getDBInstancesByType(type).empty(),"External rollback resurrected a deleted transform widget");
     }
     require(TransactionManager::instance().getRedoStackSize()==1,"Tool lifecycle consumed the external redo branch");
@@ -445,7 +446,7 @@ void worldScaleFrame(const Fixture& fixture) {
     auto& history = TransactionManager::instance();
     auto view = trans::TransDB::create<WindowDB>();
     auto camera = trans::TransDB::create<CameraDB>();
-    DocumentManager::instance()->registerDBInstance(view, TypeID::WINDOW_DB);
+    DocumentManager::instance()->registerDBInstance(view, AppDBTypes::WINDOW_DB);
     require(view->bindCameraId(camera->getDBInstanceID()), "Cannot bind scale test camera");
     view->getCoordinateSystem()->setLogicalViewportSize({8000,6000});
     auto pick = std::make_shared<ScalePartPick>();
@@ -485,7 +486,7 @@ void worldScaleFrame(const Fixture& fixture) {
         history.clear();
         const auto original = trans::serializeState(*actor);
         require(actions->triggerAction("model.scale",{{"modelId",actor->getDBInstanceID().getValue()}}),"Cannot open rotated scale widget");
-        const auto widgets = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_SCALE_WIDGET_DB);
+        const auto widgets = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_SCALE_WIDGET_DB);
         require(widgets.size()==1,"Expected one rotated scale widget");
         auto widget = std::dynamic_pointer_cast<ModelScaleWidgetDB>(widgets.front());
         require(bool(widget),"Scale widget has incorrect DB type");
@@ -567,7 +568,7 @@ void worldScaleFrame(const Fixture& fixture) {
             require(actions->triggerAction("model.scale",{{"modelId",actor->getDBInstanceID().getValue()}}),
                     "Cannot reopen scale tool after ESC");
             // ESC closes the tool; use its newly created widget on the next drag.
-            const auto current = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_SCALE_WIDGET_DB);
+            const auto current = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_SCALE_WIDGET_DB);
             require(current.size()==1,"World scale tool lifecycle left extra widgets");
             widget = std::dynamic_pointer_cast<ModelScaleWidgetDB>(current.front());
         }

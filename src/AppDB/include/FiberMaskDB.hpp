@@ -1,4 +1,6 @@
 #pragma once
+
+#include <AppDBTypes.hpp>
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 
@@ -28,8 +30,8 @@ public:
     FIELD_VALUE_SIMPLE(FiberMaskDB, int, Order)
     FIELD_VALUE_SIMPLE(FiberMaskDB, bool, Enabled)
     static bool precedes(const FiberMaskDB& first, const FiberMaskDB& second);
-    TypeID getTypeID() const override {
-        return TypeID::FIBER_MASK_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::FIBER_MASK_DB;
     }
     Region region() const;
     Transform::Matrix4 worldTransform() const;

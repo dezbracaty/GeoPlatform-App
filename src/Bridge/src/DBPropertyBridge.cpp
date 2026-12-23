@@ -1,4 +1,5 @@
 #include "DBPropertyBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 #include <DocumentManager.hpp>
 #include "BaseID.hpp"
@@ -15,7 +16,7 @@
 namespace {
 DBInstanceID documentActivePrintBedId() {
     auto* document = DocumentManager::instance();
-    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     const auto config = configs.empty() ? nullptr :
         std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
     if (!config) return INVALID_DB_ID;
@@ -25,7 +26,7 @@ DBInstanceID documentActivePrintBedId() {
 }
 
 QVariantList DBPropertyBridge::models() const {
-    auto instances = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB);
+    auto instances = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB);
     std::sort(instances.begin(), instances.end(), [](const auto& a, const auto& b) {
         return a->getDBInstanceID().getValue() < b->getDBInstanceID().getValue();
     });
@@ -57,7 +58,7 @@ QString DBPropertyBridge::activePrintBedId() const {
 int DBPropertyBridge::activePlatePrintableCount() const {
     const auto bedId = documentActivePrintBedId();
     if (!bedId.isValid()) return 0;
-    const auto models = DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB);
+    const auto models = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB);
     return static_cast<int>(std::count_if(models.begin(), models.end(), [bedId](const auto& entry) {
         const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
         return model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == bedId;
@@ -84,7 +85,7 @@ void DBPropertyBridge::setupBindings() {
     m_gridBinding = QPropertyBinding<bool>(
         [docMgr]() {
             // 获取所有 GRID_DB 类型的实例
-            auto instances = docMgr->getAllDBInstanceIds(TypeID::GRID_DB);
+            auto instances = docMgr->getAllDBInstanceIds(AppDBTypes::GRID_DB);
             bool exists = !instances.empty();
             LOG_DEBUG("gridDisplayExists binding evaluated: {}", exists);
             return exists;
@@ -96,7 +97,7 @@ void DBPropertyBridge::setupBindings() {
     m_meshCountBinding = QPropertyBinding<int>(
         [docMgr]() {
             return static_cast<int>(docMgr->getAllDBInstanceIds(
-                TypeID::MODEL_INSTANCE_DB).size());
+                AppDBTypes::MODEL_INSTANCE_DB).size());
         },
         loc
     );
@@ -111,22 +112,22 @@ void DBPropertyBridge::setupBindings() {
 void DBPropertyBridge::handleDatabaseChange(const DocumentManager::ChangeNotification& notification) {
     const bool lifecycleChange = notification.changeType == ChangeType::OBJECT_CREATED ||
         notification.changeType == ChangeType::OBJECT_DELETED;
-    if (notification.dbType == TypeID::PRINT_BED_DB &&
+    if (notification.dbType == AppDBTypes::PRINT_BED_DB &&
         (notification.propertyName == "Transform" || notification.propertyName == "Origin")) {
         emit printBedsChanged();
         return;
     }
-    if (notification.dbType == TypeID::PRINT_BED_DB &&
+    if (notification.dbType == AppDBTypes::PRINT_BED_DB &&
         (lifecycleChange || notification.propertyName == "TemplateDBId" ||
          notification.propertyName == PrintBedDB::PROP_PlateName().nameView())) {
         emit printBedsChanged();
         emit activePrintBedChanged();
         emit activePlatePrintableCountChanged();
-    } else if (notification.dbType == TypeID::SLICING_CONFIG_DB &&
+    } else if (notification.dbType == AppDBTypes::SLICING_CONFIG_DB &&
                (lifecycleChange || notification.propertyName == "ActivePrintBedDBId")) {
         emit activePrintBedChanged();
         emit activePlatePrintableCountChanged();
-    } else if (notification.dbType == TypeID::MODEL_INSTANCE_DB &&
+    } else if (notification.dbType == AppDBTypes::MODEL_INSTANCE_DB &&
                (lifecycleChange || notification.propertyName == "ParentPrintBedDBId" ||
                 notification.propertyName == "Printable")) {
         emit activePlatePrintableCountChanged();
@@ -142,7 +143,7 @@ void DBPropertyBridge::handleDatabaseChange(const DocumentManager::ChangeNotific
               notification.id.getValue(), typeName.toStdString(), static_cast<int>(notification.changeType));
 
     // 检查是否是 Widget 相关的类型变化
-    if (notification.dbType == TypeID::GRID_DB ||
+    if (notification.dbType == AppDBTypes::GRID_DB ||
         isPrintableModelType(notification.dbType)) {
 
         // Qt6 的属性绑定系统会自动处理重新计算

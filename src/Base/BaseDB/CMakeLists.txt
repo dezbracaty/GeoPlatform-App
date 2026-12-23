@@ -28,6 +28,7 @@ set(BASEDB_HEADERS
     include/ChangeTypes.hpp
     include/ImmediateNotifyGuard.hpp
     include/SystemTypes.hpp
+    include/AppDBTypes.hpp
     include/Transaction.hpp
     include/Transform.hpp
 )

@@ -1,4 +1,5 @@
 #include "SceneHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(
@@ -148,7 +149,7 @@ void SceneHandler::setTheme(const QVariantMap& params) {
         return;
     }
 
-    const auto themes = DocumentManager::instance()->getDBInstancesByType(TypeID::THEME_DB);
+    const auto themes = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::THEME_DB);
     if (themes.size() != 1) {
         m_context->setError(ActionErrorCode::SystemUnavailable,
                             QStringLiteral("The application ThemeDB is unavailable"));
@@ -228,12 +229,12 @@ void SceneHandler::initScene(const QVariantMap& params) {
         const bool skyReady = !params.value("enableSkybox", true).toBool() || createSkybox(sky);
         const bool bedReady = createPrintBed(bedParams);
         const bool lightsReady = createDefaultLights();
-        const auto beds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
+        const auto beds = document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
         const auto bed = beds.size() == 1 ? std::dynamic_pointer_cast<PrintBedDB>(beds.front()) : nullptr;
         const auto definition = bed ? bed->getTemplateDB() : nullptr;
         const auto expected = PrintBedDefinition::fromMachine(bedParams);
         const bool matches = definition && PrintBedDefinition::read(*definition) == expected;
-        const bool cameraReady = !document->getDBInstancesByType(TypeID::CAMERA_DB).empty();
+        const bool cameraReady = !document->getDBInstancesByType(AppDBTypes::CAMERA_DB).empty();
         if (!skyReady || !bedReady || !lightsReady || !matches || !cameraReady) {
             transaction.rollback();
             m_context->setError(ActionErrorCode::Internal,
@@ -259,9 +260,9 @@ void SceneHandler::initScene(const QVariantMap& params) {
 
 bool SceneHandler::createSkybox(const QVariantMap& params) {
     // 幂等性检查：如果已存在 SkyboxDB，直接返回成功
-    if (hasObjectOfType(static_cast<int>(TypeID::SKYBOX_DB))) {
+    if (hasObjectOfType(AppDBTypes::SKYBOX_DB.getValue())) {
         LOG_DEBUG("SceneHandler::createSkybox - Skybox already exists, skipping creation");
-        return DocumentManager::instance()->getDBInstancesByType(TypeID::SKYBOX_DB).size() == 1;
+        return DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SKYBOX_DB).size() == 1;
     }
 
     std::unique_ptr<TransactionGuard> transaction;
@@ -331,14 +332,14 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
         auto* document = DocumentManager::instance();
         const auto beds = PrintBedPlacementUtil::physicalOrder(*document);
         const auto first = beds.empty() ? DBInstanceID{} : beds.front()->getDBInstanceID();
-        for (const auto& value : document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
+        for (const auto& value : document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB)) {
             const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(value);
             if (config && !document->getDB<PrintBedDB>(config->getActivePrintBedDBId()))
                 config->setActivePrintBedDBId(first);
         }
     };
     // 幂等性检查：如果已存在 PrintBedDB，直接返回成功
-    if (hasObjectOfType(static_cast<int>(TypeID::PRINT_BED_DB))) {
+    if (hasObjectOfType(AppDBTypes::PRINT_BED_DB.getValue())) {
         establishActiveBed();
         LOG_DEBUG("SceneHandler::createPrintBed - PrintBed already exists, skipping creation");
         return true;
@@ -392,7 +393,7 @@ bool SceneHandler::createPrintBed(const QVariantMap& params) {
 
 void SceneHandler::syncPrintBedFromActiveMachine() {
     auto* document = DocumentManager::instance();
-    if (!document || document->getDBInstancesByType(TypeID::PRINT_BED_DB).empty()) {
+    if (!document || document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB).empty()) {
         // scene.init owns initial creation; a configuration selection may be
         // resolved before the workspace renderer exists.
         return;
@@ -405,7 +406,7 @@ bool SceneHandler::syncPrintBed(const QVariantMap& params, bool fitCamera) {
     if (!document) {
         return false;
     }
-    const auto printBeds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
+    const auto printBeds = document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     if (printBeds.empty()) {
         return createPrintBed(params);
     }
@@ -590,10 +591,10 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
 
 bool SceneHandler::createDefaultLights() {
     // 幂等性检查：如果已存在灯光，跳过创建
-    if (hasObjectOfType(static_cast<int>(TypeID::LIGHT_DB))) {
+    if (hasObjectOfType(AppDBTypes::LIGHT_DB.getValue())) {
         LOG_DEBUG("SceneHandler::createDefaultLights - Checking existing startup lights");
         bool top = false, front = false;
-        for (const auto& object : DocumentManager::instance()->getDBInstancesByType(TypeID::LIGHT_DB)) {
+        for (const auto& object : DocumentManager::instance()->getDBInstancesByType(AppDBTypes::LIGHT_DB)) {
             const auto light = std::dynamic_pointer_cast<LightDB>(object);
             if (!light || !light->isSceneLight() || !light->getEnabled() || !std::isfinite(light->getIntensity()) ||
                 light->getIntensity() <= 0) continue;
@@ -646,7 +647,7 @@ void SceneHandler::setSkyboxPreset(const QVariantMap& params) {
         return;
     }
 
-    auto skyboxes = docManager->getDBInstancesByType(TypeID::SKYBOX_DB);
+    auto skyboxes = docManager->getDBInstancesByType(AppDBTypes::SKYBOX_DB);
     if (skyboxes.empty()) {
         createSkybox(params);
         return;
@@ -687,7 +688,7 @@ void SceneHandler::setSkyboxColors(const QVariantMap& params) {
         return;
     }
 
-    auto skyboxes = docManager->getDBInstancesByType(TypeID::SKYBOX_DB);
+    auto skyboxes = docManager->getDBInstancesByType(AppDBTypes::SKYBOX_DB);
     if (skyboxes.empty()) {
         LOG_WARN("SceneHandler::setSkyboxColors - No SkyboxDB found");
         return;
@@ -725,7 +726,7 @@ bool SceneHandler::hasObjectOfType(int typeId) const {
         return false;
     }
 
-    auto objects = docManager->getDBInstancesByType(static_cast<TypeID>(typeId));
+    auto objects = docManager->getDBInstancesByType(trans::TypeID{static_cast<std::uint32_t>(typeId)});
     return !objects.empty();
 }
 

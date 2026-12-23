@@ -1,4 +1,5 @@
 #include "../include/PrintBedPropertyBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 #include <DocumentManager.hpp>
 #include <MaterialDB.hpp>
@@ -26,7 +27,7 @@ void PrintBedPropertyBridge::findAndListenToPrintBed() {
     auto& docManager = *DocumentManager::instance();
 
     // 使用 getDBInstancesByType 获取 PrintBedDB 类型的所有实例
-    auto printBeds = docManager.getDBInstancesByType(TypeID::PRINT_BED_DB);
+    auto printBeds = docManager.getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
 
     if (!printBeds.empty()) {
         // 获取第一个 PrintBed 实例

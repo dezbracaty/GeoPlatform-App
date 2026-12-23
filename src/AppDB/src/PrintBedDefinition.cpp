@@ -1,4 +1,5 @@
 #include "PrintBedDefinition.hpp"
+#include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
 #include <algorithm>
 #include <cmath>
@@ -76,7 +77,7 @@ std::shared_ptr<PrintBedTemplateDB> findTemplate(
         return {};
     }
     for (const auto& object :
-         document.getDBInstancesByType(TypeID::PRINT_BED_TEMPLATE_DB)) {
+         document.getDBInstancesByType(AppDBTypes::PRINT_BED_TEMPLATE_DB)) {
         const auto candidate =
             std::dynamic_pointer_cast<PrintBedTemplateDB>(object);
         if (candidate && candidate->getModelId() == modelId &&

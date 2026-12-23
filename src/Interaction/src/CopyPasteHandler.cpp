@@ -1,4 +1,5 @@
 #include "CopyPasteHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(CopyPasteHandler, "edit.copy", "edit.paste")
@@ -251,7 +252,7 @@ void CopyPasteHandler::pasteModels(ActionContext& context) {
         if (groups.empty()) return;
 
         Occupied occupied;
-        for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        for (const auto& entry : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
             const auto instance = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
             if (!instance || instance->getParentPrintBedDBId() != targetId) continue;
             const auto bounds = instance->worldBounds();

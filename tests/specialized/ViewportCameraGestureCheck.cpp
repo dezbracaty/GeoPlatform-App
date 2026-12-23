@@ -1,4 +1,5 @@
 #include <ActionHandlerRegistry.hpp>
+#include <AppDBTypes.hpp>
 #include <ActionManager.hpp>
 #include <CameraDB.hpp>
 #include <CameraUtil.hpp>
@@ -147,7 +148,7 @@ int main(int argc, char** argv) {
         TransientUpdateGuard transient;
         auto camera = trans::TransDB::create<CameraDB>();
         auto window = trans::TransDB::create<WindowDB>();
-        DocumentManager::instance()->registerDBInstance(window, TypeID::WINDOW_DB);
+        DocumentManager::instance()->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         camera->setOrbitMode(true);
         camera->updateOrbitParameters(Vector3(), 0.3f, 0.4f, 100.0f);
         camera->setFieldOfView(60.0f);
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
         const auto view = window->getDBInstanceID().getValue();
         auto otherCamera = trans::TransDB::create<CameraDB>();
         auto otherWindow = trans::TransDB::create<WindowDB>();
-        DocumentManager::instance()->registerDBInstance(otherWindow, TypeID::WINDOW_DB);
+        DocumentManager::instance()->registerDBInstance(otherWindow, AppDBTypes::WINDOW_DB);
         check(otherWindow->bindCameraId(otherCamera->getDBInstanceID()), "Second camera binding failed");
         otherWindow->getCoordinateSystem()->setLogicalViewportSize(Vector2(800, 600));
         const auto otherView = otherWindow->getDBInstanceID().getValue();

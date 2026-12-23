@@ -1,4 +1,5 @@
 #include "SelectionBoxWidgetDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "VtkDBSyncFactory.hpp"
 #include <vtkCellArray.h>
@@ -112,5 +113,5 @@ void SelectionBoxWidgetDBSync::onVisibilityChanged(bool) {
     updateVisibility(documentDB<SelectionBoxWidgetDB>(m_id));
 }
 
-REGISTER_VTK_DBSYNC(TypeID::SELECTION_BOX_WIDGET_DB, SelectionBoxWidgetDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::SELECTION_BOX_WIDGET_DB, SelectionBoxWidgetDBSync,
                         GPlatform::Rendering::RendererRoleSets::Prepare)

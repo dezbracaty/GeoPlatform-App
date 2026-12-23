@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
@@ -17,8 +19,8 @@
  */
 class TransientPolyDataActorDB : public ActorDB {
 public:
-    TypeID getTypeID() const override {
-        return TypeID::TRANSIENT_POLY_DATA_ACTOR_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB;
     }
 
     BoundingBox localBounds() const override {

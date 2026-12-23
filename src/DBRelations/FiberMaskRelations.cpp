@@ -1,4 +1,5 @@
 #include "DBRelationsRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
 #include <FiberMaskDB.hpp>
 
@@ -7,7 +8,7 @@ void registerFiberMaskRelations() {
     auto* document = DocumentManager::instance();
     if (!document)
         return;
-    document->registerOwnershipRelation(TypeID::MODEL_INSTANCE_DB, TypeID::FIBER_MASK_DB,
+    document->registerOwnershipRelation(AppDBTypes::MODEL_INSTANCE_DB, AppDBTypes::FIBER_MASK_DB,
                                         FiberMaskDB::kOwnerRelation, true,
                                         DBRelationDeletePolicy::CascadeDelete);
 }

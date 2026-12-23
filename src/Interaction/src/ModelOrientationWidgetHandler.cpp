@@ -1,4 +1,5 @@
 #include <SlicingPreviewBridge.hpp>
+#include <AppDBTypes.hpp>
 #include "ModelOrientationWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -426,7 +427,7 @@ void ModelOrientationWidgetHandler::deleteModelOrientationWidget() {
         return;
     }
 
-    for (const auto& widget : docManager->getDBInstancesByType(TypeID::MODEL_ORIENTATION_WIDGET_DB)) {
+    for (const auto& widget : docManager->getDBInstancesByType(AppDBTypes::MODEL_ORIENTATION_WIDGET_DB)) {
         if (widget) docManager->unregisterDBInstance(widget->getDBInstanceID());
     }
 
@@ -448,7 +449,7 @@ bool ModelOrientationWidgetHandler::createOrGetWidget() {
     }
 
     // 检查是否已经存在关联到此模型的 widget
-    auto instanceIds = docManager->getAllDBInstanceIds(TypeID::MODEL_ORIENTATION_WIDGET_DB);
+    auto instanceIds = docManager->getAllDBInstanceIds(AppDBTypes::MODEL_ORIENTATION_WIDGET_DB);
 
     for (const auto& id : instanceIds) {
         auto instance = docManager->getDBInstance(id);

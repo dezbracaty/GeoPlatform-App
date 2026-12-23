@@ -17,7 +17,7 @@ void registerVtkPreviewPolicy() {
             const auto view = document.get<WindowDB>(context.windowId);
             return !view || includesPlatePreviewObject(view->platePreview(), object);
         },
-        [](const RendererInstanceContext& context, const DocumentChange& change) -> std::vector<TypeID> {
+        [](const RendererInstanceContext& context, const DocumentChange& change) -> std::vector<trans::TypeID> {
             if (context.role != RendererRole::Preview || change.id != context.windowId ||
                 change.changeType != ChangeType::PROPERTY_CHANGED ||
                 change.propertyName != WindowDB::PlatePreviewChanged) return {};

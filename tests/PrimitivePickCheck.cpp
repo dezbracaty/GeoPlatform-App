@@ -1,4 +1,5 @@
 #include <ModelGraphUtil.hpp>
+#include <AppDBTypes.hpp>
 #include <ModelGraphRelations.hpp>
 #include <ModelInstanceDB.hpp>
 #include <vtkCubeSource.h>
@@ -22,7 +23,7 @@
 // explicitly implement the picking contract.
 class ActorWithoutPick : public ActorDB {
 public:
-    TypeID getTypeID() const override { return TypeID::ACTOR_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::ACTOR_DB; }
     BoundingBox localBounds() const override { return {}; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
 };

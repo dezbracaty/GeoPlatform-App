@@ -1,4 +1,5 @@
 #include <ModelGraphUtil.hpp>
+#include <AppDBTypes.hpp>
 #include "SliceSettingsBridge.hpp"
 #include "BridgeRegistration.hpp"
 
@@ -204,7 +205,7 @@ namespace {
         auto* document = DocumentManager::instance();
         if (!document) return {};
         for (const auto& object :
-             document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
+             document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB)) {
             if (auto config =
                     std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(object)) {
                 return config;
@@ -484,9 +485,9 @@ SliceSettingsBridge::SliceSettingsBridge(QObject* parent)
         if (!self || change.changeType != ChangeType::PROPERTY_CHANGED)
             return;
         const bool modelSetting = change.propertyName == "ProjectSemantics" &&
-            (change.dbType == TypeID::MODEL_OBJECT_DB || change.dbType == TypeID::MODEL_PART_DB);
-        const bool baselineChanged = (change.dbType == TypeID::PRINT_BED_DB &&
-            change.propertyName == "ProjectSemantics") || (change.dbType == TypeID::MODEL_INSTANCE_DB &&
+            (change.dbType == AppDBTypes::MODEL_OBJECT_DB || change.dbType == AppDBTypes::MODEL_PART_DB);
+        const bool baselineChanged = (change.dbType == AppDBTypes::PRINT_BED_DB &&
+            change.propertyName == "ProjectSemantics") || (change.dbType == AppDBTypes::MODEL_INSTANCE_DB &&
             change.propertyName == "ParentPrintBedDBId");
         if (modelSetting) ++self->m_localProcessRevision;
         if (modelSetting || baselineChanged)
@@ -1661,7 +1662,7 @@ void stagePrinterEdit(std::vector<PrinterDocumentEdit>& edits, Value oldValue, V
 bool stagePrinterBedChanges(DocumentManager& document, const QVariantMap& machine,
     std::vector<PrinterDocumentEdit>& edits, std::shared_ptr<PrintBedTemplateDB>& definition) {
     const auto beds = PrintBedPlacementUtil::physicalOrder(document);
-    if (beds.size() != document.getDBInstancesByType(TypeID::PRINT_BED_DB).size())
+    if (beds.size() != document.getDBInstancesByType(AppDBTypes::PRINT_BED_DB).size())
         throw std::runtime_error("A print plate has no machine definition");
     if (beds.empty()) return false;
 
@@ -1669,7 +1670,7 @@ bool stagePrinterBedChanges(DocumentManager& document, const QVariantMap& machin
     if (!desired.valid()) throw std::runtime_error("The selected printer has an invalid build volume");
 
     std::vector<std::shared_ptr<ModelInstanceDB>> models;
-    for (const auto& entry : document.getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& entry : document.getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
         if (auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry))
             models.push_back(std::move(model));
     }
@@ -1745,17 +1746,17 @@ void stageDocumentFilamentChanges(DocumentManager& document, std::size_t count,
         stagePrinterEdit(edits, before, std::move(after),
             [model](const auto& value) { model->setProjectSemantics(value); });
     };
-    for (const auto& node : document.getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
+    for (const auto& node : document.getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB)) {
         if (const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(node))
             stageDefault(config);
     }
-    for (const auto& node : document.getDBInstancesByType(TypeID::MODEL_OBJECT_DB)) {
+    for (const auto& node : document.getDBInstancesByType(AppDBTypes::MODEL_OBJECT_DB)) {
         const auto object = std::dynamic_pointer_cast<ModelObjectDB>(node);
         if (!object) continue;
         stageDefault(object);
         stageSettings(object, "object");
     }
-    for (const auto& node : document.getDBInstancesByType(TypeID::MODEL_PART_DB)) {
+    for (const auto& node : document.getDBInstancesByType(AppDBTypes::MODEL_PART_DB)) {
         const auto part = std::dynamic_pointer_cast<ModelPartDB>(node);
         if (!part) continue;
         if (part->getFilamentBindingMode() == int(ModelFilamentBindingMode::ExplicitSlot)) {
@@ -1822,7 +1823,7 @@ bool SliceSettingsBridge::removeFilamentSlot(int slotIndex) {
     try {
         if (auto* document = DocumentManager::instance()) {
             stageDocumentFilamentChanges(*document, materials.size() - 1, edits, slotIndex + 1, replacement);
-            for (const auto& node : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+            for (const auto& node : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB)) {
                 const auto bed = std::dynamic_pointer_cast<PrintBedDB>(node);
                 if (!bed || bed->getProjectSemantics().empty()) continue;
                 auto before = bed->getProjectSemantics();
@@ -1911,7 +1912,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
                 target.value("single_extruder_multi_material").value_or("0") == "0";
             if (updateCount)
                 stageDocumentFilamentChanges(*document, prepared.view.filament_slots.size(), edits);
-            for (const auto& object : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+            for (const auto& object : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB)) {
                 const auto bed = std::dynamic_pointer_cast<PrintBedDB>(object);
                 if (!bed || bed->getProjectSemantics().empty()) continue;
                 auto before = bed->getProjectSemantics();
@@ -1920,7 +1921,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
                 stagePrinterEdit(edits, std::move(before), std::move(after),
                     [bed](const auto& value) { bed->setProjectSemantics(value); });
             }
-            const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+            const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
             if (!configs.empty()) projection = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
             if (projection)
                 stagePrinterEdit(edits, projection->getFilaments(), documentFilaments(prepared.view.filament_slots),
@@ -2034,7 +2035,7 @@ bool SliceSettingsBridge::replaceConfig(GPlatform::SlicingConfigActivationResult
         const auto target = GPlatform::SlicingBackend::instance().configSnapshot();
         if (auto* document = DocumentManager::instance(); document && target) {
             TransientUpdateGuard guard;
-            for (const auto& object : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+            for (const auto& object : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB)) {
                 const auto bed = std::dynamic_pointer_cast<PrintBedDB>(object);
                 if (!bed || bed->getProjectSemantics().empty()) continue;
                 try {

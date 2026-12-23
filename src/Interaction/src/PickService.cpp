@@ -1,4 +1,5 @@
 #include "PickService.hpp"
+#include <AppDBTypes.hpp>
 
 #include <ActorDB.hpp>
 #include <DocumentManager.hpp>
@@ -127,7 +128,7 @@ DBInstanceID PickService::pickPrintBedForView(DBInstanceID viewId, const QPoint&
     if (role == RendererRole::Preview && scope.scope != WindowDB::PlatePreviewScope::All) return INVALID_DB_ID;
     float nearest = std::numeric_limits<float>::infinity();
     DBInstanceID hit;
-    for (const auto& entry : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+    for (const auto& entry : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB)) {
         const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
         if (!bed || !bed->isVisible() || !bed->getTemplateDBId().isValid() ||
             !includesPlatePreviewObject(scope, *bed)) continue;

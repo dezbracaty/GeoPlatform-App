@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
         valid &= require(index >= 0 && !cameraBridge.property(index).isWritable(),
                          "Camera state must remain readable and read-only from QML");
     }
-    for (const auto type : {static_cast<TypeID>(201), static_cast<TypeID>(202)}) {
+    for (const auto type : {trans::TypeID{201}, trans::TypeID{202}}) {
         valid &= require(!DBRelationRegistry::instance().findRelationReferenceRule(type, "LinkedCameraID"),
                          "Retired viewport widget camera reference is still registered");
     }

@@ -1,4 +1,5 @@
 #include "DBRelationsRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "AppDBRegistration.hpp"
 #include "SliceSettingsBridge.hpp"
 #include "SlicerSelectionTestFile.hpp"
@@ -60,7 +61,7 @@ int main(int argc, char** argv) {
     auto* document = DocumentManager::instance();
     if (!settings || !document) return fail("filament projection infrastructure is unavailable");
 
-    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     if (configs.size() != 1) return fail("active slicing config is not a singleton");
     const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(
         configs.front());

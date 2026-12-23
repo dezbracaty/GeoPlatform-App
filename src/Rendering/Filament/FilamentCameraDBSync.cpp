@@ -1,4 +1,5 @@
 #include "FilamentCameraDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentSceneAdapter.hpp"
 #include "FilamentSpace.hpp"
@@ -20,7 +21,6 @@ public:
     }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return TypeID::CAMERA_DB; }
     void initialize() override { m_dirty = true; }
     void applyChanges(std::span<const DocumentChange>) override {
         m_dirty = true;

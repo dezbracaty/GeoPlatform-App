@@ -1,4 +1,5 @@
 #include "FiberMaskHandler.hpp"
+#include <AppDBTypes.hpp>
 #include <TransientPolyDataActorDB.hpp>
 #include "InteractionRegistration.hpp"
 #include "InteractionRuntime.hpp"
@@ -286,7 +287,7 @@ void FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
     m_listener = DocumentManager::instance()->addChangeListener(
         [this](const DocumentManager::ChangeNotification& change) {
             if (!isActive() || m_committing || m_presenting ||
-                (change.id != m_modelId && change.dbType != TypeID::FIBER_MASK_DB &&
+                (change.id != m_modelId && change.dbType != AppDBTypes::FIBER_MASK_DB &&
                  (!m_preview || change.id != m_preview->getDBInstanceID())))
                 return;
             if (m_preview && change.id == m_preview->getDBInstanceID()) {
@@ -297,7 +298,7 @@ void FiberMaskHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 }
                 return;
             }
-            if (change.dbType == TypeID::FIBER_MASK_DB &&
+            if (change.dbType == AppDBTypes::FIBER_MASK_DB &&
                 change.propertyName == "WorldBounds")
                 return;
             if (change.id == m_editId && change.propertyName != "Visible")

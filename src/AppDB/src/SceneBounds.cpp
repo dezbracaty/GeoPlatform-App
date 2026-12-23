@@ -1,4 +1,5 @@
 #include "SceneBounds.hpp"
+#include <AppDBTypes.hpp>
 
 #include <DocumentManager.hpp>
 #include <algorithm>
@@ -15,8 +16,8 @@ Box computeSceneBounds() {
     bool first = true;
     for (const auto& id : document->getAllDBInstanceIds()) {
         auto actor = std::dynamic_pointer_cast<ActorDB>(document->getDBInstance(id));
-        if (!actor || !actor->getVisible() || actor->getTypeID() == TypeID::TOOLPATH_PREVIEW_DB ||
-            (actor->getTypeID() == TypeID::FIBER_MASK_DB && !actor->isTempDB())) {
+        if (!actor || !actor->getVisible() || actor->getTypeID() == AppDBTypes::TOOLPATH_PREVIEW_DB ||
+            (actor->getTypeID() == AppDBTypes::FIBER_MASK_DB && !actor->isTempDB())) {
             continue;
         }
 

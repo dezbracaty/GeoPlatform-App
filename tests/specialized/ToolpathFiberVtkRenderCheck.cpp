@@ -1,4 +1,5 @@
 #include "OffscreenRendererFixture.hpp"
+#include <AppDBTypes.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <AppDBRegistration.hpp>
 #include <ToolpathPreviewDB.hpp>
@@ -47,11 +48,11 @@ public:
 namespace {
 using namespace GPlatform::Rendering;
 using namespace std::chrono_literals;
-constexpr auto kProbeType = static_cast<TypeID>(0x7f000005);
+constexpr auto kProbeType = trans::TypeID{0x7f000005};
 
 class PreviewProbeDB final : public AutoRegisterDB {
 public:
-    TypeID getTypeID() const override { return kProbeType; }
+    trans::TypeID getTypeID() const override { return kProbeType; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
 };
 
@@ -163,7 +164,7 @@ int main(int argc, char** argv) {
     const auto previewId = preview->getDBInstanceID();
     const auto probe = std::make_shared<PreviewProbeSync>();
     if (!overlap && !VtkDBSyncFactory::getInstance().registerDBSync(
-            trans::TypeID(static_cast<std::uint32_t>(kProbeType)),
+            kProbeType,
             [probe] { return probe; }, RendererRoleSets::Preview)) return 14;
     const auto probeDb = overlap ? nullptr : AutoRegisterDB::create<PreviewProbeDB>();
     if (!overlap && (!probeDb ||
@@ -202,7 +203,7 @@ int main(int argc, char** argv) {
     camera->setOrbitMode(false); camera->setPosition({0,0,80}); camera->setTarget({0,0,0});
     camera->setUpVector({0,1,0}); camera->setAspectRatio(1); camera->setFieldOfView(35);
     auto window = trans::TransDB::create<WindowDB>();
-    if (!DocumentManager::instance()->registerDBInstance(window, TypeID::WINDOW_DB).isValid()) return 4;
+    if (!DocumentManager::instance()->registerDBInstance(window, AppDBTypes::WINDOW_DB).isValid()) return 4;
     if (!window->bindCameraId(camera->getDBInstanceID())) return 4;
     window->getCoordinateSystem()->setLogicalViewportSize({512,512}); window->updateActiveCamera();
     DocumentManager::instance()->setActiveWindow(window->getDBInstanceID());

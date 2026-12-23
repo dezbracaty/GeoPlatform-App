@@ -7,12 +7,12 @@ DBRelationRegistry& DBRelationRegistry::instance() {
     return registry;
 }
 
-bool DBRelationRegistry::registerOwnership(TypeID sourceType,
-                                           TypeID targetType,
+bool DBRelationRegistry::registerOwnership(trans::TypeID sourceType,
+                                           trans::TypeID targetType,
                                            const std::string& relationName,
                                            bool many,
                                            DBRelationDeletePolicy deletePolicy) {
-    if (sourceType == TypeID::UNKNOWN || targetType == TypeID::UNKNOWN || relationName.empty()) {
+    if (sourceType == trans::TypeID{} || targetType == trans::TypeID{} || relationName.empty()) {
         LOG_WARN("DBRelationRegistry::registerOwnership - invalid declaration");
         return false;
     }
@@ -22,8 +22,8 @@ bool DBRelationRegistry::registerOwnership(TypeID sourceType,
             return true;
         }
         LOG_ERROR("DBRelationRegistry::registerOwnership - conflicting declaration for {} owns {} via '{}'",
-                  static_cast<uint32_t>(sourceType),
-                  static_cast<uint32_t>(targetType),
+                  sourceType.getValue(),
+                  targetType.getValue(),
                   relationName);
         return false;
     }
@@ -37,22 +37,22 @@ bool DBRelationRegistry::registerOwnership(TypeID sourceType,
     rule.deletePolicy = deletePolicy;
     m_ownershipRules.push_back(std::move(rule));
     LOG_DEBUG("DBRelationRegistry::registerOwnership - {} owns {} via '{}' cascadeDelete={}",
-             static_cast<uint32_t>(sourceType),
-             static_cast<uint32_t>(targetType),
+             sourceType.getValue(),
+             targetType.getValue(),
              relationName,
              deletePolicy == DBRelationDeletePolicy::CascadeDelete);
     return true;
 }
 
-bool DBRelationRegistry::registerDependency(TypeID sourceType,
-                                            TypeID targetType,
+bool DBRelationRegistry::registerDependency(trans::TypeID sourceType,
+                                            trans::TypeID targetType,
                                             const std::string& relationName,
                                             const std::string& ruleName,
                                             std::set<std::string> watchedProperties,
                                             DBRelationUpdateFunction update,
                                             DBRelationAttachFunction attach,
                                             DBRelationDetachFunction detach) {
-    if (sourceType == TypeID::UNKNOWN || targetType == TypeID::UNKNOWN ||
+    if (sourceType == trans::TypeID{} || targetType == trans::TypeID{} ||
         relationName.empty() || ruleName.empty() || !update) {
         LOG_WARN("DBRelationRegistry::registerDependency - invalid declaration");
         return false;
@@ -65,8 +65,8 @@ bool DBRelationRegistry::registerDependency(TypeID sourceType,
             return true;
         }
         LOG_ERROR("DBRelationRegistry::registerDependency - conflicting declaration {} -> {} relation='{}' rule='{}'",
-                  static_cast<uint32_t>(sourceType),
-                  static_cast<uint32_t>(targetType),
+                  sourceType.getValue(),
+                  targetType.getValue(),
                   relationName,
                   ruleName);
         return false;
@@ -74,8 +74,8 @@ bool DBRelationRegistry::registerDependency(TypeID sourceType,
 
     if (wouldCreateTypeCycle(sourceType, targetType)) {
         LOG_ERROR("DBRelationRegistry::registerDependency - type cycle rejected {} -> {} rule='{}'",
-                  static_cast<uint32_t>(sourceType),
-                  static_cast<uint32_t>(targetType),
+                  sourceType.getValue(),
+                  targetType.getValue(),
                   ruleName);
         return false;
     }
@@ -94,35 +94,35 @@ bool DBRelationRegistry::registerDependency(TypeID sourceType,
     m_typeDependencyGraph[sourceType].insert(targetType);
 
     LOG_DEBUG("DBRelationRegistry::registerDependency - {} -> {} relation='{}' rule='{}' watchedProps={}",
-             static_cast<uint32_t>(sourceType),
-             static_cast<uint32_t>(targetType),
+             sourceType.getValue(),
+             targetType.getValue(),
              relationName,
              ruleName,
              rule.watchedProperties.size());
     return true;
 }
 
-bool DBRelationRegistry::registerParentReference(TypeID childType,
+bool DBRelationRegistry::registerParentReference(trans::TypeID childType,
                                                  const std::string& fieldName,
-                                                 TypeID parentType,
+                                                 trans::TypeID parentType,
                                                  const std::string& relationName) {
     return registerRelationReference(childType, fieldName, parentType, relationName, true, true);
 }
 
-bool DBRelationRegistry::registerDependencyReference(TypeID targetType,
+bool DBRelationRegistry::registerDependencyReference(trans::TypeID targetType,
                                                      const std::string& fieldName,
-                                                     TypeID sourceType,
+                                                     trans::TypeID sourceType,
                                                      const std::string& relationName) {
     return registerRelationReference(targetType, fieldName, sourceType, relationName, false, true);
 }
 
-bool DBRelationRegistry::registerRelationReference(TypeID childType,
+bool DBRelationRegistry::registerRelationReference(trans::TypeID childType,
                                                    const std::string& fieldName,
-                                                   TypeID parentType,
+                                                   trans::TypeID parentType,
                                                    const std::string& relationName,
                                                    bool ownsChild,
                                                    bool attachesDependency) {
-    if (childType == TypeID::UNKNOWN || parentType == TypeID::UNKNOWN ||
+    if (childType == trans::TypeID{} || parentType == trans::TypeID{} ||
         fieldName.empty() || relationName.empty()) {
         LOG_WARN("DBRelationRegistry::registerRelationReference - invalid declaration");
         return false;
@@ -137,7 +137,7 @@ bool DBRelationRegistry::registerRelationReference(TypeID childType,
                 return true;
             }
             LOG_ERROR("DBRelationRegistry::registerRelationReference - conflicting declaration childType={} field='{}'",
-                      static_cast<uint32_t>(childType),
+                      childType.getValue(),
                       fieldName);
             return false;
         }
@@ -153,9 +153,9 @@ bool DBRelationRegistry::registerRelationReference(TypeID childType,
     });
 
     LOG_DEBUG("DBRelationRegistry::registerRelationReference - childType={} field='{}' parentType={} relation='{}' ownsChild={} attachesDependency={}",
-             static_cast<uint32_t>(childType),
+             childType.getValue(),
              fieldName,
-             static_cast<uint32_t>(parentType),
+             parentType.getValue(),
              relationName,
              ownsChild,
              attachesDependency);
@@ -163,8 +163,8 @@ bool DBRelationRegistry::registerRelationReference(TypeID childType,
 }
 
 std::optional<DBOwnershipRule> DBRelationRegistry::findOwnershipRule(
-    TypeID sourceType,
-    TypeID targetType,
+    trans::TypeID sourceType,
+    trans::TypeID targetType,
     const std::string& relationName) const {
     for (const auto& rule : m_ownershipRules) {
         if (rule.parentType == sourceType &&
@@ -177,8 +177,8 @@ std::optional<DBOwnershipRule> DBRelationRegistry::findOwnershipRule(
 }
 
 std::vector<DBDependencyRule> DBRelationRegistry::findDependencyRules(
-    TypeID sourceType,
-    TypeID targetType,
+    trans::TypeID sourceType,
+    trans::TypeID targetType,
     const std::string& relationName) const {
     std::vector<DBDependencyRule> result;
     for (const auto& rule : m_dependencyRules) {
@@ -192,7 +192,7 @@ std::vector<DBDependencyRule> DBRelationRegistry::findDependencyRules(
 }
 
 std::optional<DBRelationReferenceRule> DBRelationRegistry::findRelationReferenceRule(
-    TypeID childType,
+    trans::TypeID childType,
     const std::string& fieldName) const {
     for (const auto& rule : m_relationReferenceRules) {
         if (rule.childType == childType && rule.fieldName == fieldName) {
@@ -206,8 +206,8 @@ std::vector<DBRelationReferenceRule> DBRelationRegistry::relationReferenceRules(
     return m_relationReferenceRules;
 }
 
-bool DBRelationRegistry::wouldCreateTypeCycle(TypeID sourceType, TypeID targetType) const {
-    std::set<TypeID> visited;
+bool DBRelationRegistry::wouldCreateTypeCycle(trans::TypeID sourceType, trans::TypeID targetType) const {
+    std::set<trans::TypeID> visited;
     return hasTypePath(targetType, sourceType, visited);
 }
 
@@ -219,7 +219,7 @@ void DBRelationRegistry::clear() {
     m_typeDependencyGraph.clear();
 }
 
-bool DBRelationRegistry::hasTypePath(TypeID current, TypeID target, std::set<TypeID>& visited) const {
+bool DBRelationRegistry::hasTypePath(trans::TypeID current, trans::TypeID target, std::set<trans::TypeID>& visited) const {
     if (current == target) {
         return true;
     }
@@ -242,8 +242,8 @@ bool DBRelationRegistry::hasTypePath(TypeID current, TypeID target, std::set<Typ
 }
 
 const DBOwnershipRule* DBRelationRegistry::findOwnershipRulePtr(
-    TypeID parentType,
-    TypeID childType,
+    trans::TypeID parentType,
+    trans::TypeID childType,
     const std::string& relationName) const {
     auto it = std::find_if(m_ownershipRules.begin(), m_ownershipRules.end(), [&](const DBOwnershipRule& rule) {
         return rule.parentType == parentType &&
@@ -254,8 +254,8 @@ const DBOwnershipRule* DBRelationRegistry::findOwnershipRulePtr(
 }
 
 const DBDependencyRule* DBRelationRegistry::findDependencyRulePtr(
-    TypeID sourceType,
-    TypeID targetType,
+    trans::TypeID sourceType,
+    trans::TypeID targetType,
     const std::string& relationName,
     const std::string& ruleName) const {
     auto it = std::find_if(m_dependencyRules.begin(), m_dependencyRules.end(), [&](const DBDependencyRule& rule) {

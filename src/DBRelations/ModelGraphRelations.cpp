@@ -1,4 +1,5 @@
 #include "ModelGraphRelations.hpp"
+#include <AppDBTypes.hpp>
 
 #include "DBRelationsRegistration.hpp"
 #include <ActorDB.hpp>
@@ -59,17 +60,17 @@ void observeOwnedModelChanges(DocumentManager* document) {
                 }
             };
 
-            if (change.dbType == TypeID::MODEL_GEOMETRY_DB) {
+            if (change.dbType == AppDBTypes::MODEL_GEOMETRY_DB) {
                 notify(current->getOwner(change.id),
                        ModelPartDB::kGeometryRelation);
                 return;
             }
-            if (change.dbType == TypeID::MODEL_SURFACE_COLOR_DB) {
+            if (change.dbType == AppDBTypes::MODEL_SURFACE_COLOR_DB) {
                 notify(current->getOwner(change.id),
                        ModelPartDB::kSurfaceColorsRelation);
                 return;
             }
-            if (change.dbType == TypeID::MATERIAL_DB) {
+            if (change.dbType == AppDBTypes::MATERIAL_DB) {
                 const DBInstanceID ownerId = current->getOwner(change.id);
                 if (current->getDB<ModelPartDB>(ownerId)) {
                     notify(ownerId, ModelPartDB::kMaterialRelation);
@@ -78,12 +79,12 @@ void observeOwnedModelChanges(DocumentManager* document) {
                 }
                 return;
             }
-            if (change.dbType == TypeID::MODEL_PART_DB) {
+            if (change.dbType == AppDBTypes::MODEL_PART_DB) {
                 notify(current->getOwner(change.id),
                        ModelPartDB::kObjectRelation);
                 return;
             }
-            if (change.dbType == TypeID::MODEL_OBJECT_DB) {
+            if (change.dbType == AppDBTypes::MODEL_OBJECT_DB) {
                 for (const DBInstanceID instanceId :
                      current->getOwnedChildren(
                          change.id, ModelInstanceDB::kObjectRelation)) {
@@ -101,23 +102,23 @@ void registerRelations() {
     if (!document) return;
     auto& registry = DBRelationRegistry::instance();
     document->registerOwnershipRelation(
-        TypeID::MODEL_OBJECT_DB, TypeID::MODEL_PART_DB,
+        AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_PART_DB,
         ModelPartDB::kObjectRelation, true,
         DBRelationDeletePolicy::CascadeDelete);
     document->registerOwnershipRelation(
-        TypeID::MODEL_OBJECT_DB, TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_INSTANCE_DB,
         ModelInstanceDB::kObjectRelation, true,
         DBRelationDeletePolicy::CascadeDelete);
     document->registerOwnershipRelation(
-        TypeID::MODEL_PART_DB, TypeID::MODEL_GEOMETRY_DB,
+        AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_GEOMETRY_DB,
         ModelPartDB::kGeometryRelation, false,
         DBRelationDeletePolicy::CascadeDelete);
     document->registerOwnershipRelation(
-        TypeID::MODEL_PART_DB, TypeID::MATERIAL_DB,
+        AppDBTypes::MODEL_PART_DB, AppDBTypes::MATERIAL_DB,
         ModelPartDB::kMaterialRelation, false,
         DBRelationDeletePolicy::CascadeDelete);
     document->registerOwnershipRelation(
-        TypeID::MODEL_PART_DB, TypeID::MODEL_SURFACE_COLOR_DB,
+        AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_SURFACE_COLOR_DB,
         ModelPartDB::kSurfaceColorsRelation, false,
         DBRelationDeletePolicy::CascadeDelete);
     observeOwnedModelChanges(document);
@@ -126,15 +127,15 @@ void registerRelations() {
     // Instance stores the single reference ID; the live dependency is derived
     // from that field and projects palette changes back onto the Instance.
     registry.registerDependency(
-        TypeID::SLICING_CONFIG_DB, TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::SLICING_CONFIG_DB, AppDBTypes::MODEL_INSTANCE_DB,
         ModelInstanceDB::kSlicingConfigRelation,
         "slicing-config-invalidates-instance", {},
         invalidateDependencyTarget,
         invalidateAttachedDependencyTarget,
         invalidateDetachedDependencyTarget);
     registry.registerDependencyReference(
-        TypeID::MODEL_INSTANCE_DB, "SlicingConfigDBId",
-        TypeID::SLICING_CONFIG_DB,
+        AppDBTypes::MODEL_INSTANCE_DB, "SlicingConfigDBId",
+        AppDBTypes::SLICING_CONFIG_DB,
         ModelInstanceDB::kSlicingConfigRelation);
 }
 }

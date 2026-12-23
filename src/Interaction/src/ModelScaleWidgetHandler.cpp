@@ -1,4 +1,5 @@
 #include <SlicingPreviewBridge.hpp>
+#include <AppDBTypes.hpp>
 #include "ModelScaleWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -545,7 +546,7 @@ bool ModelScaleWidgetHandler::createOrGetWidget() {
     }
 
     // 检查是否已经存在关联到此模型的 widget
-    auto instanceIds = docManager->getAllDBInstanceIds(TypeID::MODEL_SCALE_WIDGET_DB);
+    auto instanceIds = docManager->getAllDBInstanceIds(AppDBTypes::MODEL_SCALE_WIDGET_DB);
 
     for (const auto& id : instanceIds) {
         auto instance = docManager->getDBInstance(id);
@@ -611,7 +612,7 @@ void ModelScaleWidgetHandler::deleteModelScaleWidget() {
         return;
     }
 
-    for (const auto& id : docManager->getAllDBInstanceIds(TypeID::MODEL_SCALE_WIDGET_DB)) {
+    for (const auto& id : docManager->getAllDBInstanceIds(AppDBTypes::MODEL_SCALE_WIDGET_DB)) {
         if (docManager->getDB<ModelScaleWidgetDB>(id)) docManager->unregisterDBInstance(id);
     }
 

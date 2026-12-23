@@ -1,4 +1,5 @@
 #include "CameraUtil.hpp"
+#include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
 #include <CameraDB.hpp>
 #include <ActorDB.hpp>
@@ -29,10 +30,10 @@ void CameraUtil::smartFitCamera(std::shared_ptr<CameraDB> camera, void* renderer
     if (docManager) {
 
         // 获取所有几何体类型的模型
-        std::vector<TypeID> geometryTypes = {
-            TypeID::MODEL_INSTANCE_DB,
-            TypeID::GLB_DB,
-            TypeID::PRINT_BED_DB};
+        std::vector<trans::TypeID> geometryTypes = {
+            AppDBTypes::MODEL_INSTANCE_DB,
+            AppDBTypes::GLB_DB,
+            AppDBTypes::PRINT_BED_DB};
         for (auto type : geometryTypes) {
             auto instances = docManager->getDBInstancesByType(type);
 

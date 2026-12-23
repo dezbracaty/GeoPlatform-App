@@ -1,4 +1,5 @@
 #include "PrintBedDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include <WindowDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
 #include "../../PrintWorkspace/PrintBedToolbar.hpp"
@@ -848,7 +849,7 @@ QString plateName(const PrintBedDB& bed, const IDocumentReadView& document) {
     // Match the sidebar's physical plate order.
     int number = 1;
     for (const auto& other : PrintBedPlacementUtil::physicalOrder<const PrintBedDB>(
-             document.getDBs(TypeID::PRINT_BED_DB))) {
+             document.getDBs(AppDBTypes::PRINT_BED_DB))) {
         if (other->getDBInstanceID() == id) break;
         ++number;
     }
@@ -999,7 +1000,7 @@ void PrintBedDBSync::synchronizeView() {
     if (rendererRole() == GPlatform::Rendering::RendererRole::Preview)
         if (const auto window = documentDB<WindowDB>(windowId())) preview = window->platePreview();
     if (const auto document = documentReadView()) {
-        const auto configs = document->getDBs(TypeID::SLICING_CONFIG_DB);
+        const auto configs = document->getDBs(AppDBTypes::SLICING_CONFIG_DB);
         if (!configs.empty()) {
             const auto config = std::dynamic_pointer_cast<const GPlatform::SlicingConfigDB>(configs.front());
             if (config) activePrintBedId = config->getActivePrintBedDBId();
@@ -1974,5 +1975,5 @@ void PrintBedDBSync::clearCollisionWalls() {
 }
 
 // 静态注册
-REGISTER_VTK_DBSYNC(TypeID::PRINT_BED_DB, PrintBedDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::PRINT_BED_DB, PrintBedDBSync,
                         GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

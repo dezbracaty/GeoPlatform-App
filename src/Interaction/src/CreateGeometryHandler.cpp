@@ -1,4 +1,5 @@
 #include "CreateGeometryHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(
@@ -409,7 +410,7 @@ void CreateGeometryHandler::updatePrintBedGrid(const QVariantMap& params) {
     }
 
     // Find all PrintBed objects by type
-    auto printBedObjects = docManager->getDBInstancesByType(TypeID::PRINT_BED_DB);
+    auto printBedObjects = docManager->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     for (const auto& obj : printBedObjects) {
         auto printBed = std::dynamic_pointer_cast<PrintBedDB>(obj);
         if (printBed) {
@@ -435,7 +436,7 @@ void CreateGeometryHandler::updatePrintBedBounds(const QVariantMap& params) {
     }
 
     // Find all PrintBed objects by type
-    auto printBedObjects = docManager->getDBInstancesByType(TypeID::PRINT_BED_DB);
+    auto printBedObjects = docManager->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     for (const auto& obj : printBedObjects) {
         auto printBed = std::dynamic_pointer_cast<PrintBedDB>(obj);
         if (printBed) {

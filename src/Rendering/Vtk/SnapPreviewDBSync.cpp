@@ -1,4 +1,5 @@
 #include "SnapPreviewDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "VtkDBSyncFactory.hpp"
 #include <vtkCellArray.h>
 #include <vtkPoints.h>
@@ -54,5 +55,5 @@ void SnapPreviewDBSync::synchronizeView() {
     m_actor->DragableOff();
 }
 
-REGISTER_VTK_DBSYNC(TypeID::SNAP_PREVIEW_DB, SnapPreviewDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::SNAP_PREVIEW_DB, SnapPreviewDBSync,
                    GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

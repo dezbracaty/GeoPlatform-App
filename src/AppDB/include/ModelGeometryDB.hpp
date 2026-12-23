@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 
 #include <AutoRegisterDB.hpp>
@@ -55,7 +57,7 @@ public:
     ModelGeometryDB();
     ~ModelGeometryDB() override;
 
-    TypeID getTypeID() const override { return TypeID::MODEL_GEOMETRY_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MODEL_GEOMETRY_DB; }
     bool needsVTKSync() const override { return false; }
     bool isValid() const override;
     std::shared_ptr<AutoRegisterDB> clone() const override;

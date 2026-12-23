@@ -1,4 +1,5 @@
 #include "OffscreenRendererFixture.hpp"
+#include <AppDBTypes.hpp>
 
 #include <ActorDB.hpp>
 #include <ActorDBSync.hpp>
@@ -32,8 +33,8 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy);
 
 using namespace GPlatform::Rendering;
 namespace {
-constexpr TypeID kActorType = static_cast<TypeID>(0x7f000002);
-constexpr TypeID kWidgetType = static_cast<TypeID>(0x7f000004);
+constexpr trans::TypeID kActorType = trans::TypeID{0x7f000002};
+constexpr trans::TypeID kWidgetType = trans::TypeID{0x7f000004};
 constexpr int kSecondHandle = 37;
 constexpr int kLogicalSize = 96;
 std::atomic_bool wrongThread{false};
@@ -50,7 +51,7 @@ vtkSmartPointer<vtkActor> makeCube(vtkSmartPointer<vtkCubeSource> source) {
 
 class ConsumerActorDB final : public ActorDB {
 public:
-    TypeID getTypeID() const override { return kActorType; }
+    trans::TypeID getTypeID() const override { return kActorType; }
     bool needsVTKSync() const override { return true; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
     BoundingBox localBounds() const override {
@@ -89,7 +90,7 @@ protected:
 
 class ConsumerWidgetDB final : public WidgetDB {
 public:
-    TypeID getTypeID() const override { return kWidgetType; }
+    trans::TypeID getTypeID() const override { return kWidgetType; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
 };
 
@@ -189,12 +190,12 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     std::shared_ptr<ConsumerActorDB> actor;
     std::shared_ptr<ConsumerWidgetDB> widget;
     if (widgetDpr) {
-        if (!factory.registerDBSync(trans::TypeID(static_cast<uint32_t>(kWidgetType)),
+        if (!factory.registerDBSync(kWidgetType,
                 [] { return std::make_shared<ConsumerWidgetSync>(); }, RendererRoleSets::Prepare)) return 1;
         widget = AutoRegisterDB::create<ConsumerWidgetDB>();
         if (!widget) return 2;
     } else {
-        if (!factory.registerDBSync(trans::TypeID(static_cast<uint32_t>(kActorType)),
+        if (!factory.registerDBSync(kActorType,
                 [] { return std::make_shared<ConsumerActorSync>(); }, RendererRoleSets::Prepare)) return 1;
         actor = AutoRegisterDB::create<ConsumerActorDB>();
         if (!actor) return 2;
@@ -209,7 +210,7 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     window->setDevicePixelRatio(dpr);
     window->setViewportSize({static_cast<float>(size.width()), static_cast<float>(size.height())});
     // WindowDB is registered explicitly by the production viewport as well.
-    if (!document.registerDBInstance(window, TypeID::WINDOW_DB).isValid()) return 2;
+    if (!document.registerDBInstance(window, AppDBTypes::WINDOW_DB).isValid()) return 2;
     camera->setPosition({0,-6, widget ? 0.0f : 4.0f});
     camera->setTarget({0,0,0});
     camera->setUpVector({0,0,1});

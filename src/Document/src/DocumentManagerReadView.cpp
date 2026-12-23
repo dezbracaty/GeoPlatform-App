@@ -15,7 +15,7 @@ std::shared_ptr<const AutoRegisterDB> DocumentManagerReadView::getDB(
 }
 
 std::vector<std::shared_ptr<const AutoRegisterDB>>
-DocumentManagerReadView::getDBs(TypeID type) const {
+DocumentManagerReadView::getDBs(trans::TypeID type) const {
     const auto mutableInstances = m_document.getDBInstancesByType(type);
     std::vector<std::shared_ptr<const AutoRegisterDB>> instances;
     instances.reserve(mutableInstances.size());
@@ -25,7 +25,7 @@ DocumentManagerReadView::getDBs(TypeID type) const {
     return instances;
 }
 
-TypeID DocumentManagerReadView::getDBType(const DBInstanceID& id) const {
+trans::TypeID DocumentManagerReadView::getDBType(const DBInstanceID& id) const {
     return m_document.getDBInstanceType(id);
 }
 

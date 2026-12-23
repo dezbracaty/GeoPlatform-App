@@ -11,14 +11,14 @@ class DBRelationRegistry {
 public:
     static DBRelationRegistry& instance();
 
-    bool registerOwnership(TypeID sourceType,
-                           TypeID targetType,
+    bool registerOwnership(trans::TypeID sourceType,
+                           trans::TypeID targetType,
                            const std::string& relationName,
                            bool many,
                            DBRelationDeletePolicy deletePolicy);
 
-    bool registerDependency(TypeID sourceType,
-                            TypeID targetType,
+    bool registerDependency(trans::TypeID sourceType,
+                            trans::TypeID targetType,
                             const std::string& relationName,
                             const std::string& ruleName,
                             std::set<std::string> watchedProperties,
@@ -26,47 +26,47 @@ public:
                             DBRelationAttachFunction attach = nullptr,
                             DBRelationDetachFunction detach = nullptr);
 
-    bool registerParentReference(TypeID childType,
+    bool registerParentReference(trans::TypeID childType,
                                  const std::string& fieldName,
-                                 TypeID parentType,
+                                 trans::TypeID parentType,
                                  const std::string& relationName);
-    bool registerDependencyReference(TypeID targetType,
+    bool registerDependencyReference(trans::TypeID targetType,
                                      const std::string& fieldName,
-                                     TypeID sourceType,
+                                     trans::TypeID sourceType,
                                      const std::string& relationName);
 
-    std::optional<DBOwnershipRule> findOwnershipRule(TypeID parentType,
-                                                     TypeID childType,
+    std::optional<DBOwnershipRule> findOwnershipRule(trans::TypeID parentType,
+                                                     trans::TypeID childType,
                                                      const std::string& relationName) const;
 
-    std::vector<DBDependencyRule> findDependencyRules(TypeID sourceType,
-                                                      TypeID targetType,
+    std::vector<DBDependencyRule> findDependencyRules(trans::TypeID sourceType,
+                                                      trans::TypeID targetType,
                                                       const std::string& relationName) const;
 
-    std::optional<DBRelationReferenceRule> findRelationReferenceRule(TypeID childType,
+    std::optional<DBRelationReferenceRule> findRelationReferenceRule(trans::TypeID childType,
                                                                      const std::string& fieldName) const;
 
     std::vector<DBRelationReferenceRule> relationReferenceRules() const;
 
-    bool wouldCreateTypeCycle(TypeID sourceType, TypeID targetType) const;
+    bool wouldCreateTypeCycle(trans::TypeID sourceType, trans::TypeID targetType) const;
 
     void clear();
 
 private:
     DBRelationRegistry() = default;
 
-    bool hasTypePath(TypeID current, TypeID target, std::set<TypeID>& visited) const;
-    bool registerRelationReference(TypeID childType,
+    bool hasTypePath(trans::TypeID current, trans::TypeID target, std::set<trans::TypeID>& visited) const;
+    bool registerRelationReference(trans::TypeID childType,
                                    const std::string& fieldName,
-                                   TypeID parentType,
+                                   trans::TypeID parentType,
                                    const std::string& relationName,
                                    bool ownsChild,
                                    bool attachesDependency);
-    const DBOwnershipRule* findOwnershipRulePtr(TypeID parentType,
-                                                TypeID childType,
+    const DBOwnershipRule* findOwnershipRulePtr(trans::TypeID parentType,
+                                                trans::TypeID childType,
                                                 const std::string& relationName) const;
-    const DBDependencyRule* findDependencyRulePtr(TypeID sourceType,
-                                                  TypeID targetType,
+    const DBDependencyRule* findDependencyRulePtr(trans::TypeID sourceType,
+                                                  trans::TypeID targetType,
                                                   const std::string& relationName,
                                                   const std::string& ruleName) const;
 
@@ -74,5 +74,5 @@ private:
     std::vector<DBOwnershipRule> m_ownershipRules;
     std::vector<DBDependencyRule> m_dependencyRules;
     std::vector<DBRelationReferenceRule> m_relationReferenceRules;
-    std::unordered_map<TypeID, std::set<TypeID>> m_typeDependencyGraph;
+    std::unordered_map<trans::TypeID, std::set<trans::TypeID>> m_typeDependencyGraph;
 };

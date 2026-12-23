@@ -1,4 +1,5 @@
 #include <iostream>
+#include <AppDBTypes.hpp>
 #include <string_view>
 
 #ifdef DESKTOP_UI
@@ -519,7 +520,7 @@ void checkTheme() {
     require(setTheme(handler, {{"dark", true}})->getErrorCode() ==
                 ActionErrorCode::SystemUnavailable,
             "Theme action must reject a missing application ThemeDB");
-    require(document->getDBInstancesByType(TypeID::THEME_DB).empty(),
+    require(document->getDBInstancesByType(AppDBTypes::THEME_DB).empty(),
             "Theme action created a ThemeDB");
 
     auto light = AutoRegisterDB::create<LightDB>();
@@ -547,7 +548,7 @@ void checkTheme() {
     bool notificationValid = true;
     const auto listenerId = document->addChangeListener(
         [&](const DocumentManager::ChangeNotification& change) {
-            if (change.dbType != TypeID::THEME_DB ||
+            if (change.dbType != AppDBTypes::THEME_DB ||
                 change.changeType != ChangeType::PROPERTY_CHANGED) return;
             ++themeChanges;
             notificationValid = notificationValid && change.id == themeId &&
@@ -568,7 +569,7 @@ void checkTheme() {
         themeId = theme->getDBInstanceID();
         require(themeId.getValue() < 0 && theme->isTempDB() &&
                     applicationTheme.ids().size() == 1 &&
-                    document->getDBInstancesByType(TypeID::THEME_DB).size() == 1 &&
+                    document->getDBInstancesByType(AppDBTypes::THEME_DB).size() == 1 &&
                     document->getDBInstance(themeId) == theme,
                 "Application scope must own one registered negative-ID ThemeDB");
         require(!theme->needsVTKSync() &&
@@ -690,12 +691,12 @@ void checkTheme() {
     }
     require(!document->getDBInstance(themeId) &&
                 applicationTheme.ids().empty() &&
-                document->getDBInstancesByType(TypeID::THEME_DB).empty() &&
+                document->getDBInstancesByType(AppDBTypes::THEME_DB).empty() &&
                 transactions.getUndoStackSize() == 1 &&
                 transactions.getRedoStackSize() == 1,
             "Application theme cleanup affected user history or left a DB registered");
     require(transactions.redo() &&
-                document->getDBInstancesByType(TypeID::THEME_DB).empty(),
+                document->getDBInstancesByType(AppDBTypes::THEME_DB).empty(),
             "Redo resurrected the application theme");
     transactions.clear();
     document->unregisterDBInstance(light->getDBInstanceID());

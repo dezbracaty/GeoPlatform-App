@@ -1,4 +1,5 @@
 #include "VersionCommitCoordinator.hpp"
+#include <AppDBTypes.hpp>
 #include "ParametricErrors.hpp"
 #include "ParametricResult.hpp"
 
@@ -170,7 +171,7 @@ std::vector<ModelPositionUtil::ExistingObject> VersionCommitCoordinator::collect
         return objects;
     }
 
-    const auto appendFromType = [&objects, manager](TypeID typeId) {
+    const auto appendFromType = [&objects, manager](trans::TypeID typeId) {
         for (const auto& base : manager->getDBInstancesByType(typeId)) {
             auto actor = std::dynamic_pointer_cast<ActorDB>(base);
             if (!actor || !actor->isVisible()) {
@@ -189,7 +190,7 @@ std::vector<ModelPositionUtil::ExistingObject> VersionCommitCoordinator::collect
         }
     };
 
-    appendFromType(TypeID::MODEL_INSTANCE_DB);
+    appendFromType(AppDBTypes::MODEL_INSTANCE_DB);
 
     return objects;
 }

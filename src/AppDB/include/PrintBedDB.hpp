@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 
@@ -126,7 +128,7 @@ public:
     void applyMaterialPreset(MaterialPreset preset);
     void cycleToNextMaterialPreset();
 
-    TypeID getTypeID() const override { return TypeID::PRINT_BED_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::PRINT_BED_DB; }
     // The print platform is presentation, not a selectable model surface.
     std::optional<PickHit> intersectPickRay(
         const Vector3&, const Vector3&,

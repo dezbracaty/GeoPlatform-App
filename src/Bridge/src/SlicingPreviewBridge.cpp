@@ -1,4 +1,5 @@
 #include "SlicingPreviewBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 #include "SlicingPreviewViewDescriptors.hpp"
 
@@ -54,7 +55,7 @@ bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
 }
 
 std::shared_ptr<GPlatform::SlicingConfigDB> slicingConfig() {
-    const auto configs = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
 }
 
@@ -74,7 +75,7 @@ bool plateSourceSetCurrent(const GPlatform::SliceOutputRecord& output) {
         if (!model || !model->getPrintable()) return false;
     }
     if (output.sourceScope != GPlatform::ToolpathPreviewSourceScope::Plate) return true;
-    for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& entry : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
         if (model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == output.printBedId &&
             std::find(output.sourceModelIds.begin(), output.sourceModelIds.end(), model->getDBInstanceID()) == output.sourceModelIds.end())
@@ -108,36 +109,36 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
     const QPointer<SlicingPreviewBridge> self(this);
     m_documentListenerId = DocumentManager::instance()->addChangeListener([self](const auto& change) {
         if (!self) return;
-        const bool modelChanged = change.dbType == TypeID::MODEL_INSTANCE_DB &&
+        const bool modelChanged = change.dbType == AppDBTypes::MODEL_INSTANCE_DB &&
             (change.changeType == ChangeType::OBJECT_CREATED || change.changeType == ChangeType::OBJECT_DELETED ||
              change.propertyName == "Transform" || change.propertyName == "WorldBounds" ||
              change.propertyName == "ParentPrintBedDBId" ||
              change.propertyName == "Printable");
-        const bool bedTransform = change.dbType == TypeID::PRINT_BED_DB &&
+        const bool bedTransform = change.dbType == AppDBTypes::PRINT_BED_DB &&
             change.changeType == ChangeType::PROPERTY_CHANGED && change.propertyName == "Transform";
-        const bool partInputs = change.dbType == TypeID::MODEL_PART_DB &&
+        const bool partInputs = change.dbType == AppDBTypes::MODEL_PART_DB &&
             (change.propertyName == "LocalTransform" || change.propertyName == "MeshRevision" ||
              change.propertyName == "Role" || change.propertyName == "DefaultFilamentSlot" ||
              change.propertyName == "FilamentBindingMode" || change.propertyName == "SurfaceAnnotations");
         const bool sourceSettings = partInputs ||
-            ((change.dbType == TypeID::MODEL_OBJECT_DB || change.dbType == TypeID::MODEL_PART_DB) &&
+            ((change.dbType == AppDBTypes::MODEL_OBJECT_DB || change.dbType == AppDBTypes::MODEL_PART_DB) &&
              (change.propertyName == "ProjectSemantics" || change.propertyName == "DefaultFilamentSlot"));
-        const bool bedSettings = change.dbType == TypeID::PRINT_BED_DB &&
+        const bool bedSettings = change.dbType == AppDBTypes::PRINT_BED_DB &&
             (change.propertyName == "ProjectSemantics" || change.propertyName == "TemplateDBId");
-        const bool geometryChanged = change.dbType == TypeID::MODEL_GEOMETRY_DB && change.propertyName == "Geometry";
+        const bool geometryChanged = change.dbType == AppDBTypes::MODEL_GEOMETRY_DB && change.propertyName == "Geometry";
         const bool thumbnailChanged = modelChanged || bedTransform || bedSettings || sourceSettings || geometryChanged ||
-            (change.dbType == TypeID::MODEL_INSTANCE_DB && change.propertyName == "Visible") ||
-            (change.dbType == TypeID::PRINT_BED_DB && change.changeType == ChangeType::OBJECT_DELETED) ||
-            (change.dbType == TypeID::PRINT_BED_TEMPLATE_DB &&
+            (change.dbType == AppDBTypes::MODEL_INSTANCE_DB && change.propertyName == "Visible") ||
+            (change.dbType == AppDBTypes::PRINT_BED_DB && change.changeType == ChangeType::OBJECT_DELETED) ||
+            (change.dbType == AppDBTypes::PRINT_BED_TEMPLATE_DB &&
                 (change.propertyName == "Width" || change.propertyName == "Height" || change.propertyName == "Origin"));
-        const bool activeBed = change.dbType == TypeID::SLICING_CONFIG_DB && change.propertyName == "ActivePrintBedDBId";
+        const bool activeBed = change.dbType == AppDBTypes::SLICING_CONFIG_DB && change.propertyName == "ActivePrintBedDBId";
         const bool settings = sourceSettings || bedSettings ||
-            (change.dbType == TypeID::SLICING_CONFIG_DB && change.propertyName == "ActiveRevision");
+            (change.dbType == AppDBTypes::SLICING_CONFIG_DB && change.propertyName == "ActiveRevision");
         const bool deletion = change.changeType == ChangeType::OBJECT_DELETED &&
-            (change.dbType == TypeID::TOOLPATH_PREVIEW_DB || change.dbType == TypeID::MODEL_INSTANCE_DB ||
-             change.dbType == TypeID::PRINT_BED_DB);
+            (change.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB || change.dbType == AppDBTypes::MODEL_INSTANCE_DB ||
+             change.dbType == AppDBTypes::PRINT_BED_DB);
         std::shared_ptr<GPlatform::ToolpathPreviewDB> replayed;
-        if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB && change.changeType == ChangeType::OBJECT_CREATED)
+        if (change.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB && change.changeType == ChangeType::OBJECT_CREATED)
             replayed = DocumentManager::instance()->getDB<GPlatform::ToolpathPreviewDB>(change.id);
         if (!thumbnailChanged && !deletion && !replayed && !settings && !activeBed) return;
         const auto collect = [self, change, modelChanged, bedTransform, deletion, replayed,
@@ -147,13 +148,13 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
             self->m_thumbnailDirty |= thumbnailChanged;
             if (bedSettings) self->m_changedBedSettings.insert(change.id);
             if (sourceSettings) {
-                const auto object = change.dbType == TypeID::MODEL_OBJECT_DB ? change.id
+                const auto object = change.dbType == AppDBTypes::MODEL_OBJECT_DB ? change.id
                     : DocumentManager::instance()->getOwner(change.id);
                 if (object.isValid()) self->m_changedSourceObjects.insert(object);
             }
             if (deletion) {
                 self->m_checkSources = true;
-                if (change.dbType == TypeID::TOOLPATH_PREVIEW_DB)
+                if (change.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB)
                     self->m_deletedPreviews.insert(change.id);
             }
             if (replayed) self->m_restoredPreviews.push_back(replayed);
@@ -543,7 +544,7 @@ QString SlicingPreviewBridge::makePlateSceneThumbnail(DBInstanceID id) const {
         }
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor("#eef0f3"));
-        for (const auto& entry : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        for (const auto& entry : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
             const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
             if (!model || !model->getVisible() || model->getParentPrintBedDBId() != id) continue;
             const auto bounds = model->worldBounds();
@@ -577,7 +578,7 @@ void SlicingPreviewBridge::fitPlateView(qulonglong viewId, double availableWidth
     if (up.isNull()) return;
     QVector3D minimum, maximum;
     bool found = false;
-    for (const auto type : {TypeID::PRINT_BED_DB, TypeID::MODEL_INSTANCE_DB}) {
+    for (const auto type : {AppDBTypes::PRINT_BED_DB, AppDBTypes::MODEL_INSTANCE_DB}) {
         for (const auto& entry : document->getDBInstancesByType(type)) {
             const auto actor = std::dynamic_pointer_cast<ActorDB>(entry);
             if (!actor || !actor->getVisible() || !GPlatform::Rendering::includesPlatePreviewObject(scope, *actor)) continue;
@@ -2511,7 +2512,7 @@ bool SlicingPreviewBridge::canResliceCurrentModel() const {
         return instance && instance->isValid() && instance->getPrintable();
     }
     if (!output->printBedId.isValid()) return false;
-    for (const auto& object : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& object : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto instance = std::dynamic_pointer_cast<ModelInstanceDB>(object);
         if (instance && instance->isValid() && instance->getPrintable() &&
             instance->getParentPrintBedDBId() == output->printBedId) return true;

@@ -1,4 +1,5 @@
 #include "AppInfo.h"
+#include <AppDBTypes.hpp>
 #include "StartupCoordinator.hpp"
 #include "ReplayControlPlacement.hpp"
 #include "ExternalOpenRequest.hpp"
@@ -526,7 +527,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                                                 .arg(normalizedId);
                                     return false;
                                 }
-                                if (object->getTypeID() == TypeID::THEME_DB) {
+                                if (object->getTypeID() == AppDBTypes::THEME_DB) {
                                     error = QStringLiteral("ThemeDB is runtime-only and cannot be snapshotted");
                                     return false;
                                 }

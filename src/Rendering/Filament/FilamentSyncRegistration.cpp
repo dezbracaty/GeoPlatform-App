@@ -1,4 +1,5 @@
 #include "FilamentDBSyncFactory.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentCameraDBSync.hpp"
 #include "FilamentLightDBSync.hpp"
@@ -25,8 +26,8 @@ constexpr RendererRoleMask kPrepareRoles = RendererRoleSets::Prepare | RendererR
 
 void synchronizeDefaultEnvironment(FilamentSceneAdapter& adapter) {
     const auto& document = adapter.document();
-    if (!document || !document->getDBs(TypeID::SKYBOX_DB).empty()) return;
-    const auto themes = document->getDBs(TypeID::THEME_DB);
+    if (!document || !document->getDBs(AppDBTypes::SKYBOX_DB).empty()) return;
+    const auto themes = document->getDBs(AppDBTypes::THEME_DB);
     const auto theme = themes.empty() ? nullptr :
         std::dynamic_pointer_cast<const ThemeDB>(themes.front());
     auto settings = FilamentEnvironmentController::defaultSettings();
@@ -37,34 +38,34 @@ void synchronizeDefaultEnvironment(FilamentSceneAdapter& adapter) {
 }
 static void registerFilamentSyncs() {
     auto& factory = FilamentDBSyncFactory::instance();
-    factory.registerDBSync(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB,
+    factory.registerDBSync(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB,
                    createFilamentPolyDataDBSync, RendererRoleSets::Prepare);
     factory.registerDBSync(
-        TypeID::GLB_DB,
+        AppDBTypes::GLB_DB,
         [](DBInstanceID id, FilamentSceneAdapter& adapter) {
-            return createFilamentGlbDBSync(id, TypeID::GLB_DB, adapter);
+            return createFilamentGlbDBSync(id, adapter);
         },
         kSceneRoles);
     factory.registerDBSync(
-        TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
         [](DBInstanceID id, FilamentSceneAdapter& adapter) {
             return createFilamentModelInstanceDBSync(id, adapter);
         },
         kSceneRoles);
     factory.registerDBSync(
-        TypeID::MANUAL_SUPPORT_DB,
+        AppDBTypes::MANUAL_SUPPORT_DB,
         createFilamentManualSupportDBSync,
         kPrepareRoles);
     factory.registerDBSync(
-        TypeID::PRINT_BED_DB,
+        AppDBTypes::PRINT_BED_DB,
         createFilamentPrintBedDBSync,
         kSceneRoles);
     factory.registerDBSync(
-        TypeID::LIGHT_DB,
+        AppDBTypes::LIGHT_DB,
         createFilamentLightDBSync,
         kSceneRoles);
     factory.registerDBSync(
-        TypeID::CAMERA_DB,
+        AppDBTypes::CAMERA_DB,
         createFilamentCameraDBSync,
         kSceneRoles,
         [](const RendererInstanceContext& context,
@@ -72,7 +73,7 @@ static void registerFilamentSyncs() {
             return db && db->getDBInstanceID() == context.cameraId;
         });
     factory.registerDBSync(
-        TypeID::SKYBOX_DB,
+        AppDBTypes::SKYBOX_DB,
         createFilamentSkyboxDBSync,
         kSceneRoles);
     factory.setEnvironmentSynchronizer(synchronizeDefaultEnvironment);

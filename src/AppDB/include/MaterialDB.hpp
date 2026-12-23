@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <SystemTypes.hpp>
 #include <string>
@@ -36,7 +38,7 @@ public:
     MaterialDB() = default;
     virtual ~MaterialDB() = default;
 
-    TypeID getTypeID() const override { return TypeID::MATERIAL_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MATERIAL_DB; }
     bool needsVTKSync() const override { return false; }
     bool isValid() const override;
     std::shared_ptr<AutoRegisterDB> clone() const override;

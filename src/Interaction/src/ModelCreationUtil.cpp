@@ -1,4 +1,5 @@
 #include "ModelCreationUtil.hpp"
+#include <AppDBTypes.hpp>
 
 #include <DocumentManager.hpp>
 #include <MaterialDB.hpp>
@@ -25,7 +26,7 @@ Vector3 calculatePosition(
 
     std::vector<ModelPositionUtil::ExistingObject> existing;
     for (const auto& object : DocumentManager::instance()->getDBInstancesByType(
-             TypeID::MODEL_INSTANCE_DB)) {
+             AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto instance = std::dynamic_pointer_cast<ModelInstanceDB>(object);
         if (!instance || instance->getParentPrintBedDBId() != bed->getDBInstanceID())
             continue;
@@ -74,7 +75,7 @@ std::shared_ptr<PrintBedDB> ModelCreationUtil::resolvePrintBed(const QVariant& r
 DBInstanceID ModelCreationUtil::activeSlicingConfigId() {
     auto* document = DocumentManager::instance();
     if (!document) return DBInstanceID();
-    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     return configs.empty() ? DBInstanceID{} : configs.front()->getDBInstanceID();
 }
 

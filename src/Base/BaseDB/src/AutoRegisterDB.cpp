@@ -143,7 +143,7 @@ PropertyMap AutoRegisterDB::serialize() const {
     // 2. 添加不在属性字典中的成员变量
     properties["dbInstanceId"] = m_dbInstanceId.getValue();
     properties["displayName"] = QString::fromStdString(m_displayName);
-    properties["typeId"] = static_cast<uint32_t>(getTypeID());
+    properties["typeId"] = getTypeID().getValue();
 
     return properties;
 }
@@ -328,10 +328,10 @@ void AutoRegisterDB::onCreated() {
 
         auto sharedThis = std::static_pointer_cast<trans::TransDB>(shared_from_this());
         trans::DBInstanceID transId(m_dbInstanceId.getValue());
-        trans::TypeID transTypeId(static_cast<uint32_t>(getTypeID()));
+        const auto typeId = getTypeID();
 
         TransactionManager::instance().recordObjectCreation(
-            sharedThis, transId, transTypeId);
+            sharedThis, transId, typeId);
     }
 
     // 5. 所有初始化完成后的钩子
@@ -346,7 +346,7 @@ void AutoRegisterDB::autoRegisterToDocumentManager() {
         // 注册到 DocumentManager
         m_dbInstanceId = docManager->registerDBInstance(self, getTypeID());
         if (m_dbInstanceId == INVALID_DB_ID) {
-            LOG_ERROR("Failed to register DB instance (TypeID: {}) to DocumentManager - object will operate in unmanaged mode", static_cast<int>(getTypeID()));
+            LOG_ERROR("Failed to register DB instance (TypeID: {}) to DocumentManager - object will operate in unmanaged mode", getTypeID().getValue());
             // 注意：对象仍然可以使用，只是不会被DocumentManager管理（没有通知、同步等）
             // 继续执行，让对象在"无管理"模式下工作
         }

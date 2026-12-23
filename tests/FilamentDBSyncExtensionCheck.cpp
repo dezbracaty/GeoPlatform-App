@@ -23,13 +23,13 @@
 using namespace GPlatform::Rendering;
 
 namespace {
-constexpr TypeID kConsumerType = static_cast<TypeID>(0x7f000003);
+constexpr trans::TypeID kConsumerType = trans::TypeID{0x7f000003};
 const DBInstanceID kPartId(42423);
 const QSize kViewport(96, 96);
 
 class FilamentConsumerDB final : public ActorDB {
 public:
-    TypeID getTypeID() const override { return kConsumerType; }
+    trans::TypeID getTypeID() const override { return kConsumerType; }
     bool needsVTKSync() const override { return false; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
     BoundingBox localBounds() const override {
@@ -47,7 +47,7 @@ public:
 
 class PlainFilamentConsumerDB final : public AutoRegisterDB {
 public:
-    TypeID getTypeID() const override { return kConsumerType; }
+    trans::TypeID getTypeID() const override { return kConsumerType; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
 };
 
@@ -74,7 +74,6 @@ public:
           m_renderable(adapter.engine(), adapter.scene(), adapter.materialLibrary()) {}
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return kConsumerType; }
 
     void initialize() override {
         const auto db = m_adapter.document()->getDB(m_id);

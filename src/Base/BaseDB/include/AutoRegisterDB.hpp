@@ -190,7 +190,7 @@ public:
     /**
      * @brief 获取DB类型ID
      */
-    virtual TypeID getTypeID() const = 0;
+    virtual trans::TypeID getTypeID() const = 0;
 
     /**
      * @brief 检查是否需要同步到 VTK 渲染系统

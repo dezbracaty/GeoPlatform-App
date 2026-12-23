@@ -1,4 +1,5 @@
 #include "ToolpathPreviewDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "Foundation/Log.h"
 #include "ToolpathPreviewUtils.hpp"
@@ -808,5 +809,5 @@ ToolpathPreviewDBSync::VisibleSegmentLists ToolpathPreviewDBSync::buildVisibleSe
     return lists;
 }
 
-REGISTER_VTK_DBSYNC(TypeID::TOOLPATH_PREVIEW_DB, ToolpathPreviewDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::TOOLPATH_PREVIEW_DB, ToolpathPreviewDBSync,
                         GPlatform::Rendering::RendererRoleSets::Preview)

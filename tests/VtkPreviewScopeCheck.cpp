@@ -1,4 +1,5 @@
 #include "OffscreenRendererFixture.hpp"
+#include <AppDBTypes.hpp>
 #include "TestModelGraphFixture.hpp"
 
 #include <AppRenderingRegistration.hpp>
@@ -194,8 +195,8 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
     View first, second;
     first.db = AutoRegisterDB::create<WindowDB>();
     second.db = AutoRegisterDB::create<WindowDB>();
-    if (!document.registerDBInstance(first.db, TypeID::WINDOW_DB).isValid() ||
-        !document.registerDBInstance(second.db, TypeID::WINDOW_DB).isValid()) return 2;
+    if (!document.registerDBInstance(first.db, AppDBTypes::WINDOW_DB).isValid() ||
+        !document.registerDBInstance(second.db, AppDBTypes::WINDOW_DB).isValid()) return 2;
     first.db->setPlatePreview({Scope::Single, bedAId, lowerId});
     second.db->setPlatePreview({Scope::Dedicated, bedBId, upperId});
     const auto verify = [&] {

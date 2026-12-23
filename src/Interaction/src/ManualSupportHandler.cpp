@@ -1,4 +1,5 @@
 #include <PrintBedPlacementUtil.hpp>
+#include <AppDBTypes.hpp>
 #include "ManualSupportHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -103,7 +104,7 @@ void set_manual_support_print_beds_visible(bool visible) {
     }
 
     int updatedCount = 0;
-    const auto printBeds = docManager->getDBInstancesByType(TypeID::PRINT_BED_DB);
+    const auto printBeds = docManager->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     for (const auto& instance : printBeds) {
         auto printBed = std::dynamic_pointer_cast<PrintBedDB>(instance);
         if (!printBed) {
@@ -2946,7 +2947,7 @@ std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot&
         const bool timing = support_pick_timing_enabled();
         const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         std::vector<DBInstanceID> candidates;
-        for (const auto& entry : DocumentManager::instance()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        for (const auto& entry : DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
             const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
             if (model && model->isVisible() && model->isPickable()) candidates.push_back(model->getDBInstanceID());
         }

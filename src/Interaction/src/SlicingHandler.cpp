@@ -1,4 +1,5 @@
 #include <ModelCreationUtil.hpp>
+#include <AppDBTypes.hpp>
 #include <utility>
 #include "SlicingHandler.hpp"
 #include "ImportFileFormat.hpp"
@@ -60,22 +61,22 @@ namespace {
 
 bool sliceBatchInputChanged(const DocumentManager::ChangeNotification& change) {
     const auto& property = change.propertyName;
-    switch (change.dbType) {
-    case TypeID::PRINT_BED_DB:
+    switch (change.dbType.getValue()) {
+    case AppDBTypes::PRINT_BED_DB.getValue():
         return change.changeType != ChangeType::PROPERTY_CHANGED ||
             property == "Transform" || property == "TemplateDBId" || property == "ProjectSemantics";
-    case TypeID::SLICING_CONFIG_DB:
+    case AppDBTypes::SLICING_CONFIG_DB.getValue():
         return property != "ActivePrintBedDBId";
-    case TypeID::MODEL_INSTANCE_DB:
+    case AppDBTypes::MODEL_INSTANCE_DB.getValue():
         return change.changeType != ChangeType::PROPERTY_CHANGED ||
             property == "Transform" || property == "WorldBounds" ||
             property == "ParentPrintBedDBId" || property == "Printable";
-    case TypeID::MODEL_OBJECT_DB:
-    case TypeID::MODEL_PART_DB:
-    case TypeID::MODEL_GEOMETRY_DB:
-    case TypeID::MODEL_SURFACE_COLOR_DB:
-    case TypeID::MANUAL_SUPPORT_DB:
-    case TypeID::PRINT_BED_TEMPLATE_DB:
+    case AppDBTypes::MODEL_OBJECT_DB.getValue():
+    case AppDBTypes::MODEL_PART_DB.getValue():
+    case AppDBTypes::MODEL_GEOMETRY_DB.getValue():
+    case AppDBTypes::MODEL_SURFACE_COLOR_DB.getValue():
+    case AppDBTypes::MANUAL_SUPPORT_DB.getValue():
+    case AppDBTypes::PRINT_BED_TEMPLATE_DB.getValue():
         return true;
     default:
         return false;
@@ -83,7 +84,7 @@ bool sliceBatchInputChanged(const DocumentManager::ChangeNotification& change) {
 }
 
 std::shared_ptr<GPlatform::SlicingConfigDB> batchSlicingConfig() {
-    const auto configs = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
 }
 
@@ -557,7 +558,7 @@ QStringList SlicingHandler::collectPlateSliceTargets(
     if (!document || !printBedId.isValid()) return targets;
 
     const auto models = document->getDBInstancesByType(
-        TypeID::MODEL_INSTANCE_DB);
+        AppDBTypes::MODEL_INSTANCE_DB);
     std::vector<DBInstanceID> sortedIds;
     sortedIds.reserve(models.size());
     for (const auto& object : models) {

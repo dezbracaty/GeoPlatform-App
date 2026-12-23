@@ -1,4 +1,5 @@
 #include <SnapService.hpp>
+#include <AppDBTypes.hpp>
 #include <SnapPreviewHandler.hpp>
 #include <InteractionRuntime.hpp>
 #include <GCodeLineModel.hpp>
@@ -451,7 +452,7 @@ namespace {
             const auto result = interactionSnapService().query(query, {target});
             check(result.has_value(), "No command hit");
             snap.show(DBInstanceID(991), query, {target}, result);
-            const auto overlays = DocumentManager::instance()->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB);
+            const auto overlays = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB);
             check(overlays.size() == 1, "Unexpected overlay count");
             const auto overlay = std::dynamic_pointer_cast<SnapPreviewDB>(overlays.front());
             check(overlay->preview()->lines.size() == expectedLines+24, "Logical path highlight lost members or revealed hidden members");
@@ -478,7 +479,7 @@ namespace {
             const auto result = interactionSnapService().query(query, {target});
             check(!result, "Distant cursor remained snapped");
             snap.show(DBInstanceID(991), query, {target}, result);
-            const auto overlays = DocumentManager::instance()->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB);
+            const auto overlays = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB);
             check(overlays.size() == 1, "Free operation cursor was missing");
             const auto overlay = std::dynamic_pointer_cast<SnapPreviewDB>(overlays.front());
             check(overlay->preview()->lines.size() == 4, "Free cursor retained the previous highlight");
@@ -518,7 +519,7 @@ namespace {
         check(result.has_value(), "Operation could not snap");
         first.show(DBInstanceID(2001), query, {{preview}}, result, &window);
         const auto firstOverlay = std::dynamic_pointer_cast<SnapPreviewDB>(
-            DocumentManager::instance()->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).front());
+            DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).front());
         const auto firstToken = window.cursor().pixmap().cacheKey();
         check(window.cursor().shape() == Qt::BitmapCursor, "First operation did not own its cursor");
         second.show(DBInstanceID(2002), query, {{preview}}, result, &window);
@@ -576,7 +577,7 @@ namespace {
         camera->setTarget({});
         camera->setUpVector({0, 1, 0});
         auto window = trans::TransDB::create<WindowDB>();
-        document->registerDBInstance(window, TypeID::WINDOW_DB);
+        document->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         check(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind hover camera");
         window->getCoordinateSystem()->setLogicalViewportSize({800, 600});
         const auto view = window->getDBInstanceID();
@@ -602,13 +603,13 @@ namespace {
             QMouseEvent event(QEvent::MouseMove, QPointF(400, 300), QPointF(400, 300), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
             static_cast<IActionHandlerBase&>(handler).onMouseMoveEvent(MouseInputEvent{std::uint64_t(view.getValue()), &event});
             pump();
-            check(document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).empty(), "Hover activated without Alt");
+            check(document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).empty(), "Hover activated without Alt");
             QKeyEvent altPress(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
             static_cast<IActionHandlerBase&>(handler).onKeyPressEvent(KeyInputEvent{std::uint64_t(view.getValue()), &altPress});
             check(nativeWindow.cursor().shape() == Qt::ArrowCursor && !bridge->previewCursorSnapEnabled() &&
                   bridge->previewInspectModifierPressed(), "Default inspection replaced the pointer or lost its held-key state");
             check(bridge->gcodeLines()->highlightedLine() == 2, "Stationary Alt press did not resolve source line");
-            auto overlays = document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB);
+            auto overlays = document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB);
             check(overlays.size() == 1, "Hover did not create exactly one reusable hint");
             auto hint = std::dynamic_pointer_cast<SnapPreviewDB>(overlays.front());
             check(hint && hint->isVisible() && !hint->isPickable() && hint->ownerViewId() == view, "Hint is pickable or belongs to wrong view");
@@ -660,7 +661,7 @@ namespace {
             {
                 TransientUpdateGuard update;
                 otherWindow = trans::TransDB::create<WindowDB>();
-                document->registerDBInstance(otherWindow, TypeID::WINDOW_DB);
+                document->registerDBInstance(otherWindow, AppDBTypes::WINDOW_DB);
                 check(otherWindow->bindCameraId(camera->getDBInstanceID()), "Cannot bind second camera view");
                 otherWindow->getCoordinateSystem()->setLogicalViewportSize({800,600});
             }
@@ -809,7 +810,7 @@ Item {
             registry.clearCache();
         }
         check(TransactionManager::instance().getUndoStackSize() == 0, "Hover committed an undo transaction");
-        check(document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).empty(), "Temporary hint leaked on handler destruction");
+        check(document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).empty(), "Temporary hint leaked on handler destruction");
         TestPickViewport::detach(view, 1);
         bridge->clearAllToolpathPreviews();
     }
@@ -835,7 +836,7 @@ void fiberProcessPreview(const QString& path) {
     auto prepared = prepareToolpathPreview(*imported.preview, captureToolpathSource(path));
     check(prepared.error.isEmpty(), "Cannot prepare fiber preview");
     preview->setPreviewData(std::move(prepared.data));
-    DocumentManager::instance()->registerDBInstance(preview, TypeID::TOOLPATH_PREVIEW_DB);
+    DocumentManager::instance()->registerDBInstance(preview, AppDBTypes::TOOLPATH_PREVIEW_DB);
     preview->setShowFiberCutPoints(true);
     preview->setHighlightFiberTail(true);
     preview->setShowFiberProcess(true);

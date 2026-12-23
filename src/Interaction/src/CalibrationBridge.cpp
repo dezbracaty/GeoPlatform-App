@@ -1,4 +1,5 @@
 #include "CalibrationBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "MenuData.hpp"
 #include "InteractionRegistration.hpp"
 #include "SlicingBackend.hpp"
@@ -149,7 +150,7 @@ QVariantMap formView(const libslicer::CalibrationParameters& form) {
 DBInstanceID printBed() {
     auto* document = DocumentManager::instance();
     DBInstanceID id{INVALID_DB_ID};
-    if (document) for (const auto& bed : document->getDBInstancesByType(TypeID::PRINT_BED_DB))
+    if (document) for (const auto& bed : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB))
         if (bed && (!id.isValid() || bed->getDBInstanceID().getValue() < id.getValue())) id = bed->getDBInstanceID();
     return id;
 }

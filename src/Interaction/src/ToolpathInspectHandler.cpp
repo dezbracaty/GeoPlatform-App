@@ -1,4 +1,5 @@
 #include "ToolpathInspectHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 #include "InteractionRuntime.hpp"
 #include "PickService.hpp"
@@ -48,8 +49,8 @@ ToolpathInspectHandler::ToolpathInspectHandler(QObject* parent) : IActionHandler
     // Coalesce relevant changes and fetch the latest DB state at dispatch.
     const QPointer<ToolpathInspectHandler> self(this);
     m_listener = DocumentManager::instance()->addChangeListener([self](const DocumentManager::ChangeNotification& change) {
-        if (change.dbType != TypeID::CAMERA_DB && change.dbType != TypeID::WINDOW_DB &&
-            change.dbType != TypeID::TOOLPATH_PREVIEW_DB)
+        if (change.dbType != AppDBTypes::CAMERA_DB && change.dbType != AppDBTypes::WINDOW_DB &&
+            change.dbType != AppDBTypes::TOOLPATH_PREVIEW_DB)
             return;
         if (self)
             QMetaObject::invokeMethod(self, [self] { if (self) self->requestRefresh(); }, Qt::QueuedConnection);

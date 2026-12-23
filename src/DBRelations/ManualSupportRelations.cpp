@@ -1,4 +1,5 @@
 #include "ManualSupportRelations.hpp"
+#include <AppDBTypes.hpp>
 
 #include "DBRelationsRegistration.hpp"
 #include "DocumentManager.hpp"
@@ -10,8 +11,8 @@ void registerRelations() {
     auto* document = DocumentManager::instance();
     if (!document) return;
     document->registerOwnershipRelation(
-        TypeID::MODEL_INSTANCE_DB,
-        TypeID::MANUAL_SUPPORT_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
+        AppDBTypes::MANUAL_SUPPORT_DB,
         ManualSupportRelation,
         false,
         DBRelationDeletePolicy::CascadeDelete);

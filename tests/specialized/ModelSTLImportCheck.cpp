@@ -1,4 +1,5 @@
 #include "ApplicationModuleRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "ActionHandlerRegistry.hpp"
 #include "ActionManager.hpp"
 #include "DocumentManager.hpp"
@@ -213,7 +214,7 @@ void flattenChecks() {
             "Known box fixture did not import with its independent 20/30/40 dimensions");
     auto camera = trans::TransDB::create<CameraDB>();
     auto view = trans::TransDB::create<WindowDB>();
-    document->registerDBInstance(view, TypeID::WINDOW_DB);
+    document->registerDBInstance(view, AppDBTypes::WINDOW_DB);
     require(view->bindCameraId(camera->getDBInstanceID()), "Cannot bind flatten camera");
     view->getCoordinateSystem()->setLogicalViewportSize({800, 600});
     document->setActiveWindow(view->getDBInstanceID());
@@ -232,14 +233,14 @@ void flattenChecks() {
     State immutable;
     for (const auto& [id, state] : documentState()) {
         const auto type = document->getDBInstanceType(DBInstanceID(id));
-        if (type == TypeID::MODEL_OBJECT_DB || type == TypeID::MODEL_PART_DB ||
-            type == TypeID::MODEL_GEOMETRY_DB || type == TypeID::MATERIAL_DB)
+        if (type == AppDBTypes::MODEL_OBJECT_DB || type == AppDBTypes::MODEL_PART_DB ||
+            type == AppDBTypes::MODEL_GEOMETRY_DB || type == AppDBTypes::MATERIAL_DB)
             immutable.emplace(id, state);
     }
     transactions.clear();
     require(actions->triggerAction("model.flatten"), "Cannot enter flatten tool");
     require(QTest::qWaitFor([&] {
-        for (const auto id : document->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+        for (const auto id : document->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
             const auto preview = document->getDB<TransientPolyDataActorDB>(id);
             if (preview && preview->localBounds().valid) return true;
         }
@@ -307,14 +308,14 @@ Item {
     const auto projectPath = QDir::cleanPath(QDir(QStringLiteral(STL_IMPORT_QML)).absoluteFilePath(
         QStringLiteral("../ThirdParty/OrcaSlicer/tests/data/test_3mf/Ger\u00e4te/B\u00fcchse.3mf")));
     const auto projectBytes = readFile(projectPath);
-    const auto modelsBeforeProjectImports = document->getAllDBInstanceIds(TypeID::MODEL_INSTANCE_DB).size();
+    const auto modelsBeforeProjectImports = document->getAllDBInstanceIds(AppDBTypes::MODEL_INSTANCE_DB).size();
     QTemporaryDir asciiDirectory;
     require(asciiDirectory.isValid(), "Cannot create ASCII-path 3MF rejection fixture");
     const auto asciiPath = writeFile(asciiDirectory, "same-content.3mf", projectBytes);
     for (const auto& path : {asciiPath, projectPath})
         require(!actions->triggerAction("import_stl", {{"filePath", path}}),
                 "Dedicated STL action accepted a 3MF archive");
-    require(document->getAllDBInstanceIds(TypeID::MODEL_INSTANCE_DB).size() == modelsBeforeProjectImports,
+    require(document->getAllDBInstanceIds(AppDBTypes::MODEL_INSTANCE_DB).size() == modelsBeforeProjectImports,
             "Rejected STL import published a model");
     require(readFile(projectPath) == projectBytes, "Rejected project import changed its source fixture");
     std::cout << "Dedicated STL action rejects ASCII/Unicode 3MF without publishing or modifying data\n";
@@ -332,7 +333,7 @@ void roundFlattenChecks() {
     bed->setOrigin({0, 0, 7});
     auto camera = trans::TransDB::create<CameraDB>();
     auto view = trans::TransDB::create<WindowDB>();
-    document->registerDBInstance(view, TypeID::WINDOW_DB);
+    document->registerDBInstance(view, AppDBTypes::WINDOW_DB);
     require(view->bindCameraId(camera->getDBInstanceID()), "Cannot bind round-mesh camera");
     view->getCoordinateSystem()->setLogicalViewportSize({800, 600});
     document->setActiveWindow(view->getDBInstanceID());
@@ -450,7 +451,7 @@ Item {
         transactions.clear();
         require(actions->triggerAction("model.flatten"), "Cannot enter round-mesh flatten Handler");
         require(QTest::qWaitFor([&] {
-            for (const auto id : document->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+            for (const auto id : document->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
                 const auto preview = document->getDB<TransientPolyDataActorDB>(id);
                 if (preview && preview->localBounds().valid) {
                     require(preview->drawsOnTop(), "Flatten polygon does not request Orca overlay rendering");
@@ -500,7 +501,7 @@ Item {
     };
     const auto candidateBounds = [&] {
         ActorDB::BoundingBox result;
-        for (const auto id : document->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+        for (const auto id : document->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
             const auto preview = document->getDB<TransientPolyDataActorDB>(id);
             if (preview && preview->localBounds().valid) result = preview->localBounds();
         }
@@ -563,7 +564,7 @@ void integrationChecks() {
     auto& transactions = TransactionManager::instance();
     const auto undoCount = transactions.getUndoStackSize();
     const auto redoCount = transactions.getRedoStackSize();
-    require(document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == 1,
+    require(document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == 1,
             "Initial import did not create exactly one instance");
     for (const auto& name : {"negative/truncated_binary.stl", "negative/empty.stl", "negative/not_a_mesh.stl"}) {
         const auto source = readFile(fixture(name));
@@ -579,17 +580,17 @@ void integrationChecks() {
     }
     const auto recovered = importAndWait(fixture("box_20x30x40_binary.stl"));
     require(recovered.success && !recovered.id.isEmpty() && recovered.id != first.id &&
-            document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == 2,
+            document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == 2,
             "Valid binary import did not recover after rejected inputs");
     const auto after = documentState();
     for (const auto& [id, state] : baseline) {
         // Bed aggregates can legitimately change after adding the second model.
         const auto object = document->getDBInstance(DBInstanceID(id));
-        if (object && (object->getTypeID() == TypeID::MODEL_INSTANCE_DB ||
-                       object->getTypeID() == TypeID::MODEL_OBJECT_DB ||
-                       object->getTypeID() == TypeID::MODEL_PART_DB ||
-                       object->getTypeID() == TypeID::MODEL_GEOMETRY_DB ||
-                       object->getTypeID() == TypeID::MATERIAL_DB)) {
+        if (object && (object->getTypeID() == AppDBTypes::MODEL_INSTANCE_DB ||
+                       object->getTypeID() == AppDBTypes::MODEL_OBJECT_DB ||
+                       object->getTypeID() == AppDBTypes::MODEL_PART_DB ||
+                       object->getTypeID() == AppDBTypes::MODEL_GEOMETRY_DB ||
+                       object->getTypeID() == AppDBTypes::MATERIAL_DB)) {
             require(after.at(id) == state, "Recovery import changed an existing model object");
         }
     }

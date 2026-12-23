@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <ChangeTypes.hpp>
 #include <SystemTypes.hpp>
@@ -62,8 +64,8 @@ protected:
     /**
      * @brief 获取DB类型ID
      */
-    TypeID getTypeID() const override {
-        return TypeID::WIDGET_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::WIDGET_DB;
     }
 
     // 移除了冗余的getWidgetType()方法，直接使用getDBType()获取类型

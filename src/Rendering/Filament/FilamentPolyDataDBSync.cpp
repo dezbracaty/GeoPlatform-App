@@ -1,4 +1,5 @@
 #include "FilamentPolyDataDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "FilamentActorPresentation.hpp"
 #include "FilamentRenderableResource.hpp"
 #include "FilamentSceneAdapter.hpp"
@@ -28,10 +29,6 @@ public:
     }
     DBInstanceID objectId() const noexcept override {
         return m_id;
-    }
-    TypeID dbType() const noexcept override {
-        const auto source = db();
-        return source ? source->getTypeID() : TypeID::TRANSIENT_POLY_DATA_ACTOR_DB;
     }
     void initialize() override {
         rebuild();

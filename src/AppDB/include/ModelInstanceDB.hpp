@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 
 #include <cstdint>
@@ -51,7 +53,7 @@ public:
     void setArrangeOrder(int value);
     std::function<void(int)> onArrangeOrderChanged = [](int) {};
 
-    TypeID getTypeID() const override { return TypeID::MODEL_INSTANCE_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MODEL_INSTANCE_DB; }
     bool isValid() const override;
     std::shared_ptr<AutoRegisterDB> clone() const override;
 

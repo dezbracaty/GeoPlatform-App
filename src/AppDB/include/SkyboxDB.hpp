@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <ChangeTypes.hpp>
 #include <SystemTypes.hpp>
@@ -57,8 +59,8 @@ public:
     /**
      * @brief 获取 DB 类型 ID
      */
-    TypeID getTypeID() const override {
-        return TypeID::SKYBOX_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::SKYBOX_DB;
     }
 
     // === 基础属性 ===

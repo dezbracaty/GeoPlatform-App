@@ -81,7 +81,7 @@ public:
      * @param dbType DB类型ID
      * @return 分配的唯一DBInstanceID
      */
-    DBInstanceID registerDBInstance(std::shared_ptr<AutoRegisterDB> instance, TypeID dbType);
+    DBInstanceID registerDBInstance(std::shared_ptr<AutoRegisterDB> instance, trans::TypeID dbType);
 
     /**
      * @brief 获取DB实例
@@ -95,7 +95,7 @@ public:
      * @param dbType DB类型ID
      * @return 所有匹配类型的DB实例列表
      */
-    std::vector<std::shared_ptr<AutoRegisterDB>> getDBInstancesByType(TypeID dbType) const;
+    std::vector<std::shared_ptr<AutoRegisterDB>> getDBInstancesByType(trans::TypeID dbType) const;
 
     /**
      * @brief 注销DB实例
@@ -107,8 +107,8 @@ public:
     // ===== Ownership graph =====
 
     struct OwnershipRelationDeclaration {
-        TypeID parentType = TypeID::UNKNOWN;
-        TypeID childType = TypeID::UNKNOWN;
+        trans::TypeID parentType = {};
+        trans::TypeID childType = {};
         std::string relationName;
         bool many = true;
         DBRelationDeletePolicy deletePolicy =
@@ -128,8 +128,8 @@ public:
     };
 
     bool registerOwnershipRelation(
-        TypeID parentType,
-        TypeID childType,
+        trans::TypeID parentType,
+        trans::TypeID childType,
         const std::string& relationName,
         bool many,
         DBRelationDeletePolicy deletePolicy =
@@ -154,7 +154,7 @@ public:
      * @return 类型安全的DB实例指针
      */
     template <typename T>
-    std::shared_ptr<T> getTypedDBInstance(const DBInstanceID& id, TypeID expectedType) const {
+    std::shared_ptr<T> getTypedDBInstance(const DBInstanceID& id, trans::TypeID expectedType) const {
         std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
         auto it = m_allDBInstances.find(id);
         if (it == m_allDBInstances.end() || it->second.dbType != expectedType) {
@@ -206,14 +206,14 @@ public:
      * @param dbType 过滤的DB类型，UNKNOWN表示获取所有类型
      * @return DB实例ID列表
      */
-    std::vector<DBInstanceID> getAllDBInstanceIds(TypeID dbType = TypeID::UNKNOWN) const;
+    std::vector<DBInstanceID> getAllDBInstanceIds(trans::TypeID dbType = {}) const;
 
     /**
      * @brief 获取DB实例类型
      * @param id DB实例ID
      * @return DB类型ID
      */
-    TypeID getDBInstanceType(const DBInstanceID& id) const;
+    trans::TypeID getDBInstanceType(const DBInstanceID& id) const;
 
     /**
      * @brief 注册Handler与窗口的关联
@@ -294,12 +294,12 @@ public:
      */
     struct ChangeNotification {
         DBInstanceID id;
-        TypeID dbType;
+        trans::TypeID dbType;
         ChangeType changeType;
         std::string propertyName;          // 变化的属性名称
         // Captured before an ownership edge is removed during deletion.
         DBInstanceID ownerId;
-        ChangeNotification(const DBInstanceID& _id, TypeID _type, ChangeType _change)
+        ChangeNotification(const DBInstanceID& _id, trans::TypeID _type, ChangeType _change)
             : id(_id), dbType(_type), changeType(_change) {
         }
     };
@@ -411,16 +411,16 @@ private:
      */
     struct DBInstanceInfo {
         std::shared_ptr<AutoRegisterDB> dbInstance; // DB实例智能指针
-        TypeID dbType;                              // DB类型ID
+        trans::TypeID dbType;                              // DB类型ID
         int64_t createdTime;                        // 创建时间戳
         bool hasRender;                             // 是否有对应的Render
         RenderID correspondingRenderID;             // 对应的渲染ID
         std::string displayName;                    // 显示名称
 
-        DBInstanceInfo() : dbType(TypeID::UNKNOWN), createdTime(0), hasRender(false) {
+        DBInstanceInfo() : dbType(trans::TypeID{}), createdTime(0), hasRender(false) {
         }
 
-        DBInstanceInfo(std::shared_ptr<AutoRegisterDB> instance, TypeID type)
+        DBInstanceInfo(std::shared_ptr<AutoRegisterDB> instance, trans::TypeID type)
             : dbInstance(instance), dbType(type), createdTime(0), hasRender(false) {
             createdTime = std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::system_clock::now().time_since_epoch())
@@ -489,7 +489,7 @@ private:
     /**
      * @brief 检测DB类型（使用虚函数方案）
      */
-    TypeID detectDBType(AutoRegisterDB* instance) const;
+    trans::TypeID detectDBType(AutoRegisterDB* instance) const;
 
     // recreateObject 方法已删除 - 现在使用缓存对象和 restoreObject() 方法
 
@@ -508,7 +508,7 @@ private:
                                   const std::string& relationName,
                                   bool recordTransaction);
     bool detachOwnedChildInternal(const DBInstanceID& childId, bool recordTransaction);
-    bool ownershipRelationAllowed(TypeID parentType, TypeID childType, const std::string& relationName) const;
+    bool ownershipRelationAllowed(trans::TypeID parentType, trans::TypeID childType, const std::string& relationName) const;
     bool ownershipWouldCreateCycle(const DBInstanceID& parentId, const DBInstanceID& childId) const;
     bool attachDependencyRelationInternal(const DBInstanceID& sourceId,
                                           const DBInstanceID& targetId,
@@ -525,10 +525,10 @@ private:
                                           const std::string& relationName,
                                           bool recordTransaction,
                                           DBRelationDetachReason reason = DBRelationDetachReason::ExplicitDetach);
-    DBInstanceID findDependencyReferenceSource(TypeID sourceType,
+    DBInstanceID findDependencyReferenceSource(trans::TypeID sourceType,
                                                const DBInstanceID& targetId,
                                                const std::string& relationName) const;
-    std::vector<DBInstanceID> findDependencyReferenceSources(TypeID sourceType,
+    std::vector<DBInstanceID> findDependencyReferenceSources(trans::TypeID sourceType,
         const DBInstanceID& targetId, const std::string& relationName) const;
     std::vector<DBInstanceID> relationReferenceValues(AutoRegisterDB* object,
         const std::string& fieldName) const;

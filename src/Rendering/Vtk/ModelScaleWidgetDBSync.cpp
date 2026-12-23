@@ -1,4 +1,5 @@
 #include "ModelScaleWidgetDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
 
@@ -536,5 +537,5 @@ vtkActor* ModelScaleWidgetDBSync::getActorForPart(int partId) const
     return m_grabberActors[partId].Get();
 }
 
-REGISTER_VTK_DBSYNC(TypeID::MODEL_SCALE_WIDGET_DB, ModelScaleWidgetDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::MODEL_SCALE_WIDGET_DB, ModelScaleWidgetDBSync,
                         GPlatform::Rendering::RendererRoleSets::Prepare)

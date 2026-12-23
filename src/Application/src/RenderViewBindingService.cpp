@@ -1,4 +1,5 @@
 #include "RenderViewBindingService.hpp"
+#include <AppDBTypes.hpp>
 #include "CoreRegistration.hpp"
 
 #include <CameraDB.hpp>
@@ -52,13 +53,13 @@ void RenderViewBindingService::attach(RenderView* view) {
     const QString name = view->objectName().isEmpty() ? QStringLiteral("ThreadRenderer") : view->objectName();
     binding.window = WindowDB::createForQmlItem(name, logicalSize.isEmpty() ? QSize(800, 600) : logicalSize);
     if (!binding.window) return;
-    const auto windowId = document->registerDBInstance(binding.window, TypeID::WINDOW_DB);
+    const auto windowId = document->registerDBInstance(binding.window, AppDBTypes::WINDOW_DB);
     if (!windowId.isValid()) return;
 
     std::shared_ptr<CameraDB> camera;
     const auto role = binding.state.role;
     if (role == RendererRole::Compatibility) {
-        const auto candidates = document->getDBInstancesByType(TypeID::CAMERA_DB);
+        const auto candidates = document->getDBInstancesByType(AppDBTypes::CAMERA_DB);
         if (!candidates.empty()) camera = std::dynamic_pointer_cast<CameraDB>(candidates.front());
     }
     const bool createdCamera = !camera;

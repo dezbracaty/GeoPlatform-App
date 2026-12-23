@@ -1,4 +1,5 @@
 #include "ModelTranslateWidgetDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "OrcaGizmoSizing.hpp"
 #include "VtkDBSyncFactory.hpp"
@@ -361,5 +362,5 @@ void ModelTranslateWidgetDBSync::updateTransformAndAddToRenderer(std::shared_ptr
     m_actorsAddedToRenderer = true;
 }
 
-REGISTER_VTK_DBSYNC(TypeID::MODEL_TRANSLATE_WIDGET_DB, ModelTranslateWidgetDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::MODEL_TRANSLATE_WIDGET_DB, ModelTranslateWidgetDBSync,
                         GPlatform::Rendering::RendererRoleSets::Prepare)

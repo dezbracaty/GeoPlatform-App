@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "WidgetDB.hpp"
 #include <SystemTypes.hpp>
 
@@ -61,8 +63,8 @@ public:
     /**
      * @brief 获取DB类型ID
      */
-    TypeID getTypeID() const override {
-        return TypeID::MODEL_TRANSLATE_WIDGET_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::MODEL_TRANSLATE_WIDGET_DB;
     }
 
     // 移除了冗余的getWidgetType()，直接使用getDBType()获取TypeID::MODEL_TRANSLATE_WIDGET_DB

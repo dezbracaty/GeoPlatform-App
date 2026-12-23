@@ -50,8 +50,8 @@ struct ActorSample {
 // point. The actor under test still uses AppRendering's registered DBSync.
 class ActorProbeDB final : public AutoRegisterDB {
 public:
-    static constexpr auto type = static_cast<TypeID>(0xffff0001);
-    TypeID getTypeID() const override { return type; }
+    static constexpr auto type = trans::TypeID{0xffff0001};
+    trans::TypeID getTypeID() const override { return type; }
 
     void sampleAfterUpdate(int state) {
         notifyChange(ChangeType::PROPERTY_CHANGED, "Sample." + std::to_string(state));
@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
         QMetaObject::invokeMethod(&app, [&, observed] { sample = observed; }, Qt::QueuedConnection);
     };
     if (!VtkDBSyncFactory::getInstance().registerDBSync(
-            trans::TypeID(static_cast<uint32_t>(ActorProbeDB::type)),
+            ActorProbeDB::type,
             [stateId, reportSample] { return std::make_shared<ActorProbeSync>(stateId, reportSample); },
             GPlatform::Rendering::RendererRoleSets::Prepare)) return 13;
     const auto rgbaGeometry = [&](unsigned char alpha) {

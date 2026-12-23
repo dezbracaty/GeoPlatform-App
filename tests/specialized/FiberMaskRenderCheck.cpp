@@ -1,4 +1,5 @@
 #include "OffscreenRendererFixture.hpp"
+#include <AppDBTypes.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <DocumentManager.hpp>
 #include <DocumentManagerReadView.hpp>
@@ -81,7 +82,7 @@ int main(int argc, char** argv) {
     camera->setProjectionTypeEnum(CameraDB::ProjectionType::PERSPECTIVE);
     camera->setFieldOfView(35);
     auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     if (!window->bindCameraId(camera->getDBInstanceID()))
         return 7;
     window->getCoordinateSystem()->setLogicalViewportSize({192, 192});
@@ -90,7 +91,7 @@ int main(int argc, char** argv) {
     SelectionBridge::instance()->setSelectedObjects({graph.instance->getDBInstanceID()});
     if (!FiberMaskBridge::instance()->enterSelectedModel()) return 11;
     std::shared_ptr<TransientPolyDataActorDB> savedPreview;
-    for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
         if (actor && actor->isVisible() && actor->isPickable()) savedPreview = actor;
     }

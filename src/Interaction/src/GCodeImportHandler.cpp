@@ -1,4 +1,5 @@
 #include "GCodeImportHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "ImportFileFormat.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -294,7 +295,7 @@ void GCodeImportHandler::onParseFinished() {
 void GCodeImportHandler::createToolpathPreviewDB() {
     if (!m_success || !m_pendingOutput) { requestResumeFromBackground(); return; }
     auto* document = DocumentManager::instance();
-    const auto beds = document->getDBInstancesByType(TypeID::PRINT_BED_DB);
+    const auto beds = document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     for (const auto& bed : beds) if (bed) { m_pendingOutput->printBedId = bed->getDBInstanceID(); break; }
     m_pendingOutput->stats = m_prepared.data.stats;
     auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_prepared), m_publicationEpoch);

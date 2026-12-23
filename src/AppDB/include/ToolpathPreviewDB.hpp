@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 #include "ToolpathPreviewTypes.hpp"
@@ -113,8 +115,8 @@ public:
     bool resetLegendVisibility();
     bool hasHiddenLegendItems() const;
 
-    TypeID getTypeID() const override {
-        return TypeID::TOOLPATH_PREVIEW_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::TOOLPATH_PREVIEW_DB;
     }
 
     // Toolpath elements use the dedicated inspection picking path.

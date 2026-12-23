@@ -1,4 +1,5 @@
 #include "ModelInstanceDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "VtkBackendRegistration.hpp"
 #include "VtkDBSyncFactory.hpp"
@@ -919,7 +920,7 @@ void ModelInstanceDBSync::clearSurfaceColorPresentation(DBInstanceID partId) {
 
 void registerModelInstanceDBSync() {
     VtkDBSyncFactory::getInstance().registerDBSync(
-        trans::TypeID(static_cast<std::uint32_t>(TypeID::MODEL_INSTANCE_DB)),
+        AppDBTypes::MODEL_INSTANCE_DB,
         [] { return std::make_shared<ModelInstanceDBSync>(); },
         GPlatform::Rendering::RendererRoleSets::PrepareAndPreview);
 }

@@ -1,4 +1,5 @@
 #include <SnapService.hpp>
+#include <AppDBTypes.hpp>
 #include <InteractionRuntime.hpp>
 #include <SnapTypes.hpp>
 #include <SnapPreviewHandler.hpp>
@@ -33,8 +34,8 @@ namespace {
     // opt-in; the query must never invent features for an existing object.
     class AuthoredSnapDB final : public AutoRegisterDB {
     public:
-        TypeID getTypeID() const override {
-            return TypeID::UNKNOWN;
+        trans::TypeID getTypeID() const override {
+            return trans::TypeID{};
         }
         using AutoRegisterDB::publishSnapGeometry;
         void setAnchor(float x) {
@@ -327,13 +328,13 @@ namespace {
         {
             SnapPreviewHandler preview;
             preview.show(DBInstanceID(1001), query, {target}, std::nullopt);
-            check(document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).empty(),
+            check(document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).empty(),
                   "Presentation queried a hit despite a caller-supplied miss");
             // Even when raw input is far away, presentation must use the supplied
             // result, never recompute a query or maintain its own hysteresis state.
             query.position = {790, 590};
             preview.show(DBInstanceID(1001), query, {target}, result);
-            const auto overlays = document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB);
+            const auto overlays = document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB);
             check(overlays.size() == 1, "Supplied hit was not presented");
             const auto overlay = std::dynamic_pointer_cast<SnapPreviewDB>(overlays.front());
             check(overlay->isVisible() && overlay->preview()->lines.size() == 25 &&
@@ -344,7 +345,7 @@ namespace {
             preview.clear();
             check(!overlay->isVisible(), "Clearing presentation retained the highlight");
         }
-        check(document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).empty(),
+        check(document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).empty(),
               "Presentation leaked its temporary DB");
     }
 

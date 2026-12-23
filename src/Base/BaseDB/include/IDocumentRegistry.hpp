@@ -15,7 +15,7 @@ public:
     virtual ~IDocumentRegistry() = default;
 
     virtual DBInstanceID registerDBInstance(std::shared_ptr<AutoRegisterDB> instance,
-                                            TypeID dbType) = 0;
+                                            trans::TypeID dbType) = 0;
     virtual bool unregisterDBInstance(const DBInstanceID& id) = 0;
     virtual void notifyChange(void* object,
                               ChangeType changeType,

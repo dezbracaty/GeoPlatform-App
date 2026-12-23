@@ -90,17 +90,17 @@ using DBRelationDetachFunction = std::function<void(DBRelationDetachContext&)>;
 
 struct DBOwnershipRule {
     uint64_t id = 0;
-    TypeID parentType = TypeID::UNKNOWN;
-    TypeID childType = TypeID::UNKNOWN;
+    trans::TypeID parentType = {};
+    trans::TypeID childType = {};
     std::string relationName;
     bool many = true;
     DBRelationDeletePolicy deletePolicy = DBRelationDeletePolicy::DetachChild;
 };
 
 struct DBRelationReferenceRule {
-    TypeID childType = TypeID::UNKNOWN;
+    trans::TypeID childType = {};
     std::string fieldName;
-    TypeID parentType = TypeID::UNKNOWN;
+    trans::TypeID parentType = {};
     std::string relationName;
     bool ownsChild = true;
     bool attachesDependency = true;
@@ -108,8 +108,8 @@ struct DBRelationReferenceRule {
 
 struct DBDependencyRule {
     uint64_t id = 0;
-    TypeID sourceType = TypeID::UNKNOWN;
-    TypeID targetType = TypeID::UNKNOWN;
+    trans::TypeID sourceType = {};
+    trans::TypeID targetType = {};
     std::string relationName;
     std::string ruleName;
     std::set<std::string> watchedProperties;

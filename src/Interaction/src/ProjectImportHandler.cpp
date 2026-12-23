@@ -1,4 +1,5 @@
 #include "ProjectImportHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "ModelFileController.hpp"
 #include <FiberMaskDB.hpp>
 #include "InteractionRegistration.hpp"
@@ -301,7 +302,7 @@ QJsonArray diagnostics(const std::vector<libslicer::ProjectDiagnostic>& source) 
         {"severity", text(item.severity)}, {"context", text(item.context)}, {"message", text(item.message)}});
     return result;
 }
-template<class T> std::vector<std::shared_ptr<T>> objects(TypeID type) {
+template<class T> std::vector<std::shared_ptr<T>> objects(trans::TypeID type) {
     std::vector<std::shared_ptr<T>> result;
     for (const auto& db : DocumentManager::instance()->getDBInstancesByType(type))
         if (auto value = std::dynamic_pointer_cast<T>(db)) result.push_back(value);
@@ -311,7 +312,7 @@ template<class T> std::vector<std::shared_ptr<T>> objects(TypeID type) {
     return result;
 }
 std::shared_ptr<GPlatform::SlicingConfigDB> documentConfig() {
-    const auto configs = objects<GPlatform::SlicingConfigDB>(TypeID::SLICING_CONFIG_DB);
+    const auto configs = objects<GPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
     if (configs.empty()) throw std::runtime_error("No project slicing configuration is available");
     return configs.front();
 }
@@ -422,7 +423,7 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
     const auto definition = source ? source->getTemplateDB() : nullptr;
     if (!definition) throw std::runtime_error("The requested print plate or its template is unavailable");
     const auto config = documentConfig();
-    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto beds = objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB);
     if (beds.size() >= 36) throw std::runtime_error("A project can contain up to 36 print plates");
 
     auto position = PrintBedPlacementUtil::sceneOffset(*source);
@@ -564,7 +565,7 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
 
     const auto [leftEdges, gaps] = readPrintBedRow(beds);
     PrintBedMove move;
-    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     const auto prefixLast = static_cast<std::size_t>(target - beds.begin());
     double left = leftEdges.front();
     double previousRight = left;
@@ -656,7 +657,7 @@ PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
     }
     if (!alternative.isValid())
         throw std::runtime_error("The last print plate cannot be deleted");
-    for (const auto& instance : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& instance : objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB)) {
         if (instance->getParentPrintBedDBId() == id)
             throw std::runtime_error("A print plate containing models cannot be deleted");
     }
@@ -682,7 +683,7 @@ PrintBedMove preparePrintBedCompaction(const PrintBedDeletion& deletion) {
     if (shift == 0.0) return {}; // Preserve deletion in legacy layouts with coincident left edges.
 
     const auto [leftEdges, gaps] = readPrintBedRow(beds);
-    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     PrintBedMove move;
     double previousRight = targetIndex == 0 ? leftEdges.front() :
         leftEdges[targetIndex - 1] + beds[targetIndex - 1]->getWidth();
@@ -920,7 +921,7 @@ QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
     };
     std::vector<Placement> placements;
     int processed = 0;
-    for (const auto& model : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& model : objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB)) {
         if (model->getParentPrintBedDBId() != id || !model->isValid() || !model->getPrintable())
             continue;
         ++processed;
@@ -1231,8 +1232,8 @@ void ProjectImportHandler::consumeCandidate() {
     }
     if (m_candidate.scene->objects.empty()) { finish("rejected","project.empty",tr("This 3MF contains no editable models.")); return; }
     const bool replacesModels = m_candidate.replace_document &&
-        (!objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB).empty() ||
-         !DocumentManager::instance()->getDBInstancesByType(TypeID::GLB_DB).empty());
+        (!objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty() ||
+         !DocumentManager::instance()->getDBInstancesByType(AppDBTypes::GLB_DB).empty());
     if (replacesModels && !m_parameters.value("confirmReplace").toBool()) {
         if (!showDecision("replace")) finish("rejected","project.decision_required",tr("Confirm replacing the current project."));
         return;
@@ -1282,15 +1283,15 @@ void ProjectImportHandler::commit() {
         std::map<std::string,std::shared_ptr<PrintBedDB>> targets;
         if (!opening) for (const auto& plate : m_candidate.scene->plates)
             targets.emplace(plate.id, currentBed);
-        const auto oldObjects = objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB);
-        const auto oldBeds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
-        const auto oldTemplates = objects<PrintBedTemplateDB>(TypeID::PRINT_BED_TEMPLATE_DB);
-        const auto oldGlbs = document->getDBInstancesByType(TypeID::GLB_DB);
+        const auto oldObjects = objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB);
+        const auto oldBeds = objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB);
+        const auto oldTemplates = objects<PrintBedTemplateDB>(AppDBTypes::PRINT_BED_TEMPLATE_DB);
+        const auto oldGlbs = document->getDBInstancesByType(AppDBTypes::GLB_DB);
         QVariantList created;
         created.reserve(qsizetype(m_candidate.scene->objects.size()));
         // The normal document queue contains raw pointers. Keep the replaced
         // graph alive through commit/rollback and the corresponding queue flush.
-        auto retainedObjects = document->getDBInstancesByType(TypeID::UNKNOWN);
+        auto retainedObjects = document->getDBInstancesByType(trans::TypeID{});
         document->flushPendingChanges();
         // Factories may clean up a newly created graph before returning an
         // error. Retain those objects too, until rollback drains raw pointers.

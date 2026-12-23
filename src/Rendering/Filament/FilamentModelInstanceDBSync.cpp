@@ -1,4 +1,5 @@
 #include "FilamentModelInstanceDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentActorPresentation.hpp"
 #include "FilamentRenderableResource.hpp"
@@ -381,9 +382,6 @@ public:
     ~FilamentModelInstanceDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override {
-        return TypeID::MODEL_INSTANCE_DB;
-    }
 
     void initialize() override {
         m_submitUpdate = m_adapter.updateSubmitter(*this);

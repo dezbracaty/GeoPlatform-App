@@ -1,4 +1,5 @@
 #include "LightDBSync.hpp"
+#include <AppDBTypes.hpp>
 #include "VtkDBSyncFactory.hpp"
 
 void LightDBSync::initialize(
@@ -232,5 +233,5 @@ void LightDBSync::dispatchVTKOperation(std::function<void()> operation) {
 }
 
 // 注册到工厂
-REGISTER_VTK_DBSYNC(TypeID::LIGHT_DB, LightDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::LIGHT_DB, LightDBSync,
                         GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

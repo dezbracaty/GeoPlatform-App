@@ -1,4 +1,5 @@
 #include "../include/ActorDB.hpp"
+#include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
 #include "Foundation/Log.h"
 
@@ -30,10 +31,10 @@ void ActorDB::onFullyInitialized() {
     auto* document = DocumentManager::instance();
     if (!document) return;
     if (!document->registerOwnershipRelation(
-            getTypeID(), TypeID::MATERIAL_DB, kMaterialRelation,
+            getTypeID(), AppDBTypes::MATERIAL_DB, kMaterialRelation,
             false, DBRelationDeletePolicy::CascadeDelete)) {
         LOG_ERROR("ActorDB::onFullyInitialized - Failed to register material relation for type {}",
-                  static_cast<uint32_t>(getTypeID()));
+                  getTypeID().getValue());
         return;
     }
     initializeMaterial();

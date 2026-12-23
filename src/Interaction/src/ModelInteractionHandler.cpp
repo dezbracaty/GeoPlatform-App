@@ -1,4 +1,5 @@
 #include <SlicingPreviewBridge.hpp>
+#include <AppDBTypes.hpp>
 #include "ModelInteractionHandler.hpp"
 #include "InteractionRegistration.hpp"
 
@@ -205,7 +206,7 @@ void ModelInteractionHandler::executeSelectionAction(
     std::vector<DBInstanceID> validIds;
     validIds.reserve(requestedIds.size());
     for (const auto id : requestedIds) {
-        if (document->getDB<ActorDB>(id) && document->getDBInstanceType(id) != TypeID::PRINT_BED_DB) {
+        if (document->getDB<ActorDB>(id) && document->getDBInstanceType(id) != AppDBTypes::PRINT_BED_DB) {
             validIds.push_back(id);
         }
     }

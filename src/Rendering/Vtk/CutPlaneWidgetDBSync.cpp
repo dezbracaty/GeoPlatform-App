@@ -1,4 +1,5 @@
 #include "CutPlaneWidgetDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "VtkDBSyncFactory.hpp"
 
@@ -259,5 +260,5 @@ bool CutPlaneWidgetDBSync::clearPartHighlight(int partId) {
     return true;
 }
 
-REGISTER_VTK_DBSYNC(TypeID::CUT_PLANE_WIDGET_DB, CutPlaneWidgetDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::CUT_PLANE_WIDGET_DB, CutPlaneWidgetDBSync,
                     GPlatform::Rendering::RendererRoleSets::Prepare)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 
 #include <atomic>
@@ -9,7 +11,7 @@ class ThemeDB final : public AutoRegisterDB {
 public:
     enum class Mode { Light, Dark };
 
-    TypeID getTypeID() const override { return TypeID::THEME_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::THEME_DB; }
     bool needsVTKSync() const override { return false; }
 
     Mode theme() const noexcept;

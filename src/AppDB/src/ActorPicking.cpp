@@ -89,7 +89,7 @@ std::optional<ActorDB::PickHit> PolyDataRayPicker::intersect(
 std::optional<ActorDB::PickHit> rejectNonPickable(const ActorDB& actor) {
     if (actor.isPickable()) {
         static std::mutex mutex;
-        static std::unordered_set<TypeID> warnedTypes;
+        static std::unordered_set<trans::TypeID> warnedTypes;
         bool first;
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -98,7 +98,7 @@ std::optional<ActorDB::PickHit> rejectNonPickable(const ActorDB& actor) {
         if (first) {
             LOG_WARN("Presentation-only actor type={} id={} has Pickable=true; "
                      "this type does not participate in actor surface picking",
-                     static_cast<unsigned>(actor.getTypeID()), actor.getDBInstanceID().toString());
+                     actor.getTypeID().getValue(), actor.getDBInstanceID().toString());
         }
     }
     return std::nullopt;

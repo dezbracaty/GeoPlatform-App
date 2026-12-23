@@ -30,14 +30,12 @@ class FilamentGlbDBSync final : public IFilamentDBSync {
 public:
     FilamentGlbDBSync(
         DBInstanceID id,
-        TypeID type,
         FilamentSceneAdapter& adapter)
-        : m_id(id), m_type(type), m_adapter(adapter) {}
+        : m_id(id), m_adapter(adapter) {}
 
     ~FilamentGlbDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return m_type; }
 
     void initialize() override {
         LOG_INFO("FilamentGlbDBSync: initialize model={}", m_id.getValue());
@@ -277,7 +275,6 @@ private:
     }
 
     DBInstanceID m_id;
-    TypeID m_type;
     FilamentSceneAdapter& m_adapter;
     std::shared_ptr<const GlbAssetSnapshot> m_sourceSnapshot;
     filament::gltfio::MaterialProvider* m_materials{nullptr};
@@ -296,9 +293,8 @@ private:
 
 std::unique_ptr<IFilamentDBSync> createFilamentGlbDBSync(
     DBInstanceID id,
-    TypeID type,
     FilamentSceneAdapter& adapter) {
-    return std::make_unique<FilamentGlbDBSync>(id, type, adapter);
+    return std::make_unique<FilamentGlbDBSync>(id, adapter);
 }
 
 } // namespace GPlatform::Rendering

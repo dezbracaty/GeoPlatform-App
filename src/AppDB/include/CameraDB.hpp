@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <ChangeTypes.hpp>
 #include <SystemTypes.hpp>
@@ -115,8 +117,8 @@ public:
     /**
      * @brief 获取DB类型ID
      */
-    TypeID getTypeID() const override {
-        return TypeID::CAMERA_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::CAMERA_DB;
     }
 
     // === 基本相机属性（使用新的无默认值宏） ===

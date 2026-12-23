@@ -1,4 +1,5 @@
 #include "TransientPolyDataActorDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "TransientPolyDataActorDB.hpp"
 #include "VtkDBSyncFactory.hpp"
@@ -101,6 +102,6 @@ void TransientPolyDataActorDBSync::onRenderingContextApplied(const RenderingCont
     configureDepth(m_actor);
 }
 
-REGISTER_VTK_DBSYNC(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB,
+REGISTER_VTK_DBSYNC(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB,
                         TransientPolyDataActorDBSync,
                         GPlatform::Rendering::RendererRoleSets::Prepare)

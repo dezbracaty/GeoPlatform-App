@@ -1,4 +1,5 @@
 #include "FilamentPrintBedDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentActorPresentation.hpp"
 #include "FilamentRenderableResource.hpp"
@@ -421,7 +422,6 @@ public:
     ~FilamentPrintBedDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return TypeID::PRINT_BED_DB; }
     void initialize() override { rebuild(); }
 
     void applyChanges(std::span<const DocumentChange> changes) override {
@@ -471,7 +471,7 @@ private:
     DBInstanceID activePrintBedId() const {
         const auto document = m_adapter.document();
         if (!document) return DBInstanceID{};
-        const auto configs = document->getDBs(TypeID::SLICING_CONFIG_DB);
+        const auto configs = document->getDBs(AppDBTypes::SLICING_CONFIG_DB);
         const auto config = configs.empty() ? nullptr :
             std::dynamic_pointer_cast<const SlicingConfigDB>(configs.front());
         return config ? config->getActivePrintBedDBId() : DBInstanceID{};

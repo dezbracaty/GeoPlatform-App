@@ -27,8 +27,8 @@ bool ChainUpdateSystem::attachDependencyFromRelation(const DBInstanceID& masterI
         return false;
     }
 
-    const TypeID masterType = docManager->getDBInstanceType(masterId);
-    const TypeID slaveType = docManager->getDBInstanceType(slaveId);
+    const trans::TypeID masterType = docManager->getDBInstanceType(masterId);
+    const trans::TypeID slaveType = docManager->getDBInstanceType(slaveId);
     const auto rules = DBRelationRegistry::instance().findDependencyRules(
         masterType,
         slaveType,

@@ -1,4 +1,5 @@
 #include "CutPreviewDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "VtkDBSyncFactory.hpp"
 
@@ -317,5 +318,5 @@ void CutPreviewDBSync::refreshPresentation() {
     }
 }
 
-REGISTER_VTK_DBSYNC(TypeID::CUT_PREVIEW_DB, CutPreviewDBSync,
+REGISTER_VTK_DBSYNC(AppDBTypes::CUT_PREVIEW_DB, CutPreviewDBSync,
                     GPlatform::Rendering::RendererRoleSets::Prepare)

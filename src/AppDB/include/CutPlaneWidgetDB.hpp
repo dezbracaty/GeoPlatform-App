@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "WidgetDB.hpp"
 
 #include <Transform.hpp>
@@ -21,7 +23,7 @@ public:
     void initializeProperties() override;
     void initializeSubWidgetProperties() override;
 
-    TypeID getTypeID() const override { return TypeID::CUT_PLANE_WIDGET_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::CUT_PLANE_WIDGET_DB; }
 
     // PlaneToWorld is the sole pose representation. Its local XY plane is the
     // cut plane and its local Z axis is the plane normal.

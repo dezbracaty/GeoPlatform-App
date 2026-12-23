@@ -1,4 +1,5 @@
 #include "SceneQueryHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(SceneQueryHandler, "query.objects")
@@ -144,7 +145,7 @@ bool SceneQueryHandler::executeQuery(std::shared_ptr<ActionContext> context) con
     const QStringList tokens = canonicalTokens(query);
 
     QVariantList objects;
-    const TypeID typeId = TypeID::MODEL_INSTANCE_DB;
+    const trans::TypeID typeId = AppDBTypes::MODEL_INSTANCE_DB;
     const auto instances = docManager->getDBInstancesByType(typeId);
     for (const auto& instance : instances) {
         auto actor = std::dynamic_pointer_cast<ModelInstanceDB>(instance);

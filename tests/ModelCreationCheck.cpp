@@ -1,4 +1,5 @@
 #include <CreateGeometryHandler.hpp>
+#include <AppDBTypes.hpp>
 #include <SceneQueryHandler.hpp>
 #include <ModelCreationUtil.hpp>
 #include <DocumentManager.hpp>
@@ -61,7 +62,7 @@ int main(int argc, char** argv) {
         history.clear();
 
         for (const QString shape : {"cube", "sphere", "cylinder", "cone"}) {
-            const auto before = document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size();
+            const auto before = document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size();
             const auto context = create(shape, {{"size", 20}, {"radius", 10}, {"height", 30}});
             require(!context->hasError(), context->getError().toStdString().c_str());
             const auto receipt = context->getResult().toMap();
@@ -108,7 +109,7 @@ int main(int argc, char** argv) {
                     "Generated mesh must have the independently expected solid volume");
             instance.reset();
             require(history.undo(), "Model creation must be undoable");
-            require(!document->getDBInstance(id) && document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == before,
+            require(!document->getDBInstance(id) && document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == before,
                     "One undo must remove the newly created model");
             require(history.redo(), "Model creation must be redoable");
             instance = document->getDB<ModelInstanceDB>(id);
@@ -225,10 +226,10 @@ int main(int argc, char** argv) {
 
         const auto importedId = imported.instance->getDBInstanceID();
         document->clearAllGeometry();
-        require(document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_OBJECT_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_PART_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_GEOMETRY_DB).empty(),
+        require(document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_OBJECT_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_PART_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_GEOMETRY_DB).empty(),
                 "Clear geometry must remove the complete generated and imported model graphs");
         require(document->getDBInstance(bed->getDBInstanceID()) &&
                     document->getDBInstance(config->getDBInstanceID()),
