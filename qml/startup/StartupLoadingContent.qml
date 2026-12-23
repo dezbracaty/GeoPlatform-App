@@ -20,7 +20,9 @@ FocusScope {
     readonly property int inset: narrow ? 20 : 28
     readonly property bool shortWindow: height - actions.height < 185
     readonly property int verticalInset: shortWindow ? 8 : (narrow ? 20 : 24)
-    readonly property int textColumn: 56
+    // The main-window cover and recorded startup events still use this glyph.
+    readonly property bool showLoadingGlyph: !playBrandMotion || StartupState.replayMode
+    readonly property int textColumn: failed || showLoadingGlyph ? 56 : 0
     readonly property int statusTop: separator.y + (shortWindow ? 7 : 14)
     implicitWidth: 420
     implicitHeight: (narrow ? 260 : 252) + (failed ? 52 : 0)
@@ -79,7 +81,6 @@ FocusScope {
         height: 44
         spacing: 12
         LoftMotion {
-            id: brandMotion
             objectName: "geoplatform.startup.brandMotion"
             dark: content.dark
             active: !StartupState.ready && !StartupState.stopped
@@ -145,15 +146,14 @@ FocusScope {
                 x: content.failed ? content.inset : 0
                 y: content.failed ? content.statusTop : 0
                 width: viewport.width
-                height: Math.max(32, stage.implicitHeight)
+                height: Math.max(content.textColumn > 0 ? 32 : 0, stage.implicitHeight)
 
                 LoadingGlyph {
                     x: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !content.failed
+                    visible: content.showLoadingGlyph && !content.failed
                     animating: content.animating && !StartupState.stopped
                                && (!StartupState.reduceMotion || StartupState.replayMode)
-                               && !brandMotion.motionRequested
                     accentColor: content.accentColor
                     mutedColor: content.mutedColor
                 }
