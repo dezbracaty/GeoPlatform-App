@@ -180,6 +180,17 @@ file(GLOB_RECURSE TUTORIAL_RESOURCES CONFIGURE_DEPENDS
 set(RESOURCES_FILES
     ${TUTORIAL_RESOURCES}
     res/images/logo.png
+    res/images/logo@2x.png
+    res/images/logo@3x.png
+    res/images/logo-dark.png
+    res/images/logo-dark@2x.png
+    res/images/logo-dark@3x.png
+    res/images/startup-logo.png
+    res/images/startup-logo@2x.png
+    res/images/startup-logo@3x.png
+    res/images/startup-logo-dark.png
+    res/images/startup-logo-dark@2x.png
+    res/images/startup-logo-dark@3x.png
     res/images/print-bed-add.svg
     res/images/print-bed-delete.svg
     res/images/print-bed-orient.svg
@@ -189,6 +200,9 @@ set(RESOURCES_FILES
     res/images/print-bed-move-front.svg
     res/icons/favicon/favicon.ico
     res/icons/favicon/favicon.png
+    res/icons/favicon/LoftTemplate.png
+    res/icons/favicon/LoftTemplate@2x.png
+    res/icons/favicon/LoftTemplate@3x.png
     qml/js/PrinterManager.js
     config/default_shortcuts.json
     config/app_menus.json
@@ -261,6 +275,7 @@ if (WIN32)
     configure_file(.cmake/win_app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
     configure_file(.cmake/InstallerScript.iss.in "${GEOPLATFORM_PACKAGE_STAGE}/InstallerScript.iss")
     set(APP_ICON_RESOURCE_WINDOWS ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
+    set_source_files_properties("${APP_ICON_RESOURCE_WINDOWS}" PROPERTIES OBJECT_DEPENDS "${APP_ICON}")
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON_RESOURCE_WINDOWS})
 elseif(APPLE)
     list(APPEND SOURCE_FILES src/Application/src/MacMainWindowSwapInterval.mm

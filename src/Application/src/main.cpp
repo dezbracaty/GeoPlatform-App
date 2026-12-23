@@ -32,10 +32,10 @@ using Application = QGuiApplication;
 #include "NotificationManager.h"
 #ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include "QtTrayNotificationBackend.hpp"
-#include <QPainter>
 #endif
 #include <chrono>
 #include <QCoreApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmldebug.h>
 #include <InteractionRuntime.hpp>
@@ -234,6 +234,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 
     // 2. Create Qt application
     Application app(argc, argv);
+#if defined(Q_OS_WIN)
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.ico")));
+#elif !defined(Q_OS_MACOS)
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.png")));
+#endif
     const auto startupInputs = parseStartupInputs(app.arguments(), QDir::currentPath());
     if (!startupInputs.windowSizeError.isEmpty()) {
         LOG_ERROR("{}", startupInputs.windowSizeError.toStdString());
@@ -348,24 +353,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     NotificationManager::initialize(app);
     auto* notificationManager = NotificationManager::instance();
 #ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
-    QIcon trayIcon;
 #ifdef Q_OS_MACOS
-    // The product supplies a template icon; the reusable backend owns no resources.
-    QPixmap pixmap(44, 44);
-    pixmap.fill(Qt::transparent);
-    {
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Qt::black, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawRoundedRect(QRectF(9, 6, 26, 29), 6, 6);
-        painter.drawLine(QPointF(17, 40), QPointF(27, 40));
-    }
-    trayIcon = QIcon(pixmap);
+    QIcon trayIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/LoftTemplate.png"));
     trayIcon.setIsMask(true);
-#elif defined(Q_OS_WIN)
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.ico"));
 #else
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.png"));
+    const QIcon trayIcon = QGuiApplication::windowIcon();
 #endif
     notificationManager->configureDesktopNotifications(
         std::make_unique<GeoPlatform::Notifications::QtTrayNotificationBackend>(trayIcon), [] {

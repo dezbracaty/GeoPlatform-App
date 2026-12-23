@@ -78,7 +78,8 @@ FocusScope {
         spacing: 12
         Image {
             width: 44; height: 44
-            source: "../../res/images/logo.png"
+            source: content.dark ? "../../res/images/startup-logo-dark.png"
+                                 : "../../res/images/startup-logo.png"
             fillMode: Image.PreserveAspectFit
         }
         Column {

@@ -271,7 +271,8 @@ Item {
         id: navigation_view
         router: page_router
         anchors.fill: parent
-        logo: "qrc:/qt/qml/GeoPlatform/res/images/logo.png"
+        logo: Theme.dark ? "qrc:/qt/qml/GeoPlatform/res/images/logo-dark.png"
+                         : "qrc:/qt/qml/GeoPlatform/res/images/logo.png"
         title: Application.displayName
         // Reserve two standard navigation-row widths for the brand label.
         // This keeps the menu slot stable across native font metrics.
