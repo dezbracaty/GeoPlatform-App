@@ -26,6 +26,9 @@
 #include <exception>
 #include <iostream>
 #include <utility>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 constexpr QSize defaultMainWindowSize(1440, 960);
@@ -34,6 +37,15 @@ constexpr int exitFadeDurationMs = 180;
 #ifdef Q_OS_WIN
 constexpr int workAreaInset = 16;
 #endif
+
+bool prefersReducedMotion() {
+#ifdef Q_OS_WIN
+    BOOL animate = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && !animate;
+#else
+    return false;
+#endif
+}
 
 QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
     // Extended client hit-test regions can report negative frame margins on Windows.
@@ -69,11 +81,19 @@ StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, bool b
         windowColor.red() * 0.2126 + windowColor.green() * 0.7152 + windowColor.blue() * 0.0722;
     m_loadingDark = themeMode == DarkMode::Dark ||
         (themeMode != DarkMode::Light && luminance <= 255.0 / 2);
+    m_reduceMotion = prefersReducedMotion();
     m_clock.start();
     LOG_INFO("[STARTUP STATE] applicationState={} elapsedMs={}",
              int(qGuiApp->applicationState()), elapsedMs());
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
         [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                const bool reduceMotion = prefersReducedMotion();
+                if (m_reduceMotion != reduceMotion) {
+                    m_reduceMotion = reduceMotion;
+                    emit reduceMotionChanged();
+                }
+            }
             if (!ready() && !stopped())
                 LOG_INFO("[STARTUP STATE] applicationState={} elapsedMs={}",
                          int(state), elapsedMs());

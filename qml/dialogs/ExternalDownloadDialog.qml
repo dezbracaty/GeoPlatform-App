@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import SmoothUI.Controls
 import GeoPlatform
+import "../components"
 
 ContentDialog {
     id: dialog
@@ -13,6 +14,7 @@ ContentDialog {
     required property string siteName
     required property string requestId
     property bool resolved: false
+    readonly property bool hasProgress: !!downloadItem && downloadItem.totalSize > 0
     signal cancelRequested()
     parent: hostItem ? hostItem.Overlay.overlay : null
     title: qsTr("Downloading model")
@@ -26,15 +28,29 @@ ContentDialog {
     }
     onAboutToHide: { if (!resolved) { resolved = true; cancelRequested() } }
     onOpened: cancelButton.forceActiveFocus()
-    ColumnLayout {
+    RowLayout {
         width: dialog.availableWidth
         spacing: PrintWorkspaceStyle.space12
-        Label { Layout.fillWidth: true; text: dialog.fileName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
-        Label { Layout.fillWidth: true; text: dialog.siteName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
-        ProgressBar {
+        LoftMotion {
+            objectName: "external.download.motion"
+            waiting: true
+            dark: Theme.dark
+            active: dialog.visible && !dialog.resolved
+            animate: !dialog.hasProgress && !StartupState.reduceMotion
+                     && !!Window.window && Window.window.active
+            staticFrame: !!Window.window && Window.window.journalScreenshotFrame
+        }
+        ColumnLayout {
             Layout.fillWidth: true
-            indeterminate: !dialog.downloadItem || dialog.downloadItem.totalSize <= 0
-            value: dialog.downloadItem ? dialog.downloadItem.progress : 0
+            spacing: PrintWorkspaceStyle.space12
+            Label { Layout.fillWidth: true; text: dialog.fileName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
+            Label { Layout.fillWidth: true; text: dialog.siteName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
+            ProgressBar {
+                objectName: "external.download.progress"
+                Layout.fillWidth: true
+                visible: dialog.hasProgress
+                value: dialog.downloadItem ? dialog.downloadItem.progress : 0
+            }
         }
     }
     footer: DialogButtonBox {

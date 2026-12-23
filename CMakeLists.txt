@@ -90,6 +90,7 @@ set(QML_FILES
     qml/window/MainScreen.qml
     qml/startup/StartupLoadingContent.qml
     qml/startup/LoadingGlyph.qml
+    qml/components/LoftMotion.qml
     qml/pages/DashboardPage.qml
     qml/pages/ModelCenterPage.qml
     qml/pages/ModelLibraryPage.qml
@@ -179,6 +180,10 @@ file(GLOB_RECURSE TUTORIAL_RESOURCES CONFIGURE_DEPENDS
 
 set(RESOURCES_FILES
     ${TUTORIAL_RESOURCES}
+    res/images/loft-motion/Light/Launch-512.webp
+    res/images/loft-motion/Light/Wait-512.webp
+    res/images/loft-motion/Dark/Launch-512.webp
+    res/images/loft-motion/Dark/Wait-512.webp
     res/images/logo.png
     res/images/logo@2x.png
     res/images/logo@3x.png
@@ -550,6 +555,8 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONF
 
 # Build and dist deploy from the same selected packages, never from an old bundle.
 if(WIN32)
+    include(cmake/GeoPlatformQtWebP.cmake)
+    geoplatform_windows_webp(${PROJECT_NAME} _geoplatform_webp_plugin _geoplatform_webp_notices)
     unset(WINDEPLOYQT_EXECUTABLE CACHE)
     unset(WINDEPLOYQT_EXECUTABLE)
     find_program(WINDEPLOYQT_EXECUTABLE NAMES windeployqt
@@ -576,11 +583,21 @@ if(WIN32)
                     "${library}" "${destination}")
             endforeach()
         endif()
-        # Qt deployment must run last so its output is not overwritten by raw DLLs.
+        # Deploy the selected Qt SDK's runtime before adding the WebP plugin.
         list(APPEND commands COMMAND "${WINDEPLOYQT_EXECUTABLE}"
             --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" --qmlimporttimeout 300000
             --no-translations --compiler-runtime
             "${destination}/$<TARGET_FILE_NAME:${PROJECT_NAME}>")
+        list(APPEND commands
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}/imageformats"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${_geoplatform_webp_plugin}" "${destination}/imageformats/")
+        if(_geoplatform_webp_notices)
+            list(APPEND commands
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}/licenses/qt-webp"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    ${_geoplatform_webp_notices} "${destination}/licenses/qt-webp/")
+        endif()
         set(${output} "${commands}" PARENT_SCOPE)
     endfunction()
 

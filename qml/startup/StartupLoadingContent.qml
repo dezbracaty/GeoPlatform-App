@@ -1,11 +1,13 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import "../components"
 
 FocusScope {
     id: content
     objectName: "geoplatform.startup.content"
     focus: enabled
     required property bool animating
+    property bool playBrandMotion: false
     readonly property bool dark: StartupState.loadingDark
     readonly property bool failed: StartupState.errorMessage.length > 0
     readonly property color backgroundColor: dark ? "#181b20" : "#f4f6f8"
@@ -76,11 +78,14 @@ FocusScope {
         y: content.verticalInset
         height: 44
         spacing: 12
-        Image {
-            width: 44; height: 44
-            source: content.dark ? "../../res/images/startup-logo-dark.png"
-                                 : "../../res/images/startup-logo.png"
-            fillMode: Image.PreserveAspectFit
+        LoftMotion {
+            id: brandMotion
+            objectName: "geoplatform.startup.brandMotion"
+            dark: content.dark
+            active: !StartupState.ready && !StartupState.stopped
+            // Preserve the startup status glyph's lifecycle in Journal replay.
+            animate: content.playBrandMotion && content.animating
+                     && !StartupState.reduceMotion && !StartupState.replayMode
         }
         Column {
             Text {
@@ -146,7 +151,9 @@ FocusScope {
                     x: 6
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !content.failed
-                    animating: content.animating
+                    animating: content.animating && !StartupState.stopped
+                               && (!StartupState.reduceMotion || StartupState.replayMode)
+                               && !brandMotion.motionRequested
                     accentColor: content.accentColor
                     mutedColor: content.mutedColor
                 }

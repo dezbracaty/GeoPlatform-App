@@ -22,6 +22,7 @@ PanelSurface {
     property int previewPlateNumber: 0
     property string previewPlateState: ""
     property bool canSlicePreviewPlate: false
+    property bool animateTaskWait: true
 
     property alias printerAnchor: deviceStatus
 
@@ -85,6 +86,8 @@ PanelSurface {
     readonly property bool configurationInvalid: configurationError.length > 0
     readonly property bool taskBusy: TaskStateNotifier.isBusy
     readonly property real taskProgress: TaskStateNotifier.currentProgress
+    readonly property bool playWait: animateTaskWait && !StartupState.reduceMotion && !!Window.window
+        && (Window.window.active || StartupState.backgroundReplay)
     readonly property int activeTaskCount: TaskStateNotifier.taskCount
     readonly property string taskDescription: TaskStateNotifier.currentDescription
     readonly property int connectionState: PrinterService.connectionState
@@ -354,19 +357,15 @@ PanelSurface {
                 anchors.fill: parent
                 spacing: 10
 
-                Icon {
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    source: FluentIcons.graph_Processing
-                    color: Theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-
-                    RotationAnimator on rotation {
-                        running: root.taskBusy
-                        from: 0
-                        to: 360
-                        duration: 1000
-                        loops: Animation.Infinite
-                    }
+                LoftMotion {
+                    objectName: "printTaskMotion"
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                    waiting: true
+                    dark: root.SmoothUI.dark
+                    active: root.taskBusy
+                    animate: root.playWait && root.taskProgress <= 0
+                    staticFrame: !!Window.window && Window.window.journalScreenshotFrame
                 }
 
                 ColumnLayout {
@@ -400,12 +399,13 @@ PanelSurface {
                     }
 
                     ProgressBar {
+                        objectName: "printTaskProgress"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 5
+                        visible: root.taskProgress > 0
                         from: 0
                         to: 1
                         value: Math.max(0, Math.min(1, root.taskProgress))
-                        indeterminate: root.taskProgress <= 0
                     }
                 }
 
@@ -630,6 +630,18 @@ PanelSurface {
                            : Theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
                 }
 
+                LoftMotion {
+                    objectName: "printerStartMotion"
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                    visible: root.startingMode
+                    waiting: true
+                    dark: root.SmoothUI.dark
+                    active: root.startingMode
+                    animate: root.playWait
+                    staticFrame: !!Window.window && Window.window.journalScreenshotFrame
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: root.progressContentMinimumWidth
@@ -675,7 +687,7 @@ PanelSurface {
                         from: 0
                         to: 1
                         value: Math.max(0, Math.min(1, root.workflowProgress))
-                        indeterminate: root.startingMode
+                        visible: !root.startingMode
                     }
                 }
 

@@ -779,14 +779,16 @@ ContentPage {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: parent.width < 248 ? 12 : 16
                     spacing: 12
-                    LoadingGlyph {
+                    LoftMotion {
+                        objectName: loadingOverlay.objectName + ".motion"
                         visible: loadingOverlay.state !== "failed"
-                        Layout.preferredWidth: width
-                        Layout.preferredHeight: height
-                        accentColor: Colors.blue.defaultBrushFor(viewport.SmoothUI.dark)
-                        mutedColor: Theme.res.textFillColorSecondary
-                        animating: (loadingOverlay.state === "waiting" || viewportReveal.running)
-                                   && viewport.animateLoading
+                        Layout.preferredWidth: implicitWidth
+                        Layout.preferredHeight: implicitHeight
+                        waiting: true
+                        dark: viewport.SmoothUI.dark
+                        active: loadingOverlay.state === "waiting"
+                        animate: viewport.animateLoading && !StartupState.reduceMotion
+                        staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
                     }
                     Label {
                         visible: loadingOverlay.state === "failed"
@@ -1084,6 +1086,9 @@ ContentPage {
                         globalPrintBar.implicitWidth)
         z: 1000
         visible: root.dockReady
+        animateTaskWait: prepareViewport.loadingState !== "waiting"
+                         && previewViewport.loadingState !== "waiting"
+                         && realisticViewport.loadingState !== "waiting"
         workspaceName: root.activePageName === "preview" ? "slicing" : "normal"
         popupHost: root
         objectCount: preparePage.workspaceContent
