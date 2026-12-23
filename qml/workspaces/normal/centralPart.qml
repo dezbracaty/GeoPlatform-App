@@ -174,7 +174,7 @@ Item {
     LeftPrintToolbar {
         id: leftPrintToolbar
         objectName: "print.toolbar.left"
-        x: 16
+        x: PrintWorkspaceStyle.space12
         y: Math.max(70, (parent.height - height) / 2)
         z: 10
 
