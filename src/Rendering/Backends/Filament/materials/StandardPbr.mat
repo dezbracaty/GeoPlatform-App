@@ -1,0 +1,26 @@
+material {
+    name : GPlatformStandardPbr,
+    shadingModel : lit,
+    doubleSided : true,
+    parameters : [
+        { type : float3, name : baseColor },
+        { type : float,  name : roughness },
+        { type : float,  name : metallic },
+        { type : float,  name : clearCoat },
+        { type : float,  name : clearCoatRoughness },
+        { type : float,  name : anisotropy }
+    ],
+    specularAntiAliasing : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(materialParams.baseColor, 1.0);
+        material.roughness = materialParams.roughness;
+        material.metallic = materialParams.metallic;
+        material.clearCoat = materialParams.clearCoat;
+        material.clearCoatRoughness = materialParams.clearCoatRoughness;
+        material.anisotropy = materialParams.anisotropy;
+    }
+}

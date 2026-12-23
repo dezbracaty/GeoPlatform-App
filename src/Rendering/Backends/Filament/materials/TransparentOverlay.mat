@@ -1,0 +1,19 @@
+material {
+    name : GPlatformTransparentOverlay,
+    shadingModel : unlit,
+    blending : transparent,
+    doubleSided : true,
+    depthWrite : false,
+    parameters : [
+        { type : float4, name : color }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.color;
+        // Filament's transparent blend mode expects premultiplied RGB.
+        material.baseColor.rgb *= material.baseColor.a;
+    }
+}

@@ -76,6 +76,13 @@ string(JSON _sdk_dependency_count LENGTH "${_sdk_dependencies}")
 math(EXPR _sdk_dependency_last "${_sdk_dependency_count} - 1")
 foreach(index RANGE ${_sdk_dependency_last})
     string(JSON key MEMBER "${_sdk_dependencies}" ${index})
+    if(key STREQUAL "GPLATFORM_ENABLE_FILAMENT" OR key MATCHES "^FILAMENT_")
+        message(FATAL_ERROR
+            "The selected SDK owns Filament (${key}). Use the paired SDK for this App.")
+    endif()
+endforeach()
+foreach(index RANGE ${_sdk_dependency_last})
+    string(JSON key MEMBER "${_sdk_dependencies}" ${index})
     string(JSON expected GET "${_sdk_dependencies}" "${key}")
     set(_sdk_requested "${${key}}")
     if(key STREQUAL "SMOOTHUI_BUILD_STATIC_LIB" AND DEFINED ${key})
@@ -115,6 +122,14 @@ foreach(index RANGE ${_sdk_dependency_last})
 endforeach()
 set(GPlatformSDK_DIR "${_sdk_slot}/lib/cmake/GPlatformSDK" CACHE PATH "Selected SDK package" FORCE)
 find_package(GPlatformSDK CONFIG REQUIRED PATHS "${GPlatformSDK_DIR}" NO_DEFAULT_PATH)
+get_property(_sdk_renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
+get_property(_sdk_renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+if(TARGET RendererBackendFilament OR TARGET GPlatform::RendererBackendFilament OR
+   "RendererBackendFilament" IN_LIST _sdk_renderer_targets OR
+   "GPlatform::RendererBackendFilament" IN_LIST _sdk_renderer_targets OR
+   "registerFilamentRendererBackend" IN_LIST _sdk_renderer_factories)
+    message(FATAL_ERROR "The selected SDK exports the built-in Filament provider. Use the paired SDK for this App.")
+endif()
 set(GPLATFORM_I18N_EXTRA_SOURCES "${_sdk_slot}/share/ui/i18n/ui_messages.hpp")
 
 function(gplatform_get_sdk_runtime_files output)

@@ -5,7 +5,7 @@
 ## 入口与所有权
 
 App 接口：`src/Base/BaseRender/include/IRendererSession.hpp`、`IRendererBackendFactory.hpp`、`IRenderPickCapability.hpp`、`PresentableFrame.hpp`、`FrameSynchronization.hpp`、`GraphicsContextHandle.hpp`、`RendererInstanceContext.hpp`。
-App 具体渲染：`src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。`src/Rendering/AppRenderingRegistration.cpp` 在应用模块初始化时注册所选后端的工厂和 App DBSync。App DBSync 使用 SDK 的 `Core/RendererBackends/{Vtk,Filament}/include/` 公开扩展。
+App 具体渲染：`src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。`src/Rendering/AppRenderingRegistration.cpp` 在应用模块初始化时注册所选后端的工厂和 App DBSync。App DBSync 使用过渡 SDK 的 VTK 公开扩展和 App 本地 Filament provider 的扩展头。
 App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` 及对应头文件；DB read view 在 `src/Document/`。
 
 宿主实现：
@@ -13,8 +13,8 @@ App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` �
 - `Core/src/Render/src/RenderingBootstrap.cpp`：配置实际图形 API、共享上下文和 Qt Scene Graph。
 - `Core/src/Render/src/threadRenderQmlItem.cpp`：视图绑定、Session 创建与 Qt Scene Graph/窗口生命周期。
 - `Core/RendererBackends/Vtk/src/VtkRendererSession.cpp` 及 `Core/RendererBackends/Vtk/src/private/DBRenderAdapter.cpp`：VTK Session、文档订阅与更新队列。
-- `Core/RendererBackends/Filament/src/FilamentRendererSession.cpp` 与 private 目录中的 SceneAdapter：Filament 运行与资源管理；具体 DBSync 位于 App。
-- 两个后端各自的 README、CMake 与宿主 `Core/cmake/RendererBackendSDK.cmake`：组合与私有类型边界。
+- `APP_ROOT/src/Rendering/Backends/Filament/src/FilamentRendererSession.cpp` 与 private 目录中的 SceneAdapter：Filament 运行与资源管理；具体 DBSync 位于 App。
+- 两个后端各自的 README、CMake 与 App 的 `cmake/RendererBackendModules.cmake`：组合与私有类型边界。
 
 新 DB 的业务注册不自动赋予后端绘制支持。核对当前角色、工厂中的类型注册、DBSync 和该后端实际支持的能力。
 界面和交互不能引入私有 RenderThread 或原生渲染类型绕过 Session/能力接口；App 的 Rendering 模块可使用公开的原生扩展头，不能访问私有线程实现。

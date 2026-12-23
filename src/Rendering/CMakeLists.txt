@@ -1,3 +1,31 @@
+# App source providers use this entry in both source and SDK builds. SDK
+# factories already registered through Core or the paired SDK metadata come first.
+set(app_provider_sources "")
+if(DEFINED GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS)
+    set(app_provider_sources ${GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS})
+elseif(NOT DEFINED GPLATFORM_DEFAULT_APP_FILAMENT OR GPLATFORM_DEFAULT_APP_FILAMENT)
+    set(app_provider_sources "${GPLATFORM_APP_FILAMENT_SOURCE_DIR}")
+endif()
+
+get_property(sdk_renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
+set(provider_paths ${GPLATFORM_SDK_RENDERER_SOURCE_DIRS})
+set(provider_index 0)
+foreach(source_dir IN LISTS app_provider_sources)
+    file(REAL_PATH "${source_dir}" source_dir BASE_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    if(source_dir IN_LIST provider_paths)
+        message(FATAL_ERROR "Duplicate renderer provider directory: ${source_dir}")
+    endif()
+    list(APPEND provider_paths "${source_dir}")
+    if(source_dir STREQUAL GPLATFORM_APP_FILAMENT_SOURCE_DIR AND NOT GPLATFORM_ENABLE_FILAMENT)
+        continue()
+    endif()
+    if(NOT EXISTS "${source_dir}/CMakeLists.txt")
+        message(FATAL_ERROR "App renderer backend is unavailable at ${source_dir}")
+    endif()
+    math(EXPR provider_index "${provider_index} + 1")
+    add_subdirectory("${source_dir}" "${CMAKE_CURRENT_BINARY_DIR}/Backends/${provider_index}")
+endforeach()
+
 get_property(renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
 get_property(renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
 list(LENGTH renderer_targets renderer_target_count)
@@ -5,6 +33,12 @@ list(LENGTH renderer_factories renderer_factory_count)
 if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_factory_count)
     message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GPlatform SDK.")
 endif()
+
+foreach(target IN LISTS renderer_targets)
+    if(NOT target IN_LIST sdk_renderer_targets)
+        gplatform_assert_renderer_library_boundaries(Render "${target}")
+    endif()
+endforeach()
 
 set(renderer_factory_declarations "")
 set(renderer_factory_calls "")
@@ -55,7 +89,8 @@ target_link_libraries(AppRendering PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
     GPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
 gplatform_link_self_registering_modules(AppRendering ${renderer_targets})
-if(GPLATFORM_ENABLE_FILAMENT)
+gplatform_has_app_filament(has_filament)
+if(has_filament)
     target_sources(AppRendering PRIVATE
         Filament/FilamentActorPresentation.cpp
         Filament/FilamentActorPresentation.hpp

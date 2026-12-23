@@ -25,7 +25,7 @@ add_test(NAME OrcaViewNavigatorCheck COMMAND OrcaViewNavigatorCheck)
 set_tests_properties(OrcaViewNavigatorCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
 
-if(TARGET RendererBackendFilament AND GPLATFORM_ENABLE_FILAMENT)
+if(has_app_filament)
     add_executable(FilamentAppSceneRegistrationCheck FilamentAppSceneRegistrationCheck.cpp)
     target_compile_features(FilamentAppSceneRegistrationCheck PRIVATE cxx_std_20)
     target_link_libraries(FilamentAppSceneRegistrationCheck PRIVATE
@@ -616,6 +616,9 @@ add_test(NAME PlaneGroupingCheck COMMAND PlaneGroupingCheck)
 if(TARGET AppRendering)
     foreach(target IN ITEMS FiberMaskRenderCheck FiberMaskVtkRenderCheck ToolpathFiberVtkRenderCheck)
         if(target STREQUAL "FiberMaskRenderCheck")
+            if(NOT has_app_filament)
+                continue()
+            endif()
             set(backend Filament)
         else()
             set(backend Vtk)

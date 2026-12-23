@@ -1,0 +1,26 @@
+material {
+    name : GPlatformTexturedPbr,
+    shadingModel : lit,
+    blending : transparent,
+    doubleSided : true,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : float3, name : baseColor },
+        { type : float, name : roughness },
+        { type : float, name : metallic }
+    ],
+    specularAntiAliasing : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 baseColor = texture(materialParams_albedo, getUV0()) *
+            vec4(materialParams.baseColor, 1.0);
+        baseColor.rgb *= baseColor.a;
+        material.baseColor = baseColor;
+        material.roughness = materialParams.roughness;
+        material.metallic = materialParams.metallic;
+    }
+}

@@ -167,7 +167,7 @@ if(TARGET RendererBackendVtk AND TARGET AppRendering)
     gplatform_add_basic_test(Desktop.vtk-plate-name DesktopCheck 45 plate --names)
 endif()
 
-if(TARGET RendererBackendFilament AND TARGET AppRendering)
+if(has_app_filament AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_FILAMENT_APP)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
     target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
@@ -179,7 +179,7 @@ if(TARGET RendererBackendFilament AND TARGET AppRendering)
         ENVIRONMENT "GP_GRAPHICS_API=opengl;GP_LOG_CONSOLE=1;GP_LOG_FILE=0")
 endif()
 
-if(TARGET RendererBackendVtk AND TARGET RendererBackendFilament AND TARGET Filament::Filament)
+if(TARGET RendererBackendVtk AND has_app_filament)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_THEME_SYNC)
     target_include_directories(DesktopCheck PRIVATE
         "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk"
@@ -187,9 +187,8 @@ if(TARGET RendererBackendVtk AND TARGET RendererBackendFilament AND TARGET Filam
     target_link_libraries(DesktopCheck PRIVATE RendererBackendVtk RendererBackendFilament
         GPlatform::RendererBackendSDK AppDB Document AppRendering Filament::Filament)
     gplatform_link_self_registering_modules(DesktopCheck AppRendering)
-    # Use the resources of the already composed App. The shared recipe is a
-    # no-op for providers whose resources already come from the binary SDK.
-    gplatform_add_renderer_resources(DesktopCheck)
+    # Match the application's resource URIs in both renderer modes.
+    gplatform_add_app_renderer_resources(DesktopCheck)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS DesktopCheck MODULES ${VTK_LIBRARIES})
     endif()
