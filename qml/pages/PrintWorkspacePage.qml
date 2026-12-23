@@ -64,7 +64,7 @@ Item {
                 rendererRole: root.rendererRole
                 renderActive: root.renderActive
                 function activateCameraInput() {
-                    activateView()
+                    RenderViewBindings.activate(renderView)
                     mouseControl.forceActiveFocus(Qt.MouseFocusReason)
                 }
                 onRenderActiveChanged: {
@@ -237,7 +237,7 @@ Item {
                             pressActionCode = hit.actionCode
                             pressPosition = position
                         }
-                        threadRenderer.activateView()
+                        RenderViewBindings.activate(threadRenderer.renderView)
                     }
                     onPositionChanged: function(mouse) {
                         if (pressBedId && PrintBedToolbarInput.exceedsDragThreshold(

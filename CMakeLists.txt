@@ -215,6 +215,8 @@ gplatform_generate_application_module_registration(
 
 set(SOURCE_FILES
     src/Application/src/main.cpp
+    src/Application/src/RenderViewBindingService.cpp
+    src/Application/include/RenderViewBindingService.hpp
     src/Application/src/StartupCoordinator.cpp
     src/Application/src/ExternalOpenRequest.cpp
     src/Application/include/ExternalOpenRequest.hpp
@@ -779,6 +781,19 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     add_test(NAME SDKConsumerExtensionCheck COMMAND SDKConsumerExtensionCheck)
     set_tests_properties(SDKConsumerExtensionCheck PROPERTIES TIMEOUT 180)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(RenderViewBindingCheck
+        tests/RenderViewBindingCheck.cpp
+        src/Application/src/RenderViewBindingService.cpp
+        src/Application/include/RenderViewBindingService.hpp)
+    target_include_directories(RenderViewBindingCheck PRIVATE src/Application/include)
+    target_link_libraries(RenderViewBindingCheck PRIVATE
+        GPlatform::Core Render Renderplugin AppDB Document InteractionPick Qt6::Quick Qt6::Test)
+    add_test(NAME RenderViewBindingCheck COMMAND RenderViewBindingCheck)
+    set_tests_properties(RenderViewBindingCheck PROPERTIES TIMEOUT 45)
+    if(GPLATFORM_ENABLE_FILAMENT)
+        add_test(NAME RenderViewBindingFilamentCheck COMMAND RenderViewBindingCheck --filament)
+        set_tests_properties(RenderViewBindingFilamentCheck PROPERTIES TIMEOUT 45)
+    endif()
     add_executable(RendererDBSyncExtensionCheck
         tests/RendererDBSyncExtensionCheck.cpp tests/VtkPreviewScopeCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE

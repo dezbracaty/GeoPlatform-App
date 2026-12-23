@@ -634,7 +634,7 @@ ContentPage {
         try {
             if (!needsFirstFrame && copyCamera && targetRenderer && sourceRenderer
                     && targetRenderer !== sourceRenderer)
-                targetRenderer.copyCameraStateFrom(sourceRenderer)
+                RenderViewBindings.copyCameraState(targetRenderer.renderView, sourceRenderer.renderView)
             pendingWorkspace = needsFirstFrame && !viewport.loadFailed
                     ? { pageName, sourceRenderer, updateEnvironment, copyCamera, waitingForPaint: true } : null
             activePageName = pageName
@@ -675,7 +675,7 @@ ContentPage {
         try {
             if (request.copyCamera && targetRenderer && request.sourceRenderer
                     && targetRenderer !== request.sourceRenderer)
-                targetRenderer.copyCameraStateFrom(request.sourceRenderer)
+                RenderViewBindings.copyCameraState(targetRenderer.renderView, request.sourceRenderer.renderView)
             pendingWorkspace = null
             updateWorkspaceEnvironment(pageName, request.updateEnvironment)
         } finally {

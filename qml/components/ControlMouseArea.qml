@@ -65,8 +65,8 @@ MouseArea {
         pushMouseEvent(mouse, "move");
     }
     onPressed: function (mouse) {
-        if (rendererItem && rendererItem.activateView)
-            rendererItem.activateView();
+        if (rendererItem && rendererItem.renderView)
+            RenderViewBindings.activate(rendererItem.renderView);
         pushMouseEvent(mouse, "press");
     }
     onReleased: function (mouse) {

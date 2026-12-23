@@ -12,6 +12,7 @@
 #include <QScreen>
 #include "SettingsHelper.h"
 #include "ApplicationHelper.h"
+#include "RenderViewBindingService.hpp"
 #include "CrashHandler.hpp"
 #include "ApplicationModuleRegistration.hpp"
 #include "ScreenshotHandler.hpp"
@@ -359,10 +360,12 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         }
     });
     QQmlApplicationEngine engine;
+    RenderViewBindingService* renderViewBindings = nullptr;
     externalOpen.initialize(&startup, &engine,
                             startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint, journal);
-    const auto cleanupQmlWindows = qScopeGuard([&engine] {
+    const auto cleanupQmlWindows = qScopeGuard([&engine, &renderViewBindings] {
         ApplicationHelper::releaseQmlWindows(engine);
+        if (renderViewBindings) renderViewBindings->finishClosingViews();
     });
     engine.addImportPath(":/qt/qml");
     engine.rootContext()->setContextProperty("StartupState", &startup);
@@ -429,6 +432,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.preparePresets([&] {
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
+                renderViewBindings = RenderViewBindingService::getInstance();
                 logElapsed("Application modules registered");
                 {
                     TransientUpdateGuard transientUpdate;
