@@ -363,6 +363,7 @@ bool ModelInstanceDBSync::buildNativeGlb(
         m_nativeGlbAuthoredOpacities.push_back(
             actor->GetProperty() ? actor->GetProperty()->GetOpacity() : 1.0);
         m_nativeGlbAuthoredPickability.push_back(actor->GetPickable() != 0);
+        m_nativeGlbAuthoredVisibility.push_back(actor->GetVisibility() != 0);
         assembly->AddPart(actor);
     }
     double bounds[6];
@@ -391,6 +392,7 @@ void ModelInstanceDBSync::releaseNativeGlb() {
     m_nativeGlbActors.clear();
     m_nativeGlbAuthoredOpacities.clear();
     m_nativeGlbAuthoredPickability.clear();
+    m_nativeGlbAuthoredVisibility.clear();
     m_nativeGlbAssembly = nullptr;
     m_nativeGlbImporter = nullptr;
     m_nativeGlbStream = nullptr;
@@ -433,7 +435,7 @@ void ModelInstanceDBSync::updateNativeGlbStyle(
     bool updateVisibility) {
     if (!m_nativeGlbAssembly) return;
     if (updateVisibility) {
-        m_nativeGlbAssembly->SetVisibility(instance.getVisible() ? 1 : 0);
+        updateNativeGlbVisibility(instance.getVisible());
     }
     updateInstancePickability(instance.isPickable());
     const float opacityOverride =
@@ -448,6 +450,15 @@ void ModelInstanceDBSync::updateNativeGlbStyle(
                 ? opacityOverride
                 : m_nativeGlbAuthoredOpacities[index] * instance.getOpacity());
         }
+    }
+}
+
+void ModelInstanceDBSync::updateNativeGlbVisibility(bool visible) {
+    m_nativeGlbAssembly->SetVisibility(visible);
+    // The surface picker can resolve an imported leaf directly.
+    for (std::size_t index = 0; index < m_nativeGlbActors.size(); ++index) {
+        m_nativeGlbActors[index]->SetVisibility(
+            visible && m_nativeGlbAuthoredVisibility[index]);
     }
 }
 
@@ -569,7 +580,7 @@ void ModelInstanceDBSync::setVisible(bool visible) {
     auto self = shared_from_this();
     dispatchRenderCommand([self, visible](auto*, auto*) {
         if (self->m_nativeGlbAssembly) {
-            self->m_nativeGlbAssembly->SetVisibility(visible ? 1 : 0);
+            self->updateNativeGlbVisibility(visible);
             return;
         }
         for (auto& part : self->m_parts) {

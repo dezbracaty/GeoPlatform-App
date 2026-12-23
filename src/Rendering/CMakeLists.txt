@@ -24,7 +24,6 @@ add_library(AppRendering STATIC
     Vtk/ToolpathBillboardMapper.cpp
     Vtk/ToolpathPreviewDBSync.cpp
     Vtk/TransientPolyDataActorDBSync.cpp
-    Vtk/VtkGlbDBSync.cpp
     Vtk/WidgetDBSync.cpp
 )
 target_compile_features(AppRendering PUBLIC cxx_std_20)
