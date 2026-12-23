@@ -128,5 +128,17 @@
     "cover": "covers/process-settings.jpg",
     "coverCaption": "Process parameters window",
     "coverCaptionZh": "工艺参数窗口"
+  },
+  {
+    "id": "change-infill-density",
+    "topic": "slicing",
+    "difficulty": "beginner",
+    "keywords": ["infill", "density", "process", "preview", "填充", "密度", "工艺", "预览"],
+    "title": "Change sparse infill density",
+    "titleZh": "修改稀疏填充密度",
+    "description": "Change global infill from 15% to 35% and compare the sliced paths. Save a new preset to reuse the change.",
+    "descriptionZh": "把全局稀疏填充密度从 15% 改为 35%，并比较切片刀路。另存为新预设可供以后复用。",
+    "file": "change-infill-density.gpjournal",
+    "cover": "covers/process-settings.jpg"
   }
 ]

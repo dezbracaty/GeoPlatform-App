@@ -163,7 +163,7 @@ Item {
                                 visible:fieldRow.definition.type==="enum"
                                 enabled:!fieldRow.definition.readOnly
                                 objectName:"calibrationChoice_"+fieldRow.definition.key
-                                Layout.preferredWidth:220
+                                Layout.preferredWidth:fieldRow.definition.key==="pa_filament_slot"?320:220
                                 model:fieldRow.definition.choices
                                 textRole:"label"
                                 function formIndex() {

@@ -65,8 +65,6 @@ if(_sdk_format_error OR NOT _sdk_format EQUAL 3)
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/source_inputs.py" verify
-    --third-party "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty"
-    --manifest "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty/source-inputs.json"
     --metadata "${_sdk_slot}/sdk-build.json"
     --sdk-root "${_sdk_slot}" --mode consumer
     COMMAND_ERROR_IS_FATAL ANY)

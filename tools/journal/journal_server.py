@@ -218,16 +218,12 @@ def skip_empty_regression(workbench):
 
 
 def run_regression(workbench):
-    selected = os.environ.get('GEOPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
-    request = {'compactEvidence': True}
-    if selected:
-        request['cases'] = selected.split(',')
     try:
-        if not selected and not workbench.cases:
+        if not workbench.cases:
             output = skip_empty_regression(workbench)
             code = REGRESSION_SKIP_RETURN_CODE
         else:
-            workbench.run(request, full_regression=not bool(selected))
+            workbench.run({'compactEvidence': True}, full_regression=True)
             while workbench.worker.is_alive():
                 workbench.worker.join(.25)
             task = workbench.task

@@ -14,6 +14,9 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'journal'))
+from session_repository import discover_scenarios
+
 
 RESULT_PREFIX = 'GEOPLATFORM_TASK_RESULT='
 BUILD_DIRECTORY_PREFIX = 'GEOPLATFORM_TASK_BUILD_DIRECTORY='
@@ -146,31 +149,28 @@ def source_inputs(root, args, env):
     return control, app, sdk, refs
 
 
-def journal_succeeded(journal, assets, selected):
+def journal_succeeded(journal, assets):
     planned, cases = journal.get('plannedCases'), journal.get('cases')
     version = journal.get('schemaVersion')
     if (journal.get('assetsRoot') != str(assets) or type(version) is not int or version != 1
             or journal.get('candidateCollection') or journal.get('cancelled')
             or journal.get('error') or journal.get('cleanupError')
+            or journal.get('selectionScope') != 'all'
             or not isinstance(planned, list) or not isinstance(cases, list)
             or journal.get('notRunCases') != []):
         return False
     for field, rows in (('plannedCaseCount', planned), ('completedCaseCount', cases)):
         if type(journal.get(field)) is not int or journal[field] != len(rows):
             return False
-    scope = journal.get('selectionScope')
-    if selected:
-        if planned != selected.split(',') or scope not in ('explicit', 'all'):
-            return False
-    elif scope != 'all':
+    expected = [path.name for path in discover_scenarios(assets / 'scenarios')]
+    if planned != expected:
         return False
     if journal.get('status') == 'skipped':
-        return (not selected and not planned and not cases and journal.get('runComplete') is False
+        return (not planned and not cases and journal.get('runComplete') is False
                 and journal.get('executionStatus') == 'skipped' and journal.get('skipReason') == 'no_scenarios')
     return (journal.get('status') == 'passed' and journal.get('executionStatus') == 'passed'
             and 'skipReason' not in journal and journal.get('runComplete') is True and bool(planned)
-            and all(isinstance(name, str) and name for name in planned)
-            and len(set(planned)) == len(planned) == len(cases)
+            and len(planned) == len(cases)
             and all(isinstance(row, dict) and row.get('id') == name and row.get('status') == 'passed'
                     for name, row in zip(planned, cases)))
 
@@ -178,7 +178,6 @@ def journal_succeeded(journal, assets, selected):
 def run_regression(root, args, env):
     control, app, sdk, refs = source_inputs(root, args, env)
     assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
-    selected = os.environ.get('GEOPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
     status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
                             variables=refs, result_root=app)
     if receipt is None:
@@ -200,7 +199,7 @@ def run_regression(root, args, env):
         journal = {}
     native_failed = sum(row.find('failure') is not None or row.find('error') is not None
                         for row in native_rows)
-    journal_ok = journal_succeeded(journal, assets, selected)
+    journal_ok = journal_succeeded(journal, assets)
     successful = (status == 0 and all(type(summary[key]) is int and summary[key] == 0
                   for key in ('native_exit', 'journal_exit')) and bool(native_rows) and not native_failed
                   and journal_ok)

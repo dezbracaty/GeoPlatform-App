@@ -2502,6 +2502,15 @@ msgstr "光标吸附"
 msgid "File"
 msgstr "文件"
 
+msgid "Compact"
+msgstr "简洁版"
+
+msgid "Collapse to compact toolbar"
+msgstr "收为简洁版"
+
+msgid "Expand wide toolbar"
+msgstr "展开宽版"
+
 msgid "Import…"
 msgstr "导入…"
 
@@ -4553,6 +4562,12 @@ msgstr "导出选中模型"
 
 msgid "Export Current Plate"
 msgstr "导出当前盘"
+
+msgid "STL…"
+msgstr "STL 文件…"
+
+msgid "3MF…"
+msgstr "3MF 文件…"
 
 msgid "Export Owning Model"
 msgstr "导出所属模型"

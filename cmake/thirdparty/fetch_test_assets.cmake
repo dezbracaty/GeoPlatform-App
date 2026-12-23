@@ -16,7 +16,7 @@ function(_test_assets_git out path)
         --unset=GIT_DIR --unset=GIT_COMMON_DIR --unset=GIT_WORK_TREE --unset=GIT_INDEX_FILE
         --unset=GIT_OBJECT_DIRECTORY --unset=GIT_ALTERNATE_OBJECT_DIRECTORIES
         GIT_OPTIONAL_LOCKS=0 GIT_LFS_SKIP_SMUDGE=1 ${_geoplatform_git_environment}
-        "${GIT_EXECUTABLE}" -C "${path}" -c submodule.recurse=false ${ARGN}
+        "${GIT_EXECUTABLE}" -C "${path}" -c submodule.recurse=false ${_geoplatform_git_config} ${ARGN}
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error
         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE
         ENCODING UTF-8)

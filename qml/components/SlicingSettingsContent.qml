@@ -273,11 +273,31 @@ Item {
                                             && !(workspaceIndex === 1
                                                  && currentSidebarModel.length <= 1)
     readonly property var globalSearchResults: (schemaRevisionToken >= 0 && localeTranslationToken.length >= 0
-                                                 && useSchemaDriven && globalSearchMode)
-                                              ? SliceSettingsBridge.getGlobalSearchResults(searchText, compactPanel || showAdvancedMode)
-                                                  .filter(row => (!scopedWorkspace || row.tab === currentSchemaTab) && filamentSettingApplies(row))
+                                                 && useSchemaDriven && globalSearchMode && !localMode)
+                                              ? SliceSettingsBridge.getGlobalSearchResults(searchText, showAdvancedMode)
+                                                  .filter(row => (!scopedWorkspace || row.tab === currentSchemaTab)
+                                                          && (!compactPanel || (row.tab === "process" && compactPageApplies(row.page)))
+                                                          && filamentSettingApplies(row))
                                               : []
     readonly property int globalSearchResultCount: globalSearchResults.length
+    readonly property var globalSearchGroups: {
+        const groups = []
+        const byPath = {}
+        // The bridge orders rows by relevance. The first row determines each
+        // group's position, and appending preserves relevance within the group.
+        for (const row of globalSearchResults) {
+            const path = JSON.stringify([row.tab, row.page, row.section])
+            let group = byPath[path]
+            if (!group) {
+                group = {tab: row.tab, page: row.page, pageTitle: row.pageTitle,
+                         section: row.section, sectionTitle: row.sectionTitle, rows: []}
+                byPath[path] = group
+                groups.push(group)
+            }
+            group.rows.push(row)
+        }
+        return groups
+    }
     readonly property string currentSchemaTab: workspaceIndex === 0 ? "process" : (workspaceIndex === 1 ? "filament" : "printer")
     readonly property string currentSchemaPageId: currentSidebarModel[currentSidebarIndex]?.id || ""
     onCurrentSchemaPageIdChanged: {
@@ -1202,9 +1222,9 @@ Item {
                         }
 
                         Repeater {
-                            model: !root.compactPanel && root.globalSearchMode ? root.globalSearchResults : []
+                            model: !root.compactPanel && root.globalSearchMode ? root.globalSearchGroups : []
 
-                            delegate: SearchResultCard {}
+                            delegate: SearchResultGroup {}
                         }
 
                         Label {
@@ -1439,19 +1459,10 @@ Item {
                 spacing: 0
                 Repeater {
                     model: root.compactPanel && (root.localMode || !root.globalSearchMode) ? root.compactSections : []
-                    delegate: ColumnLayout {
+                    delegate: SectionCard {
                         required property var modelData
-                        Layout.fillWidth: true
-                        Layout.topMargin: 12
-                        spacing: 0
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.bottomMargin: 6
-                            text: root.localizedSchemaText(modelData.title, "")
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            color: root.SmoothUI.theme.res.textFillColorSecondary
-                        }
+                        title: root.localizedSchemaText(modelData.title, "")
+
                         Repeater {
                             model: modelData.rows || []
                             delegate: SettingRow {
@@ -1468,66 +1479,44 @@ Item {
                                 SchemaSettingInput { id: compactInput; definition: modelData }
                             }
                         }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 10
-                            height: 1
-                            color: root.SmoothUI.theme.res.dividerStrokeColorDefault
-                        }
                     }
                 }
                 Repeater {
                     model: root.compactPanel && !root.localMode && root.globalSearchMode
-                           ? root.globalSearchResults.filter(function(row) {
-                               return row.tab === "process" && root.compactPageApplies(row.page)
-                           }) : []
-                    delegate: SearchResultCard {}
+                           ? root.globalSearchGroups : []
+                    delegate: SearchResultGroup {}
+                }
+                Label {
+                    visible: root.compactPanel && !root.localMode && root.globalSearchMode
+                             && root.globalSearchResultCount === 0
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    text: qsTr("No matching parameters found")
+                    font: Typography.caption
+                    color: root.SmoothUI.theme.res.textFillColorSecondary
+                    wrapMode: Text.Wrap
                 }
             }
         }
     }
 
-    component SearchResultCard: Rectangle {
+    component SearchResultGroup: SectionCard {
         required property var modelData
+        searchGroup: true
 
-        Layout.fillWidth: true
-        Layout.preferredHeight: implicitHeight
-        readonly property bool focused: String(modelData.key || "")
-                                        === root.focusedSettingKey
-        color: focused
-               ? Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
-               : Qt.rgba(0, 0, 0, 0.06)
-        radius: root.SmoothUI.radius
-        border.color: focused
-                      ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-                      : root.SmoothUI.theme.res.cardStrokeColorDefault
-        border.width: focused ? 2 : 1
-        implicitHeight: searchCardLayout.implicitHeight + 12
-
-        ColumnLayout {
-            id: searchCardLayout
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 4
-
-            Label {
-                Layout.fillWidth: true
-                text: root.displayTabTitle(modelData.tab)
-                      + " / "
+        title: root.localizedSchemaText(modelData.sectionTitle, modelData.section || "")
+        titleObjectName: root.automationName("searchGroup." + modelData.tab + "." + modelData.page + "." + modelData.section)
+        contextTitle: (root.scopedWorkspace || root.compactPanel ? "" : root.displayTabTitle(modelData.tab) + " / ")
                       + root.localizedSchemaText(modelData.pageTitle, modelData.page || "")
-                      + " / "
-                      + root.localizedSchemaText(modelData.sectionTitle, modelData.section || "")
-                color: root.SmoothUI.theme.res.textFillColorSecondary
-                font.pixelSize: Theme.captionFontSize
-                elide: Text.ElideRight
-            }
 
-            SettingRow {
+        Repeater {
+            model: modelData.rows
+
+            delegate: SettingRow {
                 id: searchSettingRow
-                Layout.fillWidth: true
+                required property var modelData
+
+                searchResult: true
                 editorObjectNamePrefix: root.automationName("sliceSettingSearchEditor_")
                 title: root.localizedSchemaText(modelData.label, modelData.key || "")
                 paramKey: modelData.key || ""
@@ -1548,35 +1537,69 @@ Item {
     }
 
     component SectionCard: Rectangle {
+        id: sectionCard
         property string title: ""
         property string sectionId: ""
+        property string titleObjectName: ""
+        property string contextTitle: ""
+        property bool searchGroup: false
         default property alias content: bodyColumn.data
 
         Layout.fillWidth: true
+        Layout.topMargin: (root.compactPanel ? 12 : 0) + (searchGroup ? 4 : 0)
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
         color: "transparent"
         radius: 0
         border.width: 0
-        implicitHeight: sectionLayout.implicitHeight + 12
+        implicitHeight: sectionLayout.implicitHeight + (root.compactPanel ? 0 : 12)
 
         ColumnLayout {
             id: sectionLayout
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 6
+            anchors.leftMargin: root.compactPanel ? 0 : 10
+            anchors.rightMargin: root.compactPanel ? 0 : 10
+            anchors.topMargin: root.compactPanel ? 0 : 8
+            anchors.bottomMargin: root.compactPanel ? 0 : 8
+            spacing: root.compactPanel ? 0 : 6
 
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
-                text: title
-                font: Typography.bodyStrong
-                color: root.SmoothUI.theme.res.textFillColorPrimary
+                Layout.bottomMargin: (root.compactPanel ? 6 : 0) + (sectionCard.searchGroup ? 2 : 0)
+                spacing: 8
+
+                Label {
+                    objectName: sectionCard.titleObjectName
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: sectionCard.title
+                    font: root.compactPanel
+                          ? Qt.font({family: root.compactCaptionFont.family,
+                                     pixelSize: sectionCard.searchGroup ? Theme.captionFontSize : root.compactCaptionFont.pixelSize,
+                                     weight: Font.DemiBold})
+                          : Typography.bodyStrong
+                    color: root.compactPanel && !sectionCard.searchGroup
+                           ? root.SmoothUI.theme.res.textFillColorSecondary
+                           : root.SmoothUI.theme.res.textFillColorPrimary
+                    wrapMode: sectionCard.contextTitle.length > 0 ? Text.Wrap : Text.NoWrap
+                }
+
+                Label {
+                    visible: sectionCard.contextTitle.length > 0
+                    Layout.maximumWidth: sectionLayout.width * 0.4
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    text: sectionCard.contextTitle
+                    font: root.compactPanel ? root.compactCaptionFont : Typography.caption
+                    color: root.SmoothUI.theme.res.textFillColorTertiary
+                    elide: Text.ElideRight
+                    HoverHandler { id: contextHover }
+                    ToolTip.visible: contextHover.hovered && truncated
+                    ToolTip.text: text
+                }
             }
 
             Rectangle {
+                visible: !root.compactPanel
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
                 color: root.SmoothUI.theme.res.dividerStrokeColorDefault
@@ -1585,7 +1608,15 @@ Item {
             ColumnLayout {
                 id: bodyColumn
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: root.compactPanel ? 0 : 2
+            }
+
+            Rectangle {
+                visible: root.compactPanel
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                Layout.preferredHeight: 1
+                color: root.SmoothUI.theme.res.dividerStrokeColorDefault
             }
         }
     }
@@ -1595,6 +1626,7 @@ Item {
 
         property string title: ""
         property var localSetting: null
+        property bool searchResult: false
         property string presetTab: root.currentSchemaTab
         readonly property bool modified: root.localMode ? !!(localSetting && localSetting.overridden)
             : presetTab === "printer" ? SliceSettingsBridge.modifiedPrinterSettingKeys.includes(paramKey)
@@ -1937,6 +1969,13 @@ Item {
             onTriggered: settingRow.bindCurrentControlAndSync()
         }
 
+        Rectangle {
+            anchors.fill: parent
+            visible: settingRow.searchResult && settingRow.paramKey === root.focusedSettingKey
+            radius: root.SmoothUI.radius
+            color: Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
+        }
+
         GridLayout {
             id: settingLayout
             anchors.fill: parent
@@ -1960,7 +1999,8 @@ Item {
                     text: settingRow.modified ? "• " + title : title
                     color: root.compactPanel ? root.SmoothUI.theme.res.textFillColorSecondary : root.SmoothUI.theme.res.textFillColorPrimary
                     font: root.compactPanel ? root.compactCaptionFont : Typography.caption
-                    elide: Text.ElideRight
+                    wrapMode: settingRow.searchResult ? Text.Wrap : Text.NoWrap
+                    elide: settingRow.searchResult ? Text.ElideNone : Text.ElideRight
                 }
 
                 Label {

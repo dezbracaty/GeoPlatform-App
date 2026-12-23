@@ -27,12 +27,7 @@ if(task_key)
         "GEOPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
-set(native_environment)
-if(CMAKE_HOST_APPLE)
-    # A Journal selection must not change native/unit-test fixture discovery.
-    set(native_environment --unset=GEOPLATFORM_REGRESSION_CASES)
-endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${native_environment}
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env
     --modify "PATH=path_list_prepend:${APP_RUNTIME_DIRECTORY}"
     --modify "PATH=path_list_prepend:${QT_RUNTIME_DIRECTORY}"
     "${CTEST_COMMAND}" --preset regression-native ${native_options}

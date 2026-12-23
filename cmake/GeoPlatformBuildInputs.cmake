@@ -5,7 +5,7 @@ include_guard(GLOBAL)
 function(_geoplatform_git directory output)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${_geoplatform_git_environment}
         "${GIT_EXECUTABLE}" -C "${directory}"
-        -c submodule.recurse=false ${ARGN}
+        -c submodule.recurse=false ${_geoplatform_git_config} ${ARGN}
         RESULT_VARIABLE result OUTPUT_VARIABLE value ERROR_VARIABLE error
         OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(NOT result EQUAL 0)
@@ -96,11 +96,13 @@ function(geoplatform_initialize_sources)
     # Only source preparation receives the read credential. Never inherit it in
     # the selected App's configure/build commands or persist it in a cache.
     set(_geoplatform_git_environment GIT_TERMINAL_PROMPT=0)
+    set(_geoplatform_git_config "")
     if(NOT "$ENV{GEOPLATFORM_SOURCE_GIT_AUTH}" STREQUAL "")
-        list(APPEND _geoplatform_git_environment "GIT_CONFIG_COUNT=2"
+        list(APPEND _geoplatform_git_environment "GIT_CONFIG_COUNT=1"
             "GIT_CONFIG_KEY_0=http.https://github.com/.extraheader"
-            "GIT_CONFIG_VALUE_0=$ENV{GEOPLATFORM_SOURCE_GIT_AUTH}"
-            "GIT_CONFIG_KEY_1=credential.helper" "GIT_CONFIG_VALUE_1=")
+            "GIT_CONFIG_VALUE_0=$ENV{GEOPLATFORM_SOURCE_GIT_AUTH}")
+        # On Windows, cmake -E env drops empty environment values.
+        set(_geoplatform_git_config -c credential.helper=)
     endif()
     unset(ENV{GEOPLATFORM_SOURCE_GIT_AUTH})
     unset(ENV{GEOPLATFORM_SOURCE_TOKEN})

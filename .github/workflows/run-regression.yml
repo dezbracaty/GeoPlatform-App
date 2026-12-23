@@ -10,10 +10,12 @@ on:
         default: windows
         type: choice
         options: [windows, macos]
-      macos_cases:
-        description: Optional comma-separated Mac Journal IDs; empty runs all
-        required: false
-        type: string
+      runner:
+        description: Build machine (auto uses the selected platform default)
+        required: true
+        default: auto
+        type: choice
+        options: [auto, windows-115, macos-shared]
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -36,9 +38,24 @@ permissions:
   contents: read
 
 jobs:
+  invalid-runner:
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      !((inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-115')) ||
+        (inputs.platform == 'macos' && (inputs.runner == 'auto' || inputs.runner == 'macos-shared')))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject incompatible platform and runner
+        run: |
+          echo "::error::Select auto or windows-115 for windows, or auto or macos-shared for macos."
+          exit 1
   regression:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && github.ref == vars.GEOPLATFORM_CONTROL_REF && inputs.platform != 'macos'
-    runs-on: [self-hosted, Windows, X64, geoplatform-cmake-app-115]
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      inputs.platform == 'windows' && (inputs.runner == 'auto' || inputs.runner == 'windows-115')
+    runs-on: [self-hosted, Windows, X64, gplatform-cmake-app-115]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -54,10 +71,13 @@ jobs:
         env:
           GEOPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
-          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
+          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
   macos-regression:
-    if: github.repository == 'dezbracaty/GeoPlatform-App' && inputs.platform == 'macos' && github.ref == vars.GEOPLATFORM_CONTROL_REF
-    runs-on: [self-hosted, macOS, ARM64, geoplatform-app-macos-shared-source]
+    if: >-
+      github.repository == 'dezbracaty/GeoPlatform-App' &&
+      github.ref == vars.GPLATFORM_CONTROL_REF &&
+      inputs.platform == 'macos' && (inputs.runner == 'auto' || inputs.runner == 'macos-shared')
+    runs-on: [self-hosted, macOS, ARM64, gplatform-app-macos-shared-source]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -69,7 +89,7 @@ jobs:
         with:
           repository: dezbracaty/GeoPlatform-App
           ref: 30ba98d02fe63bbc14f6327a883e178c97d35d30
-          token: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
+          token: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
           persist-credentials: false
           path: .mac-regression-control/.mac-guard
           sparse-checkout: |
@@ -90,5 +110,4 @@ jobs:
           GEOPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-regression-control
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GEOPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-regression-control/.mac-guard/scripts/ci
-          GEOPLATFORM_REGRESSION_CASES: ${{ inputs.macos_cases }}
-          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GEOPLATFORM_SOURCE_TOKEN }}
+          GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}
