@@ -212,9 +212,6 @@ void ToolpathPreviewDBSync::onRenderObjectsCreated() {
     // render thread). OBJECT_CREATED only installs the DBSync; it does not replay PreviewData. Seed
     // geometry from the current DB state once the mapper exists so both lifecycle orders converge.
     updateGeometry("PreviewData");
-    if (m_renderThread) {
-        requestRender();
-    }
 }
 
 void ToolpathPreviewDBSync::update(
@@ -703,9 +700,6 @@ void ToolpathPreviewDBSync::applyColorMode(
     });
     m_hasEventCache = false;
     rebuildEventMarkers(db);
-    // dispatchCommand only queues the GPU colour upload. Request a frame explicitly so a mode
-    // switch becomes visible even when no unrelated scene mutation happens afterwards.
-    requestRender();
 }
 
 void ToolpathPreviewDBSync::applyVisibilityChange(
@@ -723,8 +717,6 @@ void ToolpathPreviewDBSync::applyVisibilityChange(
     // Event visibility can change without changing the visible segment set.
     rebuildEventMarkers(db);
     if (!combineVisibleAlpha(*db)) {
-        // Event markers may still have queued a visibility update, which needs a frame.
-        requestRender();
         return;
     }
     // Visibility / layer change = refill the visible-segment list (O(visible)); geometry & colours
@@ -741,9 +733,6 @@ void ToolpathPreviewDBSync::applyVisibilityChange(
                 std::move(visibleLists.finish));
         }
     });
-    // The command queue is consumed by a coalesced render request. Layer/Step scrubbing must not rely
-    // on an unrelated scene mutation to make its newly uploaded visible-segment list appear.
-    requestRender();
 }
 
 std::vector<float> ToolpathPreviewDBSync::packVertexColors(ToolpathPreviewColorMode mode,
