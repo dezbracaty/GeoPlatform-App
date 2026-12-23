@@ -256,6 +256,11 @@ begin
     if Extension <> '' then
       RegDeleteValue(RootKey, 'Software\Classes\.' + Extension + '\OpenWithProgids', ProgId);
     RegDeleteKeyIncludingSubkeys(RootKey, 'Software\Classes\' + ProgId);
+    if Extension = 'gpjournal' then
+    begin
+      RegDeleteKeyIfEmpty(RootKey, 'Software\Classes\.gpjournal\OpenWithProgids');
+      RegDeleteKeyIfEmpty(RootKey, 'Software\Classes\.gpjournal');
+    end;
   end;
 end;
 
@@ -298,5 +303,6 @@ begin
     if RegQueryStringValue(RootKey, 'Software\RegisteredApplications', 'GeoPlatform', Registered)
        and (Registered = 'Software\GeoPlatform\Capabilities') then
       RegDeleteValue(RootKey, 'Software\RegisteredApplications', 'GeoPlatform');
+    RegDeleteKeyIfEmpty(RootKey, 'Software\GeoPlatform');
   end;
 end;
