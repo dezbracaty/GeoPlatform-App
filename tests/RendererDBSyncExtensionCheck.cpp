@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 #include <QOpenGLFunctions>
 #include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QTest>
 #include <algorithm>
 #include <array>
@@ -392,7 +393,11 @@ int main(int argc, char** argv) {
         return runFilamentDBSyncExtensionCheck(argc, argv);
     }
 #endif
+    QTemporaryDir renderPreferences;
+    if (!renderPreferences.isValid()) return 1;
+    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
+    const auto vtkAntialiasing = createAppVtkAntialiasingPreferences();
     if (mode == "--vtk-preview-scope") return runVtkPreviewScopeCheck(app, false);
     if (mode == "--vtk-preview-default") return runVtkPreviewScopeCheck(app, true);
     if (mode == "--vtk-widget-dpr1") return runVtkCheck(app, 1);

@@ -19,6 +19,7 @@
 #include "TestModelGraphFixture.hpp"
 
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QImage>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -127,7 +128,11 @@ public:
 
 int main(int argc, char** argv) {
     GPlatform::Rendering::registerAppRendering();
+    QTemporaryDir renderPreferences;
+    if (!renderPreferences.isValid()) return 1;
+    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
+    const auto vtkAntialiasing = GPlatform::Rendering::createAppVtkAntialiasingPreferences();
     GPlatform::AppDB::registerModule();
     GPlatform::DBRelations::registerModule();
     GPlatform::Interaction::registerModule();

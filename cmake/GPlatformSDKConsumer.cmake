@@ -80,6 +80,10 @@ foreach(index RANGE ${_sdk_dependency_last})
         message(FATAL_ERROR
             "The selected SDK owns Filament (${key}). Use the paired SDK for this App.")
     endif()
+    if(key MATCHES "^VTK_")
+        message(FATAL_ERROR
+            "The selected SDK owns VTK (${key}). Use the paired SDK for this App.")
+    endif()
 endforeach()
 foreach(index RANGE ${_sdk_dependency_last})
     string(JSON key MEMBER "${_sdk_dependencies}" ${index})
@@ -129,6 +133,12 @@ if(TARGET RendererBackendFilament OR TARGET GPlatform::RendererBackendFilament O
    "GPlatform::RendererBackendFilament" IN_LIST _sdk_renderer_targets OR
    "registerFilamentRendererBackend" IN_LIST _sdk_renderer_factories)
     message(FATAL_ERROR "The selected SDK exports the built-in Filament provider. Use the paired SDK for this App.")
+endif()
+if(TARGET RendererBackendVtk OR TARGET GPlatform::RendererBackendVtk OR
+   "RendererBackendVtk" IN_LIST _sdk_renderer_targets OR
+   "GPlatform::RendererBackendVtk" IN_LIST _sdk_renderer_targets OR
+   "registerVtkRendererBackend" IN_LIST _sdk_renderer_factories)
+    message(FATAL_ERROR "The selected SDK exports the built-in VTK provider. Use the paired SDK for this App.")
 endif()
 set(GPLATFORM_I18N_EXTRA_SOURCES "${_sdk_slot}/share/ui/i18n/ui_messages.hpp")
 

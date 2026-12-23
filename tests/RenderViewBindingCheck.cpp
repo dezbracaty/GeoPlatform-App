@@ -23,12 +23,14 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtTest/QTest>
 
 #include <iostream>
 #include <atomic>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 Q_IMPORT_QML_PLUGIN(RenderPlugin)
@@ -220,16 +222,30 @@ int main(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     GPlatform::Rendering::configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
+    const auto arguments = app.arguments();
+    const bool isVtk = !arguments.contains("--filament");
+    const bool checkOnDemandVtkAa = arguments.contains("--on-demand") && isVtk;
+    QTemporaryDir renderPreferences;
+    if (isVtk) {
+        if (!renderPreferences.isValid()) return 39;
+        qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
+    }
     GPlatform::Rendering::configureGraphicsAfterApplication();
     using namespace GPlatform::Rendering;
-    const auto arguments = app.arguments();
     const auto role = arguments.contains("--filament") ? RendererRole::Realistic : RendererRole::Prepare;
 
+    const auto vtkAntialiasing = role == RendererRole::Prepare
+        ? createAppVtkAntialiasingPreferences() : nullptr;
     if (!RendererBackendCatalog::instance().backendIds().isEmpty()) {
         std::cerr << "SDK graphics bootstrap populated the renderer catalog\n";
         return 35;
     }
-    GPlatform::Rendering::registerAppRendering();
+    try {
+        GPlatform::Rendering::registerAppRendering();
+    } catch (const std::runtime_error& error) {
+        std::cerr << error.what() << '\n';
+        return 40;
+    }
     GPlatform::Rendering::configureRenderPickEligibility(GPlatform::Rendering::appPickEligibility());
     GPlatform::DBRelations::registerModule();
     if (arguments.contains("--explicit-backend")) {
@@ -319,6 +335,29 @@ int main(int argc, char** argv) {
         if (monitor->totalFrames() != idleFrames) return 26;
         firstCamera->setFieldOfView(36.0f);
         if (!QTest::qWaitFor([&] { return monitor->totalFrames() > idleFrames; }, 5000)) return 27;
+
+        if (checkOnDemandVtkAa) {
+            QQmlComponent settingsComponent(&engine);
+            settingsComponent.setData("import GPlatform 1.0\nVtkAntialiasingController {}",
+                                      QUrl("qrc:/AntialiasingOnDemandCheck.qml"));
+            const std::unique_ptr<QObject> settings(settingsComponent.create());
+            if (!settings) {
+                std::cerr << settingsComponent.errorString().toStdString();
+                return 39;
+            }
+            QTest::qWait(500);
+            const auto beforeAaChange = monitor->totalFrames();
+            if (!settings->setProperty("antialiasing", false) ||
+                !QTest::qWaitFor([&] { return monitor->totalFrames() > beforeAaChange; }, 5000)) {
+                std::cerr << "Changing AA did not wake the idle VTK view\n";
+                return 37;
+            }
+            QTest::qWait(500);
+            const auto afterAaChange = monitor->totalFrames();
+            QTest::qWait(500);
+            if (monitor->totalFrames() != afterAaChange) return 38;
+            std::cout << "VTK AA setting woke the OnDemand view and returned to idle.\n";
+        }
     }
     if (app.arguments().contains("--frame-rate")) {
         auto* firstMonitor = window->property("viewport").value<QObject*>()->findChild<FPSMonitor*>();

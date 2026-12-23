@@ -18,13 +18,16 @@ ScrollablePage {
         RefreshRateController {
             id: renderSettings
         }
+        VtkAntialiasingController {
+            id: vtkAntialiasing
+        }
         ColumnLayout {
             anchors.fill: parent
             Switch {
                 objectName: "settings.vtkAntialiasing"
                 text: qsTr("Anti-aliasing")
-                checked: renderSettings.antialiasing
-                onClicked: renderSettings.antialiasing = checked
+                checked: vtkAntialiasing.antialiasing
+                onClicked: vtkAntialiasing.antialiasing = checked
             }
             Label {
                 text: qsTr("Smooths edges in the Prepare and Preview viewports. The sample count applies to MSAA.")
@@ -39,12 +42,12 @@ ScrollablePage {
                 ComboBox {
                     objectName: "settings.vtkAntialiasingType"
                     Accessible.name: qsTr("Anti-aliasing type")
-                    enabled: renderSettings.antialiasing
+                    enabled: vtkAntialiasing.antialiasing
                     model: ["FXAA", "MSAA"]
-                    currentIndex: renderSettings.antialiasingType === RefreshRateController.MSAA ? 1 : 0
+                    currentIndex: vtkAntialiasing.antialiasingType === VtkAntialiasingController.MSAA ? 1 : 0
                     onActivated: function(index) {
-                        renderSettings.antialiasingType = index === 1
-                                ? RefreshRateController.MSAA : RefreshRateController.FXAA
+                        vtkAntialiasing.antialiasingType = index === 1
+                                ? VtkAntialiasingController.MSAA : VtkAntialiasingController.FXAA
                     }
                 }
                 Label {
@@ -53,16 +56,16 @@ ScrollablePage {
                 ComboBox {
                     objectName: "settings.vtkAntialiasingSamples"
                     Accessible.name: qsTr("MSAA sample count")
-                    enabled: renderSettings.antialiasing && renderSettings.antialiasingType === RefreshRateController.MSAA
+                    enabled: vtkAntialiasing.antialiasing && vtkAntialiasing.antialiasingType === VtkAntialiasingController.MSAA
                     readonly property var sampleCounts: [2, 4, 8]
                     model: sampleCounts.map(count => count + "×")
-                    currentIndex: sampleCounts.indexOf(renderSettings.antialiasingSamples)
-                    onActivated: function(index) { renderSettings.antialiasingSamples = sampleCounts[index] }
+                    currentIndex: sampleCounts.indexOf(vtkAntialiasing.antialiasingSamples)
+                    onActivated: function(index) { vtkAntialiasing.antialiasingSamples = sampleCounts[index] }
                 }
             }
             Label {
                 text: qsTr("Last rendered mode — Prepare: %1 · Preview: %2")
-                      .arg(renderSettings.prepareAntialiasing).arg(renderSettings.previewAntialiasing)
+                      .arg(vtkAntialiasing.prepareAntialiasing).arg(vtkAntialiasing.previewAntialiasing)
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
             }

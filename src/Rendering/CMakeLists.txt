@@ -3,11 +3,10 @@
 set(app_provider_sources "")
 if(DEFINED GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS)
     set(app_provider_sources ${GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS})
-elseif(NOT DEFINED GPLATFORM_DEFAULT_APP_FILAMENT OR GPLATFORM_DEFAULT_APP_FILAMENT)
-    set(app_provider_sources "${GPLATFORM_APP_FILAMENT_SOURCE_DIR}")
+else()
+    set(app_provider_sources "${GPLATFORM_APP_VTK_SOURCE_DIR}" "${GPLATFORM_APP_FILAMENT_SOURCE_DIR}")
 endif()
 
-get_property(sdk_renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
 set(provider_paths ${GPLATFORM_SDK_RENDERER_SOURCE_DIRS})
 set(provider_index 0)
 foreach(source_dir IN LISTS app_provider_sources)
@@ -34,8 +33,24 @@ if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_fac
     message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GPlatform SDK.")
 endif()
 
+list(FIND renderer_targets RendererBackendVtk vtk_provider_index)
+if(vtk_provider_index LESS 0)
+    message(FATAL_ERROR
+        "App requires its built-in VTK provider. Include ${GPLATFORM_APP_VTK_SOURCE_DIR} "
+        "in GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS, or use the default list.")
+endif()
+list(GET renderer_factories ${vtk_provider_index} vtk_provider_factory)
+get_target_property(vtk_provider_source RendererBackendVtk SOURCE_DIR)
+get_target_property(vtk_provider_imported RendererBackendVtk IMPORTED)
+file(REAL_PATH "${vtk_provider_source}" vtk_provider_source)
+if(vtk_provider_imported OR NOT vtk_provider_source STREQUAL GPLATFORM_APP_VTK_SOURCE_DIR OR
+   NOT vtk_provider_factory STREQUAL "registerVtkRendererBackend")
+    message(FATAL_ERROR "App requires the paired local VTK target and factory from ${GPLATFORM_APP_VTK_SOURCE_DIR}.")
+endif()
+
 foreach(target IN LISTS renderer_targets)
-    if(NOT target IN_LIST sdk_renderer_targets)
+    get_target_property(imported ${target} IMPORTED)
+    if(NOT imported)
         gplatform_assert_renderer_library_boundaries(Render "${target}")
     endif()
 endforeach()
@@ -57,6 +72,7 @@ add_library(AppRendering STATIC
     include/WidgetDBSync.hpp
     Common/ModelRenderAppearanceResolver.cpp
     Vtk/ActorDBSync.cpp
+    Vtk/VtkAntialiasingController.hpp
     Vtk/CameraDBSync.cpp
     Vtk/CutPlaneWidgetDBSync.cpp
     Vtk/CutPreviewDBSync.cpp
@@ -79,6 +95,7 @@ add_library(AppRendering STATIC
 )
 target_compile_features(AppRendering PUBLIC cxx_std_20)
 set_target_properties(AppRendering PROPERTIES
+    AUTOMOC ON
     POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET default
     VISIBILITY_INLINES_HIDDEN NO)
@@ -87,7 +104,7 @@ target_include_directories(AppRendering
     PRIVATE Common Vtk ${VTK_INCLUDE_DIRS})
 target_link_libraries(AppRendering PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
-    GPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
+    GPlatform::RendererBackendSDK Qt6::Qml Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
 gplatform_link_self_registering_modules(AppRendering ${renderer_targets})
 gplatform_has_app_filament(has_filament)
 if(has_filament)

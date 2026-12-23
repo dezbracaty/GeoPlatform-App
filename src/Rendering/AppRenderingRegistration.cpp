@@ -3,6 +3,8 @@
 #include <PlatePreviewView.hpp>
 #include <VtkBackendRegistration.hpp>
 #include <VtkDBSyncFactory.hpp>
+#include "VtkAntialiasingController.hpp"
+#include <QtQml/qqml.h>
 #ifdef GPLATFORM_ENABLE_FILAMENT
 namespace GPlatform::Rendering { void registerAppFilamentSyncs(); }
 #endif
@@ -48,6 +50,14 @@ PickEligibility appPickEligibility() {
         const auto* actor = dynamic_cast<const ActorDB*>(&object);
         return actor && actor->isPickable();
     };
+}
+
+std::unique_ptr<QObject> createAppVtkAntialiasingPreferences() {
+    auto settings = std::make_unique<VtkAntialiasingSettings>();
+    static const int registration = qmlRegisterType<VtkAntialiasingController>(
+        "GPlatform", 1, 0, "VtkAntialiasingController");
+    Q_UNUSED(registration);
+    return settings;
 }
 
 void registerAppRendering() {

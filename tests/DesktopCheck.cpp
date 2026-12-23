@@ -106,6 +106,7 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QTest>
 #include <array>
 #include <stdexcept>
@@ -1177,7 +1178,11 @@ public:
 };
 
 int run(int argc, char** argv) {
+    QTemporaryDir renderPreferences;
+    if (!renderPreferences.isValid()) return 1;
+    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
+    const auto vtkAntialiasing = createAppVtkAntialiasingPreferences();
     const bool names = app.arguments().contains("--names");
     const auto button = PrintBedToolbar::Button::Lock;
     const bool missingOpen = app.arguments().contains("--missing-open");

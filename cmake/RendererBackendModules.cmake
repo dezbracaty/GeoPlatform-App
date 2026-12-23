@@ -2,6 +2,8 @@ include_guard(GLOBAL)
 
 file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../src/Rendering/Backends/Filament"
     GPLATFORM_APP_FILAMENT_SOURCE_DIR)
+file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../src/Rendering/Backends/Vtk"
+    GPLATFORM_APP_VTK_SOURCE_DIR)
 
 # Shared by Core source providers and App source providers.
 function(gplatform_register_renderer_backend_module)
@@ -20,6 +22,13 @@ function(gplatform_register_renderer_backend_module)
     _gplatform_resolve_renderer_target(BACKEND_TARGET ${BACKEND_TARGET})
     get_target_property(source_dir ${BACKEND_TARGET} SOURCE_DIR)
     file(REAL_PATH "${source_dir}" source_dir)
+    if((BACKEND_TARGET STREQUAL "RendererBackendVtk" OR
+        requested_target STREQUAL "GPlatform::RendererBackendVtk" OR
+        BACKEND_FACTORY_FUNCTION STREQUAL "registerVtkRendererBackend") AND
+       NOT source_dir STREQUAL GPLATFORM_APP_VTK_SOURCE_DIR)
+        message(FATAL_ERROR
+            "${BACKEND_TARGET} /${BACKEND_FACTORY_FUNCTION} is reserved for the built-in App VTK provider: ${source_dir}")
+    endif()
     if((BACKEND_TARGET STREQUAL "RendererBackendFilament" OR
         requested_target STREQUAL "GPlatform::RendererBackendFilament" OR
         BACKEND_FACTORY_FUNCTION STREQUAL "registerFilamentRendererBackend") AND

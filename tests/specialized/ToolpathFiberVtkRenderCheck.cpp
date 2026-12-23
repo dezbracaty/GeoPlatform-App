@@ -21,6 +21,7 @@
 #include <vtkRenderer.h>
 
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QImage>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -142,7 +143,11 @@ bool waitForWorker(QThread* worker) {
 // Exercise the real backend, including glyph colors and filter-driven selection invalidation.
 int main(int argc, char** argv) {
     GPlatform::Rendering::registerAppRendering();
+    QTemporaryDir renderPreferences;
+    if (!renderPreferences.isValid()) return 1;
+    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
+    const auto vtkAntialiasing = GPlatform::Rendering::createAppVtkAntialiasingPreferences();
     const bool overlap = app.arguments().contains("--overlap");
     Log::setup(argv, QStringLiteral("ToolpathFiberVtkRenderCheck"));
     const auto logging = qScopeGuard([] { Log::shutdown(); });

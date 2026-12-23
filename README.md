@@ -16,7 +16,7 @@ GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译
 | `cmake/GPlatformThirdParty.cmake`、`cmake/thirdparty/` | 共用的第三方依赖入口与原有 fetch 规则 |
 
 底层事务实现、通用渲染基类、线程、Session、帧交换和原生资源管理由 SDK 提供。
-`src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则。Filament provider、原生扩展及材质也从 App 的 `src/Rendering/Backends/Filament/` 编译，宿主与独立 App 使用同一个入口。两种 App 都可通过 `GPLATFORM_ENABLE_FILAMENT` 控制 App 的 Filament 依赖。SDK 继续提供 VTK provider 和通用渲染接口。
+`src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则。宿主和独立 App 均从 `src/Rendering/Backends/` 编译 VTK 与 Filament provider 及原生扩展。VTK 是 App 的必需依赖，Filament 可通过 `GPLATFORM_ENABLE_FILAMENT` 选择。SDK 提供通用渲染接口、帧调度、Qt 呈现与公共资源。
 新增业务 DB 的绘制支持或修改具体 DBSync，只需修改并编译 App；SDK 通过公开的基类及工厂声明支持继承和注册。
 修改 SDK 基类布局、虚函数表或运行机制时，仍需重新生产配套 SDK。BaseRender 与界面继续使用后端无关的 Session/帧/拾取契约。
 
@@ -99,9 +99,9 @@ $env:Qt6_DIR = 'C:/path/to/Qt/msvc2022_64/lib/cmake/Qt6'
 CMake 会编译本仓库的 Base、AppDB、Document 和业务源码，并链接 SDK 中的库。
 SDK 格式 3 提供内部库（含 Tr、TransDB、JournalSystem）、SmoothUI/SmoothUIDock/KDDockWidgets 二进制闭包及配套公开声明、同源 QML 资源；其他公开第三方仍由原 fetch provider 提供。
 App 检查 SDK 的平台、格式、编译器及 MSVC 工具链和运行库，根据 SDK 元数据校验依赖版本与开关，查找匹配的 Qt，再用与根项目相同的 fetch 规则准备第三方目标，最后导入内部 SDK。
-VTK、OCCT、RTTR、Embree、spdlog 等从原有机器级缓存使用配套安装的库和头文件；兼容缓存可复用，缺失时由原有规则下载或构建。Eigen/cereal 是头文件库。App 启用 Filament 时通过既有 recipe 获取对应工具和引擎归档，独立 App 配合使用已移除 Filament provider 和版本约束的 SDK 槽。
+VTK、OCCT、RTTR、Embree、spdlog 等从原有机器级缓存使用配套安装的库和头文件；兼容缓存可复用，缺失时由原有规则下载或构建。Eigen/cereal 是头文件库。App 通过既有规则获取 VTK 的库和头文件，以及启用 Filament 时所需的工具与引擎归档。独立 App 使用配套的 SDK 槽。
 
-外部 provider 可通过 `GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS` 以分号分隔声明 App 源码目录。App 先调用 SDK 导出的工厂，再按该列表顺序调用 App 工厂。显式列表包含需要的全部 App 源码 provider（如内置 Filament 路径）。宿主原 `GPLATFORM_RENDERER_BACKEND_SOURCE_DIRS` 用于 SDK 过渡 provider，保留自定义列表顺序。旧自定义组合含内置 Filament 时，将该项改用 App 的实际路径，并将其后的 provider 放到 App 列表以保留调用次序。
+外部 provider 可通过 `GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS` 以分号分隔声明 App 源码目录。显式列表必须包含 `src/Rendering/Backends/Vtk` 的实际路径，可加入已启用的 Filament 和其他 App provider。App 先调用 SDK 导出的工厂，再按 App 列表顺序调用工厂。宿主的 `GPLATFORM_RENDERER_BACKEND_SOURCE_DIRS` 用于引擎无关的 SDK provider。旧自定义列表中的内置 VTK 或 Filament 改用 App 路径，原来排在这些内置项后面的 provider 一并迁到 App 列表以保留顺序。
 SmoothUI、SmoothUIDock/KDDockWidgets 由 SDK 提供；miniz 仍从 Orca 子模块源码编译，libslicer 使用原有独立构建缓存。其缓存键含源码绝对路径，因此不同 checkout 首次可能重新编译 libslicer，不迁移缓存或复用含其他源码路径的构建树。
 不混用旧完整 SDK 格式或不同平台/配置的头文件；没有配套格式 3 的平台槽会明确报缺失，需要根项目在相应平台生产。
 不提供单独的环境检查入口；preset 和共享 fetch 入口不额外限制并发数。OrcaSlicer 自身依赖脚本保留其已有构建行为。

@@ -230,6 +230,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #endif
 
     GPlatform::Rendering::configureGraphicsAfterApplication();
+    const auto vtkAntialiasing = GPlatform::Rendering::createAppVtkAntialiasingPreferences();
     logElapsed("Graphics and interaction configured");
 
     // Load the saved locale and gettext catalogs before the splash engine.
