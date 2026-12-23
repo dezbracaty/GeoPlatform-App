@@ -714,6 +714,41 @@ void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSig
     require(settings->refreshActiveConfig(),"external change notification");
     require(!bridge->canContinueRefinement()&&!bridge->refinementForm().value("error").toString().isEmpty(),"stale task early return retained refinement");
     QFile::remove(bridge->recordPath());bridge->clear();
+    // Both logical slots use the same physical tool. PA must preserve their
+    // independent material identities when producing paths and adopting a result.
+    auto* preview = SlicingPreviewBridge::instance();
+    const auto beforePA = backend.activeProfileSnapshot();
+    require(bool(beforePA),"two-material PA fixture");
+    const auto firstPA = QString::fromStdString(beforePA->config.value("pressure_advance").value()).section(',',0,0);
+    for (const auto& [mode, slot] : std::array<std::pair<int,int>,4>{{{3,0},{3,1},{1,1},{2,1}}}) {
+        const QVariantMap input{{"mode",mode},{"pa_filament_slot",QString::number(slot)},
+            {"start","0"},{"end","0.006"},{"step","0.002"}};
+        auto form = bridge->parameterForm(mode,input);
+        require(form.value("context").toMap().value("slot").toInt()==slot,"PA form lost the selected material");
+        previous=completion.count();require(bridge->prepare(form.value("values").toMap()),bridge->error());
+        wait(bridge,completion,previous);
+        require(bridge->state()=="ready",bridge->error());
+        require(bridge->resultContext().value("slot").toInt()==slot,"PA result lost the selected material");
+        const auto code=read(preview->printOutputPath());
+        require(code.contains("SET_PRESSURE_ADVANCE") &&
+            code.contains("; outer_wall_filament_id = "+QByteArray::number(slot+1)+"\n") &&
+            !code.contains(";FIBER_BEGIN"),"PA generated incorrect material configuration or commands");
+        const auto parsed = backend.loadGCodePreview({preview->printOutputPath().toStdString()});
+        require(bool(parsed) && parsed.preview,"PA output preview missing");
+        require(std::any_of(parsed.preview->segments.begin(), parsed.preview->segments.end(), [&](const auto& segment) {
+            return segment.deposition == libslicer::ToolpathDepositionKind::Thermoplastic && segment.filament_id == slot;
+        }),"PA output did not extrude the selected material");
+        require(backend.activeProfileSnapshot()->config.values()==beforePA->config.values(),"PA changed the active profile");
+    }
+    require(bridge->acceptResult({{"value","0.005"},{"observed",true},{"enablePressureAdvance",true}}),bridge->error());
+    const auto paValues = QString::fromStdString(backend.configSnapshot()->value("pressure_advance").value()).split(',');
+    require(paValues.size()==2 && paValues[0]==firstPA && std::abs(paValues[1].toDouble()-.005)<1e-8,
+        "PA result changed the wrong material slot");
+    const auto paRecord=QJsonDocument::fromJson(read(bridge->recordPath())).object();
+    require(paRecord.value("materialSlot").toInt()==1 && paRecord.contains("physicalTool") &&
+        paRecord.contains("logicalExtruder"),"PA record lost its material tool binding");
+    std::cout<<"PA: selected both shared-tool material slots, executed tower/line/pattern on the chosen slot, applied only slot 2.\n";
+    QFile::remove(bridge->recordPath());bridge->clear();
     require(bool(backend.resizeFilamentSlots(1)),"restore one material");
     std::vector<std::pair<std::string,std::string>> restore;
     for(const auto* key:{"filament_flow_ratio","printable_area","top_surface_filament_id","sparse_infill_filament_id","enable_support","layer_height"})
@@ -835,13 +870,63 @@ int main(int argc,char** argv) {
         require(settings->selectProcessPreset("CCF&CIRON @CFSYS"),"CFSYS fiber process");
         const auto dualProfile=SlicingBackend::instance().activeProfileSnapshot();
         require(dualProfile&&dualProfile->selection.filament_preset_ids.size()==2,"CFSYS dual-material fixture");
+        const auto paForm = bridge->parameterForm(3);
+        QVariantList paChoices;
+        for (const auto& item : paForm.value("fields").toList()) {
+            const auto field = item.toMap();
+            if (field.value("key") == "pa_filament_slot") paChoices = field.value("choices").toList();
+        }
+        require(paChoices.size()==1 && paChoices.front().toMap().value("value")=="0",
+            "PA offered the dedicated CCF slot for thermoplastic calibration");
         auto smallLine=line;smallLine["end"]="0.03";
         completed=completion.count();require(bridge->prepare(smallLine),bridge->error());wait(bridge,completion,completed);
         require(bridge->state()=="ready",bridge->error());
         require(preview->geometryAvailable()&&preview->canExportPrintOutput("gcode-3mf"),"CFSYS calibration preview/package");
         require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("dual-material.gcode.3mf")),"CFSYS calibration package export");
+        const auto checkPressureAdvance = [&] {
+            const auto code = read(preview->printOutputPath());
+            require(code.contains("; generate_reinforced_perimeters = 0\n") &&
+                code.contains("; generate_reinforced_infills = 0\n"),
+                "PA calibration did not disable reinforcement in its effective configuration");
+            require(!code.contains(";FIBER_BEGIN") && !code.contains(";FIBER_CUT") &&
+                !code.contains(";TYPE:Continuous fiber") && code.contains("SET_PRESSURE_ADVANCE"),
+                "PA calibration emitted fiber paths or lost PA commands");
+        };
+        checkPressureAdvance();
         const auto afterPackaging=SlicingBackend::instance().activeProfileSnapshot();
         require(afterPackaging&&afterPackaging->revision==dualProfile->revision&&afterPackaging->config.values()==dualProfile->config.values(),"packaging changed active calibration configuration");
+
+        auto& backend = SlicingBackend::instance();
+        const QVariantMap tower{{"mode",3},{"start","0"},{"end","0.006"},{"step","0.002"}};
+        for (const auto* reinforcement : {"1","0"}) {
+            require(bool(backend.applyConfigPatch({{"generate_reinforced_perimeters",reinforcement},
+                {"generate_reinforced_infills",reinforcement}})) && settings->refreshActiveConfig(),
+                "prepare PA reinforcement fixture");
+            const auto before = backend.activeProfileSnapshot();
+            require(before && before->config.value("generate_reinforced_perimeters") == reinforcement &&
+                before->config.value("generate_reinforced_infills") == reinforcement,
+                "PA reinforcement fixture snapshot mismatch");
+            completed=completion.count();
+            require(bridge->prepare(tower),bridge->error());wait(bridge,completion,completed);
+            require(bridge->state()=="ready",bridge->error());
+            checkPressureAdvance();
+            const auto code = read(preview->printOutputPath());
+            require(code.contains(";TYPE:Outer wall") && code.contains(";TYPE:Inner wall") &&
+                code.contains("SET_PRESSURE_ADVANCE ADVANCE=0.006"),
+                "PA tower lost the thermoplastic walls or PA sweep");
+            const auto after = backend.activeProfileSnapshot();
+            require(after && after->revision == before->revision && after->config.values() == before->config.values(),
+                "PA calibration changed the active printing configuration");
+        }
+        require(bool(backend.applyConfigPatch({{"generate_reinforced_perimeters","1"},
+            {"generate_reinforced_infills","1"}})) && settings->refreshActiveConfig(),
+            "restore fiber process after PA tower");
+        const QVariantMap fiberProfilePattern{{"mode",2},{"start","0"},{"end","0.006"},{"step","0.002"}};
+        completed=completion.count();
+        require(bridge->prepare(fiberProfilePattern),bridge->error());wait(bridge,completion,completed);
+        require(bridge->state()=="ready",bridge->error());
+        checkPressureAdvance();
+        std::cout<<"PA: Alpha500 offered only CIRON, emitted no fiber with reinforcement on/off and preserved the active process.\n";
         fiberVfaWorkflow(bridge, preview, completion, dir);
         fiberLoopWorkflow(bridge, preview, completion, dir);
         fiberTurnWorkflow(bridge, preview, completion, dir);
