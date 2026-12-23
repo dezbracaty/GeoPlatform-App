@@ -29,6 +29,20 @@ void registerVtkPreviewPolicy() {
 
 REGISTER_VTK_BACKEND_ENTRY(registerVtkPreviewPolicy())
 
+QString appRendererBackendId(RendererRole role) {
+    switch (role) {
+    case RendererRole::Compatibility:
+    case RendererRole::Prepare:
+    case RendererRole::Preview:
+        return QStringLiteral("vtk");
+    case RendererRole::Realistic:
+        return QStringLiteral("filament");
+    case RendererRole::None:
+        return {};
+    }
+    return {};
+}
+
 PickEligibility appPickEligibility() {
     return [](const AutoRegisterDB& object) {
         const auto* actor = dynamic_cast<const ActorDB*>(&object);

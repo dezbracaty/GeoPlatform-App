@@ -3,12 +3,16 @@
 #include "TestModelGraphFixture.hpp"
 
 #include <AppRenderingRegistration.hpp>
+#include <AppDBTypes.hpp>
 #include <CameraDB.hpp>
 #include <DBRelationsRegistration.hpp>
 #include <DocumentManager.hpp>
+#include <DocumentManagerReadView.hpp>
 #include <PickService.hpp>
+#include <RendererBackendCatalog.hpp>
 #include <RenderView.hpp>
 #include <RenderingBootstrap.hpp>
+#include <Transaction.hpp>
 #include <WindowDB.hpp>
 
 #include <QGuiApplication>
@@ -21,6 +25,7 @@
 #include <QtTest/QTest>
 
 #include <iostream>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -89,6 +94,113 @@ DBInstanceID windowId(const QQuickWindow& window) {
     return item ? DBInstanceID(item->property("viewId").toULongLong()) : INVALID_DB_ID;
 }
 
+bool hasBackend(const QQuickWindow& window, const RenderView& view, const QString& expected) {
+    auto* item = window.property("viewport").value<QObject*>();
+    return item && view.state().backendId == expected &&
+        item->property("resolvedBackendId").toString() == expected;
+}
+
+class ExplicitBackendFactory final : public GPlatform::Rendering::IRendererBackendFactory {
+public:
+    explicit ExplicitBackendFactory(
+        std::shared_ptr<const GPlatform::Rendering::IRendererBackendFactory> delegate)
+        : m_delegate(std::move(delegate)) {}
+
+    GPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
+        auto value = m_delegate->descriptor();
+        value.backendId = QStringLiteral("explicit-vtk");
+        return value;
+    }
+
+    std::shared_ptr<GPlatform::Rendering::IRendererSession> createSession(
+        const GPlatform::Rendering::RendererSessionCreateInfo& info) const override {
+        auto session = m_delegate->createSession(info);
+        if (session) m_created.store(true);
+        return session;
+    }
+
+    bool created() const { return m_created.load(); }
+
+private:
+    std::shared_ptr<const GPlatform::Rendering::IRendererBackendFactory> m_delegate;
+    mutable std::atomic_bool m_created{false};
+};
+
+int checkExplicitBackend(QGuiApplication& app) {
+    using namespace GPlatform::Rendering;
+    auto& catalog = RendererBackendCatalog::instance();
+    const auto vtk = catalog.find(QStringLiteral("vtk"));
+    if (!vtk) return 30;
+    auto factory = std::make_shared<ExplicitBackendFactory>(vtk);
+    if (!catalog.registerFactory(factory)) return 30;
+
+    auto* document = DocumentManager::instance();
+    std::shared_ptr<WindowDB> windowDb;
+    std::shared_ptr<CameraDB> camera;
+    {
+        TransientUpdateGuard transient;
+        windowDb = WindowDB::createForQmlItem(QStringLiteral("explicit-backend"), QSize(192, 128));
+        camera = trans::TransDB::create<CameraDB>();
+        if (!windowDb || !camera ||
+            !document->registerDBInstance(windowDb, AppDBTypes::WINDOW_DB).isValid() ||
+            !windowDb->bindCameraId(camera->getDBInstanceID())) return 31;
+        pointCamera(*windowDb, 0);
+    }
+    const RendererInstanceContext context{RendererRole::Prepare,
+        windowDb->getDBInstanceID(), camera->getDBInstanceID()};
+    const auto source = std::make_shared<DocumentManagerReadView>(*document);
+    QPointer<RenderView> view;
+    bool bound = false;
+    QObject::connect(&renderViewEvents(), &RenderViewEvents::viewCreated, &app,
+        [&](RenderView* created) {
+            view = created;
+            bound = !view->bindSource({}, context, source) &&
+                view->state().backendId.isEmpty() &&
+                view->bindSource(QStringLiteral(" Explicit-VTK "), context, source) &&
+                !view->bindSource(QStringLiteral("vtk"), context, source);
+        });
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"qml(
+import QtQuick
+import Render 1.0
+Window {
+    id: root
+    width: 192; height: 128
+    property int role: ThreadRendererQmlItem.Prepare
+    property alias viewport: renderer
+    ThreadRendererQmlItem {
+        id: renderer
+        anchors.fill: parent
+        rendererRole: root.role
+        renderActive: root.visible
+    }
+}
+)qml", QUrl("qrc:/ExplicitBackendCheck.qml"));
+    auto window = createWindow(component, static_cast<int>(RendererRole::Prepare));
+    if (!window || !view || !bound ||
+        !hasBackend(*window, *view, QStringLiteral("explicit-vtk"))) return 32;
+    window->show();
+    if (!QTest::qWaitFor([&] { return view && view->state().hasPresentedFrame; }, 10000) ||
+        !factory->created()) return 33;
+
+    bool closed = false;
+    QObject::connect(view, &RenderView::stateChanged, &app, [&] {
+        closed = view && view->state().phase == RenderViewState::Phase::Closed;
+    });
+    view->close();
+    window.reset();
+    if (!QTest::qWaitFor([&] { return closed; }, 10000)) return 34;
+    {
+        TransientUpdateGuard transient;
+        document->unregisterDBInstance(context.windowId);
+        document->unregisterDBInstance(context.cameraId);
+    }
+    std::cout << "Prepare view presented a frame using the explicitly registered backend ID.\n";
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -105,6 +217,7 @@ int main(int argc, char** argv) {
     GPlatform::Rendering::registerAppRendering();
     GPlatform::Rendering::configureRenderPickEligibility(GPlatform::Rendering::appPickEligibility());
     GPlatform::DBRelations::registerModule();
+    if (app.arguments().contains("--explicit-backend")) return checkExplicitBackend(app);
     auto* document = DocumentManager::instance();
     auto picks = std::make_shared<PickService>();
     std::vector<PickSnapshot> completions;
@@ -118,7 +231,8 @@ int main(int argc, char** argv) {
         [&](RenderView* view) {
             idBeforeBinding &= view->state().id != 0 &&
                 view->state().phase == RenderViewState::Phase::Open &&
-                !view->bindSource({}, {});
+                view->state().backendId.isEmpty() &&
+                !view->bindSource({}, {}, {});
             views.emplace_back(view);
         });
     bool activeHasCamera = true;
@@ -136,6 +250,9 @@ int main(int argc, char** argv) {
     component.setData(viewport, QUrl("qrc:/RenderViewBindingCheck.qml"));
     auto window = createWindow(component, static_cast<int>(role));
     if (!window || views.size() != 1 || !idBeforeBinding || !activeHasCamera) return 1;
+    const auto expectedBackend = role == GPlatform::Rendering::RendererRole::Realistic
+        ? QStringLiteral("filament") : QStringLiteral("vtk");
+    if (!hasBackend(*window, *views.front(), expectedBackend)) return 24;
     if (window->property("bindings").value<QObject*>() != &bindings ||
         bindings.parent() != &app || QQmlEngine::objectOwnership(&bindings) != QQmlEngine::CppOwnership) {
         std::cerr << "GPlatform.RenderViewBindings does not resolve to the App-owned service\n";
@@ -149,6 +266,7 @@ int main(int argc, char** argv) {
 
     auto second = createWindow(component, static_cast<int>(role));
     if (!second || views.size() != 2 || views.back()->state().id == firstSdkId) return 3;
+    if (!hasBackend(*second, *views.back(), expectedBackend)) return 24;
     const auto secondId = windowId(*second);
     const auto secondDb = document->getDB<WindowDB>(secondId);
     if (!secondDb || !secondDb->getCamera() || secondDb->getCameraId() == firstDb->getCameraId()) return 4;
@@ -283,6 +401,8 @@ int main(int argc, char** argv) {
     window->show();
     if (!QTest::qWaitFor([&] { return views.front()->state().hasPresentedFrame; }, 10000) ||
         views.front()->state().id != firstSdkId || item->property("viewId").toULongLong() != firstId.getValue() ||
+        views.front()->state().backendId != expectedBackend ||
+        item->property("resolvedBackendId").toString() != expectedBackend ||
         firstDb->getCamera() != firstCamera) return 9;
 
     const auto newPick = picks->requestForView(firstId, QPoint(100, 100), PickChannel::Hover,
@@ -322,7 +442,13 @@ int main(int argc, char** argv) {
 
     auto reopened = createWindow(component, static_cast<int>(role));
     if (!reopened || windowId(*reopened) == firstId || views.back()->state().id == firstSdkId) return 12;
+    if (!hasBackend(*reopened, *views.back(), expectedBackend)) return 24;
     reopened.reset();
+    if (role == RendererRole::Prepare) {
+        auto preview = createWindow(component, static_cast<int>(RendererRole::Preview));
+        if (!preview || !hasBackend(*preview, *views.back(), QStringLiteral("vtk"))) return 24;
+        preview.reset();
+    }
     document->removeActiveWindowListener(activeListener);
     std::cout << "GPlatform.RenderViewBindings resolved to the App-owned C++ service and copied the cold camera through QML. "
                  "RenderView presented native frames, resized and rebuilt its scene graph. "
