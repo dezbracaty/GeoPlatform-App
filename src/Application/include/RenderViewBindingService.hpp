@@ -23,6 +23,8 @@ public:
     // Called after QML has released its windows and before the engine is destroyed.
     bool finishClosingViews();
 
+    qulonglong renderViewIdForWindow(DBInstanceID windowId) const;
+
 signals:
     void viewsClosed();
 

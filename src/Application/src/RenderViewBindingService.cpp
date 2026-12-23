@@ -142,6 +142,16 @@ void RenderViewBindingService::updateGeometry(const Binding& binding) const {
     window->updateActiveCamera();
 }
 
+qulonglong RenderViewBindingService::renderViewIdForWindow(DBInstanceID windowId) const {
+    if (!windowId.isValid()) return 0;
+    const auto entry = std::find_if(m_views.begin(), m_views.end(), [windowId](const auto& entry) {
+        const auto& binding = entry.second;
+        return binding.state.phase == RenderViewState::Phase::Open &&
+            binding.window->getDBInstanceID() == windowId;
+    });
+    return entry == m_views.end() ? 0 : entry->first;
+}
+
 RenderViewBindingService::Binding* RenderViewBindingService::bindingFor(RenderView* view) {
     if (!view) return nullptr;
     const auto entry = m_views.find(view->state().id);

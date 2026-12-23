@@ -612,15 +612,6 @@ target_link_libraries(PlaneGroupingCheck PRIVATE
 )
 add_test(NAME PlaneGroupingCheck COMMAND PlaneGroupingCheck)
 
-add_executable(PickServiceContractCheck
-    PickServiceContractCheck.cpp
-)
-target_compile_features(PickServiceContractCheck PRIVATE cxx_std_17)
-target_link_libraries(PickServiceContractCheck PRIVATE
-    GPlatform::InteractionPick
-)
-add_test(NAME PickServiceContractCheck COMMAND PickServiceContractCheck)
-
 # Product fiber pixels use only the SDK session interface and App's DBSyncs.
 if(TARGET RendererBackendComposition)
     foreach(target IN ITEMS FiberMaskRenderCheck FiberMaskVtkRenderCheck ToolpathFiberVtkRenderCheck)

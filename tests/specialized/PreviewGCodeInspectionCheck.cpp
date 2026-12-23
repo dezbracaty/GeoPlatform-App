@@ -4,7 +4,7 @@
 #include <GCodeLineModel.hpp>
 #include <ToolpathInspectHandler.hpp>
 #include <SlicingPreviewBridge.hpp>
-#include <PickService.hpp>
+#include "../TestPickViewport.hpp"
 #include <ViewportInputRouter.hpp>
 #include <DocumentManager.hpp>
 #include <WindowDB.hpp>
@@ -282,16 +282,16 @@ namespace {
         bridge->setPreviewInspectorTab("invalid");
         check(bridge->previewInspectorTab() == "types", "Invalid tab accepted");
         auto previewView = trans::TransDB::create<WindowDB>();
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        TestPickViewport::Attachment attachment;
         attachment.viewId = previewView->getDBInstanceID();
         attachment.generation = 1;
         attachment.role = GPlatform::Rendering::RendererRole::Preview;
-        interactionPickService().attachRenderView(attachment);
+        TestPickViewport::attach(attachment);
         auto prepareView = trans::TransDB::create<WindowDB>();
         auto prepareAttachment = attachment;
         prepareAttachment.viewId = prepareView->getDBInstanceID();
         prepareAttachment.role = GPlatform::Rendering::RendererRole::Prepare;
-        interactionPickService().attachRenderView(prepareAttachment);
+        TestPickViewport::attach(prepareAttachment);
         {
             ToolpathInspectHandler handler;
             handler.onEnter({});
@@ -363,8 +363,8 @@ namespace {
             bridge->setPreviewPanelVisible(true);
             handler.onExit();
         }
-        interactionPickService().detachRenderView(prepareAttachment.viewId, 1);
-        interactionPickService().detachRenderView(attachment.viewId, 1);
+        TestPickViewport::detach(prepareAttachment.viewId, 1);
+        TestPickViewport::detach(attachment.viewId, 1);
         bridge->clearAllToolpathPreviews();
     }
     void snapPreviewSnapshot() {
@@ -580,12 +580,12 @@ namespace {
         check(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind hover camera");
         window->getCoordinateSystem()->setLogicalViewportSize({800, 600});
         const auto view = window->getDBInstanceID();
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        TestPickViewport::Attachment attachment;
         attachment.viewId = view;
         attachment.generation = 1;
         attachment.logicalSize = {800, 600};
         attachment.role = GPlatform::Rendering::RendererRole::Preview;
-        interactionPickService().attachRenderView(attachment);
+        TestPickViewport::attach(attachment);
         const auto pump = [] {QElapsedTimer timer;timer.start();while(timer.elapsed()<70) {QCoreApplication::processEvents();QThread::msleep(1);} };
         transient.reset();
         TransactionManager::instance().clear();
@@ -666,7 +666,7 @@ namespace {
             }
             auto otherAttachment = attachment;
             otherAttachment.viewId = otherWindow->getDBInstanceID();
-            interactionPickService().attachRenderView(otherAttachment);
+            TestPickViewport::attach(otherAttachment);
             moveInView(view, 410);
             moveInView(otherAttachment.viewId, 415);
             pump();
@@ -678,7 +678,7 @@ namespace {
             pump();
             check(!hint->isVisible() && hint->preview() == beforeExit && bridge->previewInspectModifierPressed(),
                   "Pointer exit did not cancel a pending inspection query");
-            interactionPickService().detachRenderView(otherAttachment.viewId, 1);
+            TestPickViewport::detach(otherAttachment.viewId, 1);
             moveInView(view, 400);
             pump();
             QKeyEvent altRelease(QEvent::KeyRelease, Qt::Key_Alt, Qt::NoModifier);
@@ -810,7 +810,7 @@ Item {
         }
         check(TransactionManager::instance().getUndoStackSize() == 0, "Hover committed an undo transaction");
         check(document->getDBInstancesByType(TypeID::SNAP_PREVIEW_DB).empty(), "Temporary hint leaked on handler destruction");
-        interactionPickService().detachRenderView(view, 1);
+        TestPickViewport::detach(view, 1);
         bridge->clearAllToolpathPreviews();
     }
 }

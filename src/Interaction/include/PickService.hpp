@@ -1,17 +1,15 @@
 #pragma once
 
-#include <IRenderViewLifecycleSink.hpp>
+#include <RenderPickService.hpp>
 #include <PickTypes.hpp>
 
 #include <QMetaType>
-#include <QMutex>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
 
 #include <cstdint>
-#include <map>
-#include <memory>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -26,10 +24,7 @@ enum class PickChannel : std::uint8_t {
     ToolStroke
 };
 
-enum class PickDelivery : std::uint8_t {
-    OneShot,
-    LatestOnly
-};
+using GPlatform::Rendering::PickDelivery;
 
 struct PickSnapshot {
     std::uint64_t requestId{0};
@@ -53,30 +48,15 @@ struct PickSnapshot {
 Q_DECLARE_METATYPE(PickChannel)
 Q_DECLARE_METATYPE(PickSnapshot)
 
-/**
- * View-scoped Pick router for asynchronous renderer requests, blocking widget
- * requests, and synchronous CPU actor queries.
- *
- * Every consumer submits its own semantic detail and channel. There is no
- * process-wide aggregation of Handler requirements. The service keeps at most
- * one completed snapshot per View/channel and one outstanding request for a
- * LatestOnly channel.
- */
-class PickService final
-    : public QObject,
-      public GPlatform::Rendering::IRenderViewLifecycleSink {
+// App picking facade. The SDK owns native routing; App owns CPU and business queries.
+class PickService final : public QObject {
     Q_OBJECT
 
 public:
     explicit PickService(QObject* parent = nullptr);
 
-    void attachRenderView(
-        GPlatform::Rendering::RenderViewAttachment attachment) override;
-    void updateRenderViewSize(DBInstanceID viewId,
-                              std::uint64_t generation,
-                              const QSizeF& logicalSize) override;
-    void detachRenderView(DBInstanceID viewId,
-                          std::uint64_t generation) override;
+    using RenderViewLookup = std::function<GPlatform::Rendering::RenderViewId(DBInstanceID)>;
+    void setRenderViewLookup(RenderViewLookup lookup);
 
     std::uint64_t requestForView(
         DBInstanceID viewId,
@@ -136,40 +116,8 @@ signals:
 
 private:
     bool containsViewportPosition(DBInstanceID viewId, const QPoint& position) const;
-    struct ViewRegistration {
-        GPlatform::Rendering::RendererRole role{GPlatform::Rendering::RendererRole::Compatibility};
-        std::uint64_t generation{0};
-        std::uint64_t viewportRevision{1};
-        QSizeF logicalSize;
-        std::shared_ptr<GPlatform::Rendering::IRenderPickCapability> capability;
-        QMetaObject::Connection completionConnection;
-        std::map<PickChannel, std::uint64_t> latestOutstanding;
-    };
+    GPlatform::Rendering::RenderViewId sdkViewId(DBInstanceID viewId) const;
+    std::optional<PickSnapshot> toAppSnapshot(const GPlatform::Rendering::RenderPickSnapshot& snapshot) const;
 
-    struct PendingRequest {
-        DBInstanceID viewId{INVALID_DB_ID};
-        std::uint64_t viewGeneration{0};
-        std::uint64_t viewportRevision{0};
-        PickChannel channel{PickChannel::Hover};
-        GPlatform::Rendering::PickDetail detail{
-            GPlatform::Rendering::PickDetail::Object};
-        QPoint screenPosition;
-        std::shared_ptr<GPlatform::Rendering::IRenderPickCapability> capability;
-    };
-
-    using CacheKey = std::pair<DBInstanceID, PickChannel>;
-
-    static bool supports(
-        GPlatform::Rendering::PickFeatures features,
-        GPlatform::Rendering::PickDetail detail) noexcept;
-    void completeUnsupported(const PendingRequest& pending,
-                             std::uint64_t requestId);
-    void onRenderPickCompleted(
-        const GPlatform::Rendering::RenderPickResult& result);
-
-    mutable QMutex m_mutex;
-    std::map<DBInstanceID, ViewRegistration> m_views;
-    std::map<std::uint64_t, PendingRequest> m_pending;
-    std::map<CacheKey, PickSnapshot> m_cache;
-    std::uint64_t m_nextRequestId{1};
+    RenderViewLookup m_lookup;
 };

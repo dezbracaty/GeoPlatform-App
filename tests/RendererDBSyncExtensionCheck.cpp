@@ -4,6 +4,7 @@
 #include <ActorDBSync.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <CameraDB.hpp>
+#include <RenderPickViewportHost.hpp>
 #include <VtkDBSyncFactory.hpp>
 #include <WidgetDBSync.hpp>
 #include <WindowDB.hpp>
@@ -12,6 +13,7 @@
 #include <vtkProperty.h>
 #include <QGuiApplication>
 #include <QOpenGLFunctions>
+#include <QScopeGuard>
 #include <QTest>
 #include <algorithm>
 #include <array>
@@ -199,8 +201,8 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     }
 
     const auto id = widget ? widget->getDBInstanceID() : actor->getDBInstanceID();
-    const int dpr = widget ? widgetDpr : 1;
-    const QSize size(kLogicalSize * dpr, kLogicalSize * dpr);
+    int dpr = widget ? widgetDpr : 1;
+    QSize size(kLogicalSize * dpr, kLogicalSize * dpr);
     auto window = AutoRegisterDB::create<WindowDB>();
     auto camera = AutoRegisterDB::create<CameraDB>();
     if (!window || !camera) return 2;
@@ -237,7 +239,14 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     const auto session = createOffscreenRenderer(root, u"vtk", size, context);
     if (!session) return 4;
     const auto picker = session->pickCapability();
-    if (!picker || (widget && !(picker->capabilities() & pickFeature(PickFeature::SubTarget)))) return 4;
+    auto& picks = renderPickService();
+    const auto viewId = RenderPickViewportHost::allocateViewId();
+    RenderPickViewportHost::attach({viewId, context.windowId, 1, context.role,
+        {{kLogicalSize, kLogicalSize}, size, static_cast<qreal>(dpr)}, true, picker});
+    auto detach = qScopeGuard([&] { RenderPickViewportHost::detach(viewId, 1); });
+    const auto pickView = picks.viewport(viewId);
+    if (!picker || !pickView ||
+        (widget && !(pickView->features & pickFeature(PickFeature::SubTarget)))) return 4;
 
     Scanline latest;
     QString renderError;
@@ -247,14 +256,19 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     QObject::connect(session.get(), &IRendererSession::frameReady, &app, [&] {
         const auto frame = session->tryAcquireReadyFrame();
         if (!frame) return;
-        if (!readScanline(root, readback, *frame, size, latest)) {
+        // Frames queued before a resize can still arrive. Only the new
+        // native target size is evidence for the post-resize check.
+        if (frame->pixelSize == size && !readScanline(root, readback, *frame, size, latest)) {
             renderError = QStringLiteral("could not read VTK frame");
         }
         // The readback completed before discarding the shared texture.
         session->discardFrame(frame->frameId);
     }, Qt::QueuedConnection);
-    QObject::connect(picker.get(), &IRenderPickCapability::pickCompleted, &app,
-        [&](const RenderPickResult& result) { picked = result; }, Qt::QueuedConnection);
+    const auto completion = QObject::connect(&picks, &RenderPickService::pickCompleted, &app,
+        [&](const RenderPickSnapshot& snapshot) {
+            if (snapshot.viewId == viewId) picked = snapshot.result;
+        });
+    const auto disconnect = qScopeGuard([&] { QObject::disconnect(completion); });
 
     const auto expectFrame = [&](const char* stage, FrameId after, auto matches) {
         const bool ready = QTest::qWaitFor([&] {
@@ -269,11 +283,12 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
         return ready && renderError.isEmpty();
     };
 
-    std::uint64_t requestId = 0;
     const auto expectPick = [&](const char* stage, double x, PickDetail detail, bool hit,
                                 std::optional<std::uint32_t> subTarget = {}) {
         picked.reset();
-        picker->requestPick({++requestId, {x, 0.5}, detail});
+        const auto requestId = picks.request(viewId,
+            {qRound(x * kLogicalSize), kLogicalSize / 2}, 0, detail);
+        if (!requestId) return false;
         const bool ready = QTest::qWaitFor([&] {
             return picked.has_value() || !renderError.isEmpty();
         }, 3000);
@@ -298,11 +313,24 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
         const int initialWidth = latest.objectWidth();
         const FrameId before = latest.id;
         actor->setExtent(3.0f);
-        return expectFrame("Actor updated before pick", before, [&] {
-                   return renderedExtent == 3.0f && latest.objectWidth() > initialWidth + 4;
-               }) &&
-            expectPick("Actor updated", .5, PickDetail::Object, true) &&
-            expectPick("Actor updated", .5, PickDetail::Surface, true);
+        if (!expectFrame("Actor updated before pick", before, [&] {
+                return renderedExtent == 3.0f && latest.objectWidth() > initialWidth + 4;
+            }) || !expectPick("Actor updated", .5, PickDetail::Object, true) ||
+            !expectPick("Actor updated", .5, PickDetail::Surface, true) ||
+            !picks.latest(viewId, 0, PickDetail::Surface)) return false;
+
+        const auto beforeResize = latest.id;
+        dpr = 2;
+        size = QSize(kLogicalSize * dpr, kLogicalSize * dpr);
+        RenderPickViewportHost::updateMetrics(viewId, 1,
+            {{kLogicalSize, kLogicalSize}, size, static_cast<qreal>(dpr)});
+        if (picks.latest(viewId, 0, PickDetail::Surface)) return false;
+        window->setDevicePixelRatio(dpr);
+        window->setViewportSize({static_cast<float>(size.width()), static_cast<float>(size.height())});
+        session->requestResize(size);
+        return expectFrame("Actor resized native frame before pick", beforeResize,
+                           [&] { return latest.objectWidth() > 0; }) &&
+            expectPick("Actor resized", .5, PickDetail::Surface, true);
     };
 
     const auto verifyWidget = [&] {
@@ -349,6 +377,8 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
     const bool passed = widget
         ? verifyWidget() && verifyLifecycle(widget, secondHandleX, kSecondHandle)
         : verifyActor() && verifyLifecycle(actor, .5, {});
+    RenderPickViewportHost::detach(viewId, 1);
+    detach.dismiss();
     if (!session->shutdownBlocking(5000, 0)) return 5;
     return passed && !wrongThread ? 0 : 6;
 }

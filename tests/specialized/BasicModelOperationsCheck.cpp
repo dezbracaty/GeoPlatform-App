@@ -8,7 +8,7 @@
 #include "WindowDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
 #include "InteractionRuntime.hpp"
-#include "PickService.hpp"
+#include "../TestPickViewport.hpp"
 #include "SelectionBridge.hpp"
 #include "TestModelGraphFixture.hpp"
 #include "TransactionManager.hpp"
@@ -450,13 +450,13 @@ void worldScaleFrame(const Fixture& fixture) {
     view->getCoordinateSystem()->setLogicalViewportSize({8000,6000});
     auto pick = std::make_shared<ScalePartPick>();
     pick->viewId = view->getDBInstanceID();
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = view->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(8000,6000);
     attachment.pickCapability = pick;
-    interactionPickService().attachRenderView(attachment);
-    const auto detach = qScopeGuard([&] { interactionPickService().detachRenderView(attachment.viewId,1); });
+    TestPickViewport::attach(attachment);
+    const auto detach = qScopeGuard([&] { TestPickViewport::detach(attachment.viewId,1); });
     const auto send = [&](QEvent::Type type, const Vector3& world, Qt::KeyboardModifiers mods) {
         const auto screen = view->getCoordinateSystem()->worldToScreen(world);
         QPointF point(std::round(screen.x),std::round(screen.y));

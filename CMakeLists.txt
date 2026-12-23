@@ -787,7 +787,12 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
         src/Application/include/RenderViewBindingService.hpp)
     target_include_directories(RenderViewBindingCheck PRIVATE src/Application/include)
     target_link_libraries(RenderViewBindingCheck PRIVATE
-        GPlatform::Core Render Renderplugin AppDB Document InteractionPick Qt6::Quick Qt6::Test)
+        GPlatform::Core Render Renderplugin AppDB AppRendering DBRelations Document
+        InteractionPick Qt6::Quick Qt6::Test)
+    gplatform_link_self_registering_modules(RenderViewBindingCheck AppRendering)
+    if(COMMAND vtk_module_autoinit)
+        vtk_module_autoinit(TARGETS RenderViewBindingCheck MODULES ${VTK_LIBRARIES})
+    endif()
     add_test(NAME RenderViewBindingCheck COMMAND RenderViewBindingCheck)
     set_tests_properties(RenderViewBindingCheck PROPERTIES TIMEOUT 45)
     if(GPLATFORM_ENABLE_FILAMENT)

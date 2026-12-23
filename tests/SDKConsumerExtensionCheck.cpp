@@ -1,6 +1,7 @@
 #include <AutoRegisterDB.hpp>
 #include <DocumentManager.hpp>
 #include <RendererBackendCatalog.hpp>
+#include <RenderPickService.hpp>
 #include <MeshRayQuery.hpp>
 #include <QCoreApplication>
 #include <cmath>
@@ -52,6 +53,12 @@ int main(int argc, char** argv) {
         !catalog.find(u"consumer-extension")) {
         std::cerr << "Consumer renderer extension did not coexist with SDK backends\n";
         return 2;
+    }
+    auto& picks = renderPickService();
+    if (picks.viewport(0) || picks.request(0, {10, 10}, 0, PickDetail::Object) != 0 ||
+        picks.pickBlocking(0, {10, 10}, PickDetail::Object).status != PickStatus::Unsupported) {
+        std::cerr << "SDK picker admitted a request for an unattached view\n";
+        return 5;
     }
     return 0;
 }

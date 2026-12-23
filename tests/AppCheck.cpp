@@ -54,7 +54,7 @@
 #include "CameraDB.hpp"
 #include "InteractionRuntime.hpp"
 #include "ModelInteractionHandler.hpp"
-#include "PickService.hpp"
+#include "TestPickViewport.hpp"
 #include "PrintBedDB.hpp"
 #include "SelectionBridge.hpp"
 #include "ViewportCoordinateSystem.hpp"
@@ -1747,7 +1747,7 @@ public:
     void complete(std::uint64_t id, const PickResult& payload) {
         using namespace GPlatform::Rendering;
         emit pickCompleted({id, view, payload.objectId.isValid() ? PickStatus::Hit : PickStatus::Miss, payload});
-        QCoreApplication::sendPostedEvents(&interactionPickService(), QEvent::MetaCall);
+        QCoreApplication::sendPostedEvents(&renderPickService(), QEvent::MetaCall);
     }
 };
 
@@ -1836,14 +1836,14 @@ void checkManualSupportPlateReplay(bool highPoly) {
     view->getCoordinateSystem()->setLogicalViewportSize({1000, 800});
     auto pick = std::make_shared<SupportReplayPick>();
     pick->view = view->getDBInstanceID();
-    RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = pick->view;
     attachment.role = RendererRole::Prepare;
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(1000, 800);
     attachment.pickCapability = pick;
-    interactionPickService().attachRenderView(attachment);
-    const auto detach = qScopeGuard([&] { interactionPickService().detachRenderView(pick->view, 1); });
+    TestPickViewport::attach(attachment);
+    const auto detach = qScopeGuard([&] { TestPickViewport::detach(pick->view, 1); });
     const auto position = [&](float x, float y) {
         const auto point = view->getCoordinateSystem()->worldToScreen({x, y, 20});
         return QPoint(qRound(point.x), qRound(point.y));
@@ -4952,10 +4952,10 @@ void modifierCase(const Fixture& f) {
     }
     history().clear();
     require(startDefaultInteractionHandlers(), "Cannot start production pointer handlers");
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = f.view->getDBInstanceID(); attachment.generation = 1;
     attachment.logicalSize = QSizeF(800,600);
-    interactionPickService().attachRenderView(std::move(attachment));
+    TestPickViewport::attach(std::move(attachment));
     const auto before = snapshot();
     const auto parentTransform = f.a.instance->getTransform();
     const auto siblingTransform = right->getLocalTransform();
@@ -5062,7 +5062,7 @@ void modifierCase(const Fixture& f) {
     require(snapshot() == before, "Cancelling a scoped gesture failed to restore the original graph");
     handler->clearPointerScope(&scopeOwner);
     action("selection.clear"); stack(0);
-    interactionPickService().detachRenderView(f.view->getDBInstanceID(), 1);
+    TestPickViewport::detach(f.view->getDBInstanceID(), 1);
 }
 
 void selectionCase(const Fixture& f) {

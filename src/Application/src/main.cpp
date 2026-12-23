@@ -40,6 +40,7 @@ using Application = QGuiApplication;
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmldebug.h>
 #include <InteractionRuntime.hpp>
+#include <PickService.hpp>
 #include <RenderingBootstrap.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <QQuickWindow>
@@ -179,8 +180,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     registerInteractionRuntime();
-    GPlatform::Rendering::configureRenderViewLifecycleSink(
-        interactionRenderViewLifecycleSink());
     GPlatform::Rendering::configureRenderPickEligibility(
         GPlatform::Rendering::appPickEligibility());
 
@@ -366,6 +365,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     const auto cleanupQmlWindows = qScopeGuard([&engine, &renderViewBindings] {
         ApplicationHelper::releaseQmlWindows(engine);
         if (renderViewBindings) renderViewBindings->finishClosingViews();
+        interactionPickService().setRenderViewLookup({});
     });
     engine.addImportPath(":/qt/qml");
     engine.rootContext()->setContextProperty("StartupState", &startup);
@@ -433,6 +433,10 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
                 renderViewBindings = RenderViewBindingService::getInstance();
+                interactionPickService().setRenderViewLookup(
+                    [bindings = QPointer(renderViewBindings)](DBInstanceID windowId) {
+                        return bindings ? bindings->renderViewIdForWindow(windowId) : 0;
+                    });
                 logElapsed("Application modules registered");
                 {
                     TransientUpdateGuard transientUpdate;

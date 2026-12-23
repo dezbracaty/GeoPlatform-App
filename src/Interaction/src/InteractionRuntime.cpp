@@ -7,29 +7,17 @@
 #include "Foundation/Log.h"
 #include <mutex>
 
-namespace {
-std::shared_ptr<PickService>& pickServiceStorage() {
-    static auto service = std::make_shared<PickService>();
-    return service;
-}
-
-}
-
 void registerInteractionRuntime() {
     static std::once_flag once;
     std::call_once(once, []() {
-        pickServiceStorage();
+        interactionPickService();
         ModelColorPaintComputeCoordinator::instance();
     });
 }
 
-std::shared_ptr<GPlatform::Rendering::IRenderViewLifecycleSink>
-interactionRenderViewLifecycleSink() {
-    return pickServiceStorage();
-}
-
 PickService& interactionPickService() {
-    return *pickServiceStorage();
+    static PickService service;
+    return service;
 }
 
 const GPlatform::Interaction::SnapService& interactionSnapService() {

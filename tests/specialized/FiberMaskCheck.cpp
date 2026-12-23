@@ -2,7 +2,7 @@
 #include <FiberMaskDB.hpp>
 #include <FiberMaskHandler.hpp>
 #include <TransientPolyDataActorDB.hpp>
-#include <PickService.hpp>
+#include "../TestPickViewport.hpp"
 #include <InteractionRuntime.hpp>
 #include <FiberMaskBridge.hpp>
 #include <AppDBRegistration.hpp>
@@ -243,11 +243,11 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             name + ": full coverage differs from model section");
     require(window->getCoordinateSystem()->projectionSnapshot().isValid(),
             "Fixture projection invalid before entering");
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
-    interactionPickService().attachRenderView(attachment);
+    TestPickViewport::attach(attachment);
     // Ordinary models still use the original handler and transaction lifecycle.
     auto& ordinaryDispatch = *ActionManager::getInstance();
     auto& ordinaryTx = TransactionManager::instance();
@@ -1358,7 +1358,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!bridge->active() && !doc->getDBInstance(deletedOwnerPreview) &&
                 SelectionBridge::instance()->selectedId() == ownerId,
             "Owner deletion exit cleared an unrelated selection or retained its preview");
-    interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+    TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(graph.instance->getDBInstanceID());
     require(!doc->getDB<FiberMaskDB>(ids.front()), "Model deletion did not cascade to masks");
     std::cout << name
@@ -1387,11 +1387,11 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     require(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind pose save camera");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     require(doc->setActiveWindow(window->getDBInstanceID()), "Cannot activate pose save view");
-    GPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
-    interactionPickService().attachRenderView(attachment);
+    TestPickViewport::attach(attachment);
     const auto dimensions = mask->getDimensions();
     const auto name = mask->getDisplayName();
     const auto parameters = mask->getParameterOverridesJson();
@@ -1511,7 +1511,7 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     }
     require(loadRoundTripNoise && savedRoundTripNoise,
             "Pose fixtures did not exercise both float round-trip representations");
-    interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+    TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
     transactions.clear();
     std::cout << "Mask pose save: small rotations, large translation, save entries, undo/redo and no-op parent transforms passed\n";
@@ -1539,11 +1539,11 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
                 "Cleanup viewport was not registered in the document");
         require(window->bindCameraId(camera->getDBInstanceID()), "Cleanup camera binding failed");
         window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
-        GPlatform::Rendering::RenderViewAttachment attachment;
+        TestPickViewport::Attachment attachment;
         attachment.viewId = window->getDBInstanceID();
         attachment.generation = 1;
         attachment.logicalSize = QSizeF(900, 700);
-        interactionPickService().attachRenderView(attachment);
+        TestPickViewport::attach(attachment);
     }
     doc->setActiveWindow(first->getDBInstanceID());
     SelectionBridge::instance()->setSelectedObjects({owner.instance->getDBInstanceID()});
@@ -1615,7 +1615,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
             !bridge->state().value("editing").toBool(), "Old owner retained a reparented mask preview");
     bridge->cancel();
     for (const auto& window : {first, second})
-        interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+        TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
     doc->unregisterDBInstance(other.instance->getDBInstanceID());
     transactions.clear();
