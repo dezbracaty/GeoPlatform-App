@@ -53,7 +53,6 @@ void CutPreviewDBSync::initialize(
     dispatchRenderCommand([self](auto*, auto*) {
         self->refreshPresentation();
     });
-    requestRender();
 }
 
 void CutPreviewDBSync::cleanup(const DBInstanceID&) {
@@ -67,7 +66,6 @@ void CutPreviewDBSync::cleanup(const DBInstanceID&) {
         self->clearParts();
         self->m_sourceModelId = INVALID_DB_ID;
     });
-    requestRender();
 }
 
 void CutPreviewDBSync::update(
@@ -79,7 +77,6 @@ void CutPreviewDBSync::update(
     dispatchRenderCommand([self](auto*, auto*) {
         self->refreshPresentation();
     });
-    requestRender();
 }
 
 void CutPreviewDBSync::update(
@@ -99,7 +96,6 @@ void CutPreviewDBSync::setVisible(bool visible) {
         self->m_visible = visible;
         self->refreshPresentation();
     });
-    requestRender();
 }
 
 vtkSmartPointer<vtkObject> CutPreviewDBSync::getPrimaryVTKObject() const {
