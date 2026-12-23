@@ -376,16 +376,14 @@ int run(int argc, char** argv) {
         check(window, "Dialog is not a window");
         QSignalSpy rejected(dialog.get(), SIGNAL(rejected()));
         check(rejected.isValid(), "Missing rejected signal");
-        configure(dialog.get(), settings->getImportFileDialogState());
+        auto filterOptions = settings->getImportFileDialogState();
+        filterOptions.insert("nameFilters", QStringList{"All Files (*)", "OBJ Files (*.obj)"});
+        configure(dialog.get(), filterOptions);
         waitFor(dialog.get(), "visibleEntries.count === 3 && visibleEntries.get(0, 'fileName') === 'c.stl'");
-        // Exercise the proxy's common filter and sorting contract on all platforms.
-        evaluate(dialog.get(), "if (!useFinderAliases) folderAliases.sourceModel = folderModel");
-        check(evaluate(dialog.get(), "folderAliases.count === 3 && folderAliases.get(0, 'fileName') === 'c.stl'").toBool(),
-              "Alias model did not preserve file sorting");
-        evaluate(dialog.get(), "folderAliases.nameFilters = ['*.obj']");
-        check(evaluate(dialog.get(), "folderAliases.count === 1 && folderAliases.get(0, 'fileName') === 'b.obj'").toBool(),
-              "Alias model did not filter file extensions");
-        evaluate(dialog.get(), "folderAliases.nameFilters = Qt.binding(function() { return filteredGlobs() })");
+        evaluate(dialog.get(), "filterCombo.currentIndex = 1; filterCombo.activated(1)");
+        waitFor(dialog.get(), "visibleEntries.count === 1 && visibleEntries.get(0, 'fileName') === 'b.obj'");
+        evaluate(dialog.get(), "filterCombo.currentIndex = 0; filterCombo.activated(0)");
+        waitFor(dialog.get(), "visibleEntries.count === 3 && visibleEntries.get(0, 'fileName') === 'c.stl'");
         check(evaluate(dialog.get(), "sortCombo.currentText").toString() == "Size", "Sort label was not restored");
         check(evaluate(dialog.get(), "sortReversed").toBool(), "Descending sort was not restored");
 

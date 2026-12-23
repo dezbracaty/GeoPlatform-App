@@ -200,9 +200,12 @@ int main(int argc, char** argv) {
     try {
         auto* settings = settingsFixture.reopen();
         const QString initialLocale = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QStringLiteral("en_US");
+        const bool chineseStartup = initialLocale == "zh_CN";
         settings->saveLocale(initialLocale);
+        settings->savePrintToolbarCompact(chineseStartup);
         auto* info = AppInfo::getInstance();
         qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<SettingsHelper>("GeoPlatform", 1, 0, "SettingsHelper", &SettingsHelper::create);
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(TOOLBAR_MENU_CONFIG));
         qmlRegisterSingletonType<ModelFileController>("GeoPlatform", 1, 0, "ModelFileController",
                                                        &ModelFileController::create);
@@ -228,9 +231,9 @@ int main(int argc, char** argv) {
         QQmlComponent component(&engine, QUrl("qrc:/tests/ToolbarLocaleFixture/qml/workspaces/normal/components/LeftPrintToolbar.qml"));
         std::unique_ptr<QObject> toolbar(component.create());
         require(bool(toolbar), component.errorString());
+        require(toolbar->property("compact").toBool() == chineseStartup, "Saved toolbar density was not loaded");
         realizePopups(toolbar.get(), window);
         const auto startup = readMenu(toolbar.get());
-        const bool chineseStartup = initialLocale == "zh_CN";
         if (chineseStartup)
             require(tr::Translator::instance().hasCatalog(), "Test catalog missing at Chinese startup");
         checkStartupMenu(startup, chineseStartup);
