@@ -142,10 +142,10 @@ foreach(case IN ITEMS popup theme notifications)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()
 
-if(TARGET RendererBackendVtk AND TARGET RendererBackendComposition)
+if(TARGET RendererBackendVtk AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_PLATE)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/PrintWorkspace")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
         GPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Svg)
     gplatform_link_registered_modules(DesktopCheck AppDB DBRelations)
     gplatform_link_self_registering_modules(DesktopCheck AppRendering)
@@ -167,10 +167,10 @@ if(TARGET RendererBackendVtk AND TARGET RendererBackendComposition)
     gplatform_add_basic_test(Desktop.vtk-plate-name DesktopCheck 45 plate --names)
 endif()
 
-if(TARGET RendererBackendFilament AND TARGET RendererBackendComposition)
+if(TARGET RendererBackendFilament AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_FILAMENT_APP)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
         GPlatform::RendererBackendSDK Render Qt6::OpenGL)
     gplatform_link_registered_modules(DesktopCheck DBRelations)
     gplatform_link_self_registering_modules(DesktopCheck AppRendering)

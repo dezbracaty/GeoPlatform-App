@@ -1200,7 +1200,6 @@ int run(int argc, char** argv) {
         }
     }
     registerAppRendering();
-    registerCompiledRendererBackends();
     GPlatform::AppDB::registerModule();
     GPlatform::DBRelations::registerModule();
     const auto factory = RendererBackendCatalog::instance().find(u"vtk");

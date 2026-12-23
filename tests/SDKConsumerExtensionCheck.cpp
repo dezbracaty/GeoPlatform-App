@@ -77,12 +77,11 @@ int main(int argc, char** argv) {
         return 7;
     }
     using namespace GPlatform::Rendering;
-    registerCompiledRendererBackends();
     auto& catalog = RendererBackendCatalog::instance();
-    if (catalog.backendIds().isEmpty() ||
+    if (!catalog.backendIds().isEmpty() ||
         !catalog.registerFactory(std::make_shared<ConsumerRendererFactory>()) ||
         !catalog.find(u"consumer-extension")) {
-        std::cerr << "Consumer renderer extension did not coexist with SDK backends\n";
+        std::cerr << "An SDK consumer could not populate an empty renderer catalog\n";
         return 2;
     }
     auto& picks = renderPickService();

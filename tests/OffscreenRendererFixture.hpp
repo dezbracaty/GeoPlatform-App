@@ -14,7 +14,6 @@ inline std::shared_ptr<GPlatform::Rendering::IRendererSession> createOffscreenRe
     GPlatform::Rendering::RendererInstanceContext context,
     GPlatform::Rendering::PickEligibility pickEligibility = {}) {
     using namespace GPlatform::Rendering;
-    registerCompiledRendererBackends();
     const auto factory = RendererBackendCatalog::instance().find(backend);
     const auto device = reinterpret_cast<DeviceIdentity>(root.shareGroup());
     if (!factory || !GraphicsRuntime::instance().configureApi(GraphicsApi::OpenGL) ||

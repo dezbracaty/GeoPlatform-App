@@ -613,7 +613,7 @@ target_link_libraries(PlaneGroupingCheck PRIVATE
 add_test(NAME PlaneGroupingCheck COMMAND PlaneGroupingCheck)
 
 # Product fiber pixels use only the SDK session interface and App's DBSyncs.
-if(TARGET RendererBackendComposition)
+if(TARGET AppRendering)
     foreach(target IN ITEMS FiberMaskRenderCheck FiberMaskVtkRenderCheck ToolpathFiberVtkRenderCheck)
         if(target STREQUAL "FiberMaskRenderCheck")
             set(backend Filament)
@@ -627,7 +627,7 @@ if(TARGET RendererBackendComposition)
         target_compile_features("${target}" PRIVATE cxx_std_20)
         target_include_directories("${target}" PRIVATE
             "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk" "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-        target_link_libraries("${target}" PRIVATE RendererBackendComposition RendererBackend${backend}
+        target_link_libraries("${target}" PRIVATE RendererBackend${backend}
             GPlatform::RendererBackendSDK AppRendering Interaction DBRelations Qt6::OpenGL)
         gplatform_link_registered_modules("${target}" AppDB DBRelations Interaction)
         gplatform_link_self_registering_modules("${target}" AppRendering)

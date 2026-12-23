@@ -128,13 +128,19 @@ private:
     mutable std::atomic_bool m_created{false};
 };
 
-int checkExplicitBackend(QGuiApplication& app) {
+int checkExplicitBackend(QGuiApplication& app, QString backendId = {}) {
     using namespace GPlatform::Rendering;
     auto& catalog = RendererBackendCatalog::instance();
-    const auto vtk = catalog.find(QStringLiteral("vtk"));
-    if (!vtk) return 30;
-    auto factory = std::make_shared<ExplicitBackendFactory>(vtk);
-    if (!catalog.registerFactory(factory)) return 30;
+    std::shared_ptr<ExplicitBackendFactory> factory;
+    if (backendId.isEmpty()) {
+        const auto vtk = catalog.find(u"vtk");
+        if (!vtk) return 30;
+        factory = std::make_shared<ExplicitBackendFactory>(vtk);
+        backendId = factory->descriptor().backendId;
+        if (!catalog.registerFactory(factory)) return 30;
+    } else if (backendId == QStringLiteral("vtk") || !catalog.find(backendId)) {
+        return 30;
+    }
 
     auto* document = DocumentManager::instance();
     std::shared_ptr<WindowDB> windowDb;
@@ -158,7 +164,7 @@ int checkExplicitBackend(QGuiApplication& app) {
             view = created;
             bound = !view->bindSource({}, context, source) &&
                 view->state().backendId.isEmpty() &&
-                view->bindSource(QStringLiteral(" Explicit-VTK "), context, source) &&
+                view->bindSource(QStringLiteral(" %1 ").arg(backendId.toUpper()), context, source) &&
                 !view->bindSource(QStringLiteral("vtk"), context, source);
         });
 
@@ -182,10 +188,10 @@ Window {
 )qml", QUrl("qrc:/ExplicitBackendCheck.qml"));
     auto window = createWindow(component, static_cast<int>(RendererRole::Prepare));
     if (!window || !view || !bound ||
-        !hasBackend(*window, *view, QStringLiteral("explicit-vtk"))) return 32;
+        !hasBackend(*window, *view, backendId)) return 32;
     window->show();
     if (!QTest::qWaitFor([&] { return view && view->state().hasPresentedFrame; }, 10000) ||
-        !factory->created()) return 33;
+        (factory && !factory->created())) return 33;
 
     bool closed = false;
     QObject::connect(view, &RenderView::stateChanged, &app, [&] {
@@ -199,7 +205,7 @@ Window {
         document->unregisterDBInstance(context.windowId);
         document->unregisterDBInstance(context.cameraId);
     }
-    std::cout << "Prepare view presented a frame using the explicitly registered backend ID.\n";
+    std::cout << "Prepare view presented a frame using backend " << backendId.toStdString() << ".\n";
     return 0;
 }
 
@@ -215,13 +221,21 @@ int main(int argc, char** argv) {
     GPlatform::Rendering::configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
     GPlatform::Rendering::configureGraphicsAfterApplication();
-    const auto role = app.arguments().contains("--filament")
-        ? GPlatform::Rendering::RendererRole::Realistic : GPlatform::Rendering::RendererRole::Prepare;
+    using namespace GPlatform::Rendering;
+    const auto arguments = app.arguments();
+    const auto role = arguments.contains("--filament") ? RendererRole::Realistic : RendererRole::Prepare;
 
+    if (!RendererBackendCatalog::instance().backendIds().isEmpty()) {
+        std::cerr << "SDK graphics bootstrap populated the renderer catalog\n";
+        return 35;
+    }
     GPlatform::Rendering::registerAppRendering();
     GPlatform::Rendering::configureRenderPickEligibility(GPlatform::Rendering::appPickEligibility());
     GPlatform::DBRelations::registerModule();
-    if (app.arguments().contains("--explicit-backend")) return checkExplicitBackend(app);
+    if (arguments.contains("--explicit-backend")) {
+        const auto backendArg = arguments.indexOf("--explicit-backend") + 1;
+        return checkExplicitBackend(app, arguments.value(backendArg));
+    }
     auto* document = DocumentManager::instance();
     auto picks = std::make_shared<PickService>();
     std::vector<PickSnapshot> completions;
@@ -290,7 +304,6 @@ int main(int argc, char** argv) {
         std::cerr << "Quick window did not present its first native frame\n";
         return 6;
     }
-    using namespace GPlatform::Rendering;
     // Finish initial context and shader work in the first window before
     // starting the second. Both windows remain live for the routed picks.
     second->show();
@@ -484,6 +497,11 @@ int main(int argc, char** argv) {
     if (role == RendererRole::Prepare) {
         auto preview = createWindow(component, static_cast<int>(RendererRole::Preview));
         if (!preview || !hasBackend(*preview, *views.back(), QStringLiteral("vtk"))) return 24;
+        preview->show();
+        if (!QTest::qWaitFor([&] { return views.back()->state().hasPresentedFrame; }, 10000)) {
+            std::cerr << "Preview view did not present its first VTK frame\n";
+            return 36;
+        }
         preview.reset();
     }
     document->removeActiveWindowListener(activeListener);

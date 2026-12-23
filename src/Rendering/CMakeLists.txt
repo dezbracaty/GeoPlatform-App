@@ -1,4 +1,21 @@
+get_property(renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
+get_property(renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+list(LENGTH renderer_targets renderer_target_count)
+list(LENGTH renderer_factories renderer_factory_count)
+if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_factory_count)
+    message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GPlatform SDK.")
+endif()
+
+set(renderer_factory_declarations "")
+set(renderer_factory_calls "")
+foreach(factory IN LISTS renderer_factories)
+    string(APPEND renderer_factory_declarations "void ${factory}(RendererBackendCatalog& catalog);\n")
+    string(APPEND renderer_factory_calls "        ${factory}(catalog);\n")
+endforeach()
+configure_file(AppRendererFactories.cpp.in AppRendererFactories.cpp @ONLY)
+
 add_library(AppRendering STATIC
+    "${CMAKE_CURRENT_BINARY_DIR}/AppRendererFactories.cpp"
     AppRenderingRegistration.cpp
     include/AppRenderingRegistration.hpp
     include/ActorDBSync.hpp
@@ -36,7 +53,8 @@ target_include_directories(AppRendering
     PRIVATE Common Vtk ${VTK_INCLUDE_DIRS})
 target_link_libraries(AppRendering PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
-    GPlatformRendererBackendSDK RendererBackendVtk Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
+    GPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
+gplatform_link_self_registering_modules(AppRendering ${renderer_targets})
 if(GPLATFORM_ENABLE_FILAMENT)
     target_sources(AppRendering PRIVATE
         Filament/FilamentActorPresentation.cpp
@@ -54,7 +72,7 @@ if(GPLATFORM_ENABLE_FILAMENT)
     target_include_directories(AppRendering PRIVATE Filament)
     target_compile_definitions(AppRendering PRIVATE GPLATFORM_ENABLE_FILAMENT)
     target_link_libraries(AppRendering PRIVATE
-        RendererBackendFilament Filament::Filament Filament::gltfio_core
+        Filament::Filament Filament::gltfio_core
         Filament::uberarchive Filament::ktxreader)
 endif()
 if(COMMAND vtk_module_autoinit)

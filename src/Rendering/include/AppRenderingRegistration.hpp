@@ -5,6 +5,7 @@
 #include <QString>
 
 namespace GPlatform::Rendering {
+void registerAppRendererFactories();
 void registerAppRendering();
 PickEligibility appPickEligibility();
 QString appRendererBackendId(RendererRole role);

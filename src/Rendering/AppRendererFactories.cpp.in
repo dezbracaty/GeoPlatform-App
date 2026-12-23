@@ -1,0 +1,16 @@
+#include "AppRenderingRegistration.hpp"
+
+#include <RendererBackendCatalog.hpp>
+
+#include <mutex>
+
+namespace GPlatform::Rendering {
+@renderer_factory_declarations@
+void registerAppRendererFactories() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        auto& catalog = RendererBackendCatalog::instance();
+@renderer_factory_calls@    });
+}
+
+} // namespace GPlatform::Rendering

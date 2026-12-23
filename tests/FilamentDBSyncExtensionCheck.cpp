@@ -165,7 +165,9 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
     configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
     configureGraphicsAfterApplication();
-    if (!defaultPolicy) {
+    if (defaultPolicy) {
+        registerAppRendererFactories();
+    } else {
         registerAppRendering();
         configureRenderPickEligibility(appPickEligibility());
     }

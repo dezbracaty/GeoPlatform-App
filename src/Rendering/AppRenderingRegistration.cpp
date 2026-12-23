@@ -51,6 +51,7 @@ PickEligibility appPickEligibility() {
 }
 
 void registerAppRendering() {
+    registerAppRendererFactories();
     registerVtkBackendModule();
 #ifdef GPLATFORM_ENABLE_FILAMENT
     registerAppFilamentSyncs();

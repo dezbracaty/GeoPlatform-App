@@ -5,12 +5,12 @@
 ## 入口与所有权
 
 App 接口：`src/Base/BaseRender/include/IRendererSession.hpp`、`IRendererBackendFactory.hpp`、`IRenderPickCapability.hpp`、`PresentableFrame.hpp`、`FrameSynchronization.hpp`、`GraphicsContextHandle.hpp`、`RendererInstanceContext.hpp`。
-App 具体渲染：`src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。通过 SDK 的 `Core/RendererBackends/{Vtk,Filament}/include/` 声明继承基类、访问原生资源并注册工厂。
+App 具体渲染：`src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。`src/Rendering/AppRenderingRegistration.cpp` 在应用模块初始化时注册所选后端的工厂和 App DBSync。App DBSync 使用 SDK 的 `Core/RendererBackends/{Vtk,Filament}/include/` 公开扩展。
 App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` 及对应头文件；DB read view 在 `src/Document/`。
 
 宿主实现：
 
-- `Core/src/Render/src/RenderingBootstrap.cpp`：设置实际图形 API，并注册已编译后端。
+- `Core/src/Render/src/RenderingBootstrap.cpp`：配置实际图形 API、共享上下文和 Qt Scene Graph。
 - `Core/src/Render/src/threadRenderQmlItem.cpp`：视图绑定、Session 创建与 Qt Scene Graph/窗口生命周期。
 - `Core/RendererBackends/Vtk/src/VtkRendererSession.cpp` 及 `Core/RendererBackends/Vtk/src/private/DBRenderAdapter.cpp`：VTK Session、文档订阅与更新队列。
 - `Core/RendererBackends/Filament/src/FilamentRendererSession.cpp` 与 private 目录中的 SceneAdapter：Filament 运行与资源管理；具体 DBSync 位于 App。

@@ -777,7 +777,7 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     add_test(NAME StartupAdmissionCheck COMMAND StartupAdmissionCheck)
     set_tests_properties(StartupAdmissionCheck PROPERTIES TIMEOUT 30)
     add_executable(SDKConsumerExtensionCheck tests/SDKConsumerExtensionCheck.cpp)
-    target_link_libraries(SDKConsumerExtensionCheck PRIVATE BaseDB Document BaseGeometry BaseRender Render)
+    target_link_libraries(SDKConsumerExtensionCheck PRIVATE BaseDB Document BaseGeometry BaseRender)
     add_test(NAME SDKConsumerExtensionCheck COMMAND SDKConsumerExtensionCheck)
     set_tests_properties(SDKConsumerExtensionCheck PROPERTIES TIMEOUT 180)
     find_package(Qt6 REQUIRED COMPONENTS Test)
@@ -808,7 +808,7 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     add_executable(RendererDBSyncExtensionCheck
         tests/RendererDBSyncExtensionCheck.cpp tests/VtkPreviewScopeCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
-        AppRendering RendererBackendVtk RendererBackendComposition
+        AppRendering RendererBackendVtk
         AppDB DBRelations Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
     gplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
     if(COMMAND vtk_module_autoinit)
