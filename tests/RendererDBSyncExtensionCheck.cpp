@@ -26,6 +26,7 @@
 #ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
 int runFilamentDBSyncExtensionCheck(int argc, char** argv);
 #endif
+int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy);
 
 using namespace GPlatform::Rendering;
 namespace {
@@ -361,6 +362,8 @@ int main(int argc, char** argv) {
     }
 #endif
     QGuiApplication app(argc, argv);
+    if (mode == "--vtk-preview-scope") return runVtkPreviewScopeCheck(app, false);
+    if (mode == "--vtk-preview-default") return runVtkPreviewScopeCheck(app, true);
     if (mode == "--vtk-widget-dpr1") return runVtkCheck(app, 1);
     if (mode == "--vtk-widget-dpr2") return runVtkCheck(app, 2);
     return runVtkCheck(app, 0);

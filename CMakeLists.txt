@@ -779,16 +779,20 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     add_test(NAME SDKConsumerExtensionCheck COMMAND SDKConsumerExtensionCheck)
     set_tests_properties(SDKConsumerExtensionCheck PROPERTIES TIMEOUT 180)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    add_executable(RendererDBSyncExtensionCheck tests/RendererDBSyncExtensionCheck.cpp)
+    add_executable(RendererDBSyncExtensionCheck
+        tests/RendererDBSyncExtensionCheck.cpp tests/VtkPreviewScopeCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
         AppRendering RendererBackendVtk RendererBackendComposition
-        AppDB Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
+        AppDB DBRelations Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
     gplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS RendererDBSyncExtensionCheck MODULES ${VTK_LIBRARIES})
     endif()
     add_test(NAME RendererDBSyncExtensionCheck COMMAND RendererDBSyncExtensionCheck)
     set_tests_properties(RendererDBSyncExtensionCheck PROPERTIES TIMEOUT 25)
+    add_test(NAME VtkPreviewScopeCheck COMMAND RendererDBSyncExtensionCheck --vtk-preview-scope)
+    add_test(NAME VtkPreviewDefaultCheck COMMAND RendererDBSyncExtensionCheck --vtk-preview-default)
+    set_tests_properties(VtkPreviewScopeCheck VtkPreviewDefaultCheck PROPERTIES TIMEOUT 60)
     foreach(dpr IN ITEMS 1 2)
         add_test(NAME RendererDBSyncWidgetDpr${dpr}ExtensionCheck
             COMMAND RendererDBSyncExtensionCheck --vtk-widget-dpr${dpr})
