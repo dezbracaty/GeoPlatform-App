@@ -260,20 +260,27 @@ Item {
         anchors.topMargin: 132
         anchors.right: parent.right
         anchors.rightMargin: 16
-        width: Math.max(0, Math.min(430, centralFragment.width - 100))
+        width: Math.max(0, Math.min(360, centralFragment.width - 100))
         // The global command bar belongs to the Dock host and sits above this
         // entire viewport. Reserve its footprint instead of extending beneath it.
         readonly property int viewportBottomInset: PrintWorkspaceStyle.space16
                                                    + PrintWorkspaceStyle.globalCommandBarHeight
                                                    + PrintWorkspaceStyle.space12
-        height: Math.max(0, centralFragment.height - anchors.topMargin - viewportBottomInset)
+        height: Math.max(0, Math.min(550, centralFragment.height - anchors.topMargin - viewportBottomInset))
         visible: centralFragment.renderActive && FiberMaskBridge.active
         z: 100
         clip: true
         Loader {
             anchors.fill: parent
             active: FiberMaskBridge.active
-            sourceComponent: Component { FiberMaskPanel {} }
+            sourceComponent: Component {
+                FiberMaskPanel {
+                    onViewportFocusRequested: {
+                        if (centralFragment.renderActive)
+                            centralFragment.threadRenderer.activateCameraInput()
+                    }
+                }
+            }
         }
     }
 

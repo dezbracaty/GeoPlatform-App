@@ -1036,6 +1036,17 @@ ContentPage {
         }
     }
 
+    FiberMaskCreationGuide {
+        anchors.alignWhenCentered: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: accountWorkspaceButton.verticalCenter
+        width: Math.min(implicitWidth, Math.max(0, parent.width - 2 * (accountWorkspaceButton.x
+                                                                     + accountWorkspaceButton.width
+                                                                     + PrintWorkspaceStyle.space12)))
+        workspaceActive: root.dockReady && root.activePageName === "prepare"
+        z: accountWorkspaceButton.z
+    }
+
     Item {
         id: printConfigurationTitleAnchor
         y: root.workspaceTabBounds.y

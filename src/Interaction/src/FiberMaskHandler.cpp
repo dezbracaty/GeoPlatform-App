@@ -16,6 +16,7 @@
 #include <CameraDB.hpp>
 #include <CameraNavigationController.hpp>
 #include <ViewportCoordinateSystem.hpp>
+#include <QColor>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTimer>
@@ -44,6 +45,12 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(FiberMaskHandler, "model.fiberMask")
 namespace {
 using namespace GeoPlatform::Interaction;
 using Shape = FiberMaskDB::Shape;
+const Vector3 inactiveMaskColor{.12f, .67f, 1.f};
+const Vector3 selectedMaskColor{.95f, .65f, .1f};
+const Vector3 invalidMaskColor{1.f, .16f, .14f};
+QColor previewColor(Vector3 color) {
+    return QColor::fromRgbF(color.x, color.y, color.z);
+}
 void colorCells(vtkPolyData* mesh, Vector3 color, unsigned char alpha) {
     auto colors = vtkSmartPointer<vtkUnsignedCharArray>::New();
     colors->SetName("RGBA");
@@ -431,6 +438,8 @@ void FiberMaskHandler::onExit() {
     m_cameraGestureView = INVALID_DB_ID;
     m_maskPressed = false;
     m_dragging = false;
+    m_creating = false;
+    m_creationReturnId = INVALID_DB_ID;
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
     StandardActionHandler::onExit();
@@ -467,11 +476,16 @@ void FiberMaskHandler::synchronizePreviews(bool synchronizeAll) {
     m_presenting = presenting;
 }
 
-void FiberMaskHandler::startNew(int shape, bool copy) {
+void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
     if (shape < 0 || shape > 2)
         return;
     if (objectDragActive())
         ActionManager::getInstance()->triggerAction("modelInteraction.cancelDrag");
+    if (!creating)
+        m_creationReturnId = INVALID_DB_ID;
+    else if (m_editId.isValid())
+        m_creationReturnId = m_editId;
+    m_creating = creating;
     TransientUpdateGuard transient;
     ImmediateNotifyGuard immediate;
     auto previous = m_preview;
@@ -481,7 +495,7 @@ void FiberMaskHandler::startNew(int shape, bool copy) {
         m_previewGeometries.erase(previous->getDBInstanceID());
         DocumentManager::instance()->unregisterDBInstance(previous->getDBInstanceID());
     } else if (previous)
-        setPreviewGeometry(previous, copyRegion, {.12f, .67f, 1.f});
+        setPreviewGeometry(previous, copyRegion, inactiveMaskColor);
     m_preview = createPreview();
     if (!copy) m_draft = Draft{};
     updateRegion([&](auto& value) { value = copy ? copyRegion : FiberMaskDB::Region{}; });
@@ -540,6 +554,17 @@ void FiberMaskHandler::startNew(int shape, bool copy) {
     rebuildPreview();
     publish();
 }
+void FiberMaskHandler::cancelCreation() {
+    if (!m_creating)
+        return;
+    if (!model()) {
+        emit requestExit();
+        return;
+    }
+    if (m_creationReturnId.isValid() && selectMask(m_creationReturnId, true))
+        return;
+    startNew(0);
+}
 bool FiberMaskHandler::selectMask(DBInstanceID id, bool reload) {
     auto* doc = DocumentManager::instance();
     const auto mask = doc->getDB<FiberMaskDB>(id);
@@ -563,7 +588,7 @@ bool FiberMaskHandler::selectMask(DBInstanceID id, bool reload) {
         doc->unregisterDBInstance(m_preview->getDBInstanceID());
     }
     if (m_preview && m_preview != m_previews.at(id))
-        setPreviewGeometry(m_preview, region(), {.12f, .67f, 1.f});
+        setPreviewGeometry(m_preview, region(), inactiveMaskColor);
     m_preview = m_previews.at(id);
     const auto presenting = std::exchange(m_presenting, true);
     loadDraft(*mask);
@@ -575,6 +600,14 @@ bool FiberMaskHandler::selectMask(DBInstanceID id, bool reload) {
     m_depth = region().dimensions.z;
     m_copyPlacement = false;
     m_dragging = false;
+    m_creating = false;
+    m_creationReturnId = INVALID_DB_ID;
+    m_maskPressed = false;
+    m_drawingEnabled = false;
+    m_snapResult.reset();
+    m_snapPreview.clear();
+    if (m_reticle)
+        m_reticle->setVisible(false);
     m_error.clear();
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
@@ -648,11 +681,17 @@ void FiberMaskHandler::publish() {
          {"modelId", QVariant::fromValue<qulonglong>(m_modelId.getValue())},
          {"selectedMaskId", QVariant::fromValue<qulonglong>(m_editId.getValue())},
          {"stage", int(m_stage)},
+         {"creating", m_creating},
+         {"creationDragging", m_creating && m_dragging},
+         {"copyPlacement", m_copyPlacement},
          {"shape", int(region().shape)},
          {"plane", m_planeIndex},
          {"name", m_draft.name},
          {"modelName", QString::fromStdString(model()->getDisplayName())},
          {"editing", m_editId.isValid()},
+         {"dirty", m_editId.isValid() && (hasPendingEdit() || !configError.isEmpty())},
+         {"previewColor", previewColor(validation.isEmpty() ? selectedMaskColor : invalidMaskColor)},
+         {"otherMaskColor", previewColor(inactiveMaskColor)},
          {"canConfirm", validation.isEmpty() && m_error.isEmpty() && configError.isEmpty() && !m_dragging && !objectDragActive()},
          {"error", !configError.isEmpty() ? configError :
                        (m_error.isEmpty() && m_stage == Stage::Review ? validation : m_error)},
@@ -777,6 +816,8 @@ void FiberMaskHandler::refreshPointer(Qt::KeyboardModifiers modifiers) {
         const auto p = placementPoint(m_pointer, modifiers);
         updateReticle(p ? std::optional<Vector3>(transformed(model()->getTransformMatrix(), *p))
                         : std::nullopt);
+        publish();
+    } else {
         publish();
     }
 }
@@ -914,7 +955,7 @@ bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
     }
     if (m_stage == Stage::Review && m_editId.isValid()) {
         if (!savePendingEdit()) return true;
-        startNew(0);
+        startNew(0, false, true);
         m_maskPressed = true;
         m_drawingEnabled = true;
     }
@@ -939,6 +980,7 @@ bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
             publish();
             return true;
         }
+        m_creating = true;
         updateRegion([&](auto& r) { r.pose = m_plane; });
         m_stage = Stage::Footprint;
         m_dragging = true;
@@ -1023,7 +1065,8 @@ bool FiberMaskHandler::onMouseReleaseEvent(QMouseEvent* event) {
     m_maskPressed = false;
     if (!m_dragging)
         return true;
-    if (event->modifiers().testFlag(Qt::ControlModifier))
+    m_drawingEnabled = event->modifiers().testFlag(Qt::ControlModifier);
+    if (m_drawingEnabled)
         updatePointer(event->pos(), event->modifiers());
     m_dragging = false;
     m_dragAxis = -1;
@@ -1034,6 +1077,7 @@ bool FiberMaskHandler::onMouseReleaseEvent(QMouseEvent* event) {
     if (m_stage == Stage::Footprint) {
         if (region().dimensions.x <= .001f || region().dimensions.y <= .001f) {
             m_error = tr("Draw a non-zero footprint.");
+            m_stage = Stage::Place;
         } else if (region().shape == Shape::Box) {
             m_stage = Stage::Review;
             commit();
@@ -1058,6 +1102,14 @@ bool FiberMaskHandler::onKeyPressEvent(QKeyEvent* event) {
     }
     if (objectDragActive())
         return false;
+    if (isActive() && event && event->key() == Qt::Key_Escape) {
+        if (event->isAutoRepeat())
+            return true;
+        if (m_creating) {
+            cancelCreation();
+            return true;
+        }
+    }
     if (isActive() && event && event->key() == Qt::Key_Control && m_viewId.isValid()) {
         refreshPointer(event->modifiers() | Qt::ControlModifier);
         return true;
@@ -1139,10 +1191,14 @@ bool FiberMaskHandler::commit() {
     m_committing = false;
     m_error.clear();
     m_stage = Stage::Review;
+    const bool creationCompleted = std::exchange(m_creating, false);
+    m_creationReturnId = INVALID_DB_ID;
     ActionManager::getInstance()->triggerAction("selection.pick", {{"dbId", m_preview->getDBInstanceID().getValue()}});
     FiberMaskBridge::instance()->refreshModelGroups();
     rebuildPreview();
     publish();
+    if (creationCompleted)
+        emit FiberMaskBridge::instance()->creationCompleted();
     return true;
 }
 bool FiberMaskHandler::finishEdit() {
@@ -1176,6 +1232,10 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         emit requestExit();
         return;
     }
+    if (operation == "cancelNew" || (operation == "discard" && m_creating)) {
+        cancelCreation();
+        return;
+    }
     if (objectDragActive() && operation != "select")
         return;
     if (operation == "finish") {
@@ -1187,7 +1247,7 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         if (!savePendingEdit())
             return;
         orientTopView();
-        startNew(values.value("shape", 0).toInt());
+        startNew(values.value("shape", 0).toInt(), false, true);
         return;
     }
     if (operation == "select") {
@@ -1200,7 +1260,66 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         m_planeIndex = values.value("value").toInt();
         if (m_planeIndex < 0 || m_planeIndex > 2)
             m_planeIndex = 0;
-        startNew(int(region().shape), m_copyPlacement);
+        startNew(int(region().shape), m_copyPlacement, m_creating);
+        return;
+    }
+    if (operation == "discard") {
+        if (m_editId.isValid())
+            selectMask(m_editId, true);
+        else
+            startNew(0);
+        return;
+    }
+    if (operation == "locate" && m_editId.isValid()) {
+        orientTopView();
+        if (auto camera = CameraNavigationController::currentCamera()) {
+            const auto bounds = m_preview->worldBounds();
+            if (bounds.valid) {
+                TransientUpdateGuard guard;
+                ImmediateNotifyGuard immediate;
+                const auto center = bounds.getCenter();
+                const auto delta = center - camera->getTarget();
+                camera->setOrbitCenter(center);
+                camera->setTarget(center);
+                camera->setPosition(camera->getPosition() + delta);
+            }
+        }
+        return;
+    }
+    if (operation == "reorder" && m_editId.isValid()) {
+        if (!savePendingEdit())
+            return;
+        auto* doc = DocumentManager::instance();
+        std::vector<std::shared_ptr<FiberMaskDB>> masks;
+        for (auto id : doc->getOwnedChildren(m_modelId, FiberMaskDB::kOwnerRelation))
+            if (auto mask = doc->getDB<FiberMaskDB>(id))
+                masks.push_back(mask);
+        std::sort(masks.begin(), masks.end(), [](const auto& first, const auto& second) {
+            return FiberMaskDB::precedes(*first, *second);
+        });
+        const auto selected = std::find_if(masks.begin(), masks.end(), [this](const auto& mask) {
+            return mask->getDBInstanceID() == m_editId;
+        });
+        const auto direction = values.value("direction").toInt();
+        const auto index = std::distance(masks.begin(), selected);
+        if (selected == masks.end() || (direction != -1 && direction != 1) ||
+            index + direction < 0 || index + direction >= std::ssize(masks))
+            return;
+        if (TransactionManager::instance().isInTransaction()) {
+            m_error = tr("Cannot change mask order while another document operation is active.");
+            publish();
+            return;
+        }
+        std::iter_swap(selected, selected + direction);
+        m_committing = true;
+        {
+            TransactionGuard transaction("Reorder fiber masks");
+            for (size_t i = 0; i < masks.size(); ++i)
+                masks[i]->setOrder(static_cast<int>(i + 1));
+        }
+        m_committing = false;
+        FiberMaskBridge::instance()->refreshModelGroups();
+        publish();
         return;
     }
     if (operation == "confirm") {
@@ -1334,7 +1453,7 @@ void FiberMaskHandler::loadPreview(
     world.setMatrix(source.worldTransform());
     actor->setTransform(world);
     actor->setVisible(source.getVisible());
-    setPreviewGeometry(actor, source.region(), {.12f, .67f, 1.f});
+    setPreviewGeometry(actor, source.region(), inactiveMaskColor);
 }
 
 float FiberMaskHandler::handleLength() const {
@@ -1355,7 +1474,7 @@ void FiberMaskHandler::rebuildPreview() {
         configure(m_handle);
     }
     const auto validation = m_stage == Stage::Review ? validationError() : QString();
-    const Vector3 color = validation.isEmpty() ? Vector3(.95f, .65f, .1f) : Vector3(1.f, .16f, .14f);
+    const Vector3 color = validation.isEmpty() ? selectedMaskColor : invalidMaskColor;
     const auto source = DocumentManager::instance()->getDB<FiberMaskDB>(m_editId);
     m_preview->setVisible(m_stage != Stage::Place &&
                           (!m_editId.isValid() || (source && source->getVisible())));

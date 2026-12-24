@@ -32,6 +32,8 @@ QVariantList FiberMaskHandler::parameterProjection() const {
                         {"label", schema.value("label", QString::fromStdString(item.label))},
                         {"value", m_invalidParameterInputs.value(key, QString::fromStdString(item.value))},
                         {"error", m_parameterErrors.value(key)},
+                        {"default", QString::fromStdString(item.default_value)},
+                        {"sectionTitle", schema.value("sectionTitle", tr("Fiber parameters"))},
                         {"visible", item.visible},
                         {"enabled", item.enabled},
                         {"overridden", item.overridden},

@@ -3054,14 +3054,32 @@ msgstr "位置和尺寸使用模型局部坐标。"
 msgid "Rotate the view: the drawing plane is edge-on or behind the camera."
 msgstr "请旋转视图：绘制平面侧对镜头或位于镜头后方。"
 
-msgid "Ctrl drawing enabled"
-msgstr "Ctrl 绘制已启用"
+msgid "Hold %1 and drag to draw a mask"
+msgstr "按住 %1，拖动绘制蒙版"
 
-msgid "Hold Ctrl and drag a rectangle. New masks default to the model's full height; adjust position and dimensions after creation."
-msgstr "按住 Ctrl 拖出矩形。新蒙版默认与模型等高，创建后可调整位置和尺寸。"
+msgid "Drag to draw a mask"
+msgstr "拖动绘制蒙版"
 
-msgid "Release the mouse to save, then drag another rectangle to create the next mask."
-msgstr "松开鼠标即可保存，再拖出矩形即可继续创建下一个蒙版。"
+msgid "Release the mouse to finish drawing"
+msgstr "松开鼠标完成绘制"
+
+msgid "Hold %1 to continue, or release to finish"
+msgstr "按住 %1 继续绘制，或松开鼠标完成"
+
+msgid "Esc to cancel"
+msgstr "Esc 取消"
+
+msgid "Cancel creation"
+msgstr "取消新建"
+
+msgid "Confirm to save the mask"
+msgstr "确认保存蒙版"
+
+msgid "Hold %1 and drag the depth arrow, or enter a signed depth"
+msgstr "按住 %1 拖动深度箭头，或输入带符号的深度"
+
+msgid "Hold %1 and click to place the copy."
+msgstr "按住 %1 并点击放置副本。"
 
 msgid "Drag the mask to move it, or hold Ctrl and drag in empty space to create another."
 msgstr "直接拖动蒙版即可移动，或按住 Ctrl 在空白处拖动创建下一个蒙版。"
@@ -6003,3 +6021,78 @@ msgstr "没有匹配的教程"
 
 msgid "Not recorded"
 msgstr "尚未录制"
+
+msgid "New mask"
+msgstr "新建蒙版"
+
+msgid "Copy mask"
+msgstr "复制"
+
+msgid "Expand mask list"
+msgstr "展开蒙版列表"
+
+msgid "Collapse mask list"
+msgstr "收起蒙版列表"
+
+msgid "%1 masks"
+msgstr "%1 个蒙版"
+
+msgid "Show mask"
+msgstr "显示蒙版"
+
+msgid "Hide mask"
+msgstr "隐藏蒙版"
+
+msgid "Move earlier"
+msgstr "上移蒙版"
+
+msgid "Move later"
+msgstr "下移蒙版"
+
+msgid "Locate"
+msgstr "定位"
+
+msgid "Cancel changes"
+msgstr "取消修改"
+
+msgid "Mask dimensions"
+msgstr "尺寸"
+
+msgid "Model coordinates"
+msgstr "模型局部坐标"
+
+msgid "W"
+msgstr "宽"
+
+msgid "L"
+msgstr "长"
+
+msgid "H"
+msgstr "高"
+
+msgid "On"
+msgstr "开启"
+
+msgid "Mask %1 · %2"
+msgstr "蒙版 %1 · %2"
+
+msgid "Local override"
+msgstr "局部覆盖"
+
+msgid "Unsaved changes"
+msgstr "未保存修改"
+
+msgid "When fiber contours are off, related parameters are unavailable."
+msgstr "纤维轮廓关闭后，相关参数不可用。"
+
+msgid "Section height / mm"
+msgstr "截面高度 / mm"
+
+msgid "Gray: model · Yellow: mask coverage"
+msgstr "灰色：模型 · 黄色：蒙版覆盖范围"
+
+msgid "No section at this height"
+msgstr "当前高度无截面"
+
+msgid "Cannot change mask order while another document operation is active."
+msgstr "其他文档操作进行中，无法调整蒙版顺序。"

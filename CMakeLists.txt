@@ -136,6 +136,8 @@ set(QML_FILES
     qml/components/InspectorSection.qml
     qml/components/InspectorRow.qml
     qml/components/InspectorNumberField.qml
+    qml/components/AxisField.qml
+    qml/components/LocalProcessParameterRow.qml
     qml/components/FloatingPrintConfiguration.qml
     qml/components/SlicingSettingsContent.qml
     qml/components/ToolpathGCodePanel.qml
@@ -147,6 +149,7 @@ set(QML_FILES
     qml/components/ToolpathPreviewLayerSlider.qml
     qml/components/VerticalPushRangeSlider.qml
     qml/components/AppSurface.qml
+    qml/components/FiberMaskCreationGuide.qml
     qml/components/ToolbarSurface.qml
     qml/components/PopoverSurface.qml
     qml/components/PrintPopoverHeader.qml

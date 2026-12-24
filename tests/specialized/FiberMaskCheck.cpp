@@ -355,8 +355,24 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             }
         }
     require(foundFreePoint, name + ": no off-model drawing location available");
+    bridge->request("new");
+    require(bridge->state().value("creating").toBool() &&
+                !bridge->state().value("creationDragging").toBool(),
+            "New did not immediately enter creation mode");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, freePoint);
-    require(bridge->state().value("stage").toInt() == 1,
+    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, freePoint);
+    require(bridge->state().value("creating").toBool() &&
+                !bridge->state().value("creationDragging").toBool() &&
+                bridge->state().value("stage").toInt() == 0 &&
+                !bridge->state().value("error").toString().isEmpty(),
+            "Zero-area drawing did not return to a retryable creation state");
+    bridge->request("cancelNew");
+    require(bridge->active() && !bridge->state().value("creating").toBool() &&
+                !transactions.canUndo(),
+            "Cancel creation closed the tool or persisted a draft");
+    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, freePoint);
+    require(bridge->state().value("stage").toInt() == 1 &&
+                bridge->state().value("creationDragging").toBool(),
             "Ctrl drawing in empty space still requires a model hit");
     const auto cameraDuringDrawing = camera->getPosition();
     const auto draftBody = [&] {
@@ -388,11 +404,14 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, freePoint + QPointF(105, 75),
          Qt::NoModifier);
     require(body->localBounds().getSize() == sizeBeforeCtrlRelease &&
+                bridge->state().value("creationDragging").toBool() &&
                 !bridge->state().value("drawingEnabled").toBool(),
             "Mask kept growing after Ctrl was released");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
          freePoint + QPointF(105, 75), Qt::NoModifier);
-    require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == 1,
+    require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == 1 &&
+                !bridge->state().value("creating").toBool() &&
+                bridge->state().value("editing").toBool(),
             "Releasing the footprint did not save the full-height mask");
     require(transactions.undo(), "Free drawing cannot undo");
     require(!transactions.canUndo(), "Free drawing created more than one transaction");
@@ -1025,7 +1044,13 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     bridge->request("new");
     require(mask->getDisplayName() == "Saved before New" && bridge->state().value("stage").toInt() == 0,
             "Starting a new mask discarded changes to the selected mask");
+    dispatch.onKeyPressEvent(&escape);
+    require(bridge->active() && !bridge->state().value("creating").toBool() &&
+                bridge->state().value("selectedMaskId").toULongLong() == ids.front().getValue(),
+            "Escape did not cancel the draft and restore the prior selection");
+    bridge->request("new");
     require(bridge->selectMask(ids.front().getValue()), "Selection after New failed");
+    require(!bridge->state().value("creating").toBool(), "Selecting a saved mask left creation active");
     bridge->request("name", {{"value", "Saved by Done"}});
     require(bridge->finish() && !bridge->active() && mask->getDisplayName() == "Saved by Done",
             "Done did not save the draft and exit");

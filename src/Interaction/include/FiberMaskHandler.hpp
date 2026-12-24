@@ -42,7 +42,8 @@ private:
     bool objectDragActive() const;
     std::shared_ptr<ModelInstanceDB> model() const;
     void request(const QString& operation, const QVariantMap& values);
-    void startNew(int shape, bool copy = false);
+    void startNew(int shape, bool copy = false, bool creating = false);
+    void cancelCreation();
     bool selectMask(DBInstanceID id, bool reload = false);
     bool savePendingEdit();
     bool hasPendingEdit() const;
@@ -94,7 +95,7 @@ private:
     };
     std::map<DBInstanceID, PreviewGeometry> m_previewGeometries;
     Stage m_stage{Stage::Place};
-    DBInstanceID m_modelId{}, m_editId{}, m_viewId{}, m_cameraGestureView{};
+    DBInstanceID m_modelId{}, m_editId{}, m_viewId{}, m_cameraGestureView{}, m_creationReturnId{};
     DocumentManager::ListenerID m_listener{};
     TempDBScope m_scope;
     std::shared_ptr<TransientPolyDataActorDB> m_handle, m_reticle;
@@ -116,7 +117,7 @@ private:
     bool m_dragging{false}, m_copyPlacement{false}, m_committing{false}, m_presenting{false};
     bool m_showSection{false}, m_refreshPending{false};
     bool m_reloadSelected{false};
-    bool m_drawingEnabled{false}, m_maskPressed{false};
+    bool m_drawingEnabled{false}, m_maskPressed{false}, m_creating{false};
     std::uint64_t m_sessionGeneration{0};
     double m_sectionZ{0};
     std::uint64_t m_sectionRevision{0};
