@@ -215,6 +215,9 @@ Item {
                     HoverHandler {
                         id: plateHover
                         enabled: plateButtons.canHover
+                        // Share the viewport's hover delivery so toolbar observation
+                        // does not mask unpressed mouse movement in ControlMouseArea.
+                        parent: mouseControl
                         cursorShape: plateButtons.hoveredViewId ? Qt.PointingHandCursor : undefined
 
                         onPointChanged: if (enabled && hovered) plateButtons.updateButtonHover(point.position)

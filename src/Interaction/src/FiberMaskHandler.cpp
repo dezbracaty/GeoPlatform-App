@@ -3,6 +3,7 @@
 #include "InteractionRegistration.hpp"
 #include "InteractionRuntime.hpp"
 #include "ModelInteractionHandler.hpp"
+#include "PanRotateBGHandler.hpp"
 #include <ActionHandlerRegistry.hpp>
 #include <ActionManager.hpp>
 #include <FiberMaskBridge.hpp>
@@ -16,6 +17,7 @@
 #include <CameraDB.hpp>
 #include <CameraNavigationController.hpp>
 #include <ViewportCoordinateSystem.hpp>
+#include "ViewportInputRouter.hpp"
 #include <QColor>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -52,6 +54,13 @@ bool hasModelZRange(const FiberMaskDB::Region& region) {
 const Vector3 inactiveMaskColor{.12f, .67f, 1.f};
 const Vector3 selectedMaskColor{.95f, .65f, .1f};
 const Vector3 invalidMaskColor{1.f, .16f, .14f};
+const Vector3 boxDraftColor{.24f, .75f, 1.f};
+constexpr float maxMaskDimension = 1000000.f;
+constexpr float minDrawnDimension = .001f;
+const Vector3 boxHeightAxis{0, 0, 1};
+bool validDrawnDimension(float value) {
+    return value >= minDrawnDimension && value <= maxMaskDimension;
+}
 QColor previewColor(Vector3 color) {
     return QColor::fromRgbF(color.x, color.y, color.z);
 }
@@ -68,7 +77,7 @@ void colorCells(vtkPolyData* mesh, Vector3 color, unsigned char alpha) {
 }
 
 vtkSmartPointer<vtkPolyData> previewGeometry(const FiberMaskDB::Region& r,
-                                           const Vector3& color) {
+                                           const Vector3& color, bool boxDraft) {
     auto body = FiberMaskGeometryUtils::createMesh(r.shape, r.dimensions);
     if (!body || body->GetNumberOfCells() == 0) return body;
     auto edges = vtkSmartPointer<vtkFeatureEdges>::New();
@@ -84,7 +93,9 @@ vtkSmartPointer<vtkPolyData> previewGeometry(const FiberMaskDB::Region& r,
     edgeData->GetPointData()->SetNormals(nullptr);
     auto tubes = vtkSmartPointer<vtkTubeFilter>::New();
     tubes->SetInputData(edgeData);
-    tubes->SetRadius(std::min({r.dimensions.x, r.dimensions.y, r.dimensions.z}) * .004);
+    const float outlineExtent = boxDraft ? std::min(r.dimensions.x, r.dimensions.y)
+                                        : std::min({r.dimensions.x, r.dimensions.y, r.dimensions.z});
+    tubes->SetRadius(outlineExtent * (boxDraft ? .009 : .004));
     tubes->SetNumberOfSides(8);
     tubes->CappingOn();
     auto outline = vtkSmartPointer<vtkPolyData>::New();
@@ -185,6 +196,9 @@ bool FiberMaskHandler::objectDragActive() const {
     const auto handler = modelInteraction();
     return isActive() && handler && handler->isDragging();
 }
+bool FiberMaskHandler::isBoxCreation() const {
+    return m_creating && m_draft.region.shape == Shape::Box;
+}
 void FiberMaskHandler::updatePointerScope() {
     const auto handler = modelInteraction();
     if (!handler || !isActive()) return;
@@ -242,10 +256,20 @@ ViewportProjectionSnapshot FiberMaskHandler::viewProjection() const {
 FiberMaskHandler::FiberMaskHandler(QObject* parent) : StandardActionHandler(parent) {
     connect(FiberMaskBridge::instance(), &FiberMaskBridge::requested, this,
             &FiberMaskHandler::request);
+    connect(ViewportInputRouter::getInstance(), &ViewportInputRouter::pointerExited, this,
+            [this](qulonglong viewId) {
+                if (isActive() && isBoxCreation() && DBInstanceID(viewId) == m_viewId)
+                    updateReticle();
+            });
     connect(SelectionBridge::instance(), &SelectionBridge::selectionChanged, this,
             [this](const QVariantList& ids) {
         if (!isActive() || m_committing || ids.size() != 1) return;
         const DBInstanceID selectedId(ids.front().toLongLong());
+        if (m_creating && selectedId != m_modelId &&
+            DocumentManager::instance()->getDB<ModelInstanceDB>(selectedId)) {
+            emit requestExit();
+            return;
+        }
         for (const auto& [maskId, actor] : m_previews) {
             if (actor != m_preview && actor->getDBInstanceID() == selectedId) {
                 selectMask(maskId);
@@ -408,12 +432,15 @@ void FiberMaskHandler::onExit() {
     auto* document = DocumentManager::instance();
     const auto owner = document ? document->getDB<ModelInstanceDB>(ownerId) : nullptr;
     auto* manager = ActionManager::getInstance();
+    const auto selectedId = SelectionBridge::instance()->selectedId();
+    const bool switchedModel = m_creating && document && selectedId != ownerId &&
+                               document->getDB<ModelInstanceDB>(selectedId);
     bool restored = false;
-    if (owner && manager && manager->isAcceptingActions() &&
+    if (!switchedModel && owner && manager && manager->isAcceptingActions() &&
         (manager->currentEnvironment() == "normal" || manager->currentEnvironment() == "editing")) {
         restored = manager->triggerAction("selection.pick", {{"modelId", ownerId.getValue()}});
     }
-    if (owner && !restored) {
+    if (!switchedModel && owner && !restored) {
         SelectionBridge::instance()->setSelectedObjects({ownerId});
     } else if (!owner) {
         auto selected = SelectionBridge::instance()->getSelectedIds();
@@ -433,6 +460,7 @@ void FiberMaskHandler::onExit() {
         m_previews.clear();
         m_previewGeometries.clear();
         m_handle.reset();
+        m_boxAnchor.reset();
         m_reticle.reset();
         m_scope.clear();
     }
@@ -449,6 +477,8 @@ void FiberMaskHandler::onExit() {
     m_creationReturnId = INVALID_DB_ID;
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
+    m_invalidBoxDimensions.clear();
+    m_boxPress.reset();
     StandardActionHandler::onExit();
     FiberMaskBridge::instance()->project({{"active", false}});
 }
@@ -488,6 +518,8 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
         return;
     if (objectDragActive())
         ActionManager::getInstance()->triggerAction("modelInteraction.cancelDrag");
+    if (isBoxCreation())
+        clearBoxGuides();
     if (!creating)
         m_creationReturnId = INVALID_DB_ID;
     else if (m_editId.isValid())
@@ -532,8 +564,10 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
     m_error.clear();
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
+    m_invalidBoxDimensions.clear();
+    m_boxPress.reset();
     m_depth = 0;
-    if (!copy && (shape == int(Shape::Box) || shape == int(Shape::Cylinder))) {
+    if (!copy && shape == int(Shape::Cylinder)) {
         const auto bounds = model()->localBounds();
         updateRegion([&](auto& r) {
             r.dimensions.z = bounds.getSize().z;
@@ -542,9 +576,9 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
             r.pose.setPosition(position);
         });
         m_depth = region().dimensions.z;
-        if (shape == int(Shape::Box))
-            m_planeIndex = 0;
     }
+    if (!copy && shape == int(Shape::Box))
+        m_planeIndex = 0;
     m_drawingEnabled = false;
     m_maskPressed = false;
     m_plane = Transform();
@@ -553,7 +587,11 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
     if (m_planeIndex == 2)
         m_plane.rotateY(90);
     // Free drawing uses an explicit model-local plane, independent of surface picking.
-    m_plane.setPosition(model()->localBounds().getCenter());
+    const auto bounds = model()->localBounds();
+    auto planeOrigin = bounds.getCenter();
+    if (isBoxCreation())
+        planeOrigin.z = bounds.min.z;
+    m_plane.setPosition(planeOrigin);
     m_snapResult.reset();
     m_snapPreview.clear();
     if (m_reticle)
@@ -588,6 +626,8 @@ bool FiberMaskHandler::selectMask(DBInstanceID id, bool reload) {
     }
     TransientUpdateGuard transient;
     ImmediateNotifyGuard immediate;
+    if (isBoxCreation())
+        clearBoxGuides();
     synchronizePreviews();
     if (m_preview && !m_editId.isValid()) {
         TransientUpdateGuard transient;
@@ -619,6 +659,8 @@ bool FiberMaskHandler::selectMask(DBInstanceID id, bool reload) {
     m_error.clear();
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
+    m_invalidBoxDimensions.clear();
+    m_boxPress.reset();
     loadConfig();
     m_savedParameterOverrides = m_draft.parameterOverrides;
     ActionManager::getInstance()->triggerAction("selection.pick", {{"dbId", m_preview->getDBInstanceID().getValue()}});
@@ -677,6 +719,15 @@ QString FiberMaskHandler::validationError() const {
         return tr("Mask geometry must have valid dimensions and a rigid local transform.");
     return {};
 }
+QString FiberMaskHandler::boxDimensionError() const {
+    if (m_invalidBoxDimensions.contains("width"))
+        return tr("Enter a valid positive width.");
+    if (m_invalidBoxDimensions.contains("length"))
+        return tr("Enter a valid positive length.");
+    if (m_invalidBoxDimensions.contains("height"))
+        return tr("Enter a valid positive height.");
+    return {};
+}
 void FiberMaskHandler::publish() {
     if (!isActive() || !model() || !m_preview)
         return;
@@ -684,6 +735,7 @@ void FiberMaskHandler::publish() {
     const auto p = value.pose.getPosition(), d = value.dimensions, r = value.pose.getEuler();
     const auto validation = validationError();
     const auto configError = parameterError();
+    const auto dimensionError = boxDimensionError();
     FiberMaskBridge::instance()->project(
         {{"active", true},
          {"modelId", QVariant::fromValue<qulonglong>(m_modelId.getValue())},
@@ -698,10 +750,15 @@ void FiberMaskHandler::publish() {
          {"modelName", QString::fromStdString(model()->getDisplayName())},
          {"editing", m_editId.isValid()},
          {"dirty", m_editId.isValid() && (hasPendingEdit() || !configError.isEmpty())},
-         {"previewColor", previewColor(validation.isEmpty() ? selectedMaskColor : invalidMaskColor)},
+         {"previewColor", previewColor(isBoxCreation() && validation.isEmpty()
+                                           ? boxDraftColor : validation.isEmpty()
+                                               ? selectedMaskColor : invalidMaskColor)},
          {"otherMaskColor", previewColor(inactiveMaskColor)},
-         {"canConfirm", validation.isEmpty() && m_error.isEmpty() && configError.isEmpty() && !m_dragging && !objectDragActive()},
+         {"canConfirm", validation.isEmpty() && m_error.isEmpty() && configError.isEmpty()
+                            && dimensionError.isEmpty() && !m_dragging && !objectDragActive()},
+         {"invalidBoxDimensions", QStringList(m_invalidBoxDimensions.values())},
          {"error", !configError.isEmpty() ? configError :
+                       !dimensionError.isEmpty() ? dimensionError :
                        (m_error.isEmpty() && m_stage == Stage::Review ? validation : m_error)},
          {"snapped", m_snapResult.has_value()},
          {"dragging", objectDragActive()},
@@ -852,19 +909,11 @@ void FiberMaskHandler::updateFromFootprint(Vector3 end) {
     m_end = end;
     const auto local = transformed(m_plane.getMatrix().inverse(), end);
     Transform pose = m_plane;
-    if (region().shape == Shape::Box) {
-        const auto bounds = model()->localBounds();
-        updateRegion([&](auto& r) { r.dimensions = {std::abs(local.x), std::abs(local.y), bounds.getSize().z}; });
-        auto center = transformed(m_plane.getMatrix(), {local.x * .5f, local.y * .5f, 0});
-        center.z = bounds.getCenter().z;
-        pose.setPosition(center);
-    } else {
-        const float diameter = 2 * std::hypot(local.x, local.y);
-        updateRegion([&](auto& r) {
-            r.dimensions = {diameter, diameter, r.shape == Shape::Sphere ? diameter : .02f};
-        });
-    }
-    updateRegion([&](auto& r) { r.pose = pose; });
+    const float diameter = 2 * std::hypot(local.x, local.y);
+    updateRegion([&](auto& r) {
+        r.dimensions = {diameter, diameter, r.shape == Shape::Sphere ? diameter : .02f};
+        r.pose = pose;
+    });
 }
 void FiberMaskHandler::updateDepth(float depth) {
     if (!std::isfinite(depth))
@@ -879,19 +928,20 @@ void FiberMaskHandler::updateDepth(float depth) {
     updateRegion([&](auto& r) { r.dimensions.z = std::abs(depth); });
 }
 void FiberMaskHandler::applyDimensions(Vector3 d) {
+    if (isBoxCreation()) {
+        m_depth = d.z;
+        const auto center = (m_anchor + boxOppositeCorner(d)) * .5f + boxHeightAxis * (d.z * .5f);
+        updateRegion([&](auto& r) {
+            r.dimensions = d;
+            r.pose.setPosition(center);
+        });
+        return;
+    }
     if (region().shape == Shape::Sphere)
         d.y = d.z = d.x;
     if (region().shape == Shape::Cylinder)
         d.y = d.x;
     updateRegion([&](auto& r) { r.dimensions = d; });
-    if ((m_stage == Stage::Depth || m_stage == Stage::Footprint) &&
-        region().shape == Shape::Box) {
-        const auto end = transformed(m_plane.getMatrix().inverse(), m_end);
-        auto center = transformed(m_plane.getMatrix(), {(end.x < 0 ? -1.f : 1.f) * d.x * .5f,
-                                  (end.y < 0 ? -1.f : 1.f) * d.y * .5f, 0});
-        center.z = model()->localBounds().getCenter().z;
-        updateRegion([&](auto& r) { r.pose.setPosition(center); });
-    }
     if (m_stage == Stage::Depth && d.z > 0)
         updateDepth(m_depth < 0 ? -d.z : d.z);
 }
@@ -932,6 +982,86 @@ void FiberMaskHandler::updatePointer(const QPoint& mouse, Qt::KeyboardModifiers 
     rebuildPreview();
     publish();
 }
+Vector3 FiberMaskHandler::boxOppositeCorner(Vector3 dimensions) const {
+    const auto offset = m_end - m_anchor;
+    return m_anchor + Vector3(std::copysign(dimensions.x, offset.x),
+                              std::copysign(dimensions.y, offset.y), 0);
+}
+std::optional<Vector3> FiberMaskHandler::updateBoxPointer(const QPoint& mouse) {
+    const auto owner = model();
+    if (!owner)
+        return std::nullopt;
+    m_error.clear();
+    std::optional<Vector3> marker;
+    if (m_stage == Stage::Depth) {
+        const auto dimensions = region().dimensions;
+        // Re-evaluate the opposite corner after a width or length edit.
+        const auto corner = boxOppositeCorner(dimensions);
+        const auto height = axisParameter(mouse, corner, boxHeightAxis);
+        if (!height || !std::isfinite(*height)) {
+            m_error = tr("Rotate the view or enter a value: the axis faces the camera.");
+        } else if (*height > maxMaskDimension) {
+            m_error = tr("Enter a valid positive height.");
+        } else {
+            const float depth = std::max(*height, 0.f);
+            applyDimensions({dimensions.x, dimensions.y, depth});
+            marker = corner + boxHeightAxis * depth;
+        }
+    } else if (const auto p = planePoint(mouse)) {
+        marker = p;
+        if (m_stage == Stage::Footprint) {
+            m_end = *p;
+            const auto offset = m_end - m_anchor;
+            applyDimensions({std::abs(offset.x), std::abs(offset.y), 0});
+        }
+    } else {
+        m_error = tr("Rotate the view: the drawing plane is edge-on or behind the camera.");
+    }
+    updateReticle(marker ? std::optional<Vector3>(transformed(owner->getTransformMatrix(), *marker))
+                         : std::nullopt);
+    return marker;
+}
+void FiberMaskHandler::pickBoxPoint(const QPoint& mouse) {
+    TransientUpdateGuard transient;
+    ImmediateNotifyGuard immediate;
+    if (const auto marker = updateBoxPointer(mouse)) {
+        const auto d = region().dimensions;
+        if (m_stage == Stage::Place) {
+            m_anchor = *marker;
+            m_end = m_anchor;
+            m_stage = Stage::Footprint;
+            applyDimensions({0, 0, 0});
+        } else if (m_stage == Stage::Footprint) {
+            if (validDrawnDimension(d.x) && validDrawnDimension(d.y)) {
+                m_stage = Stage::Depth;
+                const auto window = DocumentManager::instance()->getDB<WindowDB>(m_viewId);
+                if (window && window->getCamera())
+                    CameraNavigationController::setPreset(CameraPresetView::Isometric, window->getCamera());
+                updateReticle();
+            } else {
+                m_error = tr("Draw a non-zero footprint.");
+            }
+        } else if (validDrawnDimension(d.z)) {
+            m_invalidBoxDimensions.remove("height");
+            m_stage = Stage::Review;
+            updateReticle();
+        } else {
+            m_error = tr("Enter a valid positive height.");
+        }
+    }
+    rebuildPreview();
+    publish();
+}
+void FiberMaskHandler::clearBoxGuides() {
+    TransientUpdateGuard transient;
+    ImmediateNotifyGuard immediate;
+    auto* document = DocumentManager::instance();
+    for (auto* actor : {&m_handle, &m_reticle, &m_boxAnchor}) {
+        if (*actor)
+            document->unregisterDBInstance((*actor)->getDBInstanceID());
+        actor->reset();
+    }
+}
 bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
     if (!isActive() || !event || event->button() != Qt::LeftButton)
         return false;
@@ -950,7 +1080,23 @@ bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
                            MouseInputEvent{inputViewId(), event}))
             return true;
     }
-    if (!event->modifiers().testFlag(Qt::ControlModifier)) {
+    const bool drawingModifier = event->modifiers().testFlag(Qt::ControlModifier);
+    if (drawingModifier && !m_creating && !m_copyPlacement &&
+        (m_stage == Stage::Place || (m_stage == Stage::Review && m_editId.isValid()))) {
+        if (!savePendingEdit())
+            return true;
+        orientTopView();
+        startNew(0, false, true);
+    }
+    if (isBoxCreation()) {
+        if (m_stage == Stage::Review)
+            return false;
+        m_maskPressed = true;
+        m_boxPress = event->pos();
+        // Let the existing camera handler own a drag of the same press.
+        return false;
+    }
+    if (!drawingModifier) {
         m_cameraGestureView = m_viewId;
         refreshPointer(event->modifiers());
         return false;
@@ -964,12 +1110,6 @@ bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
         m_error = tr("The viewport projection is unavailable.");
         publish();
         return true;
-    }
-    if (m_stage == Stage::Review && m_editId.isValid()) {
-        if (!savePendingEdit()) return true;
-        startNew(0, false, true);
-        m_maskPressed = true;
-        m_drawingEnabled = true;
     }
     if (m_stage == Stage::Place) {
         const auto point = placementPoint(event->pos(), event->modifiers());
@@ -1042,6 +1182,22 @@ bool FiberMaskHandler::onMouseMoveEvent(QMouseEvent* event) {
         return false;
     if (objectDragActive() || m_cameraGestureView.isValid())
         return false;
+    if (isBoxCreation()) {
+        const auto view = DBInstanceID(inputViewId());
+        if (m_maskPressed) {
+            if (view == m_viewId && m_boxPress &&
+                PanRotateBGHandler::exceedsDragThreshold(*m_boxPress, event->position()))
+                m_boxPress.reset();
+        } else if (event->buttons() == Qt::NoButton && m_stage != Stage::Review) {
+            TransientUpdateGuard transient;
+            ImmediateNotifyGuard immediate;
+            m_viewId = view;
+            updateBoxPointer(event->pos());
+            rebuildPreview();
+            publish();
+        }
+        return false;
+    }
     if (m_dragging) {
         if (DBInstanceID(inputViewId()) != m_viewId)
             return false;
@@ -1064,6 +1220,15 @@ bool FiberMaskHandler::onMouseReleaseEvent(QMouseEvent* event) {
     if (objectDragActive())
         return false;
     const auto view = DBInstanceID(inputViewId());
+    if (isBoxCreation()) {
+        if (m_maskPressed && view == m_viewId) {
+            m_maskPressed = false;
+            const auto press = std::exchange(m_boxPress, std::nullopt);
+            if (press && !PanRotateBGHandler::exceedsDragThreshold(*press, event->position()))
+                pickBoxPoint(event->pos());
+        }
+        return false;
+    }
     if (m_cameraGestureView.isValid()) {
         if (view == m_cameraGestureView) {
             m_cameraGestureView = INVALID_DB_ID;
@@ -1095,9 +1260,6 @@ bool FiberMaskHandler::onMouseReleaseEvent(QMouseEvent* event) {
                 if (r.shape == Shape::Cylinder)
                     r.dimensions.z = model()->localBounds().getSize().z;
             });
-        } else if (region().shape == Shape::Box) {
-            m_stage = Stage::Review;
-            commit();
         } else if (region().shape == Shape::Sphere)
             m_stage = Stage::Review;
         else {
@@ -1133,10 +1295,13 @@ bool FiberMaskHandler::onKeyPressEvent(QKeyEvent* event) {
         }
     }
     if (isActive() && event && event->key() == Qt::Key_Control && m_viewId.isValid()) {
-        refreshPointer(event->modifiers() | Qt::ControlModifier);
+        if (!isBoxCreation())
+            refreshPointer(event->modifiers() | Qt::ControlModifier);
         return true;
     }
     if (isActive() && event && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        if (isBoxCreation())
+            return true;
         if (m_stage == Stage::Depth && FiberMaskDB::validRegion(region())) {
             m_stage = Stage::Review;
             rebuildPreview();
@@ -1151,7 +1316,8 @@ bool FiberMaskHandler::onKeyReleaseEvent(QKeyEvent* event) {
     if (objectDragActive())
         return false;
     if (isActive() && event && event->key() == Qt::Key_Control && m_viewId.isValid()) {
-        refreshPointer(event->modifiers() & ~Qt::ControlModifier);
+        if (!isBoxCreation())
+            refreshPointer(event->modifiers() & ~Qt::ControlModifier);
         return true;
     }
     return false;
@@ -1159,7 +1325,8 @@ bool FiberMaskHandler::onKeyReleaseEvent(QKeyEvent* event) {
 bool FiberMaskHandler::commit() {
     FiberMaskBridge::instance()->flushInputs();
     const auto error = validationError();
-    if (!error.isEmpty() || !m_error.isEmpty() || !m_parameterErrors.isEmpty() || m_dragging || objectDragActive()) {
+    if (!error.isEmpty() || !m_error.isEmpty() || !m_parameterErrors.isEmpty() ||
+        !m_invalidBoxDimensions.isEmpty() || m_dragging || objectDragActive()) {
         if (!error.isEmpty())
             m_error = error;
         publish();
@@ -1185,6 +1352,7 @@ bool FiberMaskHandler::commit() {
         ++nextOrder;
     }
     m_committing = true;
+    const bool boxCreated = isBoxCreation();
     {
         TransactionGuard transaction(m_editId.isValid() ? "Edit fiber mask" : "Create fiber mask");
         auto mask = m_editId.isValid() ? doc->getDB<FiberMaskDB>(m_editId)
@@ -1208,17 +1376,24 @@ bool FiberMaskHandler::commit() {
         mask->setParameterOverridesJson(m_draft.parameterOverrides);
         m_savedParameterOverrides = m_draft.parameterOverrides;
         m_editId = mask->getDBInstanceID();
-        m_previews[m_editId] = m_preview;
+        if (!boxCreated)
+            m_previews[m_editId] = m_preview;
     }
     m_committing = false;
     m_error.clear();
     m_stage = Stage::Review;
     const bool creationCompleted = std::exchange(m_creating, false);
     m_creationReturnId = INVALID_DB_ID;
-    ActionManager::getInstance()->triggerAction("selection.pick", {{"dbId", m_preview->getDBInstanceID().getValue()}});
     FiberMaskBridge::instance()->refreshModelGroups();
-    rebuildPreview();
-    publish();
+    if (boxCreated) {
+        clearBoxGuides();
+        m_editId = INVALID_DB_ID;
+        startNew(0);
+    } else {
+        ActionManager::getInstance()->triggerAction("selection.pick", {{"dbId", m_preview->getDBInstanceID().getValue()}});
+        rebuildPreview();
+        publish();
+    }
     if (creationCompleted)
         emit FiberMaskBridge::instance()->creationCompleted();
     return true;
@@ -1360,7 +1535,8 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         commit();
         return;
     }
-    if (operation == "next" && (m_stage == Stage::Depth || m_stage == Stage::Footprint)) {
+    if (operation == "next" && !isBoxCreation() &&
+        (m_stage == Stage::Depth || m_stage == Stage::Footprint)) {
         if (region().dimensions.x <= .001f || region().dimensions.y <= .001f) {
             m_error = tr("Draw a non-zero footprint.");
             publish();
@@ -1416,13 +1592,31 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         updateDepth(values.value("value").toFloat());
     if (operation == "dimensions") {
         auto d = region().dimensions;
-        if (values.contains("width"))
-            d.x = values.value("width").toFloat();
-        if (values.contains("length"))
-            d.y = values.value("length").toFloat();
-        if (values.contains("height"))
-            d.z = values.value("height").toFloat();
+        if (isBoxCreation() && m_stage != Stage::Depth && m_stage != Stage::Review)
+            return;
+        const auto readDimension = [&](const QString& key, float& dimension) {
+            if (!values.contains(key))
+                return false;
+            bool ok = false;
+            const auto value = values.value(key).toFloat(&ok);
+            if (isBoxCreation()) {
+                if (!ok || !validDrawnDimension(value)) {
+                    m_invalidBoxDimensions.insert(key);
+                    return false;
+                }
+                m_invalidBoxDimensions.remove(key);
+            }
+            dimension = value;
+            return true;
+        };
+        readDimension("width", d.x);
+        readDimension("length", d.y);
+        const bool heightEntered = readDimension("height", d.z);
         applyDimensions(d);
+        if (isBoxCreation() && m_stage == Stage::Depth && heightEntered) {
+            m_stage = Stage::Review;
+            updateReticle();
+        }
     }
     if (operation == "zRange" && m_stage == Stage::Review && m_editId.isValid()) {
         auto value = region();
@@ -1493,7 +1687,7 @@ void FiberMaskHandler::setPreviewGeometry(
         sameVector(previous->second.dimensions, display.dimensions) &&
         sameVector(previous->second.color, color))
         return;
-    actor->setGeometry(previewGeometry(display, color));
+    actor->setGeometry(previewGeometry(display, color, actor->drawsOnTop()));
     m_previewGeometries[id] = {display.shape, display.dimensions, color};
 }
 void FiberMaskHandler::loadPreview(
@@ -1520,22 +1714,34 @@ void FiberMaskHandler::rebuildPreview() {
     ImmediateNotifyGuard immediate;
     synchronizePreviews();
     const auto presenting = std::exchange(m_presenting, true);
-    if (!m_handle) {
+    if (!m_handle && m_stage == Stage::Depth) {
         m_handle = m_scope.create<TransientPolyDataActorDB>();
         configure(m_handle);
     }
     const auto validation = m_stage == Stage::Review ? validationError() : QString();
-    const Vector3 color = validation.isEmpty() ? selectedMaskColor : invalidMaskColor;
+    const bool box = isBoxCreation();
+    const Vector3 color = !validation.isEmpty() ? invalidMaskColor :
+                          box ? boxDraftColor : selectedMaskColor;
     const auto source = DocumentManager::instance()->getDB<FiberMaskDB>(m_editId);
     m_preview->setVisible(m_stage != Stage::Place &&
                           (!m_editId.isValid() || (source && source->getVisible())));
     m_preview->setPickable(!m_creating && m_stage == Stage::Review);
     m_preview->setDragable(!m_creating && m_stage == Stage::Review);
+    m_preview->setDrawOnTop(box);
     setPreviewGeometry(m_preview, region(), color);
     const auto displayRegion = region();
     updatePointerScope();
     m_presenting = presenting;
-    // Only cylinder construction needs a depth arrow. Saved masks use body dragging.
+    if (box && m_stage == Stage::Footprint) {
+        if (const auto view = viewProjection(); view.isValid())
+            setReticle(m_boxAnchor, view, transformed(model()->getTransformMatrix(), m_anchor),
+                       boxDraftColor, true);
+    } else if (m_boxAnchor) {
+        m_boxAnchor->setVisible(false);
+    }
+    // The box height guide starts at B, independent of the pointer's lateral position.
+    if (!m_handle)
+        return;
     m_handle->setVisible(m_stage == Stage::Depth);
     if (m_stage == Stage::Depth &&
         std::isfinite(displayRegion.dimensions.x) && displayRegion.dimensions.x > 2.e-6f &&
@@ -1546,7 +1752,8 @@ void FiberMaskHandler::rebuildPreview() {
         arrow->SetShaftResolution(12);
         auto t = vtkSmartPointer<vtkTransform>::New();
         t->RotateY(m_depth < 0 ? 90 : -90);
-        const float size = handleLength();
+        const float size = box ? std::max({handleLength(), model()->localBounds().getSize().z,
+                                           displayRegion.dimensions.z}) : handleLength();
         t->Scale(size, size, size);
         auto filter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
         filter->SetTransform(t);
@@ -1554,10 +1761,14 @@ void FiberMaskHandler::rebuildPreview() {
         filter->Update();
         m_handle->setGeometry(filter->GetOutput());
         m_handle->setUseCellColors(false);
+        m_handle->setDrawOnTop(box);
         if (auto material = m_handle->getMaterial())
-            material->setDiffuseColor({.2f, 1.f, .4f});
+            material->setDiffuseColor(box ? boxDraftColor : Vector3(.2f, 1.f, .4f));
+        auto handlePose = m_plane;
+        if (box)
+            handlePose.setPosition(boxOppositeCorner(displayRegion.dimensions));
         Transform handleTransform;
-        handleTransform.setMatrix(model()->getTransformMatrix() * m_plane.getMatrix());
+        handleTransform.setMatrix(model()->getTransformMatrix() * handlePose.getMatrix());
         m_handle->setTransform(handleTransform);
     } else if (m_handle->getGeometry())
         m_handle->setGeometry(nullptr);
@@ -1618,33 +1829,41 @@ QVariantMap FiberMaskHandler::sectionPreview() {
             {"maxY", bounds.max.y}};
 }
 void FiberMaskHandler::updateReticle(std::optional<Vector3> rawWorld) {
-    const auto view = viewProjection();
-    if (!view.isValid())
-        return;
     TransientUpdateGuard guard;
     ImmediateNotifyGuard immediate;
-    if (!m_reticle) {
-        m_reticle = m_scope.create<TransientPolyDataActorDB>();
-        configure(m_reticle);
-        m_reticle->setUseCellColors(false);
-    }
-    if (!m_snapResult && !rawWorld) {
-        m_reticle->setVisible(false);
+    const auto view = viewProjection();
+    if ((!m_snapResult && !rawWorld) || !view.isValid()) {
+        if (m_reticle)
+            m_reticle->setVisible(false);
         return;
     }
     const auto location = m_snapResult ? m_snapResult->worldPosition : *rawWorld;
+    const bool box = isBoxCreation();
+    setReticle(m_reticle, view, location, box ? boxDraftColor : Vector3(.12f, 1.f, .65f), box);
+}
+void FiberMaskHandler::setReticle(std::shared_ptr<TransientPolyDataActorDB>& actor,
+                                 const ViewportProjectionSnapshot& view, Vector3 location,
+                                 Vector3 color, bool drawOnTop) {
+    if (!actor) {
+        actor = m_scope.create<TransientPolyDataActorDB>();
+        configure(actor);
+        actor->setUseCellColors(false);
+        auto sphere = vtkSmartPointer<vtkSphereSource>::New();
+        sphere->SetRadius(1);
+        sphere->SetThetaResolution(16);
+        sphere->SetPhiResolution(12);
+        sphere->Update();
+        actor->setGeometry(sphere->GetOutput());
+    }
     const auto screen = view.screenFromWorld(location);
     const auto edge = view.worldFromScreen(QPointF(screen.x + 4, screen.y), screen.z);
-    auto sphere = vtkSmartPointer<vtkSphereSource>::New();
-    sphere->SetRadius(Eigen::Vector3f(edge.x - location.x, edge.y - location.y, edge.z - location.z).norm());
-    sphere->SetThetaResolution(16);
-    sphere->SetPhiResolution(12);
-    sphere->Update();
-    m_reticle->setGeometry(sphere->GetOutput());
+    const auto radius = (vec(edge) - vec(location)).norm();
     Transform t;
     t.setPosition(location);
-    m_reticle->setTransform(t);
-    m_reticle->setVisible(true);
-    if (auto material = m_reticle->getMaterial())
-        material->setDiffuseColor({.12f, 1.f, .65f});
+    t.setScale({radius, radius, radius});
+    actor->setTransform(t);
+    actor->setDrawOnTop(drawOnTop);
+    actor->setVisible(true);
+    if (auto material = actor->getMaterial())
+        material->setDiffuseColor(color);
 }

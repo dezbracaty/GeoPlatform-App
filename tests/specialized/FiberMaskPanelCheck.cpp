@@ -125,7 +125,8 @@ int main(int argc, char** argv) {
                 "Opening the panel without a mask expanded the lower editor");
         state["creating"] = true;
         bridge->project(state);
-        require(guideItem->isVisible() && instruction->property("text").toString().contains("drag to draw") &&
+        require(guideItem->isVisible() && instruction->property("text").toString() ==
+                    "Click the first corner of the rectangle" &&
                     !newButton->property("visible").toBool() &&
                     !named(panel.get(), "fiberMaskParametersTab")->property("visible").toBool() &&
                     QMetaObject::invokeMethod(named(panel.get(), "fiberMaskDraftCancel"), "clicked") &&
@@ -143,21 +144,41 @@ int main(int argc, char** argv) {
                     !named(panel.get(), "fiberMaskDraftSave")->property("enabled").toBool() &&
                     instruction->property("text").toString().contains("drag from the center"),
                 "Choosing cylinder did not update selection, guidance or save availability");
-        state["shape"] = 0;
         state["drawingEnabled"] = true;
         bridge->project(state);
-        require(instruction->property("text").toString() == "Drag to draw a box",
-                "Holding the drawing modifier did not update the instruction");
+        require(instruction->property("text").toString() == "Drag from the center to set the diameter",
+                "Holding the cylinder drawing modifier did not update the instruction");
         state["creationDragging"] = true;
         state["stage"] = 1;
         bridge->project(state);
         require(!box->property("visible").toBool() &&
-                    instruction->property("text").toString() == "Release the mouse to finish drawing",
-                "Dragging did not update the instruction");
+                    instruction->property("text").toString() == "Release to set the cylinder height",
+                "Dragging did not update the cylinder instruction");
         state["drawingEnabled"] = false;
         bridge->project(state);
         require(instruction->property("text").toString().contains("continue, or release"),
                 "Releasing the modifier during drawing did not show the paused instruction");
+        state["shape"] = 0;
+        state.remove("creationDragging");
+        bridge->project(state);
+        auto* draftHeight = named(panel.get(), "fiberMaskDraft_height");
+        auto* draftSave = named(panel.get(), "fiberMaskDraftSave");
+        require(box->property("visible").toBool() && !cylinder->property("enabled").toBool() &&
+                    !draftHeight->property("enabled").toBool() && !draftSave->property("visible").toBool() &&
+                    instruction->property("text").toString() == "Click the opposite corner of the rectangle",
+                "Rectangle footprint did not keep the draft controls and guide in step");
+        state["stage"] = 2;
+        bridge->project(state);
+        require(draftHeight->property("enabled").toBool() && !draftSave->property("visible").toBool() &&
+                    instruction->property("text").toString() == "Click to set the height, or enter a height",
+                "Rectangle depth did not expose the height input");
+        state["stage"] = 3;
+        state["canConfirm"] = true;
+        bridge->project(state);
+        require(draftSave->property("visible").toBool() && draftSave->property("enabled").toBool() &&
+                    instruction->property("text").toString() == "Review the dimensions and save the mask",
+                "Rectangle review did not expose the explicit save action");
+        state["canConfirm"] = false;
         state.remove("creating");
         state.remove("creationDragging");
         state.remove("drawingEnabled");

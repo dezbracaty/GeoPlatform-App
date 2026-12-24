@@ -104,8 +104,8 @@ int main(int argc, char** argv) {
         ViewportInputRouter::getInstance()->pushMouseEvent(
             window->getDBInstanceID().getValue(), type,
             type == "move" ? Qt::NoButton : Qt::LeftButton,
-            type == "release" ? Qt::NoButton : Qt::LeftButton, {},
-            Qt::ControlModifier | Qt::AltModifier, false, screen.x, screen.y, screen.x,
+            type == "press" ? Qt::LeftButton : Qt::NoButton, {},
+            Qt::NoModifier, false, screen.x, screen.y, screen.x,
             screen.y, screen.x, screen.y);
     };
     GeoPlatform::Rendering::RendererInstanceContext context;
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
                                      image.bits());
                     // Alpha blending against the light background produces pale colors.
                     // Channel differences measure tint; opaque-color ratios do not.
-                    int red = 0, cyan = 0, cyanX = 0, yellow = 0;
+                    int red = 0, cyan = 0, cyanX = 0, footprint = 0;
                     // The textured bed also contains warm pixels. Probe red only
                     // over the opaque model face used by the depth-occlusion check.
                     window->updateActiveCamera();
@@ -153,6 +153,7 @@ int main(int argc, char** argv) {
                     const int right = int(std::max(a.x, b.x)) - 2;
                     const int bottom = size.height() - int(std::max(a.y, b.y)) + 2;
                     const int top = size.height() - int(std::min(a.y, b.y)) - 2;
+                    const auto draftLeft = window->getCoordinateSystem()->screenFromWorld({.15f, 0, bounds.min.z}).x;
                     for (int y = 0; y < size.height(); ++y)
                         for (int x = 0; x < size.width(); ++x) {
                             const auto c = image.pixelColor(x, y);
@@ -162,9 +163,9 @@ int main(int argc, char** argv) {
                                 c.green() - c.red() > 10) {
                                 ++cyan;
                                 cyanX += x;
+                                if (x > draftLeft)
+                                    ++footprint;
                             }
-                            yellow += c.red() > 50 && c.green() > 50 &&
-                                      c.red() > c.blue() * 1.25 && c.green() > c.blue() * 1.25;
                         }
                     if (++frames == 20 || frames % 100 == 0) {
 
@@ -234,25 +235,28 @@ int main(int argc, char** argv) {
                             result = 8;
                             app.quit();
                         } else {
-                            sendPointer("press", {.3f, -.7f, 1.f});
-                            sendPointer("move", {.8f, -.2f, 1.f});
+                            FiberMaskBridge::instance()->request("new");
+                            window->updateActiveCamera();
+                            sendPointer("press", {.3f, -.7f, bounds.min.z});
+                            sendPointer("release", {.3f, -.7f, bounds.min.z});
+                            sendPointer("move", {.8f, -.2f, bounds.min.z});
                         }
-                    } else if (stage == 7 && yellow >= 12) {
-                        // The real Ctrl gesture is still pressed: verify actual rendered pixels.
+                    } else if (stage == 7 && footprint >= 12) {
+                        // No button is down while the footprint grows.
                         if (FiberMaskBridge::instance()->state().value("stage").toInt() != 1) {
                             result = 9;
                             app.quit();
                         } else {
 
-                            initialFootprint = yellow;
+                            initialFootprint = footprint;
                             stage = 8;
-                            sendPointer("move", {1.5f, .7f, 1.f});
+                            sendPointer("move", {1.5f, .7f, bounds.min.z});
                         }
-                    } else if (stage == 8 && yellow > initialFootprint * 1.5) {
+                    } else if (stage == 8 && footprint > initialFootprint * 1.5) {
 
                         stage = 9;
                         FiberMaskBridge::instance()->cancel();
-                    } else if (stage == 9 && yellow == 0 && cyan == 0) {
+                    } else if (stage == 9 && cyan == 0) {
                         stage = 10;
                         if (!FiberMaskBridge::instance()->enterSelectedModel()) {
                             result = 10;
@@ -261,7 +265,7 @@ int main(int argc, char** argv) {
                     } else if (stage == 10 && cyan >= 12) {
                         stage = 11;
                         doc->unregisterDBInstance(graph.instance->getDBInstanceID());
-                    } else if (stage == 11 && red == 0 && cyan == 0 && yellow == 0) {
+                    } else if (stage == 11 && red == 0 && cyan == 0) {
                         result = 0;
                         heartbeat.stop();
                         thread->requestShutdown();

@@ -11,19 +11,24 @@ Rectangle {
     property string fieldName: ""
     property real value: 0
     property bool valueAvailable: true
+    property bool invalid: false
+    property bool submitOnEnter: false
     property int precision: 2
     property color secondaryText: SmoothUI.theme.res.textFillColorSecondary
     property color lineColor: SmoothUI.theme.res.dividerStrokeColorDefault
     property bool edited: false
     signal committed(real value)
+    signal rejected()
 
-    function submit() {
-        if (!edited)
+    function submit(force) {
+        if (!edited && !force)
             return;
         edited = false;
         const number = Number(axisEditor.text);
-        if (axisEditor.acceptableInput && isFinite(number))
+        if (axisEditor.text.length > 0 && axisEditor.acceptableInput && isFinite(number))
             committed(number);
+        else
+            rejected();
         reset();
     }
     function reset() {
@@ -39,7 +44,8 @@ Rectangle {
     color: SmoothUI.dark ? SmoothUI.theme.res.controlFillColorDefault : "#ffffff"
     radius: 4
     border.width: 1
-    border.color: axisEditor.activeFocus ? SmoothUI.theme.accentColor.defaultBrushFor(SmoothUI.dark) : lineColor
+    border.color: axis.invalid ? SmoothUI.theme.res.systemFillColorCritical
+        : axisEditor.activeFocus ? SmoothUI.theme.accentColor.defaultBrushFor(SmoothUI.dark) : lineColor
 
     RowLayout {
         anchors.fill: parent
@@ -75,6 +81,12 @@ Rectangle {
             onTextEdited: axis.edited = true
             onEditingFinished: axis.submit()
             onActiveFocusChanged: if (!activeFocus) axis.submit()
+            Keys.onPressed: function(event) {
+                if (axis.submitOnEnter && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                    axis.submit(true);
+                    event.accepted = true;
+                }
+            }
         }
     }
 }

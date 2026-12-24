@@ -40,6 +40,14 @@ ToolbarSurface {
             color: root.SmoothUI.theme.res.textFillColorPrimary
             text: {
                 const cylinder = Number(root.state.shape) === 1;
+                if (Number(root.state.shape) === 0) {
+                    switch (Number(root.state.stage)) {
+                    case 1: return qsTr("Click the opposite corner of the rectangle");
+                    case 2: return qsTr("Click to set the height, or enter a height");
+                    case 3: return qsTr("Review the dimensions and save the mask");
+                    default: return qsTr("Click the first corner of the rectangle");
+                    }
+                }
                 if (root.state.creationDragging) {
                     if (!root.state.drawingEnabled)
                         return qsTr("Hold %1 to continue, or release to finish").arg(root.highlightedModifier);

@@ -28,6 +28,7 @@ Item {
     readonly property int stage: Number(state.stage || 0)
     readonly property int maskShape: Number(state.shape || 0)
     readonly property bool creating: state.creating === true
+    readonly property bool creatingBox: creating && maskShape === 0
     readonly property bool editorExpanded: state.editing === true || state.copyPlacement === true
     readonly property bool showingParameters: !creating && state.editing === true && editorPage === 1
     readonly property bool rangeAvailable: state.canEditZRange === true
@@ -168,12 +169,21 @@ Item {
                 label: modelData.label
                 precision: 3
                 value: Number(root.state[modelData.key] || 0)
-                valueAvailable: root.stage > 0 && (modelData.key !== "height"
-                    || root.maskShape === 0 || root.stage === 3)
-                enabled: root.stage === 3
+                valueAvailable: root.stage > 0 && (modelData.key !== "height" || root.stage === 3
+                    || (root.creatingBox && root.stage === 2 && value > 0))
+                enabled: root.stage === 3 || (root.creatingBox && root.stage === 2)
+                invalid: root.creatingBox && (root.state.invalidBoxDimensions || []).indexOf(modelData.key) >= 0
+                submitOnEnter: root.creatingBox && root.stage === 2 && modelData.key === "height"
                 onCommitted: function(value) {
                     const values = {};
                     values[modelData.key] = value;
+                    root.send(group.operation, values);
+                }
+                onRejected: {
+                    if (!root.creatingBox)
+                        return;
+                    const values = {};
+                    values[modelData.key] = "";
                     root.send(group.operation, values);
                 }
             }
@@ -222,14 +232,14 @@ Item {
                     text: qsTr("Shape")
                     color: root.muted
                     font: Typography.caption
-                    visible: root.stage === 0
+                    visible: root.stage === 0 || root.creatingBox
                 }
                 RowLayout {
                     id: shapeButtons
                     objectName: "fiberMaskShapeButtons"
                     Layout.fillWidth: true
                     spacing: 8
-                    visible: root.stage === 0
+                    visible: root.stage === 0 || root.creatingBox
                     Repeater {
                         model: [
                             { key: "box", value: 0, name: qsTr("Cuboid"),
@@ -245,6 +255,7 @@ Item {
                             Layout.preferredHeight: 36
                             radius: root.SmoothUI.radius
                             highlighted: root.maskShape === modelData.value
+                            enabled: root.stage === 0 || highlighted
                             Accessible.name: modelData.name
                             ToolTip.delay: Theme.tooltipDelay
                             ToolTip.visible: hovered
@@ -296,10 +307,19 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.state.error || (root.stage === 3 && root.maskShape === 1
-                        ? qsTr("The initial height spans the model.")
-                        : root.maskShape === 1 ? qsTr("Drag from the center to set the diameter.")
-                        : qsTr("Drag in the viewport to set the dimensions."))
+                    text: {
+                        if (root.state.error)
+                            return root.state.error;
+                        if (!root.creatingBox)
+                            return root.stage === 3 ? qsTr("The initial height spans the model.")
+                                                    : qsTr("Drag from the center to set the diameter.");
+                        switch (root.stage) {
+                        case 1: return qsTr("Width and length follow the opposite corner.");
+                        case 2: return qsTr("Click to set the height, or enter a height and press Enter.");
+                        case 3: return qsTr("Adjust the dimensions before saving.");
+                        default: return qsTr("Select the first corner of the rectangle.");
+                        }
+                    }
                     font: Typography.caption
                     color: root.state.error ? root.SmoothUI.theme.res.systemFillColorCritical : root.muted
                     wrapMode: Text.Wrap

@@ -2961,6 +2961,39 @@ msgstr "从圆心拖动以确定直径。"
 msgid "Drag in the viewport to set the dimensions."
 msgstr "在视口拖动以确定尺寸。"
 
+msgid "Click the first corner of the rectangle"
+msgstr "单击矩形起点"
+
+msgid "Click the opposite corner of the rectangle"
+msgstr "单击矩形对角点"
+
+msgid "Click to set the height, or enter a height"
+msgstr "单击上沿定高度，也可输入高度"
+
+msgid "Review the dimensions and save the mask"
+msgstr "核对尺寸后保存蒙版"
+
+msgid "Select the first corner of the rectangle."
+msgstr "选择矩形的第一个角点。"
+
+msgid "Width and length follow the opposite corner."
+msgstr "宽、长跟随对角点预览。"
+
+msgid "Click to set the height, or enter a height and press Enter."
+msgstr "单击上沿，或输入高度后按 Enter。"
+
+msgid "Adjust the dimensions before saving."
+msgstr "尺寸已确定，可在保存前微调。"
+
+msgid "Enter a valid positive width."
+msgstr "请输入大于零的有效宽度。"
+
+msgid "Enter a valid positive length."
+msgstr "请输入大于零的有效长度。"
+
+msgid "Enter a valid positive height."
+msgstr "请输入大于零的有效高度。"
+
 msgid "Center + height"
 msgstr "中心 + 高度"
 

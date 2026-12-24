@@ -8,6 +8,7 @@
 #include <DocumentManager.hpp>
 #include <libslicer/Config.hpp>
 #include <QVariantMap>
+#include <QSet>
 #include <map>
 
 class ModelInstanceDB;
@@ -40,6 +41,7 @@ private:
     void updateRegion(const std::function<void(FiberMaskDB::Region&)>& update);
     void updatePointerScope();
     bool objectDragActive() const;
+    bool isBoxCreation() const;
     std::shared_ptr<ModelInstanceDB> model() const;
     void request(const QString& operation, const QVariantMap& values);
     void startNew(int shape, bool copy = false, bool creating = false);
@@ -65,9 +67,17 @@ private:
     void refreshPointer(Qt::KeyboardModifiers);
     std::optional<float> axisParameter(const QPoint&, Vector3 origin, Vector3 axis);
     void updatePointer(const QPoint&, Qt::KeyboardModifiers);
+    std::optional<Vector3> updateBoxPointer(const QPoint&);
+    Vector3 boxOppositeCorner(Vector3 dimensions) const;
+    void pickBoxPoint(const QPoint&);
+    void clearBoxGuides();
+    QString boxDimensionError() const;
     void updateFromFootprint(Vector3 end);
     void applyDimensions(Vector3 dimensions);
     void updateDepth(float signedDepth);
+    void setReticle(std::shared_ptr<TransientPolyDataActorDB>& actor,
+                    const ViewportProjectionSnapshot& view,
+                    Vector3 worldPosition, Vector3 color, bool drawOnTop);
     void rebuildSnapTargets();
     void orientTopView();
     ViewportProjectionSnapshot viewProjection() const;
@@ -98,7 +108,7 @@ private:
     DBInstanceID m_modelId{}, m_editId{}, m_viewId{}, m_cameraGestureView{}, m_creationReturnId{};
     DocumentManager::ListenerID m_listener{};
     TempDBScope m_scope;
-    std::shared_ptr<TransientPolyDataActorDB> m_handle, m_reticle;
+    std::shared_ptr<TransientPolyDataActorDB> m_handle, m_reticle, m_boxAnchor;
     GeoPlatform::Interaction::SnapPreviewHandler m_snapPreview;
     GeoPlatform::Interaction::SnapService m_snapService;
     std::vector<GeoPlatform::Interaction::SnapTarget> m_targets;
@@ -113,6 +123,8 @@ private:
     Vector3 m_anchor{}, m_end{};
     Transform m_plane;
     QPoint m_pointer;
+    std::optional<QPoint> m_boxPress;
+    QSet<QString> m_invalidBoxDimensions;
     float m_depth{0}, m_dragStartParameter{0}, m_dragStartDepth{0};
     int m_planeIndex{0}, m_dragAxis{-1};
     bool m_dragging{false}, m_copyPlacement{false}, m_committing{false}, m_presenting{false};
