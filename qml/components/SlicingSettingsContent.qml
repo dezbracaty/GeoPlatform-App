@@ -1654,7 +1654,7 @@ Item {
         Layout.fillWidth: true
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
-        implicitHeight: visible ? Math.max(root.compactPanel ? 35 : 44, settingLayout.implicitHeight) : 0
+        implicitHeight: visible ? Math.max(root.compactPanel ? 35 : 44, localRow.visible ? localRow.implicitHeight : settingLayout.implicitHeight) : 0
         opacity: schemaEnabled ? 1.0 : 0.55
 
         function comboModelValue(combo, index) {
@@ -1976,9 +1976,29 @@ Item {
             color: Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
         }
 
+        LocalProcessParameterRow {
+            id: localRow
+            anchors.fill: parent
+            visible: root.localMode && !!settingRow.localSetting
+            title: settingRow.title
+            labelObjectName: visible ? settingRow.editorObjectNamePrefix + settingRow.paramKey + ".label" : ""
+            inheritanceObjectName: root.automationName("inheritance." + settingRow.paramKey)
+            overridden: settingRow.modified
+            settingEnabled: root.settingsEditingEnabled && settingRow.schemaEnabled
+            enabled: root.settingsEditingEnabled
+            inheritedValue: String(settingRow.localSetting?.default ?? "")
+            onInheritanceClicked: {
+                const setting = settingRow.localSetting
+                if (setting)
+                    root.writeLocalSetting(root.localModelId, root.localPartId,
+                        settingRow.paramKey, setting.value, !!setting.overridden)
+            }
+        }
+
         GridLayout {
             id: settingLayout
             anchors.fill: parent
+            visible: !localRow.visible
             columns: settingRow.multilineControl ? 1 : (root.localMode && settingRow.localSetting ? 3 : 2)
             columnSpacing: 8
             rowSpacing: settingRow.multilineControl ? 6 : 0
@@ -1995,7 +2015,7 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    objectName: settingRow.editorObjectNamePrefix + settingRow.paramKey + ".label"
+                    objectName: localRow.visible ? "" : settingRow.editorObjectNamePrefix + settingRow.paramKey + ".label"
                     text: settingRow.modified ? "• " + title : title
                     color: root.compactPanel ? root.SmoothUI.theme.res.textFillColorSecondary : root.SmoothUI.theme.res.textFillColorPrimary
                     font: root.compactPanel ? root.compactCaptionFont : Typography.caption
@@ -2022,6 +2042,7 @@ Item {
             }
 
             RowLayout {
+                id: standardEditorRow
                 // The outer grid has two cells: label and the complete editor.
                 // Inheritance is part of the editor, never a third grid item.
                 Layout.fillWidth: settingRow.multilineControl
@@ -2030,27 +2051,9 @@ Item {
                                   : Qt.AlignRight | Qt.AlignVCenter
                 spacing: 6
 
-                Button {
-                    visible: root.localMode && !!settingRow.localSetting
-                    objectName: root.automationName("inheritance." + settingRow.paramKey)
-                    flat: true
-                    enabled: root.settingsEditingEnabled && (settingRow.modified || settingRow.schemaEnabled)
-                    text: settingRow.modified ? qsTr("Restore inheritance") : qsTr("Inherited")
-                    font.pixelSize: 10
-                    onClicked: {
-                        const setting = settingRow.localSetting
-                        if (setting)
-                            root.writeLocalSetting(root.localModelId, root.localPartId,
-                                settingRow.paramKey, setting.value, !!setting.overridden)
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.text: settingRow.localSetting && settingRow.localSetting.overridden
-                        ? qsTr("Inherited value: %1").arg(settingRow.localSetting.default)
-                        : qsTr("Keep this value as an override")
-                }
-
                 Item {
                     id: controlHost
+                    parent: localRow.visible ? localRow.editor : standardEditorRow
                     Layout.fillWidth: settingRow.multilineControl
                     Layout.preferredWidth: settingRow.multilineControl ? -1 : (root.compactPanel ? 117 : 280)
                     Layout.preferredHeight: implicitHeight

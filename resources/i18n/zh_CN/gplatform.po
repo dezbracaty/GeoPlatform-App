@@ -6003,3 +6003,87 @@ msgstr "没有匹配的教程"
 
 msgid "Not recorded"
 msgstr "尚未录制"
+
+msgid "New mask"
+msgstr "新建蒙版"
+
+msgid "Copy mask"
+msgstr "复制"
+
+msgid "Expand mask list"
+msgstr "展开蒙版列表"
+
+msgid "Collapse mask list"
+msgstr "收起蒙版列表"
+
+msgid "%1 masks"
+msgstr "%1 个蒙版"
+
+msgid "Contours on"
+msgstr "开启轮廓"
+
+msgid "Contours off"
+msgstr "关闭轮廓"
+
+msgid "Show mask"
+msgstr "显示蒙版"
+
+msgid "Hide mask"
+msgstr "隐藏蒙版"
+
+msgid "Move earlier"
+msgstr "上移蒙版"
+
+msgid "Move later"
+msgstr "下移蒙版"
+
+msgid "Locate"
+msgstr "定位"
+
+msgid "Cancel changes"
+msgstr "取消修改"
+
+msgid "Mask dimensions"
+msgstr "尺寸"
+
+msgid "Model coordinates"
+msgstr "模型局部坐标"
+
+msgid "W"
+msgstr "宽"
+
+msgid "L"
+msgstr "长"
+
+msgid "H"
+msgstr "高"
+
+msgid "On"
+msgstr "开启"
+
+msgid "Mask %1 · %2"
+msgstr "蒙版 %1 · %2"
+
+msgid "Local override"
+msgstr "局部覆盖"
+
+msgid "Unsaved changes"
+msgstr "未保存修改"
+
+msgid "When fiber contours are off, related parameters are unavailable."
+msgstr "纤维轮廓关闭后，相关参数不可用。"
+
+msgid "Ctrl + drag to draw another mask · Alt disables snaps"
+msgstr "按住 Ctrl 拖动新建蒙版 · Alt 暂时关闭吸附"
+
+msgid "Section height / mm"
+msgstr "截面高度 / mm"
+
+msgid "Gray: model · Yellow: mask coverage"
+msgstr "灰色：模型 · 黄色：蒙版覆盖范围"
+
+msgid "No section at this height"
+msgstr "当前高度无截面"
+
+msgid "Cannot change mask order while another document operation is active."
+msgstr "其他文档操作进行中，无法调整蒙版顺序。"

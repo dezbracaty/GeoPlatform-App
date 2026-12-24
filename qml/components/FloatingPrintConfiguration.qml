@@ -861,6 +861,8 @@ PanelSurface {
                                     model: 3
                                     AxisField {
                                         required property int index
+                                        secondaryText: root.secondaryText
+                                        lineColor: root.lineColor
                                         fieldName: "print.configuration." + kind + "." + ["x", "y", "z"][index]
                                         label: ["X", "Y", "Z"][index]
                                         readonly property var vectorValue: kind === "position" ? ModelPropertyBridge.position : ModelPropertyBridge.rotation
@@ -1151,58 +1153,6 @@ PanelSurface {
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
                 event.accepted = presetSelector.openPresetMenu()
-        }
-    }
-    component AxisField: Rectangle {
-        id: axis
-        property string label: ""
-        property string fieldName: ""
-        property real value: 0
-        signal committed(real value)
-        onValueChanged: if (!axisEditor.activeFocus)
-            axisEditor.text = Number(value).toFixed(2)
-        Layout.fillWidth: true
-        Layout.preferredHeight: 29
-        color: root.SmoothUI.dark ? root.SmoothUI.theme.res.controlFillColorDefault : "#ffffff"
-        radius: 4
-        border.width: 1
-        border.color: root.lineColor
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 3
-            spacing: 3
-            Label {
-                text: axis.label
-                font.pixelSize: 10
-                color: root.secondaryText
-            }
-            TextField {
-                id: axisEditor
-                objectName: axis.fieldName
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                implicitHeight: 28
-                implicitWidth: 60
-                font.pixelSize: 11
-                background.opacity: 0
-                horizontalAlignment: Text.AlignRight
-                selectByMouse: true
-                text: Number(axis.value).toFixed(2)
-                validator: DoubleValidator {
-                    bottom: -1000000
-                    top: 1000000
-                    decimals: 3
-                }
-                onActiveFocusChanged: if (!activeFocus)
-                    text = Number(axis.value).toFixed(2)
-                onEditingFinished: {
-                    const number = Number(text);
-                    if (acceptableInput && isFinite(number))
-                        axis.committed(number);
-                    text = Number(axis.value).toFixed(2);
-                }
-            }
         }
     }
 }

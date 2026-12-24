@@ -159,12 +159,48 @@ int main(int argc, char** argv) {
                     mask->getDBInstanceID(), FiberMaskDB::kOwnerRelation), "List fixture attachment failed");
         state["modelId"] = QVariant::fromValue<qulonglong>(graph.instance->getDBInstanceID().getValue());
         state["selectedMaskId"] = QVariant::fromValue<qulonglong>(mask->getDBInstanceID().getValue());
+        state["name"] = QStringLiteral("Saved mask");
         bridge->project(state);
         QTest::qWait(20);
         const std::string buttonName = "fiberMaskList.model.0.mask.0";
         auto* maskButton = named(panel.get(), buttonName.c_str());
-        require(maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() && maskButton->property("text").toString() == "1. Saved mask",
+        require(maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() && maskButton->property("text").toString() == QStringLiteral("1 · Saved mask"),
                 "Right-side list did not show and highlight the selected mask");
+        auto* foldButton = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListFoldButton"));
+        auto* editorViewport = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskEditorScroll"));
+        auto* listPanel = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListPanel"));
+        const auto expandedEditorTop = editorViewport->mapToItem(item, QPointF(0, 0)).y();
+        const auto expandedEditorHeight = editorViewport->height();
+        const auto beforeFold = requests;
+        require(!foldButton->property("folded").toBool() && listPanel->isVisible(),
+                "Mask list did not default to expanded");
+        const auto clickFold = [&] {
+            const auto center = foldButton->mapToScene(QPointF(foldButton->width() / 2, foldButton->height() / 2));
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center.toPoint());
+            QTest::qWait(30);
+            window.grabWindow();
+        };
+        clickFold();
+        require(foldButton->property("folded").toBool() && !listPanel->isVisible() &&
+                    !named(panel.get(), "fiberMaskOrderHint")->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskListActions")->property("visible").toBool(),
+                "Collapsing did not hide mask rows, order hint, and list operations");
+        require(named(panel.get(), "fiberMaskNewButton")->property("visible").toBool() &&
+                    named(panel.get(), "fiberMaskDoneButton")->property("visible").toBool() &&
+                    editorViewport->mapToItem(item, QPointF(0, 0)).y() < expandedEditorTop &&
+                    editorViewport->height() > expandedEditorHeight,
+                "Collapsing did not preserve header actions and free editor space");
+        require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskParametersTab"), "clicked") &&
+                    foldButton->property("folded").toBool() && !listPanel->isVisible() &&
+                    QMetaObject::invokeMethod(named(panel.get(), "fiberMaskGeometryTab"), "clicked") &&
+                    foldButton->property("folded").toBool(),
+                "Changing editor tabs lost the mask-list fold state");
+        clickFold();
+        require(!foldButton->property("folded").toBool() && listPanel->isVisible() &&
+                    maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() &&
+                    named(panel.get(), "fiberMaskListActions")->property("visible").toBool() &&
+                    requests == beforeFold,
+                "Reopening did not restore selection and operations without a business edit");
         require(QMetaObject::invokeMethod(maskButton, "clicked"), "List mask click missing");
         require(operation == "select" && values.value("id").toULongLong() == mask->getDBInstanceID().getValue(),
                 "List click did not select the corresponding mask");
@@ -325,17 +361,31 @@ int main(int argc, char** argv) {
                     "Action buttons overflow a short panel");
             auto* sectionToggle = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskSectionToggle"));
             const auto toggleOrigin = sectionToggle->mapToItem(item, QPointF(0, 0));
-            require(toggleOrigin.y() >= 0 &&
-                        toggleOrigin.y() + sectionToggle->height() <= origin.y(),
-                    "Section toggle is clipped or covered by the action buttons");
+            const bool inlineSection = item->property("sectionInFooter").toBool();
+            if (inlineSection) {
+                auto* cancel = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskCancelButton"));
+                const auto cancelOrigin = cancel->mapToItem(item, QPointF(0, 0));
+                require(toggleOrigin.y() >= origin.y() &&
+                            toggleOrigin.y() + sectionToggle->height() <= origin.y() + actions->height() &&
+                            toggleOrigin.x() + sectionToggle->width() <= cancelOrigin.x(),
+                        QString("Geometry section toggle does not fit to the left of the action buttons: panel=%1x%2, toggle=(%3,%4,%5,%6), actions=(%7,%8,%9,%10), cancel x=%11")
+                            .arg(item->width()).arg(item->height())
+                            .arg(toggleOrigin.x()).arg(toggleOrigin.y()).arg(sectionToggle->width()).arg(sectionToggle->height())
+                            .arg(origin.x()).arg(origin.y()).arg(actions->width()).arg(actions->height())
+                            .arg(cancelOrigin.x()));
+            } else {
+                require(toggleOrigin.y() >= 0 &&
+                            toggleOrigin.y() + sectionToggle->height() <= origin.y(),
+                        "Parameter section toggle is clipped or covered by the action buttons");
+            }
             auto* scroll = named(panel.get(), "fiberMaskEditorScroll");
             require(scroll->property("height").toDouble() > 0 &&
                         scroll->property("contentWidth").toDouble() <= scroll->property("availableWidth").toDouble() + 1,
                     "Editor viewport collapsed or requires horizontal scrolling");
             auto* scrollItem = qobject_cast<QQuickItem*>(scroll);
             const auto scrollOrigin = scrollItem->mapToItem(item, QPointF(0, 0));
-            require(scrollOrigin.y() + scrollItem->height() <= toggleOrigin.y(),
-                    "Section toggle overlaps the scrolling parameter editor");
+            require(scrollOrigin.y() + scrollItem->height() <= (inlineSection ? origin.y() : toggleOrigin.y()),
+                    "Section toggle overlaps the scrolling editor");
         };
         invalidParameter["label"] = "纤维轮廓转角稳定长度 / Continuous fiber contour corner stabilization length";
         QVariantMap booleanParameter{{"key", "generate_reinforced_perimeters"},
@@ -348,8 +398,10 @@ int main(int argc, char** argv) {
         bridge->project(state, {booleanParameter, parameter, invalidParameter});
         QTest::qWait(20);
         auto* booleanControl = named(panel.get(), "fiberMaskValue_generate_reinforced_perimeters");
-        require(booleanControl->property("text").toString() == booleanParameter.value("label").toString(),
-                "Boolean setting has a redundant generic Enabled label");
+        auto* booleanLabel = named(panel.get(), "fiberMaskLabel_generate_reinforced_perimeters");
+        require(booleanControl->property("text").toString().isEmpty() &&
+                    booleanLabel->property("text").toString() == booleanParameter.value("label").toString(),
+                "Boolean setting does not show its schema label exactly once in the parameter row");
         booleanControl->setProperty("checked", false);
         require(QMetaObject::invokeMethod(booleanControl, "clicked"), "Boolean parameter cannot be edited");
         require(operation == "parameter" && values.value("value").toString() == "0" && !values.contains("inherit"),

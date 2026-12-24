@@ -131,6 +131,8 @@ set(QML_FILES
     qml/components/InspectorSection.qml
     qml/components/InspectorRow.qml
     qml/components/InspectorNumberField.qml
+    qml/components/AxisField.qml
+    qml/components/LocalProcessParameterRow.qml
     qml/components/FloatingPrintConfiguration.qml
     qml/components/SlicingSettingsContent.qml
     qml/components/ToolpathGCodePanel.qml
