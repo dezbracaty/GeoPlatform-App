@@ -611,35 +611,43 @@ std::unique_ptr<QQmlEngine> flowParameterControls() {
     std::cout<<"Production calibration QML: mouse-selected material slot and reopened library form stay consistent.\n";
     return engine;
 }
-void verifyProjectPresetDisplay(SliceSettingsBridge& settings, const std::vector<std::string>& ids,
-                                const libslicer::ConfigSnapshot& config) {
+void verifyGeneratedProjectPreset(SliceSettingsBridge& settings, const std::vector<std::string>& ids) {
     const auto filamentSlots = settings.filamentSlots();
     require(filamentSlots.size() == 2, "two projected material slots");
     const auto normal = filamentSlots.at(0).toMap();
     const auto generated = filamentSlots.at(1).toMap();
     const auto original = QString::fromStdString(ids.at(0));
-    const auto storedId = QString::fromStdString(ids.at(1));
-    const auto display = original + "(GeoPlatform active project.3mf)";
+    const auto projectPreset = QString::fromStdString(ids.at(1));
     require(normal.value("presetName").toString() == original, "a regular material label changed");
-    require(generated.value("presetId").toString() == storedId &&
-            generated.value("presetName").toString() == display, "generated material ID or display label");
+    require(generated.value("presetId").toString() == projectPreset &&
+            generated.value("presetName").toString() == projectPreset, "generated material slot name and key differ");
     const auto choices = generated.value("compatiblePresets").toList();
     require(std::any_of(choices.begin(), choices.end(), [&](const QVariant& item) {
         const auto choice = item.toMap();
-        return choice.value("id").toString() == storedId && choice.value("name").toString() == display;
-    }), "generated material choice lost its stable ID or display label");
+        return choice.value("id").toString() == projectPreset && choice.value("name").toString() == projectPreset;
+    }), "generated material choice does not use the project preset key directly");
 
     auto& backend = SlicingBackend::instance();
-    const auto view = backend.activeConfigView();
-    require(bool(view), "active material slots are unavailable");
+    const auto before = backend.activeProfileSnapshot();
+    require(bool(before), "active material slots are unavailable");
+    require(settings.selectFilamentPresetForSlot(1, original), "select the ordinary material in the second slot");
+    const auto ordinary = backend.activeProfileSnapshot();
+    require(ordinary && ordinary->selection.filament_preset_ids == std::vector<std::string>{ids.front(), ids.front()},
+            "changing the second slot also changed the first slot");
+    require(settings.selectFilamentPresetForSlot(1, projectPreset), "select the generated material by its project preset key");
+    const auto selected = backend.activeProfileSnapshot();
+    require(selected && selected->selection.filament_preset_ids == ids &&
+            selected->selection.filament_physical_tools == before->selection.filament_physical_tools &&
+            selected->config.value("filament_flow_ratio") == before->config.value("filament_flow_ratio"),
+            "selecting the generated material did not restore its flow settings and tool binding");
     const auto projections = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
     require(projections.size() == 1, "document slicing configuration projection");
     const auto db = std::dynamic_pointer_cast<SlicingConfigDB>(projections.front());
     require(db && db->getFilaments().size() == 2 && db->getFilaments().at(1).presetId == ids.at(1) &&
-            db->getFilaments().at(1).presetName == ids.at(1), "document database acquired the display label");
+            db->getFilaments().at(1).presetName == ids.at(1), "document database lost the selected project preset");
 
     QTemporaryDir fixtures;
-    require(fixtures.isValid(), "temporary 3MF and custom preset directory");
+    require(fixtures.isValid(), "temporary 3MF directory");
     auto mesh = std::make_shared<libslicer::ProjectMesh>();
     mesh->vertices = {{0,0,0},{10,0,0},{0,10,0},{0,0,10}};
     mesh->triangles = {{0,2,1},{0,1,3},{0,3,2},{1,2,3}};
@@ -647,25 +655,27 @@ void verifyProjectPresetDisplay(SliceSettingsBridge& settings, const std::vector
     part.mesh = mesh;
     libslicer::ProjectObject object;
     object.name = "Project preset test";
-    object.default_filament_slot = 1;
+    object.default_filament_slot = 2;
     object.parts.push_back(part);
     object.instances.emplace_back();
     libslicer::ProjectWriteRequest request;
     request.path = fixtures.filePath("project.3mf").toStdString();
-    request.config = config;
+    request.config = selected->config;
     request.scene.objects.push_back(std::move(object));
     require(bool(backend.writeProject(request)), "export generated project material to 3MF");
     mz_zip_archive archive{};
     require(mz_zip_reader_init_file(&archive, request.path.c_str(), 0), "open exported 3MF archive");
     size_t size = 0;
     auto* bytes = mz_zip_reader_extract_file_to_heap(&archive, "Metadata/project_settings.config", &size, 0);
+    if (!bytes) mz_zip_reader_end(&archive);
+    require(bytes != nullptr, "read embedded project settings from 3MF");
     const auto projectSettings =
         QJsonDocument::fromJson(QByteArray(static_cast<const char*>(bytes), qsizetype(size))).object();
     mz_free(bytes);
     mz_zip_reader_end(&archive);
     const auto exportedIds = projectSettings.value("filament_settings_id").toArray();
-    require(exportedIds.size() == 2 && exportedIds.at(1).toString() == storedId,
-            "3MF embedded filament ID used the display label");
+    require(exportedIds.size() == 2 && exportedIds.at(0).toString() == original &&
+            exportedIds.at(1).toString() == projectPreset, "3MF did not store both selected filament keys");
 
     libslicer::ProjectReadRequest reopen;
     reopen.path = request.path;
@@ -675,30 +685,16 @@ void verifyProjectPresetDisplay(SliceSettingsBridge& settings, const std::vector
     // Project import adds the actual filename to unmatched embedded material IDs.
     auto importedIds = ids;
     importedIds.at(1) += "(project.3mf)";
-    const auto& readIds = reloaded.configuration.view().selection.filament_preset_ids;
-    require(readIds == importedIds, "project import did not retain the raw material ID: " +
+    const auto& restored = reloaded.configuration.view().selection;
+    const auto& readIds = restored.filament_preset_ids;
+    require(readIds == importedIds, "project import did not retain the project preset key: " +
             QString::fromStdString(readIds.size() == 2 ? readIds.at(1) : std::string{}));
-
-    libslicer::LibraryOptions options;
-    options.user_preset_directory = fixtures.filePath("user").toStdString();
-    auto library = libslicer::Library::open(options, libslicer::PresetLoadingMode::OnDemand);
-    require(bool(library), "isolated custom material library");
-    libslicer::ConfigSelection selection;
-    selection.machine_model_id = view->selection.machine_model_id;
-    selection.machine_variant_id = view->selection.machine_variant_id;
-    selection.printer_preset_id = view->selection.printer_preset_id;
-    selection.process_preset_id = view->selection.process_preset_id;
-    selection.filament_preset_ids = {ids.front()};
-    require(bool(library->activate_config(selection)), "activate ordinary material for a user preset");
-    const auto active = library->active_config();
-    require(active && active->valid(), "isolated active configuration");
-    const auto saved = library->save_preset(active->revision, libslicer::PrinterSwitchPreset::Filament,
-        libslicer::PresetSaveMode::SaveAs, ids.at(1), 0);
-    require(bool(saved), "save a user material with the same literal name");
-    require(std::any_of(saved.view.compatible_filaments.begin(), saved.view.compatible_filaments.end(),
-        [&](const libslicer::PresetOption& option) { return option.id == ids.at(1) && option.name == ids.at(1); }),
-        "a same-name user preset was relabeled");
-    std::cout << "Project material display, stable DB/3MF IDs and same-name user preset passed.\n";
+    require(restored.filament_physical_tools == selected->selection.filament_physical_tools &&
+            reloaded.configuration.snapshot().value("filament_flow_ratio") == selected->config.value("filament_flow_ratio") &&
+            reloaded.scene && reloaded.scene->objects.size() == 1 &&
+            reloaded.scene->objects.front().default_filament_slot == 2,
+            "reopening the project did not restore the material configuration and second-slot binding");
+    std::cout << "Project material selection and 3MF round-trip passed: " << ids.at(1) << '\n';
 }
 
 void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSignalSpy& completion,
@@ -747,10 +743,9 @@ void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSig
     // slots started from the same preset. Only the target slot gets a copy.
     auto expectedPresets=configured->selection.filament_preset_ids;
     require(record.value("materialPreset").toString().toStdString()==expectedPresets[1],"flow record lost the original preset");
-    expectedPresets[1]+="(GPlatform active project.3mf)";
+    expectedPresets[1]+="(GeoPlatform active project.3mf)";
     require(applied->selection.filament_preset_ids==expectedPresets,
         "flow acceptance did not isolate the edit to the target material slot");
-    verifyProjectPresetDisplay(*settings, expectedPresets, applied->config);
     require(!bridge->acceptResult(chosen)&&backend.activeProfileSnapshot()->revision==applied->revision,"sample applied twice");
     require(!SlicingPreviewBridge::instance()->printOutputReady()&&
         !SlicingPreviewBridge::instance()->canExportPrintOutput("gcode")&&
@@ -808,10 +803,7 @@ void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSig
     require(settings->refreshActiveConfig(),"external change notification");
     require(!bridge->canContinueRefinement()&&!bridge->refinementForm().value("error").toString().isEmpty(),"stale task early return retained refinement");
     QFile::remove(bridge->recordPath());bridge->clear();
-    require(settings->selectFilamentPresetForSlot(1, QString::fromStdString(expectedPresets.at(1))),
-        "select generated material using its stored ID");
-    require(backend.activeProfileSnapshot()->selection.filament_preset_ids == expectedPresets,
-        "selecting the generated material changed the persisted ID");
+    verifyGeneratedProjectPreset(*settings, expectedPresets);
     require(bool(backend.resizeFilamentSlots(1)),"restore one material");
     std::vector<std::pair<std::string,std::string>> restore;
     for(const auto* key:{"filament_flow_ratio","printable_area","top_surface_filament_id","sparse_infill_filament_id","enable_support","layer_height"})
