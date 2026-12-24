@@ -767,8 +767,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${DIST_PATH}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_APP_NAME} ${DIST_PATH}/${PROJECT_APP_NAME}
         COMMAND ${CMAKE_COMMAND} -E copy ${APP_ICON} ${DIST_PATH}/${PROJECT_APP_NAME}.png
-        COMMAND ${CMAKE_COMMAND} -E env PATH=${QT_SDK_DIR}/bin:$ENV{PATH} ${QT_DEPLOY} ${DIST_PATH}/${PROJECT_APP_NAME} -qmldir=${CMAKE_SOURCE_DIR} -unsupported-allow-new-glibc
+        COMMAND ${CMAKE_COMMAND} -E env "PATH=${QT_SDK_DIR}/bin:$ENV{PATH}" ${QT_DEPLOY}
+            "${DIST_PATH}/${PROJECT_APP_NAME}" "-qmldir=${CMAKE_SOURCE_DIR}"
+            -extra-plugins=imageformats/libqwebp.so -unsupported-allow-new-glibc
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/remove_build_files.cmake
+        COMMAND test -f "${DIST_PATH}/plugins/imageformats/libqwebp.so"
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${DIST_PATH} ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_PACKAGE_NAME}
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postinst
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postrm
@@ -776,6 +779,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMENT "LINUX Deploying Qt Dependencies After Build........."
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM
     )
 endif()
 endif()

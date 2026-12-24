@@ -203,7 +203,7 @@ FramelessWindow {
                 y: Math.round(Math.max(0, Math.min(startupCover.height - height, panelCenter.y - height / 2)))
                 enabled: !StartupState.ready
                 animating: startupCover.visible && StartupState.mainLoadingPresented
-                           && (window.active || StartupState.backgroundReplay)
+                           && (!StartupState.replayMode || window.active || StartupState.backgroundReplay)
                            && window.visibility !== Window.Minimized
             }
         }

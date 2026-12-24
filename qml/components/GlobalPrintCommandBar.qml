@@ -22,7 +22,6 @@ PanelSurface {
     property int previewPlateNumber: 0
     property string previewPlateState: ""
     property bool canSlicePreviewPlate: false
-    property bool animateTaskWait: true
 
     property alias printerAnchor: deviceStatus
 
@@ -86,7 +85,8 @@ PanelSurface {
     readonly property bool configurationInvalid: configurationError.length > 0
     readonly property bool taskBusy: TaskStateNotifier.isBusy
     readonly property real taskProgress: TaskStateNotifier.currentProgress
-    readonly property bool playWait: animateTaskWait && !StartupState.reduceMotion && !!Window.window
+    readonly property bool taskHasProgress: taskProgress > 0
+    readonly property bool playWait: !StartupState.reduceMotion && !!Window.window
         && (Window.window.active || StartupState.backgroundReplay)
     readonly property int activeTaskCount: TaskStateNotifier.taskCount
     readonly property string taskDescription: TaskStateNotifier.currentDescription
@@ -364,7 +364,7 @@ PanelSurface {
                     waiting: true
                     dark: root.SmoothUI.dark
                     active: root.taskBusy
-                    animate: root.playWait && root.taskProgress <= 0
+                    animate: root.playWait && !root.taskHasProgress
                     staticFrame: !!Window.window && Window.window.journalScreenshotFrame
                 }
 
@@ -402,7 +402,7 @@ PanelSurface {
                         objectName: "printTaskProgress"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 5
-                        visible: root.taskProgress > 0
+                        visible: root.taskHasProgress
                         from: 0
                         to: 1
                         value: Math.max(0, Math.min(1, root.taskProgress))
@@ -410,7 +410,7 @@ PanelSurface {
                 }
 
                 Label {
-                    visible: root.taskProgress > 0
+                    visible: root.taskHasProgress
                     text: Math.round(root.taskProgress * 100) + "%"
                     horizontalAlignment: Text.AlignRight
                     color: root.SmoothUI.theme.res.textFillColorSecondary

@@ -7,7 +7,6 @@ FocusScope {
     objectName: "geoplatform.startup.content"
     focus: enabled
     required property bool animating
-    property bool playBrandMotion: false
     readonly property bool dark: StartupState.loadingDark
     readonly property bool failed: StartupState.errorMessage.length > 0
     readonly property color backgroundColor: dark ? "#181b20" : "#f4f6f8"
@@ -20,8 +19,8 @@ FocusScope {
     readonly property int inset: narrow ? 20 : 28
     readonly property bool shortWindow: height - actions.height < 185
     readonly property int verticalInset: shortWindow ? 8 : (narrow ? 20 : 24)
-    // The main-window cover and recorded startup events still use this glyph.
-    readonly property bool showLoadingGlyph: !playBrandMotion || StartupState.replayMode
+    // Recorded startup sessions still use the legacy glyph and its events.
+    readonly property bool showLoadingGlyph: StartupState.replayMode
     readonly property int textColumn: failed || showLoadingGlyph ? 56 : 0
     readonly property int statusTop: separator.y + (shortWindow ? 7 : 14)
     implicitWidth: 420
@@ -82,10 +81,11 @@ FocusScope {
         spacing: 12
         LoftMotion {
             objectName: "geoplatform.startup.brandMotion"
+            implicitWidth: 44
+            waiting: true
             dark: content.dark
-            active: !StartupState.ready && !StartupState.stopped
-            // Preserve the startup status glyph's lifecycle in Journal replay.
-            animate: content.playBrandMotion && content.animating
+            active: true
+            animate: content.animating && !StartupState.ready && !StartupState.stopped
                      && !StartupState.reduceMotion && !StartupState.replayMode
         }
         Column {

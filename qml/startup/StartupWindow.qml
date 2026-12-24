@@ -30,9 +30,10 @@ LifecycleWindow {
     StartupLoadingContent {
         id: startupContent
         anchors.fill: parent
-        playBrandMotion: true
         animating: root.visible && root.visibility !== Window.Minimized
-                   && (root.active || StartupState.backgroundReplay)
-                   && (StartupState.precomposeMainWindow || !StartupState.mainWindowAttached)
+                   && (StartupState.replayMode
+                       ? (root.active || StartupState.backgroundReplay)
+                         && (StartupState.precomposeMainWindow || !StartupState.mainWindowAttached)
+                       : !StartupState.mainLoadingPresented)
     }
 }

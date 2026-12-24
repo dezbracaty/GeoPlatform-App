@@ -1097,9 +1097,6 @@ ContentPage {
                         globalPrintBar.implicitWidth)
         z: 1000
         visible: root.dockReady
-        animateTaskWait: prepareViewport.loadingState !== "waiting"
-                         && previewViewport.loadingState !== "waiting"
-                         && realisticViewport.loadingState !== "waiting"
         workspaceName: root.activePageName === "preview" ? "slicing" : "normal"
         popupHost: root
         objectCount: preparePage.workspaceContent
