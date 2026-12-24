@@ -8,6 +8,7 @@
 #include "IDBSync.hpp" // RenderLayer 枚举定义
 #include "Foundation/Log.h"
 #include <QGuiApplication>
+#include <QScopeGuard>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLFunctions>
@@ -125,6 +126,7 @@ namespace {
 struct RenderLifetimes {
     std::mutex mutex;
     std::unordered_map<RenderThread*, std::shared_ptr<RenderThread>> workers;
+    std::size_t reserved = 0;
     static constexpr std::size_t capacity = 32;
 };
 RenderLifetimes& renderLifetimes() { static auto* value = new RenderLifetimes; return *value; }
@@ -157,20 +159,97 @@ std::shared_ptr<RenderThread> RenderThread::create(
     }
     auto& registry = renderLifetimes();
     std::unique_lock lock(registry.mutex);
-    if (registry.workers.size() >= RenderLifetimes::capacity) {
+    if (registry.workers.size() + registry.reserved >= RenderLifetimes::capacity) {
         LOG_ERROR("VTK renderer capacity exhausted; pending GPU resources are protected");
         return {};
     }
     auto thread = std::make_shared<RenderThread>(size, fpsMonitor, rendererContext, std::move(document));
     thread->m_antialiasing = std::move(antialiasing);
-    registry.workers.emplace(thread.get(), thread);
-    lock.unlock();
-    QObject::connect(thread.get(), &QThread::finished, qGuiApp, [ptr = thread.get()] {
-        collectFinishedRenderer(ptr);
-    }, Qt::QueuedConnection);
-    QObject::connect(qGuiApp, &QCoreApplication::aboutToQuit, thread.get(),
-                     &RenderThread::shutDown, Qt::QueuedConnection);
+    ++registry.reserved;
+    thread->m_capacityReserved = true;
     return thread;
+}
+
+bool RenderThread::adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface,
+                                 std::shared_ptr<void> owner) {
+    if (m_context || m_started.load() || m_cancelledBeforeStart || !context || !context->isValid() ||
+        context->thread() != QThread::currentThread() || thread() != QThread::currentThread() ||
+        !surface || !surface->isValid() || !owner) return false;
+    m_context = context;
+    m_surface = surface;
+    m_surfaceOwner = std::move(owner);
+    m_graphicsValid.store(true, std::memory_order_release);
+    return true;
+}
+
+bool RenderThread::startRenderer() {
+    if (!m_capacityReserved || !m_context || !m_surface || !m_surface->isValid() ||
+        m_started.load() || m_cancelledBeforeStart || thread() != QThread::currentThread()) return false;
+    auto& registry = renderLifetimes();
+    {
+        std::lock_guard lock(registry.mutex);
+        registry.workers.emplace(this, shared_from_this());
+        if (!m_context->moveToThread(this)) {
+            registry.workers.erase(this);
+            return false;
+        }
+        --registry.reserved;
+        m_capacityReserved = false;
+        m_started.store(true, std::memory_order_release);
+    }
+    QObject::connect(this, &QThread::finished, qGuiApp, [this] {
+        collectFinishedRenderer(this);
+    }, Qt::QueuedConnection);
+    QObject::connect(qGuiApp, &QCoreApplication::aboutToQuit, this, &RenderThread::shutDown,
+                     Qt::QueuedConnection);
+    if (!moveToThread(this)) {
+        m_graphicsValid.store(false, std::memory_order_release);
+        LOG_ERROR("VTK could not transfer worker affinity; keeping the transferred context alive");
+        return false;
+    }
+    QTimer::singleShot(2000, qGuiApp, [weak = weak_from_this()] {
+        if (const auto worker = weak.lock(); worker && !worker->m_nativeStarted.load()) {
+            worker->m_graphicsValid.store(false, std::memory_order_release);
+            emit worker->renderingFailed(QStringLiteral("VTK native worker did not start"));
+            worker->requestShutdown();
+        }
+    });
+#ifdef GPLATFORM_VTK_FRAME_TESTS
+    if (qEnvironmentVariableIsSet("GP_TEST_DEFER_RENDER_WORKER_START")) return true;
+#endif
+    start();
+    return true;
+}
+
+void RenderThread::requestShutdown() {
+    m_frameExchange->stop();
+    if (m_started.load(std::memory_order_acquire)) {
+        if (!isFinished()) QMetaObject::invokeMethod(this, [this] {
+            if (QThread::currentThread() == this) shutDown();
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (m_cancelledBeforeStart) return;
+    Q_ASSERT(thread() == QThread::currentThread());
+    m_cancelledBeforeStart = true;
+    m_acceptRenderRequests.store(false, std::memory_order_release);
+    m_graphicsValid.store(false, std::memory_order_release);
+    delete std::exchange(m_context, nullptr);
+    m_surface = nullptr;
+    m_surfaceOwner.reset();
+    m_document.reset();
+    if (std::exchange(m_capacityReserved, false)) {
+        auto& registry = renderLifetimes();
+        std::lock_guard lock(registry.mutex);
+        --registry.reserved;
+    }
+    if (qGuiApp && thread() != qGuiApp->thread()) moveToThread(qGuiApp->thread());
+}
+
+bool RenderThread::waitForShutdown(unsigned long waitMs) {
+    if (!m_started.load(std::memory_order_acquire)) return m_cancelledBeforeStart;
+    // wait() also returns true for a QThread that never started.
+    return wait(waitMs) && m_nativeStarted.load(std::memory_order_acquire) && isFinished();
 }
 
 RenderThread::RenderThread(
@@ -199,11 +278,14 @@ RenderThread::RenderThread(
     m_resizeTimer->setSingleShot(true);
     connect(m_resizeTimer, &QTimer::timeout, this, &RenderThread::processPendingResizes);
 
-    connect(this, &QThread::started, &m_frameScheduler,
-            &GPlatform::Rendering::FrameScheduler::start, Qt::DirectConnection);
+    connect(this, &QThread::started, this, [this] {
+        m_nativeStarted.store(true, std::memory_order_release);
+        m_frameScheduler.start();
+    }, Qt::DirectConnection);
 };
 
 RenderThread::~RenderThread() {
+    if (!m_started.load() && !m_cancelledBeforeStart) requestShutdown();
     m_frameScheduler.stop();
     m_acceptRenderRequests.store(false, std::memory_order_release);
 
@@ -454,18 +536,35 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
     if (m_renderingSuspended.load() || !m_frameExchange->canRender()) return FrameAttempt::Blocked;
     if (!m_context || !m_surface || !m_context->isValid() || !m_context->makeCurrent(m_surface)) {
         failFrameExchange(QStringLiteral("producer context unavailable"));
+        if (!m_vtkInitialized && m_frameExchange->drained()) beginDrain();
         return FrameAttempt::Failed;
     }
-    if (!ensureBufferGeneration(m_size)) return m_exchangeFaulted ? FrameAttempt::Failed : FrameAttempt::Blocked;
+    if (!ensureBufferGeneration(m_size)) {
+        return m_exchangeFaulted ? FrameAttempt::Failed : FrameAttempt::Blocked;
+    }
     auto reserved = m_frameExchange->reserveForRender();
     if (!reserved) return FrameAttempt::Blocked;
     m_renderOutput = nullptr;
+    m_outputWritten = false;
+    // An unused slot can be cancelled on every early return. Once a GPU write
+    // has begun, only producer completion can make it safe to reclaim.
+    const auto endOutput = qScopeGuard([this, frame = reserved->frame.frameId] {
+        if (!m_outputWritten) m_frameExchange->cancelUnsubmitted(frame);
+        m_renderOutput = nullptr;
+        if (m_exchangeFaulted && !m_drainStarted) beginDrain();
+    });
     for (auto& buffer : m_outputBuffers) if (buffer.id == reserved->bufferId) m_renderOutput = &buffer;
     if (!m_renderOutput) {
         failFrameExchange(QStringLiteral("reserved output buffer is missing"));
         return FrameAttempt::Failed;
     }
     m_renderOutput->frameId = reserved->frame.frameId;
+#ifdef GPLATFORM_VTK_FRAME_TESTS
+    if (m_testFault == TestFault::BeforeSubmission) {
+        failFrameExchange(QStringLiteral("test: producer context unavailable after reservation"));
+        return FrameAttempt::Failed;
+    }
+#endif
     if (envFlagEnabled("GP_TRACE_FRAME_HANDOFF") && m_renderOutput->frameId <= 40)
         LOG_INFO("FrameTrace produce-begin role={} id={}", static_cast<int>(m_rendererContext.role), m_renderOutput->frameId);
 
@@ -473,6 +572,7 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
 
     if (m_shutdownRequested) {
         LOG_DEBUG("Shutdown requested, skipping renderNext");
+        failFrameExchange(QStringLiteral("VTK shutdown interrupted a reserved frame"));
         return FrameAttempt::Failed;
     }
 
@@ -509,6 +609,7 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
         renderLocker.relock();
         m_isRendering = false;
         m_renderCondition.wakeAll();
+        failFrameExchange(QStringLiteral("producer context unavailable"));
         return FrameAttempt::Failed;
     }
 
@@ -570,7 +671,7 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
 
     // 2. VTK未初始化 - 发送错误纹理ID，但保持循环
     if (!m_vtkInitialized) {
-        failFrameExchange(QStringLiteral("VTK initialization failed")); // ✅ 发送信号保持循环
+        failFrameExchange(QStringLiteral("VTK initialization failed"));
         renderLocker.relock();
         m_isRendering = false;
         m_renderCondition.wakeAll();
@@ -579,6 +680,12 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
 
     renderVTKAndGetTexture();
 
+    if (m_exchangeFaulted) {
+        renderLocker.relock();
+        m_isRendering = false;
+        m_renderCondition.wakeAll();
+        return FrameAttempt::Failed;
+    }
     processCommands();
 
     // Session-owned capability path. Requests are explicit and scoped to this
@@ -589,7 +696,6 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
     renderLocker.relock();
     m_isRendering = false;
     m_renderCondition.wakeAll();
-    m_renderOutput = nullptr;
     return m_exchangeFaulted ? FrameAttempt::Failed : FrameAttempt::Submitted;
 }
 
@@ -1316,7 +1422,7 @@ void RenderThread::applySizeChange(const QSize& newSize) {
     QMutexLocker renderLocker(&m_renderMutex);
 
     // 关闭过程中直接忽略 resize。
-    if (m_shutdownRequested) {
+    if (m_shutdownRequested || m_exchangeFaulted) {
         return;
     }
 
@@ -1474,9 +1580,20 @@ bool RenderThread::ensureBufferGeneration(const QSize& size) {
                GPlatform::Rendering::VtkFrameExchange::buffersPerGeneration> candidate;
     for (auto& fbo : candidate) {
         fbo = std::make_unique<QOpenGLFramebufferObject>(size, format);
-        if (!fbo->isValid()) {
+        bool valid = fbo->isValid();
+#ifdef GPLATFORM_VTK_FRAME_TESTS
+        valid = valid && m_testFault != TestFault::InitialOutput;
+#endif
+        if (!valid) {
             m_failedResizeSize = size;
-            if (!m_activeGeneration) failFrameExchange(QStringLiteral("initial output buffer allocation failed"));
+            if (!m_activeGeneration) {
+                failFrameExchange(QStringLiteral("initial output buffer allocation failed"));
+                // Resize can hold m_renderMutex. Retire after it returns
+                // and the temporary FBOs have been destroyed.
+                QMetaObject::invokeMethod(this, [this] {
+                    if (!m_drainStarted) beginDrain();
+                }, Qt::QueuedConnection);
+            }
             LOG_ERROR("VTK output allocation failed for {}x{}; retaining active buffers", size.width(), size.height());
             return m_activeGeneration != 0;
         }
@@ -1536,6 +1653,7 @@ bool RenderThread::blitVTKToBackBuffer() {
     auto* gl = m_context->extraFunctions();
     gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->GetFBOIndex());
     gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_renderOutput->fbo->handle());
+    m_outputWritten = true;
     gl->glBlitFramebuffer(0, 0, m_size.width(), m_size.height(),
                           0, 0, m_size.width(), m_size.height(), GL_COLOR_BUFFER_BIT, GL_NEAREST);
     gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1555,6 +1673,7 @@ void RenderThread::armFramePoll(int delayMs) {
 void RenderThread::failFrameExchange(const QString& reason) {
     if (m_exchangeFaulted) return;
     m_exchangeFaulted = true;
+    m_graphicsValid.store(false, std::memory_order_release);
     m_frameScheduler.stop();
     m_frameExchange->fault();
     LOG_ERROR("VTK frame exchange failed: {}", reason.toStdString());
@@ -1564,6 +1683,7 @@ void RenderThread::failFrameExchange(const QString& reason) {
 void RenderThread::pollFrameProgress() {
     using namespace GPlatform::Rendering;
     if (m_framePollTimer) m_framePollTimer->stop();
+    if (m_drainStarted && m_frameExchange->drained()) { shutDown(); return; }
     if (!m_context || !m_surface || !m_context->isValid() || !m_context->makeCurrent(m_surface)) return;
     auto* gl = m_context->extraFunctions();
     bool pending = false;
@@ -1624,6 +1744,7 @@ void RenderThread::pollFrameProgress() {
 }
 
 void RenderThread::beginDrain() {
+    m_graphicsValid.store(false, std::memory_order_release);
     m_drainStarted = true;
     m_frameScheduler.stop();
     m_acceptRenderRequests.store(false);

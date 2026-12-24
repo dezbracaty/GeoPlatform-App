@@ -37,6 +37,7 @@ using Application = QGuiApplication;
 #include <QPainter>
 #endif
 #include <chrono>
+#include <optional>
 #include <QCoreApplication>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmldebug.h>
@@ -181,8 +182,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     registerInteractionRuntime();
-    GPlatform::Rendering::configureRenderPickEligibility(
-        GPlatform::Rendering::appPickEligibility());
 
 #ifdef Q_OS_MACOS
     // 在 macOS 上禁用原生菜单栏，让 MenuBar 在窗口内显示
@@ -364,11 +363,15 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     RenderViewBindingService* renderViewBindings = nullptr;
     externalOpen.initialize(&startup, &engine,
                             startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint, journal);
-    const auto cleanupQmlWindows = qScopeGuard([&engine, &renderViewBindings] {
+    std::optional<bool> qmlDrainResult;
+    const auto drainQmlWindows = [&] {
+        if (qmlDrainResult.has_value()) return *qmlDrainResult;
         ApplicationHelper::releaseQmlWindows(engine);
-        if (renderViewBindings) renderViewBindings->finishClosingViews();
+        qmlDrainResult = !renderViewBindings || renderViewBindings->finishClosingViews();
         interactionPickService().setRenderViewLookup({});
-    });
+        return *qmlDrainResult;
+    };
+    const auto cleanupQmlWindows = qScopeGuard([&] { drainQmlWindows(); });
     engine.addImportPath(":/qt/qml");
     engine.rootContext()->setContextProperty("StartupState", &startup);
 #ifdef JOURNALSYSTEM_ENABLED
@@ -434,6 +437,10 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.preparePresets([&] {
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
+                if (const auto& error = GPlatform::Rendering::registerAppRendererFactories(); !error.isEmpty()) {
+                    startup.fail(error);
+                    return;
+                }
                 renderViewBindings = RenderViewBindingService::getInstance();
                 interactionPickService().setRenderViewLookup(
                     [bindings = QPointer(renderViewBindings)](DBInstanceID windowId) {
@@ -606,7 +613,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         logElapsed("Application ready");
     });
     logElapsed("Entering application event loop");
-    const int exec = QGuiApplication::exec();
+    int exec = QGuiApplication::exec();
+    const bool drained = drainQmlWindows();
+    if (!drained && exec == 0) exec = 1;
 
 #ifdef JOURNALSYSTEM_ENABLED
     delete replayControlWindow.data();

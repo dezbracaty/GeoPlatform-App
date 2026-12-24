@@ -4,15 +4,15 @@
 
 ## 入口与所有权
 
-App 接口：`src/Base/BaseRender/include/IRendererSession.hpp`、`IRendererBackendFactory.hpp`、`IRenderPickCapability.hpp`、`PresentableFrame.hpp`、`FrameSynchronization.hpp`、`GraphicsContextHandle.hpp`、`RendererInstanceContext.hpp`。
-App 具体渲染：`src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。`src/Rendering/AppRenderingRegistration.cpp` 在应用模块初始化时注册所选后端的工厂和 App DBSync。App DBSync 使用过渡 SDK 的 VTK 公开扩展和 App 本地 Filament provider 的扩展头。
+SDK 公开接口在宿主 `Core/src/BaseRender/include/` 和 SDK 安装头中，包含 `ViewportFactory.hpp`、`IRendererSession.hpp`、`IRendererBackendFactory.hpp`、`IRenderPickCapability.hpp`、`PresentableFrame.hpp`、`FrameSynchronization.hpp`、`GraphicsContextHandle.hpp`、`RendererInstanceContext.hpp`。
+App 具体渲染在 `src/Rendering/Vtk/`、`src/Rendering/Filament/` 和 `src/Rendering/Common/`。App 本地后端在 `src/Rendering/Backends/`，文档工厂接口见同目录 `AppRendererBackend.hpp`。
 App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` 及对应头文件；DB read view 在 `src/Document/`。
 
 宿主实现：
 
 - `Core/src/Render/src/RenderingBootstrap.cpp`：配置实际图形 API、共享上下文和 Qt Scene Graph。
 - `Core/src/Render/src/threadRenderQmlItem.cpp`：视图绑定、Session 创建与 Qt Scene Graph/窗口生命周期。
-- `Core/RendererBackends/Vtk/src/VtkRendererSession.cpp` 及 `Core/RendererBackends/Vtk/src/private/DBRenderAdapter.cpp`：VTK Session、文档订阅与更新队列。
+- `APP_ROOT/src/Rendering/Backends/Vtk/src/VtkRendererSession.cpp` 及该目录下的 `private/DBRenderAdapter.cpp`：VTK Session、文档订阅与更新队列。
 - `APP_ROOT/src/Rendering/Backends/Filament/src/FilamentRendererSession.cpp` 与 private 目录中的 SceneAdapter：Filament 运行与资源管理；具体 DBSync 位于 App。
 - 两个后端各自的 README、CMake 与 App 的 `cmake/RendererBackendModules.cmake`：组合与私有类型边界。
 
@@ -22,7 +22,7 @@ App 交互：`src/Interaction/src/PickService.cpp`、`ViewportInputRouter.cpp` �
 ## 复用次序与新增边界
 
 先看相同 role/view 的现有用法与实际后端，再选择修改位置：DB/关系输入 → 现有同步/外观工具 → 后端 DBSync/native 资源 → Session/帧协议 → Qt 呈现。上游状态错误不靠后端特例修补，单个材质或几何同步问题不默认改变公共帧接口。
-`APP_ROOT/src/Base/BaseRender/include/RendererBackendCatalog.hpp` 和 `IRendererBackendFactory.hpp` 已提供后端查找与 Session 创建；沿当前注册/组合方式接入，不加第二套后端管理器。
+SDK 的 `RendererBackendCatalog.hpp` 和 `IRendererBackendFactory.hpp` 提供通用工厂查找与 Session 创建。App 视口绑定把选定工厂包装为 `ViewportFactory`，在本地注入文档和业务策略。
 App `src/Rendering/Common/ModelRenderAppearanceResolver.cpp` 处理共享模型外观语义；涉及耗材色/源外观时先查已有 resolver 与两个后端调用，不在 App、VTK、Filament 各维护一份规则。后端特有实现保持私有，不为了复用一小段代码扩大公共 SDK 面积。
 新增公共字段或能力前明确输入/输出、线程、坐标、资源归属及不支持时的结果，检查现有消费者能否继续遵守契约。只修改当前需求影响的路径；不能通过无条件全量 rebuild、复制场景或额外线程掩盖原有失效/调度错误。
 

@@ -107,18 +107,18 @@ bool hasBackend(const QQuickWindow& window, const RenderView& view, const QStrin
 class ExplicitBackendFactory final : public GPlatform::Rendering::IRendererBackendFactory {
 public:
     explicit ExplicitBackendFactory(
-        std::shared_ptr<const GPlatform::Rendering::IRendererBackendFactory> delegate)
+        GPlatform::Rendering::ViewportFactory delegate)
         : m_delegate(std::move(delegate)) {}
 
     GPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
-        auto value = m_delegate->descriptor();
+        auto value = m_delegate.descriptor;
         value.backendId = QStringLiteral("explicit-vtk");
         return value;
     }
 
     std::shared_ptr<GPlatform::Rendering::IRendererSession> createSession(
         const GPlatform::Rendering::RendererSessionCreateInfo& info) const override {
-        auto session = m_delegate->createSession(info);
+        auto session = m_delegate.createSession(info);
         if (session) m_created.store(true);
         return session;
     }
@@ -126,7 +126,7 @@ public:
     bool created() const { return m_created.load(); }
 
 private:
-    std::shared_ptr<const GPlatform::Rendering::IRendererBackendFactory> m_delegate;
+    GPlatform::Rendering::ViewportFactory m_delegate;
     mutable std::atomic_bool m_created{false};
 };
 
@@ -134,13 +134,8 @@ int checkExplicitBackend(QGuiApplication& app, QString backendId = {}) {
     using namespace GPlatform::Rendering;
     auto& catalog = RendererBackendCatalog::instance();
     std::shared_ptr<ExplicitBackendFactory> factory;
-    if (backendId.isEmpty()) {
-        const auto vtk = catalog.find(u"vtk");
-        if (!vtk) return 30;
-        factory = std::make_shared<ExplicitBackendFactory>(vtk);
-        backendId = factory->descriptor().backendId;
-        if (!catalog.registerFactory(factory)) return 30;
-    } else if (backendId == QStringLiteral("vtk") || !catalog.find(backendId)) {
+    const bool useVtk = backendId.isEmpty();
+    if (!useVtk && (backendId == QStringLiteral("vtk") || !catalog.find(backendId))) {
         return 30;
     }
 
@@ -159,15 +154,22 @@ int checkExplicitBackend(QGuiApplication& app, QString backendId = {}) {
     const RendererInstanceContext context{RendererRole::Prepare,
         windowDb->getDBInstanceID(), camera->getDBInstanceID()};
     const auto source = std::make_shared<DocumentManagerReadView>(*document);
+    if (useVtk) {
+        factory = std::make_shared<ExplicitBackendFactory>(
+            makeAppViewportFactory(QStringLiteral("vtk"), source));
+        backendId = factory->descriptor().backendId;
+        if (!catalog.registerFactory(factory)) return 30;
+    }
     QPointer<RenderView> view;
     bool bound = false;
     QObject::connect(&renderViewEvents(), &RenderViewEvents::viewCreated, &app,
         [&](RenderView* created) {
             view = created;
-            bound = !view->bindSource({}, context, source) &&
-                view->state().backendId.isEmpty() &&
-                view->bindSource(QStringLiteral(" %1 ").arg(backendId.toUpper()), context, source) &&
-                !view->bindSource(QStringLiteral("vtk"), context, source);
+            auto selected = makeAppViewportFactory(backendId, source);
+            selected.descriptor.backendId = QStringLiteral(" %1 ").arg(backendId.toUpper());
+            bound = !view->bindSource(context, {}) && view->state().backendId.isEmpty() &&
+                view->bindSource(context, selected) &&
+                !view->bindSource(context, selected);
         });
 
     QQmlEngine engine;
@@ -246,7 +248,7 @@ int main(int argc, char** argv) {
         std::cerr << error.what() << '\n';
         return 40;
     }
-    GPlatform::Rendering::configureRenderPickEligibility(GPlatform::Rendering::appPickEligibility());
+    if (!GPlatform::Rendering::registerAppRendererFactories().isEmpty()) return 40;
     GPlatform::DBRelations::registerModule();
     if (arguments.contains("--explicit-backend")) {
         const auto backendArg = arguments.indexOf("--explicit-backend") + 1;
@@ -266,7 +268,7 @@ int main(int argc, char** argv) {
             idBeforeBinding &= view->state().id != 0 &&
                 view->state().phase == RenderViewState::Phase::Open &&
                 view->state().backendId.isEmpty() &&
-                !view->bindSource({}, {}, {});
+                !view->bindSource({}, {});
             views.emplace_back(view);
         });
     bool activeHasCamera = true;

@@ -5,10 +5,13 @@
 #include <IDocumentReadView.hpp>
 
 #include <QMetaObject>
+#include <QGuiApplication>
 #include <QMutexLocker>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
+#include <QScopeGuard>
+#include <QTimer>
 #include <QtGui/qopenglcontext_platform.h>
 
 #include <backend/CallbackHandler.h>
@@ -30,11 +33,23 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace GPlatform::Rendering {
 namespace {
+
+struct RunningFilamentWorkers {
+    std::mutex mutex;
+    std::unordered_map<FilamentRenderThread*, std::shared_ptr<FilamentRenderThread>> workers;
+};
+
+RunningFilamentWorkers& runningWorkers() {
+    static auto* workers = new RunningFilamentWorkers;
+    return *workers;
+}
 
 qint64 steadyNowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -79,8 +94,8 @@ QSize normalizedSize(const QSize& requested) {
 class QtRenderThreadCallbackHandler final
     : public filament::backend::CallbackHandler {
 public:
-    explicit QtRenderThreadCallbackHandler(QObject* target)
-        : m_target(target) {}
+    QtRenderThreadCallbackHandler(QObject* target, std::function<void()> afterCallback)
+        : m_target(target), m_afterCallback(std::move(afterCallback)) {}
 
     void post(void* user, Callback callback) override {
         if (!m_target || !callback) {
@@ -88,12 +103,16 @@ public:
         }
         QMetaObject::invokeMethod(
             m_target,
-            [user, callback] { callback(user); },
+            [user, callback, finished = m_afterCallback] {
+                callback(user);
+                finished();
+            },
             Qt::QueuedConnection);
     }
 
 private:
     QObject* m_target{nullptr};
+    std::function<void()> m_afterCallback;
 };
 
 struct FilamentPickContext {
@@ -104,7 +123,7 @@ struct FilamentPickContext {
     std::shared_ptr<const FilamentSceneAdapter::PickIdentitySnapshot>
         identitySnapshot;
     std::shared_ptr<IDocumentReadView> document;
-    std::shared_ptr<const PickEligibility> eligibility;
+    std::shared_ptr<const AppPickEligibility> eligibility;
     filament::math::mat4 projection;
     filament::math::mat4 cameraModel;
 
@@ -126,8 +145,18 @@ struct FilamentPickContext {
             result.status = PickStatus::Miss;
             return result;
         }
+        const auto scope = identitySnapshot->validity.find(native.renderable.getId());
         const auto object = document ? document->getDB(identity->second.objectId) : nullptr;
-        if (!object || (eligibility && !(*eligibility)(*object))) {
+        if (scope == identitySnapshot->validity.end() || !scope->second(object)) {
+            result.status = PickStatus::Stale;
+            return result;
+        }
+        const bool eligible = !eligibility || (*eligibility)(*object);
+        if (!scope->second(document->getDB(identity->second.objectId))) {
+            result.status = PickStatus::Stale;
+            return result;
+        }
+        if (!eligible) {
             result.status = PickStatus::Miss;
             return result;
         }
@@ -195,6 +224,7 @@ struct FilamentRenderThread::Impl {
 
     QOpenGLContext* context{nullptr};
     QOffscreenSurface* surface{nullptr};
+    std::shared_ptr<void> surfaceOwner;
     QSize pendingSize;
     QString debugName{QStringLiteral("Filament")};
     mutable QMutex stateMutex;
@@ -209,7 +239,7 @@ struct FilamentRenderThread::Impl {
     utils::Entity cameraEntity;
     RendererInstanceContext rendererContext;
     std::shared_ptr<IDocumentReadView> document;
-    std::shared_ptr<const PickEligibility> pickEligibility;
+    std::shared_ptr<const AppPickEligibility> pickEligibility;
     std::unique_ptr<FilamentSceneAdapter> sceneAdapter;
     std::unique_ptr<QtRenderThreadCallbackHandler> pickCallbackHandler;
     QQueue<RenderPickRequest> pickRequests;
@@ -227,6 +257,17 @@ struct FilamentRenderThread::Impl {
     std::atomic<std::uint64_t> viewportGeneration{1};
     std::atomic<std::uint32_t> pendingPickCallbacks{0};
     std::atomic<bool> shutdownRequested{false};
+    std::atomic_bool started{false};
+    std::atomic_bool nativeStarted{false};
+    std::atomic_bool graphicsValid{false};
+    bool cancelledBeforeStart{};
+    bool drainFailed{};
+    bool drainCheckQueued{};
+    bool drainTimedOut{};
+    qint64 drainDeadlineNs{};
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    bool skipFirstFrame{};
+#endif
 
     bool logFrameTiming{false};
     std::uint64_t timingFrameCount{0};
@@ -238,21 +279,19 @@ struct FilamentRenderThread::Impl {
 };
 
 FilamentRenderThread::FilamentRenderThread(
-    QOpenGLContext* context,
     QSize initialSize,
     RendererInstanceContext rendererContext,
     std::shared_ptr<IDocumentReadView> document,
-    PickEligibility pickEligibility,
+    AppPickEligibility pickEligibility,
     QObject* parent)
     : QThread(parent), m_impl(std::make_unique<Impl>()),
       m_frameScheduler(this, [this] { return renderNext(); }) {
-    m_impl->context = context;
     m_impl->pendingSize = normalizedSize(initialSize);
     m_impl->rendererContext = rendererContext;
     m_impl->document = std::move(document);
     if (pickEligibility) {
         m_impl->pickEligibility =
-            std::make_shared<const PickEligibility>(std::move(pickEligibility));
+            std::make_shared<const AppPickEligibility>(std::move(pickEligibility));
     }
     m_impl->threadId.store(
         static_cast<int>(reinterpret_cast<quintptr>(this) & 0x7fffffff),
@@ -261,32 +300,105 @@ FilamentRenderThread::FilamentRenderThread(
 
 FilamentRenderThread::~FilamentRenderThread() {
     m_frameScheduler.stop();
-    if (isRunning()) {
-        quit();
-        wait();
-    }
-    // If startup never happened, run() never consumed the transferred Qt
-    // resources. In that case this object still owns and releases them here.
-    delete m_impl->surface;
-    m_impl->surface = nullptr;
-    delete m_impl->context;
-    m_impl->context = nullptr;
+    Q_ASSERT(!isRunning());
+    if (!m_impl->started.load() && !m_impl->cancelledBeforeStart) requestShutdown();
 }
 
 bool FilamentRenderThread::hasValidContext() const noexcept {
-    return m_impl && m_impl->context && m_impl->context->isValid();
+    return m_impl && m_impl->graphicsValid.load(std::memory_order_acquire);
 }
 
 bool FilamentRenderThread::hasSurface() const noexcept {
     return m_impl && m_impl->surface && m_impl->surface->isValid();
 }
 
-void FilamentRenderThread::setSurface(QOffscreenSurface* surface) {
-    if (!m_impl || isRunning()) {
+bool FilamentRenderThread::adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface,
+                                         std::shared_ptr<void> surfaceOwner) {
+    if (m_impl->context || m_impl->started.load() || m_impl->cancelledBeforeStart ||
+        !context || !context->isValid() || context->thread() != QThread::currentThread() ||
+        thread() != QThread::currentThread() || !surface || !surface->isValid() || !surfaceOwner)
+        return false;
+    m_impl->context = context;
+    m_impl->surface = surface;
+    m_impl->surfaceOwner = std::move(surfaceOwner);
+    m_impl->graphicsValid.store(true, std::memory_order_release);
+    return true;
+}
+
+bool FilamentRenderThread::startRenderer() {
+    if (!hasValidContext() || !hasSurface() || m_impl->started.load() ||
+        m_impl->cancelledBeforeStart || thread() != QThread::currentThread()) return false;
+    auto& registry = runningWorkers();
+    {
+        std::lock_guard lock(registry.mutex);
+        registry.workers.emplace(this, shared_from_this());
+        if (!m_impl->context->moveToThread(this)) {
+            registry.workers.erase(this);
+            return false;
+        }
+        m_impl->started.store(true, std::memory_order_release);
+    }
+    connect(this, &QThread::finished, qGuiApp, [this] {
+        wait();
+        auto& registry = runningWorkers();
+        std::shared_ptr<FilamentRenderThread> retired;
+        {
+            std::lock_guard lock(registry.mutex);
+            auto entry = registry.workers.extract(this);
+            if (entry) retired = std::move(entry.mapped());
+        }
+    }, Qt::QueuedConnection);
+    if (!moveToThread(this)) {
+        m_impl->graphicsValid.store(false, std::memory_order_release);
+        LOG_ERROR("Filament could not transfer worker affinity; keeping the transferred context alive");
+        return false;
+    }
+    QTimer::singleShot(2000, qGuiApp, [weak = weak_from_this()] {
+        if (const auto worker = weak.lock(); worker && !worker->m_impl->nativeStarted.load()) {
+            worker->m_impl->graphicsValid.store(false, std::memory_order_release);
+            LOG_ERROR("Filament native worker did not start");
+            emit worker->initializationFailed(QStringLiteral("Filament native worker did not start"));
+            worker->requestShutdown();
+        }
+    });
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    if (qEnvironmentVariableIsSet("GP_TEST_DEFER_RENDER_WORKER_START")) return true;
+#endif
+    start();
+    return true;
+}
+
+void FilamentRenderThread::requestShutdown() {
+    auto& state = *m_impl;
+    if (state.started.load(std::memory_order_acquire)) {
+        if (!isFinished()) QMetaObject::invokeMethod(this, [this] {
+            if (QThread::currentThread() == this) shutDown();
+        }, Qt::QueuedConnection);
         return;
     }
-    m_impl->surface = surface;
+    if (state.cancelledBeforeStart) return;
+    Q_ASSERT(thread() == QThread::currentThread());
+    state.cancelledBeforeStart = true;
+    state.acceptRequests.store(false, std::memory_order_release);
+    state.graphicsValid.store(false, std::memory_order_release);
+    delete std::exchange(state.context, nullptr);
+    state.surface = nullptr;
+    state.surfaceOwner.reset();
+    state.document.reset();
+    if (qGuiApp && thread() != qGuiApp->thread()) moveToThread(qGuiApp->thread());
 }
+
+bool FilamentRenderThread::waitForShutdown(unsigned long waitMs) {
+    if (!m_impl->started.load(std::memory_order_acquire)) return m_impl->cancelledBeforeStart;
+    // wait() also returns true for a QThread that never started.
+    return wait(waitMs) && m_impl->nativeStarted.load(std::memory_order_acquire) && isFinished();
+}
+
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+void FilamentRenderThread::skipFirstFrameForTest() {
+    m_impl->skipFirstFrame = true;
+}
+#endif
 
 void FilamentRenderThread::setFramePolicy(FramePolicy policy) {
     m_frameScheduler.setPolicy(policy);
@@ -415,7 +527,8 @@ void FilamentRenderThread::discardFrame(unsigned int textureId) {
     if (!discarded) {
         return;
     }
-    m_frameScheduler.notifyRenderOpportunity();
+    if (m_impl->shutdownRequested.load()) advanceDrain();
+    else m_frameScheduler.notifyRenderOpportunity();
 }
 
 void FilamentRenderThread::releaseFrame(
@@ -454,7 +567,8 @@ void FilamentRenderThread::releaseFrame(
         }
     }
     if (released) {
-        m_frameScheduler.notifyRenderOpportunity();
+        if (m_impl->shutdownRequested.load()) advanceDrain();
+        else m_frameScheduler.notifyRenderOpportunity();
     }
 }
 
@@ -506,16 +620,24 @@ void FilamentRenderThread::setDebugName(const QString& name) {
 
 void FilamentRenderThread::run() {
     auto& state = *m_impl;
+    state.nativeStarted.store(true, std::memory_order_release);
+    const auto restoreAffinity = qScopeGuard([this] {
+        if (qGuiApp) moveToThread(qGuiApp->thread());
+    });
     state.logFrameTiming =
         qEnvironmentVariableIntValue("GPLATFORM_FILAMENT_FRAME_TIMING") != 0;
     const auto releaseQtResources = [&state]() {
+        state.graphicsValid.store(false, std::memory_order_release);
         if (state.context) {
             state.context->doneCurrent();
         }
-        delete state.surface;
         state.surface = nullptr;
         delete state.context;
         state.context = nullptr;
+        state.document.reset();
+        state.pickEligibility.reset();
+        if (qGuiApp) QMetaObject::invokeMethod(qGuiApp,
+            [owner = std::move(state.surfaceOwner)] {}, Qt::QueuedConnection);
     };
     if (!state.context || !state.surface ||
         !state.context->makeCurrent(state.surface) ||
@@ -565,7 +687,7 @@ void FilamentRenderThread::run() {
 
     state.renderer = state.engine->createRenderer();
     state.pickCallbackHandler =
-        std::make_unique<QtRenderThreadCallbackHandler>(this);
+        std::make_unique<QtRenderThreadCallbackHandler>(this, [this] { advanceDrain(); });
     // Qt Quick owns presentation pacing. This is a headless producer
     // SwapChain, so Filament must not apply its default 60 Hz display model.
     filament::Renderer::DisplayInfo displayInfo;
@@ -609,18 +731,6 @@ void FilamentRenderThread::run() {
     state.acceptRequests.store(false, std::memory_order_release);
     state.initialized.store(false, std::memory_order_release);
     if (state.engine) {
-        state.engine->flushAndWait();
-        {
-            QMutexLocker locker(&state.bufferMutex);
-            for (auto& set : state.bufferSets) {
-                for (auto& buffer : set->buffers) {
-                    if (buffer.consumerCompletion) {
-                        buffer.consumerCompletion->wait();
-                    }
-                    buffer.consumerCompletion.reset();
-                }
-            }
-        }
         for (auto& set : state.bufferSets) {
             for (auto& buffer : set->buffers) {
                 if (buffer.target) {
@@ -763,11 +873,7 @@ void FilamentRenderThread::finishPick(
 
     const auto remaining =
         state.pendingPickCallbacks.fetch_sub(1, std::memory_order_acq_rel) - 1;
-    if (state.shutdownRequested.load(std::memory_order_acquire)) {
-        if (remaining == 0) {
-            quit();
-        }
-    } else if (remaining > 0) {
+    if (!state.shutdownRequested.load(std::memory_order_acquire) && remaining > 0) {
         requestFrame();
     }
 }
@@ -918,9 +1024,12 @@ FrameAttempt FilamentRenderThread::renderNext() {
         0, 0,
         static_cast<std::uint32_t>(requestedSize.width()),
         static_cast<std::uint32_t>(requestedSize.height())});
-    submitPickRequests(requestedSize);
-
-    if (state.renderer->beginFrame(state.activeBuffers->swapChain)) {
+    bool skip = false;
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    skip = std::exchange(state.skipFirstFrame, false);
+#endif
+    if (!skip && state.renderer->beginFrame(state.activeBuffers->swapChain)) {
+        submitPickRequests(requestedSize);
         state.renderer->render(state.view);
         state.renderer->endFrame();
         const qint64 renderSubmittedNs = steadyNowNs();
@@ -999,6 +1108,9 @@ FrameAttempt FilamentRenderThread::renderNext() {
         QMutexLocker locker(&state.bufferMutex);
         buffer->state = Impl::BufferState::Free;
     }
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    if (skip) emit frameSkippedForTest();
+#endif
     return FrameAttempt::Retry;
 }
 
@@ -1007,18 +1119,71 @@ void FilamentRenderThread::shutDown() {
         return;
     }
     auto& state = *m_impl;
+    if (state.shutdownRequested.exchange(true, std::memory_order_acq_rel)) return;
     m_frameScheduler.stop();
     state.acceptRequests.store(false, std::memory_order_release);
-    state.shutdownRequested.store(true, std::memory_order_release);
     cancelAllPicks();
+    if (state.sceneAdapter) state.sceneAdapter->stopAcceptingUpdates();
+    constexpr auto timeout = std::chrono::seconds(2);
+    constexpr auto timeoutNs = std::chrono::duration_cast<std::chrono::nanoseconds>(timeout).count();
+    if (state.engine && !state.engine->flushAndWait(timeoutNs)) {
+        failDrain("Filament driver did not finish the final readback");
+        return;
+    }
+    state.drainDeadlineNs = steadyNowNs() + timeoutNs;
+    advanceDrain();
+}
 
-    if (state.pendingPickCallbacks.load(std::memory_order_acquire) == 0) {
-        quit();
-    } else if (state.engine) {
-        // Submitted View::pick callbacks are guaranteed to complete. Keep the
-        // Qt event loop alive so our CallbackHandler can deliver their logical
-        // cancellation before Engine teardown.
-        state.engine->flush();
+void FilamentRenderThread::failDrain(const char* reason) {
+    if (std::exchange(m_impl->drainFailed, true)) return;
+    m_impl->graphicsValid.store(false, std::memory_order_release);
+    LOG_ERROR("Filament drain blocked: {}", reason);
+    emit initializationFailed();
+}
+
+void FilamentRenderThread::advanceDrain() {
+    auto& state = *m_impl;
+    if (!state.shutdownRequested.load(std::memory_order_acquire) || state.drainFailed) return;
+    if (state.context && QOpenGLContext::currentContext() != state.context &&
+        !state.context->makeCurrent(state.surface)) {
+        failDrain("consumer completion context is unavailable");
+        return;
+    }
+    bool pending = state.pendingPickCallbacks.load(std::memory_order_acquire) != 0;
+    bool pendingFence = false;
+    {
+        QMutexLocker locker(&state.bufferMutex);
+        for (auto& set : state.bufferSets) {
+            for (auto& buffer : set->buffers) {
+                if (buffer.state == Impl::BufferState::Retired && buffer.consumerCompletion) {
+                    const auto completion = buffer.consumerCompletion->poll();
+                    if (completion == CompletionStatus::Failed) {
+                        locker.unlock();
+                        failDrain("consumer GPU completion failed");
+                        return;
+                    }
+                    if (completion == CompletionStatus::Complete) {
+                        buffer.consumerCompletion.reset();
+                        buffer.state = Impl::BufferState::Free;
+                    }
+                    pendingFence |= completion == CompletionStatus::Pending;
+                }
+                pending |= buffer.state != Impl::BufferState::Free;
+            }
+        }
+    }
+    if (!pending) { quit(); return; }
+    if (steadyNowNs() >= state.drainDeadlineNs &&
+        !std::exchange(state.drainTimedOut, true)) {
+        LOG_WARN("Filament is still waiting for a native callback or consumer frame");
+    }
+    // Outstanding callbacks and subsequent releases wake the drain directly.
+    // A GL fence has no completion event, so keep checking actual Pending fences.
+    if ((!state.drainTimedOut || pendingFence) && !std::exchange(state.drainCheckQueued, true)) {
+        QTimer::singleShot(state.drainTimedOut ? 250 : 5, this, [this] {
+            m_impl->drainCheckQueued = false;
+            advanceDrain();
+        });
     }
 }
 

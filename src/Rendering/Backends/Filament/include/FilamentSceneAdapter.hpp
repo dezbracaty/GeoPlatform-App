@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 class IDocumentReadView;
+class AutoRegisterDB;
 
 namespace filament {
 class Camera;
@@ -34,8 +35,10 @@ public:
     };
 
     struct PickIdentitySnapshot {
+        using Validate = std::function<bool(const std::shared_ptr<const AutoRegisterDB>&)>;
         std::uint64_t sceneGeneration{0};
         std::unordered_map<std::uint32_t, PickIdentity> identities;
+        std::unordered_map<std::uint32_t, Validate> validity;
     };
 
     FilamentSceneAdapter(
@@ -51,6 +54,7 @@ public:
     FilamentSceneAdapter& operator=(const FilamentSceneAdapter&) = delete;
 
     void synchronize(const QSize& viewportSize);
+    void stopAcceptingUpdates();
 
     filament::Engine& engine() const noexcept;
     filament::Scene& scene() const noexcept;

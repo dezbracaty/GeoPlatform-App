@@ -1,3 +1,4 @@
+#include "SynchronousReadback.hpp"
 #include "OffscreenRendererFixture.hpp"
 
 #include <AppRenderingRegistration.hpp>
@@ -129,7 +130,8 @@ private:
 using Pixel = std::array<unsigned char, 4>;
 
 std::optional<Pixel> readCenterPixel(QOpenGLContext& context, QOffscreenSurface& surface,
-                                     const PresentableFrame& frame) {
+                                     const PresentableFrame& frame, IRendererSession& session) {
+    Test::ReadbackFrame lease(session, frame.frameId);
     if (!frame.hasTexture() || frame.pixelSize != kViewport ||
         !context.makeCurrent(&surface)) return std::nullopt;
     auto* gl = context.functions();
@@ -140,8 +142,13 @@ std::optional<Pixel> readCenterPixel(QOpenGLContext& context, QOffscreenSurface&
                                static_cast<GLuint>(frame.nativeTexture), 0);
     std::optional<Pixel> pixel;
     if (gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        gl->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        lease.begin();
         gl->glReadPixels(kViewport.width() / 2, kViewport.height() / 2, 1, 1,
                          GL_RGBA, GL_UNSIGNED_BYTE, pixel.emplace().data());
+        const bool readbackOk = gl->glGetError() == GL_NO_ERROR;
+        lease.finish(readbackOk);
+        if (!readbackOk) pixel.reset();
     }
     gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
     gl->glDeleteFramebuffers(1, &framebuffer);
@@ -169,7 +176,6 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
         registerAppRendererFactories();
     } else {
         registerAppRendering();
-        configureRenderPickEligibility(appPickEligibility());
     }
     if (!FilamentDBSyncFactory::instance().registerDBSync(
             kConsumerType,
@@ -197,7 +203,7 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
     RendererInstanceContext rendererContext;
     rendererContext.role = RendererRole::Realistic;
     rendererContext.windowId = DBInstanceID(42424);
-    auto eligibility = renderPickEligibility();
+    auto eligibility = defaultPolicy ? AppPickEligibility{} : appPickEligibility();
     if (static_cast<bool>(eligibility) == defaultPolicy) return 4;
     const auto completionGate = std::make_shared<CompletionGate>();
     if (actor) {
@@ -208,9 +214,9 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
         };
     }
     const auto session = createOffscreenRenderer(
-        root, u"filament", kViewport, rendererContext, std::move(eligibility));
+        root, u"filament", kViewport, rendererContext, eligibility);
     if (!session) return 4;
-    configureRenderPickEligibility({}); // The running session owns its copy.
+    eligibility = {}; // The running session owns its copy.
     const auto picker = session->pickCapability();
     if (!picker) return 4;
 
@@ -222,9 +228,7 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
     QObject::connect(session.get(), &IRendererSession::frameReady, &app, [&] {
         const auto frame = session->tryAcquireReadyFrame();
         if (!frame) return;
-        const auto pixel = readCenterPixel(root, readback, *frame);
-        // The synchronous read is complete before the SDK can reuse the texture.
-        session->discardFrame(frame->frameId);
+        const auto pixel = readCenterPixel(root, readback, *frame, *session);
         if (pixel) {
             latestFrame = frame->frameId;
             latestPixel = *pixel;
@@ -267,7 +271,7 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
                   << " part=" << result.payload.partId.value_or(DBInstanceID{}).getValue() << '\n';
         if (result.requestId != requestId || result.windowId != rendererContext.windowId ||
             result.status != expected) return false;
-        if (expected == PickStatus::Miss) {
+        if (expected == PickStatus::Miss || expected == PickStatus::Stale) {
             return !result.payload.objectId.isValid() && !result.payload.partId;
         }
         return result.payload.objectId == objectId && result.payload.partId == kPartId &&
@@ -311,7 +315,37 @@ int runFilamentDBSyncExtensionCheck(int argc, char** argv) {
         if (!expectPick("reenabled Surface", PickDetail::Surface, PickStatus::Hit)) {
             return false;
         }
-        return true;
+        {
+            std::lock_guard lock(completionGate->mutex);
+            completionGate->armed = true;
+            completionGate->entered = false;
+            completionGate->released = false;
+        }
+        requestPick(PickDetail::Surface);
+        const bool originalQueryCompleted = QTest::qWaitFor([&] {
+            std::lock_guard lock(completionGate->mutex);
+            return completionGate->entered;
+        }, 3500);
+        bool restored = false;
+        if (originalQueryCompleted) {
+            actor->setPickable(false);
+            restored = document->unregisterDBInstance(objectId) &&
+                document->registerDBInstance(actor, kConsumerType) == objectId;
+        }
+        {
+            std::lock_guard lock(completionGate->mutex);
+            completionGate->released = true;
+        }
+        completionGate->condition.notify_one();
+        if (!restored ||
+            !expectResult("old pick after restoring the same ID", PickDetail::Surface, PickStatus::Stale)) {
+            return false;
+        }
+        const auto restoredFrame = latestFrame;
+        actor->setPickable(true);
+        session->requestRender();
+        return expectFrame("restored instance rendered green", restoredFrame, green) &&
+            expectPick("new pick on restored instance", PickDetail::Surface, PickStatus::Hit);
     };
 
     const auto verify = [&] {

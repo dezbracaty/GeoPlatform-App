@@ -1,15 +1,18 @@
 #pragma once
 
-#include <RenderPickTypes.hpp>
+#include <AppRendererBackend.hpp>
 #include <RendererRole.hpp>
 #include <QObject>
 #include <QString>
 #include <memory>
 
 namespace GPlatform::Rendering {
-void registerAppRendererFactories();
+const QString& registerAppRendererFactories();
 void registerAppRendering();
 std::unique_ptr<QObject> createAppVtkAntialiasingPreferences();
-PickEligibility appPickEligibility();
+AppPickEligibility appPickEligibility();
 QString appRendererBackendId(RendererRole role);
+ViewportFactory makeAppViewportFactory(QString backendId,
+    std::shared_ptr<IDocumentReadView> document,
+    AppPickEligibility eligibility = appPickEligibility());
 }

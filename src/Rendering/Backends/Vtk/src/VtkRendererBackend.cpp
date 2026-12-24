@@ -1,40 +1,17 @@
 #include "VtkRendererSession.hpp"
 #include "VtkBackendRegistration.hpp"
 
-#include <IRendererBackendFactory.hpp>
-#include <RendererBackendCatalog.hpp>
-#include <stdexcept>
+#include <utility>
 
 namespace GPlatform::Rendering {
-namespace {
 
-class VtkRendererBackendFactory final : public IRendererBackendFactory {
-public:
-    RendererBackendDescriptor descriptor() const override {
-        return {
-            QStringLiteral("vtk"),
-            QStringLiteral("VTK"),
-            {GraphicsApi::OpenGL}
-        };
-    }
-
-    std::shared_ptr<IRendererSession> createSession(
-        const RendererSessionCreateInfo& createInfo) const override {
-        if (createInfo.graphicsRuntime.api != GraphicsApi::OpenGL) {
-            return {};
-        }
-        return VtkRendererSession::create(createInfo);
-    }
-};
-
-} // namespace
-
-void registerVtkRendererBackend(RendererBackendCatalog& catalog) {
+void registerVtkRendererBackend(const RegisterAppRendererBackend& registerBackend) {
     registerVtkBackendModule();
-    if (!catalog.registerFactory(std::make_shared<VtkRendererBackendFactory>())) {
-        throw std::runtime_error(
-            "Cannot register the built-in VTK provider: renderer ID 'vtk' is already in use");
-    }
+    registerBackend({QStringLiteral("vtk"), QStringLiteral("VTK"), {GraphicsApi::OpenGL}},
+        [](const RendererSessionCreateInfo& info, std::shared_ptr<IDocumentReadView> document,
+           AppPickEligibility) {
+            return VtkRendererSession::create(info, std::move(document));
+        });
 }
 
 } // namespace GPlatform::Rendering

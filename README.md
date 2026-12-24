@@ -7,7 +7,7 @@ GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/Base/` | BaseDB、BaseTypes、BaseGeometry、BaseUI、BaseInteraction、BaseRender |
+| `src/Base/` | BaseDB、BaseGeometry、BaseUI、BaseInteraction |
 | `src/AppDB/` | 应用 DB 类型，可按业务需求新增和扩展 |
 | `src/Document/` | 文档与对象管理 |
 | `src/` 中其他模块 | 应用组合、交互、切片、打印机、服务等业务功能 |
@@ -95,9 +95,11 @@ $env:GPLATFORM_SDK_ROOT = 'C:/path/to/GeoPlatform-SDK'
 CMake 会编译本仓库的 Base、AppDB、Document 和业务源码，并链接 SDK 中的库。
 SDK 格式 3 提供内部库（含 Tr、TransDB、JournalSystem）、SmoothUI/SmoothUIDock/KDDockWidgets 二进制闭包及配套公开声明、同源 QML 资源；其他公开第三方仍由原 fetch provider 提供。
 App 检查 SDK 的平台、格式、编译器及 MSVC 工具链和运行库，根据 SDK 元数据校验依赖版本与开关，查找匹配的 Qt，再用与根项目相同的 fetch 规则准备第三方目标，最后导入内部 SDK。
+本分支需要渲染 ABI 2。App 在 GUI 线程向 `RenderView::bindSource(context, factory)` 传入已选择的 `ViewportFactory`，具体后端在 App 内接收文档只读视图和拾取策略。
 VTK、OCCT、RTTR、Embree、spdlog 等从原有机器级缓存使用配套安装的库和头文件；兼容缓存可复用，缺失时由原有规则下载或构建。Eigen/cereal 是头文件库。App 通过既有规则获取 VTK 的库和头文件，以及启用 Filament 时所需的工具与引擎归档。独立 App 使用配套的 SDK 槽。
 
 外部 provider 可通过 `GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS` 以分号分隔声明 App 源码目录。显式列表必须包含 `src/Rendering/Backends/Vtk` 的实际路径，可加入已启用的 Filament 和其他 App provider。App 先调用 SDK 导出的工厂，再按 App 列表顺序调用工厂。宿主的 `GPLATFORM_RENDERER_BACKEND_SOURCE_DIRS` 用于引擎无关的 SDK provider。旧自定义列表中的内置 VTK 或 Filament 改用 App 路径，原来排在这些内置项后面的 provider 一并迁到 App 列表以保留顺序。
+只使用 SDK 通用接口的 provider 使用默认 `NEUTRAL` 类别和 `RendererBackendCatalog&` 注册签名。使用 App 文档的 provider 在 App 列表中声明 `CATEGORY APP_DOCUMENT`，通过 `AppRendererBackend.hpp` 的 `RegisterAppRendererBackend` 注册。
 SmoothUI、SmoothUIDock/KDDockWidgets 由 SDK 提供；miniz 仍从 Orca 子模块源码编译，libslicer 使用原有独立构建缓存。其缓存键含源码绝对路径，因此不同 checkout 首次可能重新编译 libslicer，不迁移缓存或复用含其他源码路径的构建树。
 不混用旧完整 SDK 格式或不同平台/配置的头文件；没有配套格式 3 的平台槽会明确报缺失，需要根项目在相应平台生产。
 不提供单独的环境检查入口；preset 和共享 fetch 入口不额外限制并发数。OrcaSlicer 自身依赖脚本保留其已有构建行为。

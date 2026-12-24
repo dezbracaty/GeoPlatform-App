@@ -1,16 +1,95 @@
 #include "AppRenderingRegistration.hpp"
 
 #include <RendererBackendCatalog.hpp>
+#include <IRendererSession.hpp>
+#include <QHash>
 
+#include <exception>
 #include <mutex>
+#include <utility>
 
 namespace GPlatform::Rendering {
+namespace {
+struct AppFactory {
+    RendererBackendDescriptor descriptor;
+    AppRendererSessionFactory createSession;
+};
+
+QHash<QString, AppFactory>& appFactories() {
+    static QHash<QString, AppFactory> factories;
+    return factories;
+}
+}
+
 @renderer_factory_declarations@
-void registerAppRendererFactories() {
+const QString& registerAppRendererFactories() {
     static std::once_flag once;
+    static QString result;
     std::call_once(once, [] {
         auto& catalog = RendererBackendCatalog::instance();
-@renderer_factory_calls@    });
+        const RegisterAppRendererBackend registerTyped = [](RendererBackendDescriptor descriptor,
+                                                             AppRendererSessionFactory factory) {
+            const auto id = RendererBackendCatalog::normalizedId(descriptor.backendId);
+            if (id.isEmpty() || !factory || descriptor.supportedGraphicsApis.isEmpty() ||
+                appFactories().contains(id)) {
+                if (result.isEmpty())
+                    result = QStringLiteral("Invalid or duplicate App renderer provider '%1'").arg(id);
+                return false;
+            }
+            descriptor.backendId = id;
+            appFactories().insert(id, {std::move(descriptor), std::move(factory)});
+            return true;
+        };
+        const auto registerNeutral = [&catalog](const char* name,
+                                               void (*registerFactory)(RendererBackendCatalog&)) {
+            const auto before = catalog.registrationFailure().sequence;
+            registerFactory(catalog);
+            const auto failure = catalog.registrationFailure();
+            if (before == failure.sequence) return true;
+            result = QStringLiteral("%1: %2").arg(QString::fromLatin1(name), failure.reason);
+            return false;
+        };
+        try {
+@renderer_factory_calls@
+            for (const auto& id : catalog.backendIds()) {
+                if (appFactories().contains(id)) {
+                    result = QStringLiteral("Renderer provider ID shared by App and neutral factories: '%1'").arg(id);
+                    return;
+                }
+            }
+        } catch (const std::exception& error) {
+            result = QString::fromUtf8(error.what());
+        } catch (...) {
+            result = QStringLiteral("Renderer provider registration failed");
+        }
+    });
+    return result;
+}
+
+ViewportFactory makeAppViewportFactory(QString backendId,
+    std::shared_ptr<IDocumentReadView> document, AppPickEligibility eligibility) {
+    backendId = RendererBackendCatalog::normalizedId(backendId);
+    if (backendId.isEmpty() || !registerAppRendererFactories().isEmpty()) return {};
+    const auto& factories = std::as_const(appFactories());
+    const auto typed = factories.constFind(backendId);
+    const auto neutral = RendererBackendCatalog::instance().find(backendId);
+    if (typed != factories.cend() && !neutral) {
+        return {typed->descriptor,
+            [factory = typed->createSession, document = std::move(document),
+             eligibility = std::move(eligibility)](const RendererSessionCreateInfo& info) {
+                auto readView = info.viewportUse
+                    ? std::shared_ptr<IDocumentReadView>(info.viewportUse, document.get())
+                    : document;
+                return factory(info, std::move(readView), eligibility);
+            }};
+    }
+    if (typed == factories.cend() && neutral) {
+        return {neutral->descriptor(), [neutral](const RendererSessionCreateInfo& info) {
+            return neutral->createSession(info);
+        }};
+    }
+    return {{backendId, backendId, {GraphicsApi::OpenGL}},
+            [](const RendererSessionCreateInfo&) -> std::shared_ptr<IRendererSession> { return {}; }};
 }
 
 } // namespace GPlatform::Rendering

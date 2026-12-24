@@ -6,6 +6,7 @@
 
 #include <QMetaObject>
 #include <QHash>
+#include <QGuiApplication>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QOffscreenSurface>
@@ -20,19 +21,25 @@ namespace GPlatform::Rendering {
 
 namespace {
 
+template<class T>
+std::shared_ptr<T> guiOwned(T* object) {
+    object->moveToThread(qGuiApp->thread());
+    return std::shared_ptr<T>(object, [](T* value) {
+        if (QThread::currentThread() == value->thread()) delete value;
+        else value->deleteLater();
+    });
+}
+
 class FilamentPickCapability final : public IRenderPickCapability {
 public:
-    explicit FilamentPickCapability(
-        std::shared_ptr<FilamentRenderThread> renderThread)
-        : m_renderThread(std::move(renderThread)) {
-        if (auto thread = m_renderThread.lock()) {
-            connect(thread.get(), &FilamentRenderThread::pickCompleted,
-                    this,
-                    [this](const RenderPickResult& result) {
-                        emit pickCompleted(result);
-                    },
-                    Qt::DirectConnection);
-        }
+    static std::shared_ptr<FilamentPickCapability> create(
+        const std::shared_ptr<FilamentRenderThread>& worker) {
+        auto capability = guiOwned(new FilamentPickCapability(worker));
+        connect(worker.get(), &FilamentRenderThread::pickCompleted, capability.get(),
+            [weak = std::weak_ptr(capability)](const RenderPickResult& result) {
+                if (auto lease = weak.lock()) emit lease->pickCompleted(result);
+            }, Qt::DirectConnection);
+        return capability;
     }
 
     PickFeatures capabilities() const noexcept override {
@@ -53,6 +60,8 @@ public:
     }
 
 private:
+    explicit FilamentPickCapability(const std::shared_ptr<FilamentRenderThread>& worker)
+        : m_renderThread(worker) {}
     std::weak_ptr<FilamentRenderThread> m_renderThread;
 };
 
@@ -67,6 +76,7 @@ struct FilamentRendererSession::Impl {
     std::atomic<bool> suspended{false};
     QMutex lifecycleMutex;
     QMutex frameMutex;
+    bool terminal{};
     QHash<FrameId, unsigned int> frameTextures;
     std::deque<PresentableFrame> readyFrames;
     bool logFrameTiming{
@@ -82,9 +92,10 @@ struct FilamentRendererSession::Impl {
 constexpr std::size_t kReadyQueueCapacity = 3;
 
 std::shared_ptr<FilamentRendererSession> FilamentRendererSession::create(
-    const RendererSessionCreateInfo& createInfo) {
+    const RendererSessionCreateInfo& createInfo, std::shared_ptr<IDocumentReadView> document,
+        AppPickEligibility eligibility) {
     const auto& contextHandle = createInfo.graphicsContext;
-    if (!createInfo.document ||
+    if (!document ||
         !createInfo.graphicsRuntime.hasDevice() ||
         createInfo.graphicsRuntime.api != GraphicsApi::OpenGL ||
         !contextHandle.isValid() ||
@@ -100,36 +111,49 @@ std::shared_ptr<FilamentRendererSession> FilamentRendererSession::create(
     }
 
     auto* context = reinterpret_cast<QOpenGLContext*>(contextHandle.nativeHandle);
-    if (!context || !context->isValid()) {
-        LOG_ERROR("FilamentRendererSession: transferred OpenGL context is invalid");
+    auto* surface = reinterpret_cast<QOffscreenSurface*>(createInfo.nativeRenderSurface);
+    if (!context || !context->isValid() || !surface || !surface->isValid() ||
+        !createInfo.renderSurfaceOwner) {
+        LOG_ERROR("FilamentRendererSession: requires a transferred context and a GUI-owned surface");
         return {};
     }
 
     auto impl = std::make_unique<Impl>();
     impl->graphicsRuntime = createInfo.graphicsRuntime;
     impl->renderThread = std::make_shared<FilamentRenderThread>(
-        context, createInfo.physicalSize,
-        createInfo.rendererContext, createInfo.document, createInfo.pickEligibility);
+        createInfo.physicalSize,
+        createInfo.rendererContext, std::move(document), std::move(eligibility));
     impl->renderThread->setFramePolicy(createInfo.framePolicy);
-    impl->pickCapability =
-        std::make_shared<FilamentPickCapability>(impl->renderThread);
-    context->moveToThread(impl->renderThread.get());
-
-    return std::shared_ptr<FilamentRendererSession>(
-        new FilamentRendererSession(std::move(impl)));
+    impl->pickCapability = FilamentPickCapability::create(impl->renderThread);
+    auto session = guiOwned(new FilamentRendererSession(std::move(impl)));
+    session->connectWorker(session);
+    if (!session->m_impl->renderThread->adoptGraphics(context, surface, createInfo.renderSurfaceOwner)) {
+        session->m_impl->renderThread->requestShutdown();
+        return {};
+    }
+    return session;
 }
 
 FilamentRendererSession::FilamentRendererSession(std::unique_ptr<Impl> impl)
-    : m_impl(std::move(impl)) {
+    : m_impl(std::move(impl)) {}
+
+void FilamentRendererSession::connectWorker(const std::shared_ptr<FilamentRendererSession>& session) {
+    const auto weak = std::weak_ptr(session);
     auto* renderThread = m_impl->renderThread.get();
     connect(renderThread, &FilamentRenderThread::textureReady,
-            this,
-            [this](unsigned int textureId, const QSize& size) {
+            renderThread,
+            [weak, renderThread](unsigned int textureId, const QSize& size) {
+                const auto lease = weak.lock();
+                if (!lease) {
+                    renderThread->discardFrame(textureId);
+                    return;
+                }
+                const auto& m_impl = lease->m_impl;
                 QMutexLocker lifecycleLocker(&m_impl->lifecycleMutex);
                 if (textureId == 0) {
                     return;
                 }
-                if (m_impl->suspended.load(std::memory_order_acquire)) {
+                if (m_impl->terminal || m_impl->suspended.load(std::memory_order_acquire)) {
                     m_impl->renderThread->discardFrame(textureId);
                     return;
                 }
@@ -156,28 +180,29 @@ FilamentRendererSession::FilamentRendererSession(std::unique_ptr<Impl> impl)
                     }
                 }
                 if (overflowFrameId != 0) {
-                    discardFrame(overflowFrameId);
+                    lease->discardFrame(overflowFrameId);
                 }
+                lifecycleLocker.unlock();
                 if (notifyPresenter) {
-                    emit frameReady();
+                    emit lease->frameReady();
                 }
             },
             Qt::DirectConnection);
     connect(renderThread, &FilamentRenderThread::initializationFailed,
-            this,
-            [this]() {
-                m_impl->initializationFailed.store(
+            renderThread,
+            [weak](const QString& reason) {
+                const auto lease = weak.lock();
+                if (!lease) return;
+                lease->m_impl->initializationFailed.store(
                     true, std::memory_order_release);
-                emit renderingFailed(QStringLiteral("Filament initialization failed"));
+                emit lease->renderingFailed(reason);
             },
             Qt::DirectConnection);
 }
 
 FilamentRendererSession::~FilamentRendererSession() {
     if (m_impl && m_impl->renderThread) {
-        setSuspended(true);
-        disconnect(m_impl->renderThread.get(), nullptr, this, nullptr);
-        shutdownBlocking(500, 300);
+        requestShutdown();
     }
 }
 
@@ -196,34 +221,17 @@ bool FilamentRendererSession::createRenderSurface() {
         LOG_ERROR("FilamentRendererSession: shared OpenGL context is unavailable");
         return false;
     }
-    if (m_impl->renderThread->hasSurface()) {
-        return true;
-    }
-
-    auto* surface = new QOffscreenSurface();
-    auto* context = QOpenGLContext::currentContext();
-    if (context) {
-        surface->setScreen(context->screen());
-        surface->setFormat(context->format());
-    }
-    surface->create();
-    if (!surface->isValid()) {
-        LOG_ERROR("FilamentRendererSession: failed to create offscreen surface");
-        delete surface;
-        return false;
-    }
-
-    m_impl->renderThread->setSurface(surface);
-    surface->moveToThread(m_impl->renderThread.get());
-    return true;
+    return m_impl->renderThread->hasSurface();
 }
 
 void FilamentRendererSession::start() {
     if (!m_impl || !m_impl->renderThread || m_impl->renderThread->isRunning()) {
         return;
     }
-    m_impl->renderThread->moveToThread(m_impl->renderThread.get());
-    m_impl->renderThread->start();
+    if (!m_impl->renderThread->startRenderer()) {
+        requestShutdown();
+        emit renderingFailed(QStringLiteral("Filament worker could not start"));
+    }
 }
 
 bool FilamentRendererSession::isRunning() const noexcept {
@@ -233,24 +241,22 @@ bool FilamentRendererSession::isRunning() const noexcept {
 bool FilamentRendererSession::shutdownBlocking(
     unsigned long waitMs,
     unsigned long terminateWaitMs) {
-    if (!m_impl || !m_impl->renderThread || !m_impl->renderThread->isRunning()) {
-        return true;
-    }
-    auto renderThread = m_impl->renderThread;
-    QMetaObject::invokeMethod(
-        renderThread.get(), "shutDown", Qt::QueuedConnection);
-    if (renderThread->wait(waitMs)) {
-        return true;
-    }
-    LOG_WARN("FilamentRendererSession: backend did not stop in time; terminating");
-    renderThread->terminate();
-    return renderThread->wait(terminateWaitMs);
+    Q_UNUSED(terminateWaitMs);
+    requestShutdown();
+    return !m_impl || !m_impl->renderThread || m_impl->renderThread->waitForShutdown(waitMs);
 }
 
 void FilamentRendererSession::requestShutdown() {
     if (m_impl && m_impl->renderThread) {
-        QMetaObject::invokeMethod(
-            m_impl->renderThread.get(), "shutDown", Qt::QueuedConnection);
+        std::deque<PresentableFrame> unused;
+        {
+            QMutexLocker lifecycleLocker(&m_impl->lifecycleMutex);
+            QMutexLocker frameLocker(&m_impl->frameMutex);
+            if (std::exchange(m_impl->terminal, true)) return;
+            unused.swap(m_impl->readyFrames);
+        }
+        for (const auto& frame : unused) discardFrame(frame.frameId);
+        m_impl->renderThread->requestShutdown();
     }
 }
 
@@ -287,6 +293,7 @@ FilamentRendererSession::tryAcquireReadyFrame() {
     std::vector<FrameId> staleFrameIds;
     {
         QMutexLocker locker(&m_impl->frameMutex);
+        if (m_impl->terminal) return std::nullopt;
         const auto readyDepth = m_impl->readyFrames.size();
         if (m_impl->readyFrames.empty()) {
             if (m_impl->logFrameTiming) {

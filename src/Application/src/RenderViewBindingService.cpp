@@ -95,9 +95,10 @@ void RenderViewBindingService::attach(RenderView* view) {
     // The first active-window observer must already see a valid camera binding.
     if (document->getActiveWindowId() == INVALID_DB_ID) activate(view);
 
-    if (!view->bindSource(GPlatform::Rendering::appRendererBackendId(role),
-                          {role, windowId, cameraId},
-                          std::make_shared<DocumentManagerReadView>(*document))) {
+    if (!view->bindSource({role, windowId, cameraId},
+                          GPlatform::Rendering::makeAppViewportFactory(
+                              GPlatform::Rendering::appRendererBackendId(role),
+                              std::make_shared<DocumentManagerReadView>(*document)))) {
         disconnect(stateConnection);
         if (auto failed = m_views.extract(id); failed) {
             failed.mapped().ownsCamera = createdCamera;

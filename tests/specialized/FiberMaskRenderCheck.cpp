@@ -1,3 +1,4 @@
+#include "../SynchronousReadback.hpp"
 #include "OffscreenRendererFixture.hpp"
 #include <AppDBTypes.hpp>
 #include <AppRenderingRegistration.hpp>
@@ -128,6 +129,7 @@ int main(int argc, char** argv) {
         [&] {
             const auto acquired = thread->tryAcquireReadyFrame();
             if (!acquired) return;
+            GPlatform::Rendering::Test::ReadbackFrame lease(*thread, acquired->frameId);
             const auto texture = static_cast<GLuint>(acquired->nativeTexture);
             const auto size = acquired->pixelSize;
             if (root.makeCurrent(&surface)) {
@@ -139,8 +141,26 @@ int main(int argc, char** argv) {
                                            texture, 0);
                 if (gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
                     QImage image(size, QImage::Format_RGBA8888);
+                    if (image.isNull()) {
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                        gl->glDeleteFramebuffers(1, &frame);
+                        root.doneCurrent();
+                        return;
+                    }
+                    gl->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                    lease.begin();
                     gl->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE,
                                      image.bits());
+                    const bool readbackOk = gl->glGetError() == GL_NO_ERROR;
+                    lease.finish(readbackOk);
+                    if (!readbackOk) {
+                        result = 6;
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                        gl->glDeleteFramebuffers(1, &frame);
+                        root.doneCurrent();
+                        app.quit();
+                        return;
+                    }
                     // Alpha blending against the light background produces pale colors.
                     // Channel differences measure tint; opaque-color ratios do not.
                     int red = 0, cyan = 0, cyanX = 0, yellow = 0;
@@ -275,7 +295,6 @@ int main(int argc, char** argv) {
                 gl->glDeleteFramebuffers(1, &frame);
                 root.doneCurrent();
             }
-            thread->discardFrame(acquired->frameId);
         },
         Qt::QueuedConnection);
     QObject::connect(picker.get(), &GPlatform::Rendering::IRenderPickCapability::pickCompleted, &app,

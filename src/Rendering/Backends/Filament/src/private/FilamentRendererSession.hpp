@@ -1,6 +1,7 @@
 #pragma once
 
 #include <IRendererSession.hpp>
+#include <AppRendererBackend.hpp>
 
 #include <memory>
 
@@ -11,7 +12,8 @@ class FilamentRendererSession final : public IRendererSession {
 
 public:
     static std::shared_ptr<FilamentRendererSession> create(
-        const RendererSessionCreateInfo& createInfo);
+        const RendererSessionCreateInfo& createInfo, std::shared_ptr<IDocumentReadView> document,
+        AppPickEligibility eligibility);
 
     ~FilamentRendererSession() override;
 
@@ -45,6 +47,7 @@ private:
     struct Impl;
 
     explicit FilamentRendererSession(std::unique_ptr<Impl> impl);
+    void connectWorker(const std::shared_ptr<FilamentRendererSession>& session);
 
     std::unique_ptr<Impl> m_impl;
 };

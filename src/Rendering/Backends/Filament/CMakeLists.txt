@@ -290,6 +290,7 @@ target_include_directories(RendererBackendFilament
 )
 
 target_link_libraries(RendererBackendFilament
+    PUBLIC AppRendererBackend
     PRIVATE
         BaseTypes
         GPlatform::RendererBackendSDK
@@ -302,6 +303,9 @@ target_link_libraries(RendererBackendFilament
 )
 
 target_compile_features(RendererBackendFilament PUBLIC cxx_std_20)
+if(GPLATFORM_BUILD_TESTS)
+    target_compile_definitions(RendererBackendFilament PUBLIC GPLATFORM_FILAMENT_FRAME_TESTS)
+endif()
 
 set_target_properties(RendererBackendFilament PROPERTIES
     AUTOMOC ON
@@ -311,6 +315,7 @@ set_target_properties(RendererBackendFilament PROPERTIES
 
 gplatform_register_renderer_backend_module(
     TARGET RendererBackendFilament
+    CATEGORY APP_DOCUMENT
     FACTORY_FUNCTION registerFilamentRendererBackend)
 
 if(GPLATFORM_BUILD_TESTS)

@@ -66,6 +66,10 @@ public:
             if (s.generation == m_generation && s.state == State::Free) return true;
         return false;
     }
+    void cancelUnsubmitted(FrameId id) {
+        std::lock_guard lock(m_mutex);
+        if (auto* slot = find(id); slot && slot->state == State::Rendering) free(*slot);
+    }
     bool markSubmitted(FrameId id, bool dbUpdated = false) {
         std::lock_guard lock(m_mutex);
         auto* s = find(id);

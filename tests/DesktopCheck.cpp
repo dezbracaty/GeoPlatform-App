@@ -1,3 +1,4 @@
+#include "SynchronousReadback.hpp"
 #include <iostream>
 #include <AppDBTypes.hpp>
 #include <string_view>
@@ -1207,8 +1208,6 @@ int run(int argc, char** argv) {
     registerAppRendering();
     GPlatform::AppDB::registerModule();
     GPlatform::DBRelations::registerModule();
-    const auto factory = RendererBackendCatalog::instance().find(u"vtk");
-    if (!factory) return 3;
 
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -1273,17 +1272,22 @@ int run(int argc, char** argv) {
         info.rendererContext.role = role;
         info.rendererContext.windowId = ids[index];
         info.rendererContext.cameraId = camera->getDBInstanceID();
-        info.document = std::make_shared<DocumentManagerReadView>(*document);
+        const auto factory = makeAppViewportFactory(QStringLiteral("vtk"),
+            std::make_shared<DocumentManagerReadView>(*document));
         info.graphicsRuntime = GraphicsRuntime::instance().profile();
         info.graphicsContext = GraphicsContextHandle::transferred(
             GraphicsApi::OpenGL, device, reinterpret_cast<quintptr>(context.get()));
         info.nativeRenderSurface = reinterpret_cast<quintptr>(surface.get());
         info.renderSurfaceOwner = surface;
         auto& view = views[index];
-        view.session = factory->createSession(info);
+        view.session = factory.createSession ? factory.createSession(info) : nullptr;
         if (!view.session) return false;
         context.release();
-        if (!view.session->createRenderSurface()) return false;
+        if (!view.session->createRenderSurface()) {
+            view.session->requestShutdown();
+            view.session.reset();
+            return false;
+        }
         QObject::connect(view.session.get(), &IRendererSession::renderingFailed, &app,
             [&view](const QString& reason) {
                 view.error = reason;
@@ -1564,15 +1568,16 @@ int run(int argc, char** argv) {
         [&] {
             const auto acquired = renderThread->tryAcquireReadyFrame();
             if (!acquired) return;
+            Test::ReadbackFrame lease(*renderThread, acquired->frameId);
             const auto textureId = static_cast<GLuint>(acquired->nativeTexture);
             const auto size = acquired->pixelSize;
             if (textureId == 0 || size != QSize(64, 64)) {
                 result = 6;
+                lease.discard();
                 renderThread->requestShutdown();
                 app.quit();
                 return;
             }
-            receivedFrame = true;
             if (rootContext.makeCurrent(&rootSurface)) {
                 auto* gl = rootContext.extraFunctions();
                 GLuint framebuffer = 0;
@@ -1585,9 +1590,22 @@ int run(int argc, char** argv) {
                     GL_FRAMEBUFFER_COMPLETE) {
                     std::vector<unsigned char> pixels(
                         static_cast<std::size_t>(size.width() * size.height() * 4));
+                    gl->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                    lease.begin();
                     gl->glReadPixels(
                         0, 0, size.width(), size.height(), GL_RGBA,
                         GL_UNSIGNED_BYTE, pixels.data());
+                    const bool readbackOk = gl->glGetError() == GL_NO_ERROR;
+                    lease.finish(readbackOk);
+                    if (!readbackOk) {
+                        result = 6;
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                        gl->glDeleteFramebuffers(1, &framebuffer);
+                        rootContext.doneCurrent();
+                        app.quit();
+                        return;
+                    }
+                    receivedFrame = true;
                     std::size_t redPixels = 0;
                     std::size_t greenPixels = 0;
                     std::size_t bluePixels = 0;
@@ -1638,9 +1656,6 @@ int run(int argc, char** argv) {
                 gl->glDeleteFramebuffers(1, &framebuffer);
                 rootContext.doneCurrent();
             }
-            // This test does not consume the published texture. Retire it
-            // immediately so subsequent Pick-driven frames can reuse buffers.
-            renderThread->discardFrame(acquired->frameId);
             if (!runtimeFilteredPickRequested && renderedSurfaceColors) {
                 runtimeFilteredPickRequested = true;
                 // Change Pickable only after the progressively loaded colored

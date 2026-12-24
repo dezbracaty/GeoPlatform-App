@@ -1,6 +1,7 @@
 #pragma once
 
 #include <IRendererSession.hpp>
+#include <AppRendererBackend.hpp>
 
 #include <memory>
 
@@ -11,7 +12,7 @@ class VtkRendererSession final : public IRendererSession {
 
 public:
     static std::shared_ptr<VtkRendererSession> create(
-        const RendererSessionCreateInfo& createInfo);
+        const RendererSessionCreateInfo& createInfo, std::shared_ptr<IDocumentReadView> document);
 
     ~VtkRendererSession() override;
 

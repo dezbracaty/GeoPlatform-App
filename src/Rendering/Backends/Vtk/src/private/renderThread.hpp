@@ -3,21 +3,6 @@
 
 #include "VtkAntialiasingSettings.hpp"
 
-// Define AUTO_PROPERTY macro if not already defined
-#ifndef AUTO_PROPERTY
-#define AUTO_PROPERTY(TYPE, M)  \
-public:                         \
-    TYPE get##M() const {       \
-        return m_##M;           \
-    }                           \
-    void set##M(TYPE& in_##M) { \
-        m_##M = in_##M;         \
-    }                           \
-                                \
-private:                        \
-    TYPE m_##M;
-#endif
-
 #include <QOffscreenSurface>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLFramebufferObject>
@@ -78,6 +63,16 @@ public:
         GPlatform::Rendering::RendererInstanceContext rendererContext = {},
         std::shared_ptr<IDocumentReadView> document = {});
     ~RenderThread(); // 添加析构函数
+    bool adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface, std::shared_ptr<void> owner);
+    bool startRenderer();
+    void requestShutdown();
+    bool waitForShutdown(unsigned long waitMs);
+    bool hasValidContext() const noexcept { return m_graphicsValid.load(std::memory_order_acquire); }
+#ifdef GPLATFORM_VTK_FRAME_TESTS
+    enum class TestFault { None, InitialOutput, BeforeSubmission };
+    void setTestFault(TestFault fault) { m_testFault = fault; }
+#endif
+    QOffscreenSurface* getsurface() const { return m_surface; }
     void handleEvent();
 
     // 命令执行接口（参考 QQuickVTKItem::dispatch_async）
@@ -167,7 +162,6 @@ public slots:
     void onFrameAcquired();
     void wakeFrameProgress();
     std::shared_ptr<GPlatform::Rendering::VtkFrameExchange> frameExchange() const { return m_frameExchange; }
-    void setSurfaceOwner(std::shared_ptr<void> owner) { m_surfaceOwner = std::move(owner); }
     void processPickTask();
     void shutDown();
     void resizeFBO(const QSize& newSize);
@@ -257,8 +251,13 @@ private:
     void renderWindowEventHandler(vtkObject*, unsigned long eventid, void* callData);
 
     // Qt OpenGL objects (不再需要Qt FBO)
-    AUTO_PROPERTY(QOffscreenSurface*, surface);
-    AUTO_PROPERTY(QOpenGLContext*, context);
+    QOffscreenSurface* m_surface;
+    QOpenGLContext* m_context;
+    bool m_capacityReserved{};
+    std::atomic_bool m_started{false};
+    std::atomic_bool m_nativeStarted{false};
+    std::atomic_bool m_graphicsValid{false};
+    bool m_cancelledBeforeStart{};
 
     // VTK objects
     vtkSmartPointer<vtkGenericOpenGLRenderWindow> m_vtkWindow;
@@ -349,6 +348,10 @@ private:
     std::uint64_t m_activeGeneration{};
     std::uint64_t m_nextBufferId{1};
     OutputBuffer* m_renderOutput{};
+    bool m_outputWritten{};
+#ifdef GPLATFORM_VTK_FRAME_TESTS
+    TestFault m_testFault{TestFault::None};
+#endif
     QSize m_requestedSize;
     QSize m_failedResizeSize;
     bool m_drainStarted{};

@@ -91,7 +91,7 @@ struct VtkRendererSession::Impl {
 };
 
 std::shared_ptr<VtkRendererSession> VtkRendererSession::create(
-    const RendererSessionCreateInfo& createInfo) {
+    const RendererSessionCreateInfo& createInfo, std::shared_ptr<IDocumentReadView> document) {
     registerVtkBackendModule();
 
     const auto& contextHandle = createInfo.graphicsContext;
@@ -102,7 +102,7 @@ std::shared_ptr<VtkRendererSession> VtkRendererSession::create(
         LOG_ERROR("VtkRendererSession: creation requires an owned GUI-created offscreen surface");
         return {};
     }
-    if (!createInfo.document ||
+    if (!document ||
         !createInfo.graphicsRuntime.hasDevice() ||
         createInfo.graphicsRuntime.api != GraphicsApi::OpenGL ||
         !contextHandle.isValid() ||
@@ -123,21 +123,16 @@ std::shared_ptr<VtkRendererSession> VtkRendererSession::create(
         createInfo.physicalSize,
         createInfo.fpsMonitor,
         createInfo.rendererContext,
-        createInfo.document);
+        std::move(document));
     if (!impl->renderThread) {
         return {};
     }
     impl->exchange = impl->renderThread->frameExchange();
-    impl->renderThread->setsurface(surface);
-    impl->renderThread->setSurfaceOwner(createInfo.renderSurfaceOwner);
     impl->renderThread->setFramePolicy(createInfo.framePolicy);
     impl->pickCapability =
         VtkPickCapability::create(impl->renderThread);
 
     auto* context = reinterpret_cast<QOpenGLContext*>(contextHandle.nativeHandle);
-    impl->renderThread->setcontext(context);
-    context->moveToThread(impl->renderThread.get());
-
     auto session = guiOwned(
         new VtkRendererSession(std::move(impl)));
     const auto weak = std::weak_ptr<VtkRendererSession>(session);
@@ -160,6 +155,10 @@ std::shared_ptr<VtkRendererSession> VtkRendererSession::create(
     connections.push_back(connect(worker, &RenderThread::framePreparationFinished, worker, [weak] {
         if (auto lease = weak.lock()) emit lease->framePreparationFinished();
     }, Qt::DirectConnection));
+    if (!worker->adoptGraphics(context, surface, createInfo.renderSurfaceOwner)) {
+        worker->requestShutdown();
+        return {};
+    }
     return session;
 }
 
@@ -179,10 +178,7 @@ GraphicsApi VtkRendererSession::graphicsApi() const noexcept {
 }
 
 bool VtkRendererSession::isGraphicsContextValid() const noexcept {
-    auto* context = m_impl && m_impl->renderThread
-        ? m_impl->renderThread->getcontext()
-        : nullptr;
-    return context && context->isValid();
+    return m_impl && m_impl->renderThread && m_impl->renderThread->hasValidContext();
 }
 
 bool VtkRendererSession::createRenderSurface() {
@@ -204,8 +200,10 @@ void VtkRendererSession::start() {
         return;
     }
 
-    m_impl->renderThread->moveToThread(m_impl->renderThread.get());
-    m_impl->renderThread->start();
+    if (!m_impl->renderThread->startRenderer()) {
+        m_impl->renderThread->requestShutdown();
+        emit renderingFailed(QStringLiteral("VTK worker could not start"));
+    }
 }
 
 bool VtkRendererSession::isRunning() const noexcept {
@@ -222,16 +220,14 @@ bool VtkRendererSession::shutdownBlocking(
     requestShutdown();
     // A caller must never terminate the worker while Qt/GPU still owns leases.
     Q_UNUSED(terminateWaitMs);
-    return m_impl->renderThread->wait(waitMs);
+    return m_impl->renderThread->waitForShutdown(waitMs);
 }
 
 void VtkRendererSession::requestShutdown() {
     if (!m_impl || !m_impl->renderThread) {
         return;
     }
-    m_impl->exchange->stop();
-    QMetaObject::invokeMethod(
-        m_impl->renderThread.get(), "shutDown", Qt::QueuedConnection);
+    m_impl->renderThread->requestShutdown();
 }
 
 void VtkRendererSession::requestResize(const QSize& physicalSize) {

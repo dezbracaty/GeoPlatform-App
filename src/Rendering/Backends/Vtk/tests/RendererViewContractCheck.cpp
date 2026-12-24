@@ -5,6 +5,7 @@
 #include <DocumentManagerReadView.hpp>
 #include <GraphicsRuntime.hpp>
 #include <RendererBackendCatalog.hpp>
+#include <AppRendererBackend.hpp>
 #include <RendererInstanceContext.hpp>
 #include <RenderingContext.hpp>
 #include <TransactionManager.hpp>
@@ -123,9 +124,6 @@ public:
 
 } // namespace
 
-namespace GPlatform::Rendering {
-void registerVtkRendererBackend(RendererBackendCatalog& catalog);
-}
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--antialiasing")
@@ -216,19 +214,25 @@ int main(int argc, char** argv) {
         return fail(11, "GraphicsRuntime allowed an API or device replacement");
     }
     auto& catalog = GPlatform::Rendering::RendererBackendCatalog::instance();
-    GPlatform::Rendering::registerVtkRendererBackend(catalog);
+    using namespace GPlatform::Rendering;
+    AppRendererSessionFactory backendFactory;
+    RendererBackendDescriptor vtkDescriptor;
+    registerVtkRendererBackend([&](RendererBackendDescriptor descriptor, AppRendererSessionFactory factory) {
+        vtkDescriptor = std::move(descriptor);
+        backendFactory = std::move(factory);
+        return true;
+    });
     if (VtkAntialiasingSettings::workerAccess())
         return fail(37, "Pure factory registration initialized AA preferences");
     auto secondFactory = std::make_shared<TestSecondBackendFactory>();
     if (!catalog.registerFactory(secondFactory) ||
         catalog.registerFactory(secondFactory) ||
         !catalog.find(QStringLiteral("bevy-test")) ||
-        catalog.backendIds().size() != 2) {
+        catalog.backendIds().size() != 1) {
         return fail(12, "Renderer catalog cannot hold multiple backend factories");
     }
-    auto backendFactory = catalog.find(QStringLiteral("vtk"));
-    if (!backendFactory ||
-        backendFactory->descriptor().backendId != QStringLiteral("vtk")) {
+    if (!backendFactory || vtkDescriptor.backendId != QStringLiteral("vtk") ||
+        !vtkDescriptor.supports(GraphicsApi::OpenGL)) {
         return fail(13, "Renderer catalog did not provide the VTK factory");
     }
     GPlatform::Rendering::RendererSessionCreateInfo createInfo;
@@ -238,8 +242,7 @@ int main(int argc, char** argv) {
     createInfo.rendererContext.windowId = firstWindow->getDBInstanceID();
     createInfo.rendererContext.cameraId = firstCamera->getDBInstanceID();
     createInfo.graphicsRuntime = graphicsRuntime.profile();
-    createInfo.document = documentReadView;
-    auto session = backendFactory->createSession(createInfo);
+    auto session = backendFactory(createInfo, documentReadView, {});
     if (session) {
         return fail(14, "VTK factory accepted Session creation without a graphics context");
     }

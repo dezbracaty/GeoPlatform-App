@@ -45,7 +45,7 @@ QString appRendererBackendId(RendererRole role) {
     return {};
 }
 
-PickEligibility appPickEligibility() {
+AppPickEligibility appPickEligibility() {
     return [](const AutoRegisterDB& object) {
         const auto* actor = dynamic_cast<const ActorDB*>(&object);
         return actor && actor->isPickable();
@@ -61,7 +61,7 @@ std::unique_ptr<QObject> createAppVtkAntialiasingPreferences() {
 }
 
 void registerAppRendering() {
-    registerAppRendererFactories();
+    if (!registerAppRendererFactories().isEmpty()) return;
     registerVtkBackendModule();
 #ifdef GPLATFORM_ENABLE_FILAMENT
     registerAppFilamentSyncs();

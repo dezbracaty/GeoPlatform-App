@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppRendererBackend.hpp>
+
 #include <FrameSynchronization.hpp>
 #include <FrameScheduler.hpp>
 #include <RendererInstanceContext.hpp>
@@ -21,22 +23,29 @@ class IDocumentReadView;
 
 namespace GPlatform::Rendering {
 
-class FilamentRenderThread final : public QThread {
+class FilamentRenderThread final : public QThread,
+    public std::enable_shared_from_this<FilamentRenderThread> {
     Q_OBJECT
 
 public:
     FilamentRenderThread(
-        QOpenGLContext* context,
         QSize initialSize,
         RendererInstanceContext rendererContext = {},
         std::shared_ptr<IDocumentReadView> document = {},
-        PickEligibility pickEligibility = {},
+        AppPickEligibility pickEligibility = {},
         QObject* parent = nullptr);
     ~FilamentRenderThread() override;
 
     bool hasValidContext() const noexcept;
     bool hasSurface() const noexcept;
-    void setSurface(QOffscreenSurface* surface);
+    bool adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface,
+                       std::shared_ptr<void> surfaceOwner);
+    bool startRenderer();
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    void skipFirstFrameForTest();
+#endif
+    void requestShutdown();
+    bool waitForShutdown(unsigned long waitMs);
     void setFramePolicy(FramePolicy policy);
     void requestFrame();
     void acknowledgeFrame(unsigned int textureId);
@@ -57,14 +66,19 @@ public slots:
     void shutDown();
 
 signals:
+#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+    void frameSkippedForTest();
+#endif
     void textureReady(unsigned int textureId, const QSize& size);
-    void initializationFailed();
+    void initializationFailed(const QString& reason = QStringLiteral("Filament worker failed"));
     void pickCompleted(const GPlatform::Rendering::RenderPickResult& result);
 
 protected:
     void run() override;
 
 private:
+    void advanceDrain();
+    void failDrain(const char* reason);
     FrameAttempt renderNext();
     void submitPickRequests(const QSize& viewportSize);
     void finishPick(RenderPickResult result,

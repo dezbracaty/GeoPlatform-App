@@ -53,6 +53,7 @@ target_include_directories(RendererBackendVtk
 )
 
 target_link_libraries(RendererBackendVtk
+    PUBLIC AppRendererBackend
     PRIVATE
         BaseTypes
         GPlatform::RendererBackendSDK
@@ -63,6 +64,9 @@ target_link_libraries(RendererBackendVtk
 )
 
 target_compile_features(RendererBackendVtk PUBLIC cxx_std_20)
+if(GPLATFORM_BUILD_TESTS)
+    target_compile_definitions(RendererBackendVtk PUBLIC GPLATFORM_VTK_FRAME_TESTS)
+endif()
 
 set_target_properties(RendererBackendVtk PROPERTIES
     AUTOMOC ON
@@ -72,6 +76,7 @@ set_target_properties(RendererBackendVtk PROPERTIES
 
 gplatform_register_renderer_backend_module(
     TARGET RendererBackendVtk
+    CATEGORY APP_DOCUMENT
     FACTORY_FUNCTION registerVtkRendererBackend)
 
 if(COMMAND vtk_module_autoinit)

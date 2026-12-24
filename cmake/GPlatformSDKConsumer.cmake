@@ -42,6 +42,14 @@ string(JSON _sdk_format ERROR_VARIABLE _sdk_format_error GET "${_sdk_info}" SDK_
 if(_sdk_format_error OR NOT _sdk_format EQUAL 3)
     message(FATAL_ERROR "This App requires SDK format 3 with UI package 1. Build and package a matching SDK in the root project; source UI providers and older SDKs cannot be mixed.")
 endif()
+string(JSON _sdk_renderer_abi ERROR_VARIABLE _sdk_renderer_abi_error
+    GET "${_sdk_info}" RENDERER_ABI_VERSION)
+if(_sdk_renderer_abi_error)
+    set(_sdk_renderer_abi "legacy (unversioned)")
+endif()
+if(NOT _sdk_renderer_abi STREQUAL "2")
+    message(FATAL_ERROR "This App requires renderer ABI 2; ${_sdk_slot} provides ${_sdk_renderer_abi}. Use a paired SDK.")
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/source_inputs.py" verify
     --third-party "${CMAKE_CURRENT_LIST_DIR}/../ThirdParty"
@@ -126,6 +134,9 @@ foreach(index RANGE ${_sdk_dependency_last})
 endforeach()
 set(GPlatformSDK_DIR "${_sdk_slot}/lib/cmake/GPlatformSDK" CACHE PATH "Selected SDK package" FORCE)
 find_package(GPlatformSDK CONFIG REQUIRED PATHS "${GPlatformSDK_DIR}" NO_DEFAULT_PATH)
+if(NOT GPlatformSDK_RENDERER_ABI_VERSION STREQUAL _sdk_renderer_abi)
+    message(FATAL_ERROR "Renderer ABI in GPlatformSDKConfig.cmake disagrees with sdk-build.json in ${_sdk_slot}.")
+endif()
 get_property(_sdk_renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
 get_property(_sdk_renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
 if(TARGET RendererBackendFilament OR TARGET GPlatform::RendererBackendFilament OR

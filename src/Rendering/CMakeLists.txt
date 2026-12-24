@@ -1,5 +1,26 @@
 # App source providers use this entry in both source and SDK builds. SDK
 # factories already registered through Core or the paired SDK metadata come first.
+add_library(AppRendererBackend INTERFACE)
+target_include_directories(AppRendererBackend INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Backends")
+target_link_libraries(AppRendererBackend INTERFACE GPlatform::RendererBackendSDK BaseDB)
+target_compile_features(AppRendererBackend INTERFACE cxx_std_20)
+
+if(GPlatformSDK_FOUND)
+    get_property(sdk_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
+    get_property(sdk_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+    list(LENGTH sdk_targets sdk_target_count)
+    list(LENGTH sdk_factories sdk_factory_count)
+    if(NOT sdk_target_count EQUAL sdk_factory_count)
+        message(FATAL_ERROR "SDK renderer provider target and factory lists disagree.")
+    endif()
+    foreach(sdk_target IN LISTS sdk_targets)
+        if(NOT TARGET "${sdk_target}")
+            message(FATAL_ERROR "SDK renderer provider target is missing: ${sdk_target}")
+        endif()
+        set_property(GLOBAL APPEND PROPERTY GPLATFORM_RENDERER_BACKEND_CATEGORIES NEUTRAL)
+    endforeach()
+endif()
+
 set(app_provider_sources "")
 if(DEFINED GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS)
     set(app_provider_sources ${GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS})
@@ -27,9 +48,12 @@ endforeach()
 
 get_property(renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
 get_property(renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+get_property(renderer_categories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_CATEGORIES)
 list(LENGTH renderer_targets renderer_target_count)
 list(LENGTH renderer_factories renderer_factory_count)
-if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_factory_count)
+list(LENGTH renderer_categories renderer_category_count)
+if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_factory_count OR
+   NOT renderer_target_count EQUAL renderer_category_count)
     message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GPlatform SDK.")
 endif()
 
@@ -57,9 +81,14 @@ endforeach()
 
 set(renderer_factory_declarations "")
 set(renderer_factory_calls "")
-foreach(factory IN LISTS renderer_factories)
-    string(APPEND renderer_factory_declarations "void ${factory}(RendererBackendCatalog& catalog);\n")
-    string(APPEND renderer_factory_calls "        ${factory}(catalog);\n")
+foreach(factory category IN ZIP_LISTS renderer_factories renderer_categories)
+    if(category STREQUAL "APP_DOCUMENT")
+        string(APPEND renderer_factory_declarations "void ${factory}(const RegisterAppRendererBackend&);\n")
+        string(APPEND renderer_factory_calls "            ${factory}(registerTyped);\n            if (!result.isEmpty()) return;\n")
+    else()
+        string(APPEND renderer_factory_declarations "void ${factory}(RendererBackendCatalog&);\n")
+        string(APPEND renderer_factory_calls "            if (!registerNeutral(\"${factory}\", ${factory})) return;\n")
+    endif()
 endforeach()
 configure_file(AppRendererFactories.cpp.in AppRendererFactories.cpp @ONLY)
 
@@ -102,7 +131,7 @@ set_target_properties(AppRendering PROPERTIES
 target_include_directories(AppRendering
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE Common Vtk ${VTK_INCLUDE_DIRS})
-target_link_libraries(AppRendering PRIVATE
+target_link_libraries(AppRendering PUBLIC AppRendererBackend PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
     GPlatform::RendererBackendSDK Qt6::Qml Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
 gplatform_link_self_registering_modules(AppRendering ${renderer_targets})

@@ -26,7 +26,7 @@ namespace GPlatform::Rendering {
 struct FilamentSceneAdapter::Impl {
     struct UpdateScope {
         DBInstanceID id;
-        const IFilamentDBSync* sync;
+        const IFilamentDBSync* sync{};
         std::weak_ptr<const AutoRegisterDB> object;
         bool accepting{true};
     };
@@ -40,11 +40,98 @@ struct FilamentSceneAdapter::Impl {
         std::unordered_map<DBInstanceID::ValueType, std::shared_ptr<UpdateScope>> scopes;
         std::vector<PendingUpdate> pending;
 
-        void retire(DBInstanceID id) {
-            std::lock_guard lock(mutex);
+        FilamentDBSyncFactory::PropertyChangeFilter propertyChangeFilter;
+        DBInstanceID cameraId;
+        bool accepting{true};
+        std::vector<DocumentChange> pendingChanges;
+
+        void retireLocked(DBInstanceID id) {
             if (const auto scope = scopes.find(id.getValue()); scope != scopes.end()) {
                 scope->second->accepting = false;
                 scopes.erase(scope);
+            }
+        }
+
+        void retire(DBInstanceID id) {
+            std::lock_guard lock(mutex);
+            retireLocked(id);
+        }
+
+        void enqueue(const DocumentChange& change) {
+            if (change.changeType == ChangeType::PROPERTY_CHANGED &&
+                propertyChangeFilter && !propertyChangeFilter(change)) return;
+            std::lock_guard lock(mutex);
+            if (!accepting) return;
+            enqueueChange(change);
+            if (change.changeType == ChangeType::OBJECT_DELETED) retireLocked(change.id);
+            if (wake) wake();
+        }
+
+        void close() {
+            std::lock_guard lock(mutex);
+            accepting = false;
+            wake = {};
+            for (const auto& entry : scopes) entry.second->accepting = false;
+            scopes.clear();
+            pending.clear();
+            pendingChanges.clear();
+        }
+
+        void enqueueChange(DocumentChange change) {
+            if (change.changeType == ChangeType::OBJECT_DELETED ||
+                change.changeType == ChangeType::OBJECT_CREATED) {
+                // Lifecycle transitions make every earlier property snapshot for
+                // this object obsolete. Synchronization reads the latest Document
+                // state when the renderer resumes.
+                pendingChanges.erase(
+                    std::remove_if(
+                        pendingChanges.begin(), pendingChanges.end(),
+                        [&change](const DocumentChange& pending) {
+                            return pending.id == change.id &&
+                                !(change.changeType == ChangeType::OBJECT_CREATED &&
+                                  pending.changeType == ChangeType::OBJECT_DELETED);
+                        }),
+                    pendingChanges.end());
+                pendingChanges.push_back(std::move(change));
+                return;
+            }
+            const auto lifecycle = std::find_if(
+                pendingChanges.rbegin(), pendingChanges.rend(),
+                [&change](const DocumentChange& pending) {
+                    return pending.id == change.id &&
+                        (pending.changeType == ChangeType::OBJECT_CREATED ||
+                         pending.changeType == ChangeType::OBJECT_DELETED);
+                });
+            if (lifecycle != pendingChanges.rend() &&
+                lifecycle->changeType == ChangeType::OBJECT_DELETED) {
+                return;
+            }
+            if (change.id == cameraId &&
+                change.changeType == ChangeType::PROPERTY_CHANGED) {
+                pendingChanges.erase(
+                    std::remove_if(
+                        pendingChanges.begin(), pendingChanges.end(),
+                        [&change](const DocumentChange& pending) {
+                            return pending.id == change.id &&
+                                   pending.changeType ==
+                                       ChangeType::PROPERTY_CHANGED;
+                        }),
+                    pendingChanges.end());
+                pendingChanges.push_back(std::move(change));
+                return;
+            }
+            const auto sameProperty = std::find_if(
+                pendingChanges.begin(), pendingChanges.end(),
+                [&change](const DocumentChange& pending) {
+                    return pending.changeType == ChangeType::PROPERTY_CHANGED &&
+                           pending.id == change.id &&
+                           pending.dbType == change.dbType &&
+                           pending.propertyName == change.propertyName;
+                });
+            if (sameProperty != pendingChanges.end()) {
+                *sameProperty = std::move(change);
+            } else {
+                pendingChanges.push_back(std::move(change));
             }
         }
     };
@@ -58,75 +145,15 @@ struct FilamentSceneAdapter::Impl {
     std::unique_ptr<FilamentMaterialLibrary> materialLibrary;
     std::unique_ptr<FilamentEnvironmentController> environmentController;
     FilamentDBSyncFactory& syncFactory = FilamentDBSyncFactory::instance();
-    const FilamentDBSyncFactory::PropertyChangeFilter propertyChangeFilter =
-        syncFactory.propertyChangeFilter();
     std::unordered_map<DBInstanceID::ValueType, std::unique_ptr<IFilamentDBSync>> syncs;
     IDocumentReadView::SubscriptionId subscription{0};
-    mutable std::mutex changesMutex;
-    std::vector<DocumentChange> pendingChanges;
     mutable std::mutex pickMutex;
     std::uint64_t pickGeneration{1};
     std::unordered_map<std::uint32_t, FilamentSceneAdapter::PickIdentity>
         pickIdentities;
+    std::unordered_map<std::uint32_t, std::weak_ptr<UpdateScope>> pickScopes;
     bool shutdownComplete{false};
 
-    void enqueueChange(DocumentChange change) {
-        if (change.changeType == ChangeType::OBJECT_DELETED ||
-            change.changeType == ChangeType::OBJECT_CREATED) {
-            // Lifecycle transitions make every earlier property snapshot for
-            // this object obsolete. Synchronization reads the latest Document
-            // state when the renderer resumes.
-            pendingChanges.erase(
-                std::remove_if(
-                    pendingChanges.begin(), pendingChanges.end(),
-                    [&change](const DocumentChange& pending) {
-                        return pending.id == change.id &&
-                            !(change.changeType == ChangeType::OBJECT_CREATED &&
-                              pending.changeType == ChangeType::OBJECT_DELETED);
-                    }),
-                pendingChanges.end());
-            pendingChanges.push_back(std::move(change));
-            return;
-        }
-        const auto lifecycle = std::find_if(
-            pendingChanges.rbegin(), pendingChanges.rend(),
-            [&change](const DocumentChange& pending) {
-                return pending.id == change.id &&
-                    (pending.changeType == ChangeType::OBJECT_CREATED ||
-                     pending.changeType == ChangeType::OBJECT_DELETED);
-            });
-        if (lifecycle != pendingChanges.rend() &&
-            lifecycle->changeType == ChangeType::OBJECT_DELETED) {
-            return;
-        }
-        if (change.id == rendererContext.cameraId &&
-            change.changeType == ChangeType::PROPERTY_CHANGED) {
-            pendingChanges.erase(
-                std::remove_if(
-                    pendingChanges.begin(), pendingChanges.end(),
-                    [&change](const DocumentChange& pending) {
-                        return pending.id == change.id &&
-                               pending.changeType ==
-                                   ChangeType::PROPERTY_CHANGED;
-                    }),
-                pendingChanges.end());
-            pendingChanges.push_back(std::move(change));
-            return;
-        }
-        const auto sameProperty = std::find_if(
-            pendingChanges.begin(), pendingChanges.end(),
-            [&change](const DocumentChange& pending) {
-                return pending.changeType == ChangeType::PROPERTY_CHANGED &&
-                       pending.id == change.id &&
-                       pending.dbType == change.dbType &&
-                       pending.propertyName == change.propertyName;
-            });
-        if (sameProperty != pendingChanges.end()) {
-            *sameProperty = std::move(change);
-        } else {
-            pendingChanges.push_back(std::move(change));
-        }
-    }
 
     Impl(
         filament::Engine& engineRef,
@@ -145,6 +172,8 @@ struct FilamentSceneAdapter::Impl {
           environmentController(
               std::make_unique<FilamentEnvironmentController>(engine, scene)) {
         updates->wake = frameRequest;
+        updates->propertyChangeFilter = syncFactory.propertyChangeFilter();
+        updates->cameraId = rendererContext.cameraId;
     }
 
     IFilamentDBSync* ensureSync(
@@ -154,21 +183,30 @@ struct FilamentSceneAdapter::Impl {
         if (!id.isValid() || !document) return nullptr;
         const auto existing = syncs.find(id.getValue());
         if (existing != syncs.end()) return existing->second.get();
-        const auto db = document->getDB(id);
-        if (!db || !syncFactory.supports(type, rendererContext.role)) {
-            return nullptr;
-        }
-        auto sync = syncFactory.createDBSync(
-            id, type, rendererContext, db, owner);
-        if (!sync) return nullptr;
-        auto* result = sync.get();
-        syncs.emplace(id.getValue(), std::move(sync));
+        if (!syncFactory.supports(type, rendererContext.role)) return nullptr;
+        const auto scope = std::make_shared<UpdateScope>();
+        scope->id = id;
         {
             std::lock_guard lock(updates->mutex);
-            updates->scopes[id.getValue()] =
-                std::make_shared<UpdateScope>(UpdateScope{id, result, db});
+            if (!updates->accepting) return nullptr;
+            // Reserve the scope before reading the object so that a DELETE
+            // delivered during construction can retire this exact reservation.
+            updates->scopes[id.getValue()] = scope;
         }
-        if (document->getDB(id) != db) updates->retire(id);
+        const auto db = document->getDB(id);
+        auto sync = db ? syncFactory.createDBSync(id, type, rendererContext, db, owner) : nullptr;
+        if (!sync || document->getDB(id) != db) {
+            updates->retire(id);
+            return nullptr;
+        }
+        auto* result = sync.get();
+        {
+            std::lock_guard lock(updates->mutex);
+            if (!scope->accepting) return nullptr;
+            scope->object = db;
+            scope->sync = result;
+        }
+        syncs.emplace(id.getValue(), std::move(sync));
         result->initialize();
         return result;
     }
@@ -192,20 +230,8 @@ struct FilamentSceneAdapter::Impl {
         }
         synchronizeDefaultEnvironment(owner);
 
-        subscription = document->subscribe([this](const DocumentChange& change) {
-            if (change.changeType == ChangeType::PROPERTY_CHANGED &&
-                propertyChangeFilter && !propertyChangeFilter(change)) {
-                return;
-            }
-            {
-                std::lock_guard lock(changesMutex);
-                if (shutdownComplete) return;
-                enqueueChange(change);
-                if (change.changeType == ChangeType::OBJECT_DELETED) {
-                    updates->retire(change.id);
-                }
-            }
-            if (frameRequest) frameRequest();
+        subscription = document->subscribe([mailbox = std::weak_ptr(updates)](const DocumentChange& change) {
+            if (const auto queue = mailbox.lock()) queue->enqueue(change);
         });
 
         for (const trans::TypeID type :
@@ -234,8 +260,8 @@ struct FilamentSceneAdapter::Impl {
     void processChanges(FilamentSceneAdapter& owner) {
         std::vector<DocumentChange> changes;
         {
-            std::lock_guard lock(changesMutex);
-            changes.swap(pendingChanges);
+            std::lock_guard lock(updates->mutex);
+            changes.swap(updates->pendingChanges);
         }
         if (changes.empty()) return;
 
@@ -300,23 +326,18 @@ struct FilamentSceneAdapter::Impl {
         }
     }
 
-    void shutdown() {
-        if (shutdownComplete) return;
+    void stopAcceptingUpdates() {
+        updates->close();
         if (document && subscription != 0) {
             document->unsubscribe(subscription);
             subscription = 0;
         }
-        {
-            std::lock_guard lock(changesMutex);
-            shutdownComplete = true;
-            pendingChanges.clear();
-        }
-        {
-            std::lock_guard lock(updates->mutex);
-            updates->wake = {};
-            updates->scopes.clear();
-            updates->pending.clear();
-        }
+    }
+
+    void shutdown() {
+        if (shutdownComplete) return;
+        shutdownComplete = true;
+        stopAcceptingUpdates();
         for (auto& [id, sync] : syncs) {
             (void)id;
             sync->shutdown();
@@ -350,6 +371,10 @@ FilamentSceneAdapter::FilamentSceneAdapter(
 
 FilamentSceneAdapter::~FilamentSceneAdapter() {
     if (m_impl) m_impl->shutdown();
+}
+
+void FilamentSceneAdapter::stopAcceptingUpdates() {
+    m_impl->stopAcceptingUpdates();
 }
 
 void FilamentSceneAdapter::synchronize(const QSize& viewportSize) {
@@ -436,16 +461,20 @@ void FilamentSceneAdapter::bindPickIdentity(
     std::lock_guard lock(m_impl->pickMutex);
     const PickIdentity identity{objectId, partId};
     const auto existing = m_impl->pickIdentities.find(entityId);
-    if (existing != m_impl->pickIdentities.end() &&
-        existing->second == identity) {
-        return;
-    }
+    const auto& queue = m_impl->updates;
+    std::lock_guard queueLock(queue->mutex);
+    const auto scope = queue->scopes.find(objectId.getValue());
+    if (scope == queue->scopes.end()) return;
+    if (existing != m_impl->pickIdentities.end() && existing->second == identity &&
+        m_impl->pickScopes[entityId].lock() == scope->second) return;
+    m_impl->pickScopes[entityId] = scope->second;
     m_impl->pickIdentities.insert_or_assign(entityId, identity);
     ++m_impl->pickGeneration;
 }
 
 void FilamentSceneAdapter::unbindPickIdentity(std::uint32_t entityId) {
     std::lock_guard lock(m_impl->pickMutex);
+    m_impl->pickScopes.erase(entityId);
     if (m_impl->pickIdentities.erase(entityId) != 0) {
         ++m_impl->pickGeneration;
     }
@@ -462,6 +491,18 @@ FilamentSceneAdapter::pickIdentitySnapshot() const {
     auto result = std::make_shared<PickIdentitySnapshot>();
     result->sceneGeneration = m_impl->pickGeneration;
     result->identities = m_impl->pickIdentities;
+    const auto mailbox = std::weak_ptr(m_impl->updates);
+    for (const auto& [entity, binding] : m_impl->pickScopes) {
+        result->validity.emplace(entity, [mailbox, binding](const auto& documentObject) {
+            const auto queue = mailbox.lock();
+            const auto scope = binding.lock();
+            if (!queue || !scope || !documentObject) return false;
+            std::lock_guard lock(queue->mutex);
+            const auto active = queue->scopes.find(scope->id.getValue());
+            return scope->accepting && active != queue->scopes.end() &&
+                active->second == scope && scope->object.lock() == documentObject;
+        });
+    }
     return result;
 }
 

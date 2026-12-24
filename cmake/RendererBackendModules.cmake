@@ -8,7 +8,16 @@ file(REAL_PATH "${CMAKE_CURRENT_LIST_DIR}/../src/Rendering/Backends/Vtk"
 # Shared by Core source providers and App source providers.
 function(gplatform_register_renderer_backend_module)
     cmake_parse_arguments(
-        BACKEND "" "TARGET;FACTORY_FUNCTION" "" ${ARGN})
+        BACKEND "" "TARGET;FACTORY_FUNCTION;CATEGORY" "" ${ARGN})
+    if(NOT BACKEND_CATEGORY)
+        set(BACKEND_CATEGORY NEUTRAL)
+    endif()
+    if(NOT BACKEND_CATEGORY MATCHES "^(NEUTRAL|APP_DOCUMENT)$")
+        message(FATAL_ERROR "Unsupported renderer factory category: ${BACKEND_CATEGORY}")
+    endif()
+    if(GPLATFORM_REGISTERING_SDK_RENDERERS AND NOT BACKEND_CATEGORY STREQUAL "NEUTRAL")
+        message(FATAL_ERROR "SDK renderer providers must register neutral factories: ${BACKEND_TARGET}")
+    endif()
     if(NOT BACKEND_TARGET OR NOT TARGET ${BACKEND_TARGET})
         message(FATAL_ERROR
             "Renderer backend registration requires an existing TARGET")
@@ -65,6 +74,8 @@ function(gplatform_register_renderer_backend_module)
     set_property(GLOBAL APPEND PROPERTY
         GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS
         ${BACKEND_FACTORY_FUNCTION})
+    set_property(GLOBAL APPEND PROPERTY
+        GPLATFORM_RENDERER_BACKEND_CATEGORIES ${BACKEND_CATEGORY})
 endfunction()
 
 function(gplatform_has_app_filament result)
