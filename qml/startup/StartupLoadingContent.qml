@@ -86,7 +86,7 @@ FocusScope {
             dark: content.dark
             active: true
             animate: content.animating && !StartupState.ready && !StartupState.stopped
-                     && !StartupState.reduceMotion && !StartupState.replayMode
+                     && !StartupState.replayMode
         }
         Column {
             Text {
