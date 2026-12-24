@@ -38,10 +38,6 @@ QString value(const libslicer::ConfigSnapshot& config, const char* key) {
 QString first(const libslicer::ConfigSnapshot& config, const char* key) {
     return value(config, key).section(',', 0, 0).trimmed();
 }
-QString slotValue(const libslicer::ConfigSnapshot& config, const char* key, std::size_t slot) {
-    const auto items = value(config, key).split(',');
-    return items.value(qsizetype(slot), items.value(0)).trimmed();
-}
 QString title(libslicer::CalibMode mode) {
     switch (mode) {
     case libslicer::CalibMode::Calib_PA_Line: return CalibrationBridge::tr("Pressure advance · PA Line");
@@ -173,8 +169,7 @@ QVariantMap formView(const libslicer::CalibrationParameters& form) {
     view.insert("fiberCanSlice", form.fiber_sample_count > 0 && view.value("error").toString().isEmpty());
     const auto values = formValues(form);
     const int slot = libslicer::is_fiber_calibration(form.mode) ? (form.fiber_filament_slot ? int(*form.fiber_filament_slot) : values.value("fiber_filament_slot").toInt()) :
-        form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() :
-        values.contains("pa_filament_slot") ? values.value("pa_filament_slot").toInt() : 0;
+        form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() : 0;
     const auto material = slot >= 0 && slot < materials.size() ? materials[slot].toMap() : QVariantMap{};
     QVariant baseMaterial;
     if (form.fiber_base_filament_slot && *form.fiber_base_filament_slot < std::size_t(materials.size()))
@@ -384,12 +379,9 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
     } catch (const std::exception& e) { m_error = calibrationMessage(e.what()); emit changed(); return false; }
     const auto materials = SliceSettingsBridge::instance()->filamentSlots();
     const auto slot = session->request.fiber ? session->request.fiber->fiber_filament_slot :
-        session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? session->request.flow_filament_slot :
-        session->request.pa_target ? session->request.pa_target->material_slot : 0;
+        session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? session->request.flow_filament_slot : 0;
     if (slot >= std::size_t(materials.size())) { m_error = tr("The target material no longer exists."); emit changed(); return false; }
     session->materialName = materials[qsizetype(slot)].toMap().value("presetName").toString();
-    if (session->request.pa_target)
-        session->materialName += QStringLiteral(" · T%1").arg(session->request.pa_target->physical_tool);
     session->request.config = profile->config;
     invalidate();
     m_session = session;
@@ -613,9 +605,8 @@ QVariantMap CalibrationBridge::resultContext() const {
     const auto key=resultKey(mode);
     const auto processKey = turnProcessKey(mode);
     const auto& config=m_session->profile.config;
-    const auto slot = m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? m_session->request.flow_filament_slot :
-        m_session->request.pa_target ? m_session->request.pa_target->material_slot : 0;
-    QString oldValue = key.isEmpty() ? QString() : slotValue(config, key.toUtf8().constData(), slot);
+    const auto slot = m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? m_session->request.flow_filament_slot : 0;
+    QString oldValue = key.isEmpty() ? QString() : first(config, key.toUtf8().constData());
     if (m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate)
         oldValue = m_parameters.value("flow_baseline_ratio").toString();
     QVariantList turnSamples;
@@ -648,7 +639,7 @@ QVariantMap CalibrationBridge::resultContext() const {
             m_session->request.mode==libslicer::CalibMode::Calib_Cornering?
                 (first(config,"gcode_flavor")=="marlin2"&&first(config,"machine_max_junction_deviation").toDouble()>0?QStringLiteral("mm"):QStringLiteral("mm/s")):QString()},
         {"inheritedRetraction",first(config,"retraction_length")},
-        {"pressureAdvanceEnabled",slotValue(config,"enable_pressure_advance",slot)=="1"}};
+        {"pressureAdvanceEnabled",first(config,"enable_pressure_advance")=="1"}};
 }
 bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     if (!m_session || m_running || m_closing || !configurationValid() || TaskStateNotifier::instance()->isBusy() ||
@@ -694,9 +685,6 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         }
     }
     std::vector<std::pair<std::string,std::string>> patch = flowResult.config_patch;
-    const auto slot = turnSample ? m_session->request.fiber->fiber_filament_slot :
-        flow ? m_session->request.flow_filament_slot :
-        m_session->request.pa_target ? m_session->request.pa_target->material_slot : 0;
     if (turnSample && observation.value("applyToProcess").toBool())
         patch.emplace_back(processKey.toStdString(), QString::number(*turnSample->process_value, 'g', 15).toStdString());
     if (!key.isEmpty() && !flow) {
@@ -705,17 +693,16 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
             ((key=="filament_flow_ratio" || key=="filament_max_volumetric_speed") && number<=0) ||
             (key=="nozzle_temperature" && (number>500 || number!=std::floor(number))))
             return fail(tr("Enter a valid calibration result. Use a whole number for temperature."));
-        const auto replaceSlot=[&](const QString& k,const QString& v){
+        const auto replaceFirst=[&](const QString& k,const QString& v){
             auto items=value(active->config,k.toUtf8().constData()).split(',');
-            while (items.size() <= qsizetype(slot)) items << items.value(0);
-            items[qsizetype(slot)]=v;
+            if(items.isEmpty())items<<v;else items[0]=v;
             patch.emplace_back(k.toStdString(),items.join(',').toStdString());
         };
-        replaceSlot(key,QString::number(number,'g',15));
+        replaceFirst(key,QString::number(number,'g',15));
         if(key=="pressure_advance") {
-            if (!observation.value("enablePressureAdvance").toBool() && slotValue(active->config,"enable_pressure_advance",slot)!="1")
+            if (!observation.value("enablePressureAdvance").toBool() && first(active->config,"enable_pressure_advance")!="1")
                 return fail(tr("Confirm that pressure advance will be enabled for the current material before applying the PA value."));
-            replaceSlot("enable_pressure_advance","1");
+            replaceFirst("enable_pressure_advance","1");
         }
         if(key=="filament_retraction_length" && !observation.value("overrideRetraction").toBool())
             return fail(tr("Confirm the override of the retraction length inherited by the current material."));
@@ -723,6 +710,8 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     const auto directory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/calibration";
     if (!QDir().mkpath(directory)) return fail(tr("Could not create the calibration records folder."));
     const auto path=directory+"/"+m_session->id+".json";
+    const auto slot = turnSample ? m_session->request.fiber->fiber_filament_slot :
+        flow ? m_session->request.flow_filament_slot : 0;
     QJsonObject record{{"version",2},{"task",m_session->id},{"mode",int(m_session->request.mode)},
         {"applicationPid",QCoreApplication::applicationPid()},
         {"plate",m_selectedPlate},{"parameters",QJsonObject::fromVariantMap(m_parameters)},
@@ -736,10 +725,6 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         record.insert("baselineFlowRatio", flowSample->baseline_flow_ratio); record.insert("calibratedFlowRatio", flowSample->calibrated_flow_ratio);
         record.insert("logicalExtruder", qint64(flowResult.logical_extruder_index));
         record.insert("physicalTool", qint64(flowResult.physical_tool_index)); record.insert("nozzleDiameterMm", flowResult.nozzle_diameter_mm);
-    }
-    if (m_session->request.pa_target) {
-        record.insert("logicalExtruder", qint64(m_session->request.pa_target->logical_extruder));
-        record.insert("physicalTool", qint64(m_session->request.pa_target->physical_tool));
     }
     if (turnSample) {
         record.insert("sampleIndex", sampleIndex);
