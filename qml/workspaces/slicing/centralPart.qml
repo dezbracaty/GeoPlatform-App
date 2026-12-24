@@ -409,6 +409,7 @@ Item {
     }
 
     OrcaViewNavigator {
+        id: viewNavigator
         objectName: "print.viewport.slicing.navigator"
         anchors.left: leftPrintToolbar.right
         anchors.leftMargin: 12
@@ -420,6 +421,14 @@ Item {
                                    CameraBridge.cameraY - CameraBridge.focalY,
                                    CameraBridge.cameraZ - CameraBridge.focalZ)
         viewUp: Qt.vector3d(CameraBridge.upX, CameraBridge.upY, CameraBridge.upZ)
+        ToolTip {
+            text: viewNavigator.hoverText
+            visible: text.length > 0 && viewNavigator.visible
+            delay: 170
+            font.pixelSize: 12
+            topPadding: 5
+            bottomPadding: 5
+        }
         onDirectionActivated: function(direction) {
             if (!threadRenderer || !threadRenderer.renderActive || !threadRenderer.viewId
                     || ViewportInputRouter.cameraDirectionAnimating())

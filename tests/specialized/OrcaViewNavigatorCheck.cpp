@@ -47,9 +47,7 @@ int main(int argc, char** argv) {
             (activations.front().front().value<QVector3D>().normalized() -
              expected.normalized()).length() < .001f;
     };
-    // Dispatch already-due alignment timers after first-window font initialization.
-    QTest::qWait(280);
-    QCoreApplication::processEvents();
+    if (!QTest::qWaitForWindowExposed(&window)) return 1;
     if (!hit({44, 44}, {1, 0, 0}) || !hit({44, 16}, {1, 0, 1}) ||
         !hit({72, 16}, {1, 1, 1}) || !hit({2, 2}, {})) {
         std::cerr << "Aligned face/edge/corner hit regions are incorrect\n";
@@ -59,9 +57,31 @@ int main(int argc, char** argv) {
     QTest::mouseMove(&window, QPoint(70, 70));
     QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(70, 70));
     QTest::mouseClick(&window, Qt::RightButton, Qt::NoModifier, QPoint(44, 44));
+    // Crossing the boundary cancels the original press even after returning.
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(44, 44));
+    QTest::mouseMove(&window, QPoint(44, 16));
+    QTest::mouseMove(&window, QPoint(44, 44));
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(44, 44));
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, QPoint(44, 44));
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, QPoint(44, 44));
     if (!activations.isEmpty()) return 3;
 
-    // Changing the public property immediately invalidates the aligned grid.
+    // Exercise all 26 directions with the actual screen axes at both poles.
+    for (auto normal : {QVector3D(1, 0, 0), QVector3D(0, 1, 0), QVector3D(0, 0, 1)}) {
+        for (int sign : {-1, 1}) {
+            const auto face = normal * sign;
+            const auto vertical = normal.z() ? QVector3D(-sign, 0, 0) : QVector3D(0, 0, 1);
+            const auto horizontal = QVector3D::crossProduct(vertical, face);
+            if (!cube->setProperty("viewDirection", QVariant::fromValue(face)) ||
+                !cube->setProperty("viewUp", QVariant::fromValue(vertical))) return 7;
+            for (int y = -1; y <= 1; ++y)
+                for (int x = -1; x <= 1; ++x)
+                    if (!hit(QPointF(44 + x * 25, 44 - y * 25), face + horizontal * x + vertical * y))
+                        return 8;
+        }
+    }
+    if (!cube->setProperty("viewUp", QVariant::fromValue(QVector3D(0, 0, 1)))) return 9;
     if (!cube->setProperty("viewDirection", QVariant::fromValue(QVector3D(1, 1, 1)))) return 4;
     const auto view = QVector3D(1, 1, 1).normalized();
     const auto right = QVector3D::crossProduct(QVector3D(0, 0, 1), view).normalized();
@@ -80,7 +100,5 @@ int main(int argc, char** argv) {
     if (!hit(project({1, 1, 0}) * 2, {1, 1, 0})) return 5;
     if (!cube->setProperty("viewDirection", QVariant::fromValue(QVector3D(0, 0, 1))) ||
         !cube->setProperty("viewUp", QVariant::fromValue(QVector3D(-1, 0, 0)))) return 6;
-    QTest::qWait(180);
-    QCoreApplication::processEvents();
     return hit({88, 88}, {0, 0, 1}) ? 0 : 6;
 }

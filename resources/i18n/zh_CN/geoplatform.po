@@ -6180,3 +6180,30 @@ msgstr "搜索打印板"
 
 msgid "Search filament slots"
 msgstr "搜索耗材槽"
+
+msgid "Front"
+msgstr "前"
+
+msgid "Back"
+msgstr "后"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Top"
+msgstr "顶"
+
+msgid "Bottom"
+msgstr "底"
+
+msgid "Face"
+msgstr "面"
+
+msgid "Edge"
+msgstr "边"
+
+msgid "Corner"
+msgstr "角"
