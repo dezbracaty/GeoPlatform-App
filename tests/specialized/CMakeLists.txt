@@ -464,9 +464,9 @@ target_compile_definitions(FiberMaskPanelCheck PRIVATE
     FIBER_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
     FIBER_TEST_IMPORTS="${_app_test_import_root}")
 target_link_libraries(FiberMaskPanelCheck PRIVATE
-    Bridge Qt6::Test Qt6::QuickControls2
+    GeoPlatform::Core Bridge Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-geoplatform_link_registered_modules(FiberMaskPanelCheck AppDB DBRelations)
+geoplatform_link_registered_modules(FiberMaskPanelCheck AppDB DBRelations BaseUI)
 add_test(NAME FiberMaskPanelCheck COMMAND FiberMaskPanelCheck)
 set_tests_properties(FiberMaskPanelCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)

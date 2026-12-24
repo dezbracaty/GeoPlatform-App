@@ -115,6 +115,7 @@ public:
     Q_INVOKABLE QVariantMap getSettingSchema(const QString& key) const;
     Q_INVOKABLE QVariantList parameterModifiers(const QString& modelId) const;
     Q_INVOKABLE QVariantList localProcessSettings(const QString& modelId, const QString& partId) const;
+    static QVariantList draftProcessSettings(const std::vector<libslicer::SettingItem>& items);
     Q_INVOKABLE QVariant indexLocalProcessSettings(const QVariantList& rows) const;
     Q_INVOKABLE QVariantList searchLocalProcessSettings(const QVariant& index, const QString& searchText,
                                                         bool showAdvancedMode, const QString& excludedPage) const;

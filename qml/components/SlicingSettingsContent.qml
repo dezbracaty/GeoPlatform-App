@@ -102,7 +102,22 @@ Item {
     property int localRevision: 0
     property string localEditError: ""
     property var localRows: []
+    property var localDraftRows: null
+    property string localDraftId: ""
+    signal localDraftEdited(string key, var value, bool inherit)
+    signal flushLocalDraftInputs()
+    signal resetLocalDraftInputs()
+    readonly property bool editingLocalDraft: localDraftRows !== null
+    readonly property var effectiveLocalRows: editingLocalDraft ? localDraftRows : localRows
+    readonly property var draftRowsByKey: {
+        const rows = new Map()
+        if (editingLocalDraft)
+            for (const row of localDraftRows) rows.set(row.key, row)
+        return rows
+    }
     function refreshLocalRows() {
+        if (editingLocalDraft)
+            return
         if (!localMode) {
             localRows = []
             return
@@ -118,9 +133,14 @@ Item {
     onLocalPartIdChanged: refreshLocalRows()
     onLocalRevisionChanged: refreshLocalRows()
 
-    function writeLocalSetting(modelId, partId, key, value, inherit) {
-        if (!localMode || !settingsEditingEnabled || !modelId
-                || modelId !== localModelId || partId !== localPartId) return
+    function writeLocalSetting(modelId, partId, key, value, inherit, draftId) {
+        if (!localMode || !settingsEditingEnabled) return
+        if (editingLocalDraft) {
+            if (draftId && draftId === localDraftId)
+                localDraftEdited(key, value, inherit)
+            return
+        }
+        if (!modelId || modelId !== localModelId || partId !== localPartId) return
         localEditError = SliceSettingsBridge.editLocalProcessSetting(
             modelId, partId, key, value, inherit)
     }
@@ -142,7 +162,7 @@ Item {
         if (!compactPanel || !localMode) return pages
         let page = null
         let section = null
-        for (const row of localRows) {
+        for (const row of effectiveLocalRows) {
             if (!row.visible || (!showAdvancedMode && row.mode !== "basic") || !compactPageApplies(row.page))
                 continue
             if (!page || page.id !== row.page) {
@@ -171,6 +191,18 @@ Item {
         if (!localMode)
             return currentCompactPageId ? schemaSections("process", currentCompactPageId) : []
         return compactLocalPages.find(page => page.id === currentCompactPageId)?.sections || []
+    }
+    // Keep delegate identities stable while the SDK refreshes values in a draft.
+    property var draftSectionLayout: []
+    onCompactSectionsChanged: updateDraftSectionLayout()
+    function updateDraftSectionLayout() {
+        if (!editingLocalDraft)
+            return
+        const next = compactSections.map(section => ({
+            id: section.id, title: section.title, rows: section.rows.map(row => row.key)
+        }))
+        if (JSON.stringify(next) !== JSON.stringify(draftSectionLayout))
+            draftSectionLayout = next
     }
 
     property bool showParamKeys: true
@@ -277,7 +309,8 @@ Item {
     readonly property string excludedSearchPage: compactPanel && !compactPageApplies("continuous-fiber")
                                                   ? "continuous-fiber" : ""
     readonly property var localSearchIndex: localMode && localeTranslationToken.length >= 0
-                                            ? SliceSettingsBridge.indexLocalProcessSettings(localRows) : null
+                                            ? SliceSettingsBridge.indexLocalProcessSettings(
+                                                editingLocalDraft ? localDraftRows.filter(row => row.visible) : localRows) : null
     readonly property bool sidebarVisible: !globalSearchMode
                                             && !(workspaceIndex === 1
                                                  && currentSidebarModel.length <= 1)
@@ -1337,6 +1370,7 @@ Item {
     }
 
     Component.onCompleted: {
+        updateDraftSectionLayout()
         refreshLocalRows()
         refreshContext()
         syncPresetComboSelection()
@@ -1405,6 +1439,7 @@ Item {
             }
         }
         Flow {
+            visible: !root.editingLocalDraft || root.compactPages.length > 1
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
@@ -1472,7 +1507,11 @@ Item {
                 width: compactScroll.availableWidth
                 spacing: 0
                 Repeater {
-                    model: root.compactPanel ? root.compactSections : []
+                    model: root.compactPanel
+                        ? (root.editingLocalDraft
+                            ? (root.globalSearchMode ? [] : root.draftSectionLayout)
+                            : root.compactSections)
+                        : []
                     delegate: SectionCard {
                         required property var modelData
                         title: root.localizedSchemaText(modelData.title, "")
@@ -1480,17 +1519,20 @@ Item {
                         Repeater {
                             model: modelData.rows || []
                             delegate: SettingRow {
+                                id: compactSettingRow
                                 required property var modelData
-                                title: root.localizedSchemaText(modelData.label, modelData.key)
-                                paramKey: modelData.key
-                                localSetting: root.localMode ? modelData : null
-                                schemaEnabled: modelData.enabled === undefined || !!modelData.enabled
+                                readonly property var definition: root.editingLocalDraft
+                                    ? (root.draftRowsByKey.get(modelData) || ({})) : modelData
+                                title: root.localizedSchemaText(definition.label, paramKey)
+                                paramKey: definition.key || ""
+                                localSetting: root.localMode ? definition : null
+                                schemaEnabled: definition.enabled === undefined || !!definition.enabled
                                 autoInit: false
                                 configRevision: root.schemaRevisionToken
                                 editorObjectNamePrefix: root.automationName("editor.")
                                 providedControl: compactInput.editorControl
                                 providedControlKind: compactInput.editorKind
-                                SchemaSettingInput { id: compactInput; definition: modelData }
+                                SchemaSettingInput { id: compactInput; definition: compactSettingRow.definition }
                             }
                         }
                     }
@@ -1837,9 +1879,16 @@ Item {
             }
 
             if (primaryControlKind === "slider" || primaryControlKind === "number") {
+                if (root.editingLocalDraft && primaryControlKind === "number" && localSetting?.error) {
+                    control.text = String(value)
+                    syncingBridge = false
+                    return
+                }
                 var numberValue = Number(value)
                 if (!isNaN(numberValue)) {
                     control.value = numberValue
+                    if (root.editingLocalDraft && primaryControlKind === "number")
+                        control.text = control.formattedValue()
                 }
                 syncingBridge = false
                 return
@@ -1872,6 +1921,9 @@ Item {
             }
 
             if (root.localMode) {
+                if (root.editingLocalDraft && (textEditedByUser ||
+                    (primaryControlKind === "number" && primaryControl.textEditedByUser)))
+                    return
                 if (localSetting) applyControlValue(primaryControl, localSetting.value)
                 return
             }
@@ -1926,20 +1978,25 @@ Item {
             if (root.localMode) {
                 const modelId = root.localModelId
                 const partId = root.localPartId
-                const commitLocal = function() {
+                const editingDraft = root.editingLocalDraft
+                const submitLocal = function(value) {
                     if (syncingBridge || !schemaEnabled) return
-                    const value = extractControlValue(primaryControl)
                     if (value !== undefined) {
-                        root.writeLocalSetting(modelId, partId, paramKey, value, false)
-                        if (root.localEditError.length) syncFromBridge()
+                        root.writeLocalSetting(modelId, partId, paramKey, value, false, root.localDraftId)
+                        if (!editingDraft && root.localEditError.length) syncFromBridge()
                     }
                 }
+                const commitLocal = function() { submitLocal(extractControlValue(primaryControl)) }
                 if (primaryControlKind === "switch")
                     primaryControl.toggled.connect(commitLocal)
                 else if (primaryControlKind === "combo")
                     primaryControl.activated.connect(commitLocal)
-                else if (primaryControlKind === "number")
-                    primaryControl.valueCommitted.connect(commitLocal)
+                else if (primaryControlKind === "number") {
+                    if (editingDraft)
+                        primaryControl.rawValueCommitted.connect(submitLocal)
+                    else
+                        primaryControl.valueCommitted.connect(commitLocal)
+                }
                 else if (primaryControlKind === "slider")
                     primaryControl.moved.connect(commitLocal)
                 else if (primaryControlKind === "text") {
@@ -2035,20 +2092,20 @@ Item {
         }
 
         Component.onCompleted: {
-            if (!searchResult)
+            if (!searchResult && !root.editingLocalDraft)
                 bindLoadedEditor(providedControl, providedControlKind)
             controlSyncTimer.restart()
         }
 
         onProvidedControlChanged: {
-            if (searchResult)
+            if (searchResult || root.editingLocalDraft)
                 controlSyncTimer.restart()
             else
                 bindLoadedEditor(providedControl, providedControlKind)
         }
 
         onProvidedControlKindChanged: {
-            if (searchResult)
+            if (searchResult || root.editingLocalDraft)
                 controlSyncTimer.restart()
             else
                 bindLoadedEditor(providedControl, providedControlKind)
@@ -2061,11 +2118,30 @@ Item {
         onConfigRevisionChanged: {
             controlSyncTimer.restart()
         }
+        onLocalSettingChanged: if (root.editingLocalDraft) controlSyncTimer.restart()
 
         Connections {
             target: SliceSettingsBridge
 
             function onSettingsChanged() {
+                controlSyncTimer.restart()
+            }
+        }
+        Connections {
+            target: root
+            enabled: root.editingLocalDraft
+            function onFlushLocalDraftInputs() {
+                if (!settingRow.primaryControl)
+                    return
+                if (settingRow.primaryControlKind === "number")
+                    settingRow.primaryControl.submit()
+                else if (settingRow.primaryControlKind === "text" && settingRow.textEditedByUser)
+                    settingRow.primaryControl.editingFinished()
+            }
+            function onResetLocalDraftInputs() {
+                settingRow.textEditedByUser = false
+                if (settingRow.primaryControlKind === "number" && settingRow.primaryControl)
+                    settingRow.primaryControl.textEditedByUser = false
                 controlSyncTimer.restart()
             }
         }
@@ -2075,7 +2151,7 @@ Item {
             interval: 0
             repeat: false
             onTriggered: {
-                if (settingRow.searchResult)
+                if (settingRow.searchResult || root.editingLocalDraft)
                     settingRow.bindLoadedEditor(settingRow.providedControl, settingRow.providedControlKind)
                 else
                     settingRow.bindCurrentControlAndSync()
@@ -2132,6 +2208,16 @@ Item {
                     font: Typography.caption
                     color: root.SmoothUI.theme.res.textFillColorSecondary
                 }
+                Label {
+                    objectName: root.automationName("error." + settingRow.paramKey)
+                    visible: root.editingLocalDraft && text.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: settingRow.localSetting?.error || ""
+                    wrapMode: Text.Wrap
+                    font: Typography.caption
+                    color: root.SmoothUI.theme.res.systemFillColorCritical
+                }
             }
 
             RowLayout {
@@ -2154,7 +2240,7 @@ Item {
                         const setting = settingRow.localSetting
                         if (setting)
                             root.writeLocalSetting(root.localModelId, root.localPartId,
-                                settingRow.paramKey, setting.value, !!setting.overridden)
+                                settingRow.paramKey, setting.value, !!setting.overridden, root.localDraftId)
                     }
                     ToolTip.visible: hovered
                     ToolTip.text: settingRow.localSetting && settingRow.localSetting.overridden
@@ -2432,6 +2518,7 @@ Item {
         property int decimals: 2
         property bool textEditedByUser: false
         signal valueCommitted()
+        signal rawValueCommitted(string input)
 
         implicitWidth: 84
         implicitHeight: root.compactPanel ? 28 : 30
@@ -2447,7 +2534,9 @@ Item {
             return full.slice(0, end)
         }
 
-        validator: DoubleValidator {
+        validator: root.editingLocalDraft ? null : numberValidator
+        DoubleValidator {
+            id: numberValidator
             locale: root.inspectFilament ? "C" : Qt.locale().name
             bottom: numberInput.minValue
             top: numberInput.maxValue
@@ -2455,8 +2544,16 @@ Item {
         }
 
         onTextEdited: textEditedByUser = true
-        onEditingFinished: {
+        onEditingFinished: submit()
+        function submit() {
             if (root.inspectFilament) return
+            if (root.editingLocalDraft) {
+                if (textEditedByUser) {
+                    textEditedByUser = false
+                    rawValueCommitted(text)
+                }
+                return
+            }
             var parsed = parseFloat(text)
             if (!isNaN(parsed)) {
                 parsed = Math.max(minValue, Math.min(maxValue, parsed))

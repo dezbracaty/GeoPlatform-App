@@ -39,20 +39,25 @@ ToolbarSurface {
             elide: Text.ElideRight
             color: root.SmoothUI.theme.res.textFillColorPrimary
             text: {
+                const cylinder = Number(root.state.shape) === 1;
                 if (root.state.creationDragging) {
-                    return root.state.drawingEnabled
-                        ? qsTr("Release the mouse to finish drawing")
-                        : qsTr("Hold %1 to continue, or release to finish").arg(root.highlightedModifier)
+                    if (!root.state.drawingEnabled)
+                        return qsTr("Hold %1 to continue, or release to finish").arg(root.highlightedModifier);
+                    return cylinder ? qsTr("Release to set the cylinder height")
+                                    : qsTr("Release the mouse to finish drawing");
                 }
                 if (root.state.error)
                     return String(root.state.error).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                 if (Number(root.state.stage) === 3)
-                    return qsTr("Confirm to save the mask")
+                    return cylinder ? qsTr("Adjust the height, then save the mask")
+                                    : qsTr("Confirm to save the mask");
                 if (Number(root.state.stage) === 2)
                     return qsTr("Hold %1 and drag the depth arrow, or enter a signed depth").arg(root.highlightedModifier)
-                return root.state.drawingEnabled
-                    ? qsTr("Drag to draw a mask")
-                    : qsTr("Hold %1 and drag to draw a mask").arg(root.highlightedModifier)
+                if (cylinder)
+                    return root.state.drawingEnabled ? qsTr("Drag from the center to set the diameter")
+                        : qsTr("Hold %1 and drag from the center").arg(root.highlightedModifier);
+                return root.state.drawingEnabled ? qsTr("Drag to draw a box")
+                    : qsTr("Hold %1 and drag to draw a box").arg(root.highlightedModifier);
             }
         }
         Rectangle {

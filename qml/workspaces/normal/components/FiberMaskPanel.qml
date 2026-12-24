@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
@@ -12,6 +13,9 @@ Item {
     anchors.fill: parent
     clip: true
     visible: FiberMaskBridge.active
+    implicitHeight: creating ? creationLayout.implicitHeight
+        : editorExpanded ? 550 : Math.min(550, titleBar.Layout.preferredHeight + 19
+            + maskControls.implicitHeight + (errorLabel.visible ? errorLabel.implicitHeight : 0))
     property bool maskListCollapsed: false
     readonly property int editorPage: editorTabs.currentIndex
     readonly property bool sectionInFooter: editorPage === 0 &&
@@ -22,80 +26,61 @@ Item {
     SmoothUI.theme: Theme.of(root)
     readonly property var state: FiberMaskBridge.state
     readonly property int stage: Number(state.stage || 0)
+    readonly property int maskShape: Number(state.shape || 0)
     readonly property bool creating: state.creating === true
+    readonly property bool editorExpanded: state.editing === true || state.copyPlacement === true
+    readonly property bool showingParameters: !creating && state.editing === true && editorPage === 1
+    readonly property bool rangeAvailable: state.canEditZRange === true
+    readonly property bool editingRange: rangeAvailable && heightMode.currentIndex === 1
     signal viewportFocusRequested()
-    property var parameterValues: ({})
-    property var parameterDrafts: ({})
     property bool flushingInputs: false
     readonly property string editIdentity: String(state.modelId) + ":" + String(state.selectedMaskId)
     onEditIdentityChanged: {
-        parameterDrafts = ({});
         renaming = false;
+        if (heightMode) heightMode.currentIndex = 0;
+        parametersLoader?.item?.resetLocalDraftInputs();
     }
-    onCreatingChanged: if (!creating) resetEditorInputs()
+    onCreatingChanged: {
+        if (draftDetails) draftDetails.checked = false;
+        resetEditorInputs();
+    }
+    onRangeAvailableChanged: if (!rangeAvailable && heightMode) heightMode.currentIndex = 0
     property bool renaming: false
-    onVisibleChanged: if (!visible) parameterDrafts = ({})
-    ListModel { id: parameterKeys }
-    function refreshParameters() {
-        const values = {};
-        const items = FiberMaskBridge.parameters;
-        for (let i = 0; i < items.length; ++i) {
-            const key = items[i].key;
-            values[key] = items[i];
-            if (i < parameterKeys.count && parameterKeys.get(i).settingKey === key)
-                continue;
-            let found = -1;
-            for (let j = i + 1; j < parameterKeys.count; ++j)
-                if (parameterKeys.get(j).settingKey === key) { found = j; break; }
-            if (found >= 0) parameterKeys.move(found, i, 1);
-            else parameterKeys.insert(i, {settingKey: key});
-        }
-        if (parameterKeys.count > items.length)
-            parameterKeys.remove(items.length, parameterKeys.count - items.length);
-        parameterValues = values;
-    }
-    function editParameter(key, text) {
-        const drafts = Object.assign({}, parameterDrafts);
-        drafts[key] = text;
-        parameterDrafts = drafts;
-    }
-    function submitParameter(key) {
-        if (!Object.prototype.hasOwnProperty.call(parameterDrafts, key)) return;
-        const text = parameterDrafts[key];
-        const drafts = Object.assign({}, parameterDrafts);
-        delete drafts[key];
-        parameterDrafts = drafts;
-        send("parameter", {key: key, value: text});
-    }
     function flushEditorInputs() {
         if (flushingInputs) return;
         flushingInputs = true;
-        for (let i = 0; i < geometryGroups.count; ++i)
-            geometryGroups.itemAt(i).submit();
-        if (renaming) finishRename();
-        depthInput.submit();
-        sectionHeightBox.submit();
-        for (const key of Object.keys(parameterDrafts)) submitParameter(key);
+        if (creating) {
+            draftDimensions.submit();
+            draftPosition.submit();
+            draftRotation.submit();
+        } else {
+            for (let i = 0; i < geometryGroups.count; ++i)
+                geometryGroups.itemAt(i).submit();
+            if (renaming) finishRename();
+            depthInput.submit();
+            sectionHeightBox.submit();
+            parametersLoader.item?.flushLocalDraftInputs();
+        }
         flushingInputs = false;
     }
     function resetEditorInputs() {
-        parameterDrafts = ({});
+        parametersLoader?.item?.resetLocalDraftInputs();
         renaming = false;
+        if (!draftRotation || !geometryGroups)
+            return;
         for (let i = 0; i < geometryGroups.count; ++i)
             geometryGroups.itemAt(i).reset();
+        draftDimensions.reset();
+        draftPosition.reset();
+        draftRotation.reset();
     }
     function selectEditorPage(index) {
         flushEditorInputs();
         editorTabs.currentIndex = index;
-        if (creating)
-            viewportFocusRequested();
-        else
-            forceActiveFocus();
+        forceActiveFocus();
     }
-    Component.onCompleted: refreshParameters()
     Connections {
         target: FiberMaskBridge
-        function onParametersChanged() { root.refreshParameters(); }
         function onCommitInputsRequested() { root.flushEditorInputs(); }
         function onCreationCompleted() { editorTabs.currentIndex = 0; }
     }
@@ -112,15 +97,6 @@ Item {
         renaming = false;
         if (value.trim().length > 0 && value !== state.name)
             send("name", {value: value});
-    }
-    function inheritedText(parameter) {
-        if (parameter.boolean)
-            return parameter.default === "1" ? qsTr("On") : qsTr("Off");
-        for (const option of parameter.choices || []) {
-            if (option.value === parameter.default)
-                return qsTranslate("LibSlicerSettings", option.label);
-        }
-        return String(parameter.default ?? "");
     }
     readonly property color muted: SmoothUI.theme.res.textFillColorSecondary
     readonly property color subtle: SmoothUI.theme.res.textFillColorTertiary
@@ -170,9 +146,229 @@ Item {
         }
     }
 
+    component DraftFields: RowLayout {
+        id: group
+        required property string operation
+        required property var fields
+        spacing: 5
+        function submit() {
+            for (let i = 0; i < entries.count; ++i)
+                entries.itemAt(i).submit();
+        }
+        function reset() {
+            for (let i = 0; i < entries.count; ++i)
+                entries.itemAt(i).reset();
+        }
+        Repeater {
+            id: entries
+            model: group.fields
+            delegate: AxisField {
+                required property var modelData
+                fieldName: "fiberMaskDraft_" + modelData.key
+                label: modelData.label
+                precision: 3
+                value: Number(root.state[modelData.key] || 0)
+                valueAvailable: root.stage > 0 && (modelData.key !== "height"
+                    || root.maskShape === 0 || root.stage === 3)
+                enabled: root.stage === 3
+                onCommitted: function(value) {
+                    const values = {};
+                    values[modelData.key] = value;
+                    root.send(group.operation, values);
+                }
+            }
+        }
+    }
+
+    ColumnLayout {
+        id: creationLayout
+        objectName: "fiberMaskCreationPanel"
+        anchors.fill: parent
+        spacing: 0
+        visible: root.creating
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 42
+            color: root.SmoothUI.theme.res.subtleFillColorSecondary
+            Label {
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.maskShape === 1 ? qsTr("New cylinder mask") : qsTr("New box mask")
+                font: Typography.bodyStrong
+            }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: root.divider }
+        ScrollView {
+            id: draftScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: draftContent.implicitHeight + topPadding + bottomPadding
+            contentWidth: availableWidth
+            contentHeight: draftContent.implicitHeight
+            leftPadding: 16
+            rightPadding: 16
+            topPadding: 12
+            bottomPadding: 12
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                id: draftContent
+                width: draftScroll.availableWidth
+                spacing: 8
+                Label {
+                    text: qsTr("Shape")
+                    color: root.muted
+                    font: Typography.caption
+                    visible: root.stage === 0
+                }
+                RowLayout {
+                    id: shapeButtons
+                    objectName: "fiberMaskShapeButtons"
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.stage === 0
+                    Repeater {
+                        model: [
+                            { key: "box", value: 0, name: qsTr("Cuboid"),
+                              path: "M8.5 1.5 L15.5 4.7 L15.5 12.2 L8.5 15.5 L1.5 12.2 L1.5 4.7 Z M1.5 4.7 L8.5 8 L15.5 4.7 M8.5 8 L8.5 15.5" },
+                            { key: "cylinder", value: 1, name: qsTr("Cylinder"),
+                              path: "M2 4.5 C2 0.7 15 0.7 15 4.5 C15 8.3 2 8.3 2 4.5 Z M2 4.5 L2 12.5 C2 16.3 15 16.3 15 12.5 L15 4.5" }
+                        ]
+                        IconButton {
+                            id: shapeButton
+                            required property var modelData
+                            objectName: "fiberMaskShape_" + modelData.key
+                            Layout.preferredWidth: 38
+                            Layout.preferredHeight: 36
+                            radius: root.SmoothUI.radius
+                            highlighted: root.maskShape === modelData.value
+                            Accessible.name: modelData.name
+                            ToolTip.delay: Theme.tooltipDelay
+                            ToolTip.visible: hovered
+                            ToolTip.text: modelData.name
+                            contentItem: Item {
+                                Shape {
+                                    width: 17
+                                    height: 17
+                                    anchors.centerIn: parent
+                                    ShapePath {
+                                        strokeWidth: 1.25
+                                        strokeColor: shapeButton.highlighted
+                                            ? root.SmoothUI.theme.res.textOnAccentFillColorPrimary
+                                            : root.SmoothUI.theme.res.textFillColorPrimary
+                                        fillColor: "transparent"
+                                        joinStyle: ShapePath.RoundJoin
+                                        capStyle: ShapePath.RoundCap
+                                        PathSvg { path: shapeButton.modelData.path }
+                                    }
+                                }
+                            }
+                            onClicked: {
+                                root.send("shape", {value: modelData.value});
+                                root.viewportFocusRequested();
+                            }
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: root.divider
+                    visible: shapeButtons.visible
+                }
+                Label {
+                    text: qsTr("Mask dimensions") + " / mm"
+                    color: root.muted
+                    font: Typography.caption
+                }
+                DraftFields {
+                    id: draftDimensions
+                    Layout.fillWidth: true
+                    operation: "dimensions"
+                    fields: root.maskShape === 1
+                        ? [{key: "width", label: qsTr("Diameter")}, {key: "height", label: qsTr("Height")}]
+                        : [{key: "width", label: qsTr("W")}, {key: "length", label: qsTr("L")},
+                           {key: "height", label: qsTr("H")}]
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: root.state.error || (root.stage === 3 && root.maskShape === 1
+                        ? qsTr("The initial height spans the model.")
+                        : root.maskShape === 1 ? qsTr("Drag from the center to set the diameter.")
+                        : qsTr("Drag in the viewport to set the dimensions."))
+                    font: Typography.caption
+                    color: root.state.error ? root.SmoothUI.theme.res.systemFillColorCritical : root.muted
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    id: draftDetails
+                    objectName: "fiberMaskDraftDetails"
+                    visible: root.stage === 3 && root.maskShape === 1
+                    checkable: true
+                    flat: true
+                    font: Typography.caption
+                    icon.name: checked ? FluentIcons.graph_ChevronUp : FluentIcons.graph_ChevronDown
+                    text: qsTr("Position and rotation")
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    visible: draftDetails.visible && draftDetails.checked
+                    Label { text: qsTr("Position") + " / mm"; color: root.muted; font: Typography.caption }
+                    DraftFields {
+                        id: draftPosition
+                        Layout.fillWidth: true
+                        operation: "position"
+                        fields: [{key: "x", label: "X"}, {key: "y", label: "Y"}, {key: "z", label: "Z"}]
+                    }
+                    Label { text: qsTr("Rotation") + " / °"; color: root.muted; font: Typography.caption }
+                    DraftFields {
+                        id: draftRotation
+                        Layout.fillWidth: true
+                        operation: "rotation"
+                        fields: [{key: "rx", label: "X"}, {key: "ry", label: "Y"}, {key: "rz", label: "Z"}]
+                    }
+                }
+            }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: root.divider }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 44
+            color: root.SmoothUI.theme.res.subtleFillColorSecondary
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "fiberMaskDraftCancel"
+                    text: qsTr("Cancel")
+                    font: Typography.caption
+                    onClicked: root.send("cancelNew")
+                }
+                Button {
+                    objectName: "fiberMaskDraftSave"
+                    text: qsTr("Save mask")
+                    font: Typography.caption
+                    visible: root.maskShape === 1 || root.stage === 3
+                    enabled: root.state.canConfirm === true
+                    highlighted: true
+                    onClicked: root.send("confirm")
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        visible: !root.creating
 
         Rectangle {
             id: titleBar
@@ -214,11 +410,14 @@ Item {
                 id: maskControlsScroll
                 Layout.fillWidth: true
                 Layout.minimumHeight: 0
+                Layout.fillHeight: root.editorExpanded && root.height < root.implicitHeight
+                Layout.maximumHeight: Layout.preferredHeight
                 Layout.preferredHeight: Math.min(maskControls.implicitHeight,
                     Math.max(24, root.height - titleBar.Layout.preferredHeight
-                        - footerBar.Layout.preferredHeight - editorTabs.Layout.preferredHeight
-                        - (root.sectionInFooter ? 0 : sectionToggle.implicitHeight)
-                        - (errorLabel.visible ? errorLabel.implicitHeight : 0) - 60))
+                        - (root.editorExpanded ? footerBar.Layout.preferredHeight
+                           + editorTabs.Layout.preferredHeight + (root.sectionInFooter ? 0 : sectionToggle.implicitHeight)
+                           + (root.editorPage === 1 ? Math.min(150, root.height * .32) : 60) : 19)
+                        - (errorLabel.visible ? errorLabel.implicitHeight : 0)))
                 contentWidth: availableWidth
                 contentHeight: maskControls.implicitHeight
                 clip: true
@@ -238,19 +437,14 @@ Item {
                         }
                         Button {
                             objectName: "fiberMaskNewButton"
-                            icon.name: root.creating ? FluentIcons.graph_ChromeClose : FluentIcons.graph_Add
-                            text: root.creating ? qsTr("Cancel creation") : qsTr("New mask")
+                            icon.name: FluentIcons.graph_Add
+                            text: qsTr("New mask")
                             flat: true
                             font: Typography.caption
                             onClicked: {
-                                if (root.creating) {
-                                    root.send("cancelNew");
-                                } else {
-                                    root.flushEditorInputs();
-                                    root.send("new", {shape: 0});
-                                    if (root.creating)
-                                        root.viewportFocusRequested();
-                                }
+                                root.send("new", {shape: 0});
+                                if (root.creating)
+                                    root.viewportFocusRequested();
                             }
                         }
                     }
@@ -274,7 +468,8 @@ Item {
                         visible: !root.maskListCollapsed
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.preferredHeight: Math.min(Math.max(30, contentHeight + 2), Math.max(30, root.height * 0.24))
+                        Layout.preferredHeight: Math.min(Math.max(30, contentHeight + 2),
+                            root.editorExpanded ? Math.min(132, Math.max(30, root.height * 0.24)) : 144)
                     }
                     Label {
                         objectName: "fiberMaskOrderHint"
@@ -287,7 +482,7 @@ Item {
                     }
                     RowLayout {
                         objectName: "fiberMaskListActions"
-                        visible: !root.maskListCollapsed
+                        visible: !root.maskListCollapsed && root.state.editing === true
                         Layout.fillWidth: true
                         spacing: 4
                         Button {
@@ -359,9 +554,10 @@ Item {
                     }
                 }
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: root.divider }
+            Rectangle { Layout.fillWidth: true; height: 1; color: root.divider; visible: root.editorExpanded }
             SegmentedControl {
                 id: editorTabs
+                visible: root.editorExpanded
                 objectName: "fiberMaskTabs"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
@@ -383,13 +579,39 @@ Item {
             }
         }
 
+        Loader {
+            id: parametersLoader
+            objectName: "fiberMaskParameterPanel"
+            active: root.showingParameters
+            visible: active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.topMargin: 8
+            sourceComponent: SlicingSettingsContent {
+                automationNamespace: "fiberMask.parameters"
+                compactPanel: true
+                embedded: true
+                localMode: true
+                localDraftRows: FiberMaskBridge.parameters
+                localDraftId: root.editIdentity
+                showAdvancedMode: true
+                showParamKeys: false
+                fiberAvailable: true
+                onLocalDraftEdited: (key, value, inherit) => root.send("parameter", {key: key, value: value, inherit: inherit})
+            }
+        }
+
         ScrollView {
             id: editorScroll
+            visible: root.editorExpanded && (root.editorPage === 0 || root.state.showSection === true)
             objectName: "fiberMaskEditorScroll"
             contentWidth: availableWidth
             contentHeight: editorContent.implicitHeight
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredHeight: root.editorPage === 1 ? Math.min(contentHeight, root.height * .28) : -1
+            Layout.maximumHeight: root.editorPage === 1 ? Layout.preferredHeight : Infinity
             Layout.minimumHeight: 0
             Layout.topMargin: 8
             Layout.leftMargin: 16
@@ -416,10 +638,39 @@ Item {
                     font: Typography.caption
                     color: root.subtle
                 }
+                SegmentedControl {
+                    id: heightMode
+                    objectName: "fiberMaskHeightMode"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    currentIndex: 0
+                    visible: root.editorPage === 0 && root.rangeAvailable
+                    SegmentedButton {
+                        objectName: "fiberMaskCenterHeightMode"
+                        width: heightMode.width / 2
+                        height: heightMode.height
+                        text: qsTr("Center + height")
+                        onClicked: {
+                            root.flushEditorInputs();
+                            heightMode.currentIndex = 0;
+                        }
+                    }
+                    SegmentedButton {
+                        objectName: "fiberMaskZRangeMode"
+                        width: heightMode.width / 2
+                        height: heightMode.height
+                        text: qsTr("Start and end Z")
+                        onClicked: {
+                            root.flushEditorInputs();
+                            heightMode.currentIndex = 1;
+                        }
+                    }
+                }
                 Repeater {
                     id: geometryGroups
                     model: [
                         { title: qsTr("Mask dimensions") + " / mm", operation: "dimensions", keys: ["width", "length", "height"], labels: [qsTr("W"), qsTr("L"), qsTr("H")] },
+                        { title: qsTr("Model Z range") + " / mm", operation: "zRange", keys: ["startZ", "endZ"], labels: [qsTr("Start Z"), qsTr("End Z")] },
                         { title: qsTr("Position") + " / mm", operation: "position", keys: ["x", "y", "z"], labels: ["X", "Y", "Z"] },
                         { title: qsTr("Rotation") + " / °", operation: "rotation", keys: ["rx", "ry", "rz"], labels: ["X", "Y", "Z"] }
                     ]
@@ -428,7 +679,7 @@ Item {
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: 4
-                        visible: root.editorPage === 0
+                        visible: root.editorPage === 0 && (modelData.operation !== "zRange" || root.editingRange)
                         function submit() {
                             for (let i = 0; i < fields.count; ++i)
                                 fields.itemAt(i).submit();
@@ -455,8 +706,12 @@ Item {
                                     label: modelData === "width" && Number(root.state.shape) !== 0 ? "Ø" : geometryGroup.modelData.labels[index]
                                     precision: 3
                                     value: Number(root.state[modelData] || 0)
-                                    visible: (modelData !== "length" || Number(root.state.shape) === 0) && (modelData !== "height" || Number(root.state.shape) !== 2)
-                                    enabled: root.stage === 3 || ((root.stage === 1 || root.stage === 2) && geometryGroup.modelData.operation === "dimensions" && (root.stage !== 1 || modelData !== "height"))
+                                    visible: (modelData !== "length" || root.maskShape === 0) &&
+                                        (modelData !== "height" || (root.maskShape !== 2 && !root.editingRange))
+                                    enabled: (root.stage === 3 && (modelData !== "z" || !root.editingRange)) ||
+                                        ((root.stage === 1 || root.stage === 2) &&
+                                         geometryGroup.modelData.operation === "dimensions" &&
+                                         (root.stage !== 1 || modelData !== "height"))
                                     onCommitted: function(value) {
                                         let values = {};
                                         values[modelData] = value;
@@ -501,105 +756,6 @@ Item {
                     wrapMode: Text.Wrap
                 }
 
-                ColumnLayout {
-                    visible: root.editorPage === 1
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Repeater {
-                        model: parameterKeys
-                        delegate: ColumnLayout {
-                            id: parameter
-                            required property string settingKey
-                            required property int index
-                            readonly property var modelData: root.parameterValues[settingKey] || ({key: settingKey, label: "", value: "", unit: "", choices: [], boolean: false, enabled: false, visible: false})
-                            readonly property bool applicable: modelData.visible !== false && (modelData.enabled || modelData.overridden || modelData.error)
-                            readonly property string section: modelData.sectionTitle || ""
-                            readonly property bool startsSection: {
-                                if (!section || !applicable) return false;
-                                for (let i = index - 1; i >= 0; --i) {
-                                    const previous = root.parameterValues[parameterKeys.get(i).settingKey];
-                                    if (previous && previous.visible !== false && (previous.enabled || previous.overridden || previous.error))
-                                        return previous.sectionTitle !== section;
-                                }
-                                return true;
-                            }
-                            objectName: "fiberMaskParameter_" + modelData.key
-                            visible: applicable
-                            Layout.fillWidth: true
-                            spacing: 4
-                            Label {
-                                visible: parameter.startsSection
-                                text: qsTranslate("LibSlicerSettings", parameter.section)
-                                Layout.fillWidth: true
-                                font: Typography.bodyStrong
-                                color: root.muted
-                            }
-                            Rectangle { visible: parameter.startsSection; Layout.fillWidth: true; height: 1; color: root.divider }
-                            LocalProcessParameterRow {
-                                Layout.fillWidth: true
-                                title: qsTranslate("LibSlicerSettings", parameter.modelData.label)
-                                labelObjectName: "fiberMaskLabel_" + parameter.modelData.key
-                                inheritanceObjectName: "fiberMaskInherit_" + parameter.modelData.key
-                                overridden: parameter.modelData.overridden === true
-                                settingEnabled: parameter.modelData.enabled === true
-                                inheritedValue: root.inheritedText(parameter.modelData)
-                                showInheritedValue: overridden
-                                onInheritanceClicked: root.send("parameter", {key: parameter.modelData.key, inherit: overridden, value: parameter.modelData.value})
-                                CheckBox {
-                                    objectName: "fiberMaskValue_" + parameter.modelData.key
-                                    visible: parameter.modelData.boolean
-                                    text: ""
-                                    Accessible.name: qsTranslate("LibSlicerSettings", parameter.modelData.label)
-                                    checked: parameter.modelData.value === "1"
-                                    onClicked: root.send("parameter", {key: parameter.modelData.key, value: checked ? "1" : "0"})
-                                }
-                                ComboBox {
-                                    objectName: "fiberMaskChoices_" + parameter.modelData.key
-                                    Layout.preferredWidth: 96
-                                    implicitHeight: 28
-                                    font: Typography.caption
-                                    visible: !parameter.modelData.boolean && parameter.modelData.choices.length > 0
-                                    model: parameter.modelData.choices.map(option => ({value: option.value, label: qsTranslate("LibSlicerSettings", option.label)}))
-                                    textRole: "label"
-                                    valueRole: "value"
-                                    currentIndex: parameter.modelData.choices.findIndex(option => option.value === parameter.modelData.value)
-                                    onActivated: root.send("parameter", {key: parameter.modelData.key, value: currentValue})
-                                }
-                                TextField {
-                                    objectName: "fiberMaskText_" + parameter.modelData.key
-                                    Layout.preferredWidth: 90
-                                    implicitHeight: 28
-                                    font: Typography.caption
-                                    visible: !parameter.modelData.boolean && parameter.modelData.choices.length === 0
-                                    text: Object.prototype.hasOwnProperty.call(root.parameterDrafts, parameter.settingKey) ? root.parameterDrafts[parameter.settingKey] : parameter.modelData.value
-                                    onTextEdited: root.editParameter(parameter.settingKey, text)
-                                    onEditingFinished: root.submitParameter(parameter.settingKey)
-                                }
-                                Label {
-                                    visible: !parameter.modelData.boolean && text.length > 0
-                                    text: qsTranslate("LibSlicerSettings", parameter.modelData.unit)
-                                    font: Typography.caption
-                                }
-                            }
-                            Label {
-                                objectName: "fiberMaskParameterError_" + parameter.modelData.key
-                                Layout.fillWidth: true
-                                color: root.SmoothUI.theme.res.systemFillColorCritical
-                                text: parameter.modelData.error || ""
-                                visible: text.length > 0
-                                wrapMode: Text.Wrap
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: parameter.settingKey === "generate_reinforced_perimeters" && parameter.modelData.value === "0"
-                                text: qsTr("When fiber contours are off, related parameters are unavailable.")
-                                font: Typography.caption
-                                color: root.subtle
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-                }
                 Column {
                     visible: root.state.showSection === true
                     Layout.fillWidth: true
@@ -702,11 +858,12 @@ Item {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            visible: !root.sectionInFooter
+            visible: root.editorExpanded && !root.sectionInFooter
         }
-        Rectangle { Layout.fillWidth: true; height: 1; color: root.divider }
+        Rectangle { Layout.fillWidth: true; height: 1; color: root.divider; visible: root.editorExpanded }
         Rectangle {
             id: footerBar
+            visible: root.editorExpanded
             Layout.fillWidth: true
             Layout.preferredHeight: 44
             color: root.SmoothUI.theme.res.subtleFillColorSecondary
@@ -739,7 +896,7 @@ Item {
                     Layout.minimumWidth: 0
                     visible: root.editorPage === 1 && root.state.editing === true || root.state.dirty === true
                     text: root.state.dirty ? qsTr("Unsaved changes")
-                        : qsTr("Mask %1 · %2").arg(maskList.selectedIndex + 1).arg(Object.values(root.parameterValues).some(parameter => parameter.overridden) ? qsTr("Local override") : qsTr("Inherited"))
+                        : qsTr("Mask %1 · %2").arg(maskList.selectedIndex + 1).arg(FiberMaskBridge.parameters.some(parameter => parameter.overridden) ? qsTr("Local override") : qsTr("Inherited"))
                     color: root.subtle
                     font: Typography.caption
                     elide: Text.ElideRight

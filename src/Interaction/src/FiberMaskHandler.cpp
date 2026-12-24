@@ -45,6 +45,10 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(FiberMaskHandler, "model.fiberMask")
 namespace {
 using namespace GeoPlatform::Interaction;
 using Shape = FiberMaskDB::Shape;
+bool hasModelZRange(const FiberMaskDB::Region& region) {
+    return region.shape == Shape::Box &&
+           region.pose.getMatrix().block<2, 1>(0, 2).norm() <= 1.e-5f;
+}
 const Vector3 inactiveMaskColor{.12f, .67f, 1.f};
 const Vector3 selectedMaskColor{.95f, .65f, .1f};
 const Vector3 invalidMaskColor{1.f, .16f, .14f};
@@ -188,10 +192,13 @@ void FiberMaskHandler::updatePointerScope() {
     scope.viewId = m_viewId;
     scope.clearOnBlankClick = false;
     // Equal-depth overlapping faces keep the selected mask draggable.
-    if (m_preview && m_preview->isVisible() && m_stage == Stage::Review)
-        scope.candidates.push_back(m_preview->getDBInstanceID());
-    for (const auto& [id, preview] : m_previews)
-        if (preview != m_preview && preview->isVisible()) scope.candidates.push_back(preview->getDBInstanceID());
+    if (!m_creating) {
+        if (m_preview && m_preview->isVisible() && m_stage == Stage::Review)
+            scope.candidates.push_back(m_preview->getDBInstanceID());
+        for (const auto& [id, preview] : m_previews)
+            if (preview != m_preview && preview->isVisible())
+                scope.candidates.push_back(preview->getDBInstanceID());
+    }
     scope.beforeSelect = [this](DBInstanceID id) {
         return m_preview && (id == m_preview->getDBInstanceID() || savePendingEdit());
     };
@@ -526,7 +533,7 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
     m_parameterErrors.clear();
     m_invalidParameterInputs.clear();
     m_depth = 0;
-    if (!copy && shape == 0) {
+    if (!copy && (shape == int(Shape::Box) || shape == int(Shape::Cylinder))) {
         const auto bounds = model()->localBounds();
         updateRegion([&](auto& r) {
             r.dimensions.z = bounds.getSize().z;
@@ -535,7 +542,8 @@ void FiberMaskHandler::startNew(int shape, bool copy, bool creating) {
             r.pose.setPosition(position);
         });
         m_depth = region().dimensions.z;
-        m_planeIndex = 0;
+        if (shape == int(Shape::Box))
+            m_planeIndex = 0;
     }
     m_drawingEnabled = false;
     m_maskPressed = false;
@@ -672,8 +680,8 @@ QString FiberMaskHandler::validationError() const {
 void FiberMaskHandler::publish() {
     if (!isActive() || !model() || !m_preview)
         return;
-    const auto p = region().pose.getPosition(), d = region().dimensions,
-               r = region().pose.getEuler();
+    const auto value = region();
+    const auto p = value.pose.getPosition(), d = value.dimensions, r = value.pose.getEuler();
     const auto validation = validationError();
     const auto configError = parameterError();
     FiberMaskBridge::instance()->project(
@@ -684,7 +692,7 @@ void FiberMaskHandler::publish() {
          {"creating", m_creating},
          {"creationDragging", m_creating && m_dragging},
          {"copyPlacement", m_copyPlacement},
-         {"shape", int(region().shape)},
+         {"shape", int(value.shape)},
          {"plane", m_planeIndex},
          {"name", m_draft.name},
          {"modelName", QString::fromStdString(model()->getDisplayName())},
@@ -704,6 +712,9 @@ void FiberMaskHandler::publish() {
          {"width", d.x},
          {"length", d.y},
          {"height", d.z},
+         {"canEditZRange", m_editId.isValid() && hasModelZRange(value)},
+         {"startZ", double(p.z) - d.z * .5},
+         {"endZ", double(p.z) + d.z * .5},
          {"rx", r.x},
          {"ry", r.y},
          {"rz", r.z},
@@ -849,8 +860,9 @@ void FiberMaskHandler::updateFromFootprint(Vector3 end) {
         pose.setPosition(center);
     } else {
         const float diameter = 2 * std::hypot(local.x, local.y);
-        updateRegion([&](auto& r) { r.dimensions = {diameter, diameter,
-                                     region().shape == Shape::Sphere ? diameter : .02f}; });
+        updateRegion([&](auto& r) {
+            r.dimensions = {diameter, diameter, r.shape == Shape::Sphere ? diameter : .02f};
+        });
     }
     updateRegion([&](auto& r) { r.pose = pose; });
 }
@@ -932,7 +944,7 @@ bool FiberMaskHandler::onMousePressEvent(QMouseEvent* event) {
         return false;
     // Exclusive tools receive input before middleware. Let the existing model
     // handler process object presses through its normal event entry point.
-    if (!m_copyPlacement && (m_stage == Stage::Place || m_stage == Stage::Review)) {
+    if (!m_creating && !m_copyPlacement && (m_stage == Stage::Place || m_stage == Stage::Review)) {
         const auto handler = modelInteraction();
         if (handler && std::static_pointer_cast<IActionHandlerBase>(handler)->onMousePressEvent(
                            MouseInputEvent{inputViewId(), event}))
@@ -1078,15 +1090,25 @@ bool FiberMaskHandler::onMouseReleaseEvent(QMouseEvent* event) {
         if (region().dimensions.x <= .001f || region().dimensions.y <= .001f) {
             m_error = tr("Draw a non-zero footprint.");
             m_stage = Stage::Place;
+            updateRegion([&](auto& r) {
+                r.dimensions.x = r.dimensions.y = 0;
+                if (r.shape == Shape::Cylinder)
+                    r.dimensions.z = model()->localBounds().getSize().z;
+            });
         } else if (region().shape == Shape::Box) {
             m_stage = Stage::Review;
             commit();
         } else if (region().shape == Shape::Sphere)
             m_stage = Stage::Review;
         else {
-            m_stage = Stage::Depth;
-            m_depth = 0;
-            updateRegion([&](auto& r) { r.dimensions.z = 0; });
+            const auto bounds = model()->localBounds();
+            updateRegion([&](auto& r) {
+                auto center = r.pose.getPosition();
+                center.z = bounds.getCenter().z;
+                r.pose.setPosition(center);
+                r.dimensions.z = bounds.getSize().z;
+            });
+            m_stage = Stage::Review;
         }
     }
     rebuildPreview();
@@ -1202,6 +1224,10 @@ bool FiberMaskHandler::commit() {
     return true;
 }
 bool FiberMaskHandler::finishEdit() {
+    if (m_creating) {
+        cancelCreation();
+        return true;
+    }
     FiberMaskBridge::instance()->flushInputs();
     if (m_stage == Stage::Place && !m_copyPlacement && m_parameterErrors.isEmpty() &&
         !m_dragging && !objectDragActive())
@@ -1248,6 +1274,14 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
             return;
         orientTopView();
         startNew(values.value("shape", 0).toInt(), false, true);
+        return;
+    }
+    if (operation == "shape" && m_creating && m_stage == Stage::Place && !m_maskPressed) {
+        const int shape = values.value("value", -1).toInt();
+        if ((shape == int(Shape::Box) || shape == int(Shape::Cylinder)) && shape != int(region().shape)) {
+            m_planeIndex = 0;
+            startNew(shape, false, true);
+        }
         return;
     }
     if (operation == "select") {
@@ -1390,6 +1424,23 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
             d.z = values.value("height").toFloat();
         applyDimensions(d);
     }
+    if (operation == "zRange" && m_stage == Stage::Review && m_editId.isValid()) {
+        auto value = region();
+        if (!hasModelZRange(value))
+            return;
+        auto center = value.pose.getPosition();
+        const double start = values.value("startZ", double(center.z) - value.dimensions.z * .5).toDouble();
+        const double end = values.value("endZ", double(center.z) + value.dimensions.z * .5).toDouble();
+        value.dimensions.z = float(end - start);
+        center.z = float(start + (end - start) * .5);
+        value.pose.setPosition(center);
+        if (end <= start || !FiberMaskDB::validRegion(value)) {
+            m_error = tr("End Z must be greater than start Z and define a valid height.");
+            publish();
+            return;
+        }
+        updateRegion([&](auto& r) { r = value; });
+    }
     if (operation == "position" && m_stage == Stage::Review) {
         auto p = region().pose.getPosition();
         if (values.contains("x"))
@@ -1478,8 +1529,8 @@ void FiberMaskHandler::rebuildPreview() {
     const auto source = DocumentManager::instance()->getDB<FiberMaskDB>(m_editId);
     m_preview->setVisible(m_stage != Stage::Place &&
                           (!m_editId.isValid() || (source && source->getVisible())));
-    m_preview->setPickable(m_stage == Stage::Review);
-    m_preview->setDragable(m_stage == Stage::Review);
+    m_preview->setPickable(!m_creating && m_stage == Stage::Review);
+    m_preview->setDragable(!m_creating && m_stage == Stage::Review);
     setPreviewGeometry(m_preview, region(), color);
     const auto displayRegion = region();
     updatePointerScope();
@@ -1512,7 +1563,7 @@ void FiberMaskHandler::rebuildPreview() {
         m_handle->setGeometry(nullptr);
 }
 QVariantMap FiberMaskHandler::sectionPreview() {
-    if (!m_showSection || !model() || !FiberMaskDB::validRegion(region()))
+    if (m_creating || !m_showSection || !model() || !FiberMaskDB::validRegion(region()))
         return {};
     const auto owner = model();
     if (!m_sectionModel || m_sectionRevision != owner->geometryRevision()) {

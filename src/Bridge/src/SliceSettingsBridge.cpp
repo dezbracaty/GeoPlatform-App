@@ -286,11 +286,12 @@ QVariantMap schemaRow(const libslicer::SettingItem& itemDefinition, const QStrin
     return item;
 }
 
-SchemaProjection prepareSchema(const std::vector<libslicer::SettingItem>& items, bool includeLocalValues = false) {
+SchemaProjection prepareSchema(const std::vector<libslicer::SettingItem>& items,
+                               bool includeLocalValues = false, bool includeHidden = false) {
     SchemaProjection projection;
     std::unordered_map<std::string_view, const libslicer::SettingItem*> definitions;
     for (const auto& item : items) {
-        if (item.visible && !item.read_only)
+        if ((item.visible || includeHidden) && !item.read_only)
             definitions.emplace(item.key, &item);
     }
 
@@ -1247,6 +1248,10 @@ QVariantList SliceSettingsBridge::localProcessSettings(const QString& modelId, c
         LOG_WARN("Cannot read model slicing settings: {}", error.what());
         return {};
     }
+}
+
+QVariantList SliceSettingsBridge::draftProcessSettings(const std::vector<libslicer::SettingItem>& items) {
+    return prepareSchema(items, true, true).settings;
 }
 
 QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, const QString& partId,

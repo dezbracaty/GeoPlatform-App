@@ -106,6 +106,7 @@ private:
     std::optional<libslicer::Config> m_config;
     std::string m_savedParameterOverrides{"{}"};
     std::vector<libslicer::SettingItem> m_parameterItems;
+    QVariantList m_parameterRows;
     // Rejected input belongs to its field, independently of pointer/geometry errors.
     QVariantMap m_invalidParameterInputs;
     QMap<QString, QString> m_parameterErrors;

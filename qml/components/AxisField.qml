@@ -10,6 +10,7 @@ Rectangle {
     property string label: ""
     property string fieldName: ""
     property real value: 0
+    property bool valueAvailable: true
     property int precision: 2
     property color secondaryText: SmoothUI.theme.res.textFillColorSecondary
     property color lineColor: SmoothUI.theme.res.dividerStrokeColorDefault
@@ -23,13 +24,14 @@ Rectangle {
         const number = Number(axisEditor.text);
         if (axisEditor.acceptableInput && isFinite(number))
             committed(number);
-        axisEditor.text = Number(value).toFixed(precision);
+        reset();
     }
     function reset() {
         edited = false;
-        axisEditor.text = Number(value).toFixed(precision);
+        axisEditor.text = valueAvailable ? Number(value).toFixed(precision) : "";
     }
     onValueChanged: if (!edited) reset()
+    onValueAvailableChanged: if (!edited) reset()
     onPrecisionChanged: if (!edited) reset()
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -61,7 +63,8 @@ Rectangle {
             background.opacity: 0
             horizontalAlignment: Text.AlignRight
             selectByMouse: true
-            text: Number(axis.value).toFixed(axis.precision)
+            text: axis.valueAvailable ? Number(axis.value).toFixed(axis.precision) : ""
+            placeholderText: axis.valueAvailable ? "" : "—"
             validator: DoubleValidator {
                 bottom: -1000000
                 top: 1000000

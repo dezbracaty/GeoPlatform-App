@@ -426,10 +426,10 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
                 return value.toMap();
         throw std::runtime_error("Missing mask parameter: " + key.toStdString());
     };
-    require(parameter("fiber_contour_include_holes").value("boolean").toBool(),
+    require(parameter("fiber_contour_include_holes").value("type") == "bool",
             "Hole-contour option is missing");
-    require(parameter("reinforced_infill_pattern").value("choices").toList().size() == 2 &&
-                parameter("fiber_resin_fill_pattern").value("choices").toList().size() == 6,
+    require(parameter("reinforced_infill_pattern").value("options").toList().size() == 2 &&
+                parameter("fiber_resin_fill_pattern").value("options").toList().size() == 6,
             "Fiber or resin infill choices do not match the configuration catalog");
     const auto initialInfill = parameter("generate_reinforced_infills").value("value");
     bridge->request("parameter", {{"key", "generate_reinforced_infills"}, {"value", "1"}});
@@ -545,7 +545,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
          screen(window, mask->getPosition()), Qt::NoModifier);
     require(bridge->state().value("name") == "Unsaved viewport edit" &&
                 std::abs(bridge->state().value("width").toFloat() - savedWidth - .5f) < .001 &&
-                parameter("fiber_corner_stabilization_length").value("value") == "4" &&
+                parameter("fiber_corner_stabilization_length").value("value").toDouble() == 4.0 &&
                 camera->getPosition() == editCameraPosition,
             "Clicking the selected mask discarded its draft or started a camera gesture");
     {
@@ -969,30 +969,51 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     doc->unregisterDBInstance(restored->getDBInstanceID());
     // Existing curved primitives remain editable.
     anchor = center + Vector3(-size.x, -size.y, 0);
-    // Curved primitives use a surface anchor and radial drag; only cylinders need depth.
+    const auto localBounds = graph.instance->localBounds();
+    const auto oldRegion = mask->region();
+    bridge->request("rotation", {{"rx", 15.0}});
+    require(!bridge->state().value("canEditZRange").toBool(),
+            "A tilted box exposed model Z range editing");
+    bridge->request("rotation", {{"rx", 0}, {"ry", 0}});
+    bridge->request("zRange", {{"startZ", 2.0}, {"endZ", 8.0}});
+    require(bridge->state().value("z").toFloat() == 5 && bridge->state().value("height").toFloat() == 6,
+            "Model Z range did not set the box center and height");
+    bridge->request("zRange", {{"startZ", 9.0}});
+    require(!bridge->state().value("canConfirm").toBool() &&
+                bridge->state().value("startZ").toFloat() == 2,
+            "An inverted Z range replaced the valid draft or allowed saving");
+    bridge->request("discard");
+    require(mask->getDimensions() == oldRegion.dimensions && mask->getTransform() == oldRegion.pose,
+            "Discarding a box Z range changed the authored geometry");
+    // Curved primitives use radial drag. The cylinder starts with the model's local height.
     for (int shape : {1, 2}) {
-        bridge->request("new", {{"shape", shape}});
+        if (shape == 1) {
+            bridge->request("new");
+            bridge->request("shape", {{"value", shape}});
+            require(bridge->state().value("shape").toInt() == shape,
+                    "Changing the shape of the waiting draft did not select cylinder");
+        } else
+            bridge->request("new", {{"shape", shape}});
         send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, anchor));
         send(dispatch, window->getDBInstanceID(), QEvent::MouseMove,
              screen(window, anchor + Vector3(2, 2, 0)));
         send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
              screen(window, anchor + Vector3(2, 2, 0)));
-        require(bridge->state().value("stage").toInt() == (shape == 1 ? 2 : 3),
+        require(bridge->state().value("stage").toInt() == 3,
                 "Curved primitive entered the wrong creation stage");
         require(bridge->state().value("width") == bridge->state().value("length"),
                 "Radial footprint became elliptical");
         if (shape == 1) {
-            bool depthArrow = false;
-            for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
-                const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
-                depthArrow |= actor && actor->isVisible() && !actor->usesCellColors() &&
-                              actor->getGeometry() && actor->getGeometry()->GetNumberOfCells() > 0;
-            }
-            require(depthArrow, "Zero-depth cylinder construction has no visible depth arrow");
-            bridge->request("depth", {{"value", 3.0}});
-            bridge->request("next");
+            require(std::abs(bridge->state().value("height").toFloat() - localBounds.getSize().z) < 1.e-5 &&
+                        std::abs(bridge->state().value("z").toFloat() - localBounds.getCenter().z) < 1.e-5 &&
+                        bridge->state().value("canConfirm").toBool(),
+                    "Cylinder was not ready to save over the model's local Z extent");
+            bridge->request("shape", {{"value", 0}});
+            require(bridge->state().value("shape").toInt() == 1,
+                    "The shape changed after drawing its footprint");
+            bridge->request("dimensions", {{"height", 3.0}});
             require(std::abs(bridge->state().value("height").toFloat() - 3) < 1.e-6,
-                    "Cylinder depth differs from entered value");
+                    "Cylinder height differs from entered value");
         } else
             require(bridge->state().value("width") == bridge->state().value("height"),
                     "Sphere radius and height differ");

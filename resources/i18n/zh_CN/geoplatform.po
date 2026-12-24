@@ -2928,8 +2928,56 @@ msgstr "直接拖动蒙版即可移动，拖动空白处旋转镜头。按住 Ct
 msgid "Box"
 msgstr "盒形"
 
+msgid "Cuboid"
+msgstr "长方体"
+
 msgid "Cylinder"
 msgstr "圆柱"
+
+msgid "New box mask"
+msgstr "新建长方体蒙版"
+
+msgid "New cylinder mask"
+msgstr "新建圆柱蒙版"
+
+msgid "Shape"
+msgstr "形状"
+
+msgid "Diameter"
+msgstr "直径"
+
+msgid "Save mask"
+msgstr "保存蒙版"
+
+msgid "Position and rotation"
+msgstr "位置和旋转"
+
+msgid "The initial height spans the model."
+msgstr "初始高度覆盖模型局部 Z 全高。"
+
+msgid "Drag from the center to set the diameter."
+msgstr "从圆心拖动以确定直径。"
+
+msgid "Drag in the viewport to set the dimensions."
+msgstr "在视口拖动以确定尺寸。"
+
+msgid "Center + height"
+msgstr "中心 + 高度"
+
+msgid "Start and end Z"
+msgstr "起止 Z"
+
+msgid "Model Z range"
+msgstr "模型 Z 范围"
+
+msgid "Start Z"
+msgstr "起始 Z"
+
+msgid "End Z"
+msgstr "结束 Z"
+
+msgid "End Z must be greater than start Z and define a valid height."
+msgstr "结束 Z 必须大于起始 Z，且高度须有效。"
 
 msgid "New"
 msgstr "新建"
@@ -3059,6 +3107,24 @@ msgstr "按住 %1，拖动绘制蒙版"
 
 msgid "Drag to draw a mask"
 msgstr "拖动绘制蒙版"
+
+msgid "Hold %1 and drag to draw a box"
+msgstr "按住 %1，拖动绘制长方体"
+
+msgid "Drag to draw a box"
+msgstr "拖动绘制长方体"
+
+msgid "Hold %1 and drag from the center"
+msgstr "按住 %1，从圆心拖动定直径"
+
+msgid "Drag from the center to set the diameter"
+msgstr "从圆心拖动定直径"
+
+msgid "Release to set the cylinder height"
+msgstr "松开鼠标，设置圆柱高度"
+
+msgid "Adjust the height, then save the mask"
+msgstr "调整圆柱高度，保存蒙版"
 
 msgid "Release the mouse to finish drawing"
 msgstr "松开鼠标完成绘制"

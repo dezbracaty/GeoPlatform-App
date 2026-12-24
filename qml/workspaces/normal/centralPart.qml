@@ -266,11 +266,15 @@ Item {
         readonly property int viewportBottomInset: PrintWorkspaceStyle.space16
                                                    + PrintWorkspaceStyle.globalCommandBarHeight
                                                    + PrintWorkspaceStyle.space12
-        height: Math.max(0, Math.min(550, centralFragment.height - anchors.topMargin - viewportBottomInset))
+        readonly property real availableHeight: Math.max(0,
+            centralFragment.height - anchors.topMargin - viewportBottomInset)
+        height: fiberMaskEditor.item?.showingParameters ? availableHeight
+            : Math.min(fiberMaskEditor.item?.implicitHeight ?? 550, availableHeight)
         visible: centralFragment.renderActive && FiberMaskBridge.active
         z: 100
         clip: true
         Loader {
+            id: fiberMaskEditor
             anchors.fill: parent
             active: FiberMaskBridge.active
             sourceComponent: Component {
