@@ -252,6 +252,7 @@ PanelSurface {
             PresetSelector {
                 id: machineCombo
                 objectName: "print.configuration.machine"
+                searchPlaceholder: qsTr("Search printer models")
                 presetDomain: "printer"
                 presetId: root.machine.printerPresetId || ""
                 Layout.fillWidth: true
@@ -425,6 +426,7 @@ PanelSurface {
                             PresetSelector {
                                 id: preset
                                 objectName: "print.configuration.filament." + materialRow.modelData.number
+                                searchPlaceholder: qsTr("Search filaments")
                                 presetDomain: "filament"
                                 filamentSlot: materialRow.modelData.index
                                 presetId: materialRow.modelData.presetId
@@ -513,6 +515,7 @@ PanelSurface {
             PresetSelector {
                 id: processCombo
                 objectName: "print.configuration.process"
+                searchPlaceholder: qsTr("Search process presets")
                 presetDomain: "process"
                 presetId: SliceSettingsBridge.selectedProcessPresetId
                 Layout.fillWidth: true
@@ -878,8 +881,9 @@ PanelSurface {
                         font.pixelSize: 11
                         color: root.secondaryText
                     }
-                    ComboBox {
+                    PresetSearchComboBox {
                         objectName: "print.configuration.modelMaterial"
+                        searchPlaceholder: qsTr("Search filament slots")
                         Layout.fillWidth: true
                         implicitHeight: 30
                         font.pixelSize: 11
@@ -1129,7 +1133,7 @@ PanelSurface {
         ToolTip.visible: hovered
         ToolTip.text: Accessible.name
     }
-    component PresetSelector: ComboBox {
+    component PresetSelector: PresetSearchComboBox {
         id: presetSelector
         property string presetDomain: ""
         property string presetId: ""
@@ -1148,10 +1152,7 @@ PanelSurface {
             acceptedButtons: Qt.RightButton
             onTapped: presetSelector.openPresetMenu()
         }
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
-                event.accepted = presetSelector.openPresetMenu()
-        }
+        onContextMenuRequested: openPresetMenu()
     }
     component AxisField: Rectangle {
         id: axis

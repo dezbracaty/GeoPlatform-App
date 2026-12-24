@@ -713,20 +713,21 @@ Button {
                                         font: Typography.body
                                         color: root.SmoothUI.theme.res.textFillColorSecondary
                                     }
-                                    ComboBox {
+                                    PresetSearchComboBox {
                                         id: machineCombo
                                         objectName: "machineModelCombo"
+                                        searchPlaceholder: qsTr("Search printer models")
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
                                         enabled: root.selectionEnabled && root.machineOptions.length > 0
                                         model: root.machineOptions
                                         textRole: "name"
                                         currentIndex: root.draftMachineIndex
-                                        onActivated: {
+                                        onActivated: function(index) {
                                             root.applyError = ""
-                                            if (currentIndex === root.draftMachineIndex)
+                                            if (index === root.draftMachineIndex)
                                                 return
-                                            root.draftMachineIndex = currentIndex
+                                            root.draftMachineIndex = index
                                             root.draftNozzleIndex = root.draftNozzleOptions.length > 0 ? 0 : -1
                                             root.applyDraftSelection(false)
                                         }
@@ -743,18 +744,19 @@ Button {
                                         font: Typography.body
                                         color: root.SmoothUI.theme.res.textFillColorSecondary
                                     }
-                                    ComboBox {
+                                    PresetSearchComboBox {
                                         id: nozzleCombo
                                         objectName: "machineNozzleCombo"
+                                        searchPlaceholder: qsTr("Search nozzles")
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
                                         enabled: root.selectionEnabled && root.draftNozzleOptions.length > 0
                                         model: root.draftNozzleOptions
                                         textRole: "name"
                                         currentIndex: root.draftNozzleIndex
-                                        onActivated: {
+                                        onActivated: function(index) {
                                             root.applyError = ""
-                                            root.draftNozzleIndex = currentIndex
+                                            root.draftNozzleIndex = index
                                             root.applyDraftSelection(false)
                                         }
 
@@ -792,9 +794,10 @@ Button {
                                             }
                                         }
 
-                                        ComboBox {
+                                        PresetSearchComboBox {
                                             id: bedTypeCombo
                                             objectName: "machineBuildPlateCombo"
+                                            searchPlaceholder: qsTr("Search build plates")
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
                                             enabled: root.selectionEnabled && root.bedTypeDisplayOptions.length > 0
@@ -868,9 +871,10 @@ Button {
                                         font: Typography.body
                                         color: root.SmoothUI.theme.res.textFillColorSecondary
                                     }
-                                    ComboBox {
+                                    PresetSearchComboBox {
                                         id: processPresetCombo
                                         objectName: "machineProcessPresetCombo"
+                                        searchPlaceholder: qsTr("Search process presets")
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
                                         enabled: root.selectionEnabled && root.processOptions.length > 0

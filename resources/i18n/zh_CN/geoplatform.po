@@ -6096,3 +6096,21 @@ msgstr "当前高度无截面"
 
 msgid "Cannot change mask order while another document operation is active."
 msgstr "其他文档操作进行中，无法调整蒙版顺序。"
+
+msgid "Search printer models"
+msgstr "搜索机型"
+
+msgid "Search process presets"
+msgstr "搜索工艺预设"
+
+msgid "Search filaments"
+msgstr "搜索耗材"
+
+msgid "Search nozzles"
+msgstr "搜索喷嘴"
+
+msgid "Search build plates"
+msgstr "搜索打印板"
+
+msgid "Search filament slots"
+msgstr "搜索耗材槽"
