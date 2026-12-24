@@ -732,6 +732,8 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         endif()
 endif()
 if (APPLE)
+    include(cmake/GeoPlatformQtWebP.cmake)
+    geoplatform_macos_webp()
     # The Universal builder reads the actual target path from each thin build.
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/geoplatform-app-bundle.txt"
         CONTENT "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>\n")

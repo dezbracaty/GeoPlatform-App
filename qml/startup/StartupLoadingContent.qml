@@ -21,7 +21,7 @@ FocusScope {
     readonly property int verticalInset: shortWindow ? 8 : (narrow ? 20 : 24)
     // Recorded startup sessions still use the legacy glyph and its events.
     readonly property bool showLoadingGlyph: StartupState.replayMode
-    readonly property int textColumn: failed || showLoadingGlyph ? 56 : 0
+    readonly property int errorTextInset: 56
     readonly property int statusTop: separator.y + (shortWindow ? 7 : 14)
     implicitWidth: 420
     implicitHeight: (narrow ? 260 : 252) + (failed ? 52 : 0)
@@ -72,36 +72,27 @@ FocusScope {
         }
     }
 
-    Row {
+    Column {
         id: brand
         objectName: "geoplatform.startup.brand"
         x: content.inset
         y: content.verticalInset
+        width: parent.width - 2 * content.inset
         height: 44
-        spacing: 12
-        LoftMotion {
-            objectName: "geoplatform.startup.brandMotion"
-            implicitWidth: 44
-            waiting: true
-            dark: content.dark
-            active: true
-            animate: content.animating && !StartupState.ready && !StartupState.stopped
-                     && !StartupState.replayMode
+        Text {
+            width: parent.width
+            text: Application.displayName
+            elide: Text.ElideRight
+            font.pixelSize: 28
+            font.weight: Font.DemiBold
+            color: content.foregroundColor
+            height: 30
         }
-        Column {
-            Text {
-                text: Application.displayName
-                font.pixelSize: 28
-                font.weight: Font.DemiBold
-                color: content.foregroundColor
-                height: 30
-            }
-            Text {
-                text: StartupState.version
-                font.pixelSize: 12
-                color: content.mutedColor
-                height: 14
-            }
+        Text {
+            text: StartupState.version
+            font.pixelSize: 12
+            color: content.mutedColor
+            height: 14
         }
     }
 
@@ -135,6 +126,7 @@ FocusScope {
 
         Column {
             id: message
+            y: content.failed ? 0 : Math.max(0, Math.round((viewport.height - height) / 2))
             width: viewport.width
             spacing: 6
 
@@ -146,16 +138,35 @@ FocusScope {
                 x: content.failed ? content.inset : 0
                 y: content.failed ? content.statusTop : 0
                 width: viewport.width
-                height: Math.max(content.textColumn > 0 ? 32 : 0, stage.implicitHeight)
+                height: content.failed ? Math.max(32, stage.implicitHeight)
+                                       : indicator.height + 8 + stage.implicitHeight
 
-                LoadingGlyph {
-                    x: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: content.showLoadingGlyph && !content.failed
-                    animating: content.animating && !StartupState.stopped
-                               && (!StartupState.reduceMotion || StartupState.replayMode)
-                    accentColor: content.accentColor
-                    mutedColor: content.mutedColor
+                Item {
+                    id: indicator
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: content.shortWindow ? 32 : 44
+                    height: width
+                    visible: !content.failed
+
+                    LoftMotion {
+                        objectName: "geoplatform.startup.brandMotion"
+                        anchors.fill: parent
+                        implicitWidth: indicator.width
+                        visible: !content.showLoadingGlyph
+                        waiting: true
+                        dark: content.dark
+                        active: true
+                        animate: content.animating && !StartupState.ready && !StartupState.stopped
+                                 && !StartupState.replayMode
+                    }
+                    LoadingGlyph {
+                        anchors.centerIn: parent
+                        visible: content.showLoadingGlyph
+                        animating: content.animating && !content.failed && !StartupState.stopped
+                                   && (!StartupState.reduceMotion || StartupState.replayMode)
+                        accentColor: content.accentColor
+                        mutedColor: content.mutedColor
+                    }
                 }
                 Text {
                     width: 44
@@ -170,9 +181,10 @@ FocusScope {
                 Text {
                     id: stage
                     objectName: "geoplatform.startup.stageText"
-                    x: content.textColumn
-                    width: parent.width - x
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: content.failed ? content.errorTextInset : 8
+                    y: content.failed ? Math.round((parent.height - height) / 2) : indicator.height + 8
+                    width: Math.max(0, parent.width - x - (content.failed ? 0 : 8))
+                    horizontalAlignment: content.failed ? Text.AlignLeft : Text.AlignHCenter
                     text: StartupState.stageText
                     wrapMode: Text.Wrap
                     lineHeightMode: Text.FixedHeight
@@ -185,8 +197,9 @@ FocusScope {
 
             Text {
                 objectName: "geoplatform.startup.slowHint"
-                x: content.textColumn
-                width: parent.width - x
+                x: 8
+                width: Math.max(0, parent.width - 2 * x)
+                horizontalAlignment: Text.AlignHCenter
                 visible: StartupState.elapsedMs > 10000 && !content.failed
                 text: qsTr("Startup is taking longer. See logs for details.")
                 color: content.mutedColor
@@ -199,7 +212,7 @@ FocusScope {
             TextEdit {
                 id: errorText
                 objectName: "geoplatform.startup.errorText"
-                x: content.textColumn
+                x: content.errorTextInset
                 width: parent.width - x - 8
                 visible: content.failed
                 text: StartupState.errorMessage

@@ -106,6 +106,9 @@ def check_deployment(bundle, log):
 
 
 def deploy_bundle(source, deployed, build, qt_deploy, log, environment, qml_directory):
+    webp = qt_deploy.parent.parent / "plugins/imageformats/libqwebp.dylib"
+    if not webp.is_file():
+        raise BuildError(f"Missing WebP plugin in the selected Qt SDK: {webp}")
     ignore_build_files = shutil.ignore_patterns("*.dSYM", ".DS_Store")
     executable_directory = source / "Contents/MacOS"
 
@@ -124,6 +127,8 @@ def deploy_bundle(source, deployed, build, qt_deploy, log, environment, qml_dire
     imports = list(dict.fromkeys(path for path in match[1].split(";") if path))
     run([qt_deploy, deployed, f"-qmldir={qml_directory}",
          *(f"-qmlimport={path}" for path in imports), "-always-overwrite", "-no-strip"], log, environment)
+    if not (deployed / "Contents/PlugIns/imageformats/libqwebp.dylib").is_file():
+        raise BuildError(f"macdeployqt did not deploy {webp}; see {log}")
     return check_deployment(deployed, log)
 
 

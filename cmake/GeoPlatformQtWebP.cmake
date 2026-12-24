@@ -1,5 +1,30 @@
 include_guard(GLOBAL)
 
+function(geoplatform_macos_webp)
+    if(EXISTS "${QT_SDK_DIR}/plugins/imageformats/libqwebp.dylib"
+            OR NOT Qt6_VERSION VERSION_EQUAL "6.9.3")
+        return()
+    endif()
+
+    # Build the optional SDK component for the selected macOS architecture.
+    # Installing it into the SDK remains explicit.
+    include(ExternalProject)
+    ExternalProject_Add(geoplatform_macos_qt_webp
+        EXCLUDE_FROM_ALL TRUE
+        PREFIX "${CMAKE_CURRENT_BINARY_DIR}/qt-webp"
+        URL "https://download.qt.io/archive/qt/6.9/6.9.3/submodules/qtimageformats-everywhere-src-6.9.3.tar.xz"
+        URL_HASH "SHA256=4fb26bdbfbd4b8e480087896514e11c33aba7b6b39246547355ea340c4572ffe"
+        CMAKE_ARGS
+            "-DQt6_DIR:PATH=${Qt6_DIR}"
+            "-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}"
+            "-DCMAKE_OSX_ARCHITECTURES:STRING=${CMAKE_OSX_ARCHITECTURES}"
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}"
+            "-DINPUT_webp:STRING=qt"
+            "-DINPUT_tiff:STRING=no"
+        BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target QWebpPlugin
+        INSTALL_COMMAND "")
+endfunction()
+
 function(geoplatform_windows_webp app output notices)
     set(plugin_name qwebp)
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
