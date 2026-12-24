@@ -115,6 +115,9 @@ public:
     Q_INVOKABLE QVariantMap getSettingSchema(const QString& key) const;
     Q_INVOKABLE QVariantList parameterModifiers(const QString& modelId) const;
     Q_INVOKABLE QVariantList localProcessSettings(const QString& modelId, const QString& partId) const;
+    Q_INVOKABLE QVariant indexLocalProcessSettings(const QVariantList& rows) const;
+    Q_INVOKABLE QVariantList searchLocalProcessSettings(const QVariant& index, const QString& searchText,
+                                                        bool showAdvancedMode, const QString& excludedPage) const;
     Q_INVOKABLE QString editLocalProcessSetting(const QString& modelId, const QString& partId,
         const QString& key, const QVariant& value, bool inherit = false);
     Q_INVOKABLE QVariantList getTabPages(const QString& tab,
@@ -166,7 +169,6 @@ private:
     ~SliceSettingsBridge() override;
 
     void buildSchemaLocked();
-    void rebuildSearchIndexLocked(const QString& locale) const;
     void refreshPresetState(bool refreshToolAreas = false);
     bool configurationMutationBlocked(const char* operation) const;
     const libslicer::SettingItem* findItemLocked(std::string_view key) const;
@@ -218,11 +220,22 @@ private:
     bool m_schemaLoaded{false};
     int m_schemaRevision{0};
     struct SearchEntry {
-        qsizetype schemaIndex;
+        QVariantMap definition;
         QString key, label, localizedLabel, searchableText, tab, page;
         int tabOrder;
         bool basic;
     };
+    struct SearchMatch {
+        const SearchEntry* entry;
+        int rank;
+    };
+    struct LocalSearchIndex {
+        QList<SearchEntry> entries;
+    };
+    QList<SearchEntry> indexSettings(const QVariantList& definitions) const;
+    static QList<SearchMatch> matchSettings(const QList<SearchEntry>& index, const QString& searchText,
+                                           bool showAdvancedMode, const QString& tab,
+                                           const QString& excludedPage, const QStringList& allowedKeys);
     mutable QList<SearchEntry> m_searchIndex;
     mutable int m_searchSchemaRevision{-1};
     mutable QString m_searchLocale;

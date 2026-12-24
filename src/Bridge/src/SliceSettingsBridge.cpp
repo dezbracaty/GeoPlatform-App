@@ -1369,11 +1369,11 @@ QVariantList SliceSettingsBridge::getPageSchema(const QString& tab, const QStrin
     return sections;
 }
 
-void SliceSettingsBridge::rebuildSearchIndexLocked(const QString& locale) const {
-    m_searchIndex.clear();
-    m_searchIndex.reserve(m_schemaSettings.size());
-    for (qsizetype index = 0; index < m_schemaSettings.size(); ++index) {
-        const auto definition = m_schemaSettings.at(index).toMap();
+QList<SliceSettingsBridge::SearchEntry> SliceSettingsBridge::indexSettings(const QVariantList& definitions) const {
+    QList<SearchEntry> index;
+    index.reserve(definitions.size());
+    for (const QVariant& value : definitions) {
+        const auto definition = value.toMap();
         const QString label = definition.value(QStringLiteral("label")).toString();
         const QString description = definition.value(QStringLiteral("description")).toString();
         const QString key = definition.value(QStringLiteral("key")).toString();
@@ -1382,34 +1382,23 @@ void SliceSettingsBridge::rebuildSearchIndexLocked(const QString& locale) const 
         const QString haystack = key + QLatin1Char(' ') + label + QLatin1Char(' ') + description +
                                  QLatin1Char(' ') + localizedLabel + QLatin1Char(' ') +
                                  translatedSettingText(description);
-        m_searchIndex.push_back({index, key, label, localizedLabel, haystack.toLower(), tab,
-                                 definition.value(QStringLiteral("page")).toString(), tabOrder(tab),
-                                 isVisibleInMode(definition, false)});
+        index.push_back({definition, key, label, localizedLabel, haystack.toLower(), tab,
+                         definition.value(QStringLiteral("page")).toString(), tabOrder(tab),
+                         isVisibleInMode(definition, false)});
     }
-    m_searchSchemaRevision = m_schemaRevision;
-    m_searchLocale = locale;
+    return index;
 }
 
-QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchText, bool showAdvancedMode,
-                                                         const QString& tab, const QString& excludedPage,
-                                                         const QStringList& allowedKeys) const {
+QList<SliceSettingsBridge::SearchMatch> SliceSettingsBridge::matchSettings(
+    const QList<SearchEntry>& index, const QString& searchText, bool showAdvancedMode,
+    const QString& tab, const QString& excludedPage, const QStringList& allowedKeys) {
     const QString needle = searchText.trimmed().toLower();
     if (needle.isEmpty())
         return {};
 
-    QWriteLocker locker(&m_lock);
-    // AppInfo updates the default locale after loading the corresponding catalogs.
-    const QString locale = QLocale().name();
-    if (m_searchSchemaRevision != m_schemaRevision || m_searchLocale != locale)
-        rebuildSearchIndexLocked(locale);
-
     const QSet<QString> keys(allowedKeys.cbegin(), allowedKeys.cend());
-    struct Match {
-        const SearchEntry* entry;
-        int rank;
-    };
-    QList<Match> matches;
-    for (const auto& entry : std::as_const(m_searchIndex)) {
+    QList<SearchMatch> matches;
+    for (const auto& entry : index) {
         if ((!showAdvancedMode && !entry.basic) || (!tab.isEmpty() && entry.tab != tab) ||
             (!excludedPage.isEmpty() && entry.page == excludedPage) ||
             (!keys.isEmpty() && !keys.contains(entry.key)) || !entry.searchableText.contains(needle))
@@ -1420,7 +1409,7 @@ QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchTe
                                  entry.localizedLabel.contains(needle, Qt::CaseInsensitive);
         matches.push_back({&entry, exactKey ? 0 : (directMatch ? 1 : 2)});
     }
-    std::sort(matches.begin(), matches.end(), [](const Match& left, const Match& right) {
+    std::sort(matches.begin(), matches.end(), [](const SearchMatch& left, const SearchMatch& right) {
         if (left.rank != right.rank)
             return left.rank < right.rank;
         if (left.entry->tabOrder != right.entry->tabOrder)
@@ -1429,10 +1418,46 @@ QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchTe
             return left.entry->label < right.entry->label;
         return left.entry->key < right.entry->key;
     });
+    return matches;
+}
+
+QVariant SliceSettingsBridge::indexLocalProcessSettings(const QVariantList& rows) const {
+    // The view owns this snapshot of the selected object or modifier's rows,
+    // including their resolved values and override state.
+    return QVariant::fromValue(LocalSearchIndex{indexSettings(rows)});
+}
+
+QVariantList SliceSettingsBridge::searchLocalProcessSettings(
+    const QVariant& index, const QString& searchText, bool showAdvancedMode, const QString& excludedPage) const {
+    const auto localIndex = index.value<LocalSearchIndex>();
+    const auto matches = matchSettings(localIndex.entries, searchText, showAdvancedMode, {}, excludedPage, {});
+    QVariantList results;
+    results.reserve(matches.size());
+    for (const auto& match : matches)
+        results.push_back(match.entry->definition);
+    return results;
+}
+
+QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchText, bool showAdvancedMode,
+                                                         const QString& tab, const QString& excludedPage,
+                                                         const QStringList& allowedKeys) const {
+    if (searchText.trimmed().isEmpty())
+        return {};
+
+    QWriteLocker locker(&m_lock);
+    // AppInfo updates the default locale after loading the corresponding catalogs.
+    const QString locale = QLocale().name();
+    if (m_searchSchemaRevision != m_schemaRevision || m_searchLocale != locale) {
+        m_searchIndex = indexSettings(m_schemaSettings);
+        m_searchSchemaRevision = m_schemaRevision;
+        m_searchLocale = locale;
+    }
+
+    const auto matches = matchSettings(m_searchIndex, searchText, showAdvancedMode, tab, excludedPage, allowedKeys);
     QVariantList results;
     results.reserve(matches.size());
     for (const auto& match : std::as_const(matches)) {
-        auto row = rowForDefinitionLocked(m_schemaSettings.at(match.entry->schemaIndex).toMap());
+        auto row = rowForDefinitionLocked(match.entry->definition);
         row.insert(QStringLiteral("searchMatchRank"), match.rank);
         row.insert(QStringLiteral("tabOrder"), match.entry->tabOrder);
         results.push_back(row);

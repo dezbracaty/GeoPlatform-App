@@ -274,6 +274,10 @@ Item {
     readonly property bool useSchemaDriven: SliceSettingsBridge.schemaLoaded
     readonly property int schemaRevisionToken: SliceSettingsBridge.schemaRevision
     readonly property bool globalSearchMode: appliedSearchText.length > 0
+    readonly property string excludedSearchPage: compactPanel && !compactPageApplies("continuous-fiber")
+                                                  ? "continuous-fiber" : ""
+    readonly property var localSearchIndex: localMode && localeTranslationToken.length >= 0
+                                            ? SliceSettingsBridge.indexLocalProcessSettings(localRows) : null
     readonly property bool sidebarVisible: !globalSearchMode
                                             && !(workspaceIndex === 1
                                                  && currentSidebarModel.length <= 1)
@@ -284,22 +288,19 @@ Item {
         if (compactPanel && scopedWorkspace && currentSchemaTab !== "process")
             return []
         const tab = compactPanel ? "process" : (scopedWorkspace ? currentSchemaTab : "")
-        const excludedPage = compactPanel && !compactPageApplies("continuous-fiber") ? "continuous-fiber" : ""
         const keys = inspectFilament ? Object.keys(filamentParameters) : []
         if (inspectFilament && keys.length === 0)
             return []
         return SliceSettingsBridge.getGlobalSearchResults(appliedSearchText, showAdvancedMode,
-                                                         tab, excludedPage, keys)
+                                                         tab, excludedSearchPage, keys)
     }
     readonly property int globalSearchResultCount: globalSearchResults.length
     readonly property var searchItems: {
         if (!globalSearchMode) return []
         const groups = new Map()
         if (localMode) {
-            const query = appliedSearchText.toLowerCase()
-            const matches = localRows.filter(row => row.visible && compactPageApplies(row.page)
-                && (row.key.toLowerCase().includes(query)
-                    || localizedSchemaText(row.label, row.key).toLowerCase().includes(query)))
+            const matches = SliceSettingsBridge.searchLocalProcessSettings(localSearchIndex,
+                appliedSearchText, showAdvancedMode, excludedSearchPage)
             if (matches.length) groups.set("", matches)
         }
         // The bridge orders rows by relevance. The first row determines each
