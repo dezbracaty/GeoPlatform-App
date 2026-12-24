@@ -6019,12 +6019,6 @@ msgstr "收起蒙版列表"
 msgid "%1 masks"
 msgstr "%1 个蒙版"
 
-msgid "Contours on"
-msgstr "开启轮廓"
-
-msgid "Contours off"
-msgstr "关闭轮廓"
-
 msgid "Show mask"
 msgstr "显示蒙版"
 

@@ -166,6 +166,16 @@ int main(int argc, char** argv) {
         auto* maskButton = named(panel.get(), buttonName.c_str());
         require(maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() && maskButton->property("text").toString() == QStringLiteral("1 · Saved mask"),
                 "Right-side list did not show and highlight the selected mask");
+        auto* maskContent = maskButton->property("contentItem").value<QQuickItem*>();
+        require(maskContent, "Mask selection button has no content");
+        QStringList rowLabels;
+        for (auto* child : maskContent->childItems()) {
+            const auto text = child->property("text").toString();
+            if (child->isVisible() && !text.isEmpty())
+                rowLabels.append(text);
+        }
+        require(rowLabels == QStringList{QStringLiteral("1 · Saved mask")},
+                "Mask row has a redundant state label beside its name");
         auto* foldButton = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListFoldButton"));
         auto* editorViewport = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskEditorScroll"));
         auto* listPanel = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListPanel"));
@@ -208,8 +218,21 @@ int main(int argc, char** argv) {
         bridge->project(state);
         QTest::qWait(10);
         require(!maskButton->property("checked").toBool(), "List retained stale selection highlight");
-        bridge->setMaskVisible(mask->getDBInstanceID().getValue(), false);
-        require(!mask->getVisible(), "List visibility edit failed");
+        const auto visibilityName = buttonName + ".visible";
+        const auto clickVisibility = [&] {
+            auto* button = qobject_cast<QQuickItem*>(named(panel.get(), visibilityName.c_str()));
+            const auto center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center.toPoint());
+            QTest::qWait(20);
+        };
+        clickVisibility();
+        require(!mask->getVisible() && !named(panel.get(), visibilityName.c_str())->property("checked").toBool() &&
+                    operation == "refresh" && bridge->state().value("selectedMaskId").toULongLong() == 0,
+                "Eye button did not hide the mask independently of its selection");
+        clickVisibility();
+        require(mask->getVisible() && named(panel.get(), visibilityName.c_str())->property("checked").toBool() &&
+                    operation == "refresh" && bridge->state().value("selectedMaskId").toULongLong() == 0,
+                "Eye button did not restore mask visibility independently of its selection");
         QVariantMap parameter{{"key", "reinforced_infill_pattern"}, {"label", "Continuous fiber infill pattern"},
                               {"value", "rectilinear"}, {"visible", true},
                               {"enabled", true}, {"boolean", false}, {"unit", ""},

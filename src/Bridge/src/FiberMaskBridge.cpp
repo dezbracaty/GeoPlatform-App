@@ -5,8 +5,6 @@
 #include <FiberMaskDB.hpp>
 #include <ModelInstanceDB.hpp>
 #include <QTimer>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <TransactionManager.hpp>
 #include <algorithm>
 
@@ -19,7 +17,6 @@ FiberMaskBridge::FiberMaskBridge(QObject* parent) : BridgeBase(parent) {
             if (change.changeType == ChangeType::PROPERTY_CHANGED &&
                 change.propertyName != "DisplayName" && change.propertyName != "Visible" &&
                 change.propertyName != "Order" &&
-                change.propertyName != "ParameterOverridesJson" &&
                 change.propertyName != FiberMaskDB::kOwnerRelation &&
                 change.propertyName != ModelInstanceDB::kObjectRelation &&
                 change.propertyName != "PartSet")
@@ -119,12 +116,9 @@ void FiberMaskBridge::refreshModelGroups() {
                 return FiberMaskDB::precedes(*first, *second);
             });
             for (const auto& mask : orderedMasks) {
-                const auto overrides = QJsonDocument::fromJson(
-                    QByteArray::fromStdString(mask->getParameterOverridesJson())).object();
                 masks.append(QVariantMap{{"id", QVariant::fromValue<qulonglong>(mask->getDBInstanceID().getValue())},
                                          {"name", QString::fromStdString(mask->getDisplayName())},
-                                         {"visible", mask->getVisible()},
-                                         {"contourOverride", overrides.value("generate_reinforced_perimeters").toString()}});
+                                         {"visible", mask->getVisible()}});
             }
             groups.append(QVariantMap{{"id", QVariant::fromValue<qulonglong>(id.getValue())},
                                       {"name", QString::fromStdString(model->getDisplayName())},

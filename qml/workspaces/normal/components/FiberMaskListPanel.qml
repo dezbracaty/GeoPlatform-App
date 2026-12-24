@@ -15,17 +15,6 @@ ScrollView {
     readonly property var groups: FiberMaskBridge.modelGroups
     readonly property var activeGroup: groups.find(group => Number(group.id) === Number(state.modelId))
     readonly property int selectedIndex: activeGroup ? activeGroup.masks.findIndex(mask => Number(mask.id) === Number(state.selectedMaskId)) : -1
-    readonly property var contourSetting: FiberMaskBridge.parameters.find(parameter => parameter.key === "generate_reinforced_perimeters")
-
-    function contourText(mask, selected) {
-        if (selected && contourSetting)
-            return contourSetting.value === "1" ? qsTr("Contours on") : qsTr("Contours off");
-        if (mask.contourOverride === "0")
-            return qsTr("Contours off");
-        if (mask.contourOverride === "1")
-            return qsTr("Contours on");
-        return qsTr("Inherited");
-    }
 
     contentHeight: listContent.implicitHeight
     ColumnLayout {
@@ -104,11 +93,6 @@ ScrollView {
                                         text: maskButton.text
                                         elide: Text.ElideRight
                                         font: maskRow.selected ? Typography.bodyStrong : Typography.body
-                                    }
-                                    Label {
-                                        text: root.contourText(maskRow.modelData, maskRow.selected)
-                                        font: Typography.caption
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
                                     }
                                 }
                                 ToolTip.visible: hovered
