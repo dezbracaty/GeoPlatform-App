@@ -1,6 +1,6 @@
 import QtQuick
 import SmoothUI.Controls
-import GPlatform
+import GeoPlatform
 
 AppSurface {
     id: root

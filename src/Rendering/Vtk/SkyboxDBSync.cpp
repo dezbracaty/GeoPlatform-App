@@ -16,7 +16,7 @@
 namespace {
 
 constexpr auto kPillarsEnvironmentUri =
-    "builtin://gplatform/showcase/pillars-2k";
+    "builtin://geoplatform/showcase/pillars-2k";
 constexpr auto kPillarsEnvironmentResource =
     ":/startup-tests/renderers/pillars_2k.hdr";
 
@@ -356,7 +356,7 @@ void SkyboxDBSync::updateHdrBackground() {
     const auto& legacyPath = skyboxDB->getHdrTexturePath();
     const std::string sourcePath = configuredPath.empty() ? legacyPath : configuredPath;
     const std::string backgroundKey(
-        GPlatform::Rendering::resolveStudioBackgroundResource(sourcePath, darkTheme()));
+        GeoPlatform::Rendering::resolveStudioBackgroundResource(sourcePath, darkTheme()));
     if ((m_appliedBackgroundKey && *m_appliedBackgroundKey == backgroundKey) ||
         m_failedBackgroundKeys.contains(backgroundKey)) {
         return;
@@ -719,4 +719,4 @@ void SkyboxDBSync::dispatchVTKOperation(std::function<void()> operation) {
 
 // 静态注册
 REGISTER_VTK_DBSYNC(TypeID::SKYBOX_DB, SkyboxDBSync,
-                        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)
+                        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

@@ -11,7 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace GPlatform::Geometry {
+namespace GeoPlatform::Geometry {
 IndexedTriangleMesh meshConvexHull(const std::vector<Eigen::Vector3f>& points) {
     IndexedTriangleMesh mesh;
     if (points.size() < 4) return mesh;

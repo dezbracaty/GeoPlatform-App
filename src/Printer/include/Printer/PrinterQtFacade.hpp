@@ -12,12 +12,12 @@
 #include <memory>
 #include <qqmlregistration.h>
 
-namespace GPlatform::PrinterCore {
+namespace GeoPlatform::PrinterCore {
 class IPrinterAgent;
 struct Event;
 }
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 class PrinterQtFacade final : public QObject {
     Q_OBJECT
@@ -338,4 +338,4 @@ private:
     int m_cameraRetryAttempt{0};
 };
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

@@ -2,11 +2,11 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 class IRenderViewLifecycleSink;
 }
 
-namespace GPlatform::Interaction { class SnapService; }
+namespace GeoPlatform::Interaction { class SnapService; }
 
 class PickService;
 
@@ -14,10 +14,10 @@ class PickService;
 // BaseInteraction/BaseRender ports before QML creates render items.
 void registerInteractionRuntime();
 
-std::shared_ptr<GPlatform::Rendering::IRenderViewLifecycleSink>
+std::shared_ptr<GeoPlatform::Rendering::IRenderViewLifecycleSink>
 interactionRenderViewLifecycleSink();
 PickService& interactionPickService();
-const GPlatform::Interaction::SnapService& interactionSnapService();
+const GeoPlatform::Interaction::SnapService& interactionSnapService();
 
 // Starts process-wide default interaction handlers after module registration.
 // Renderer backends must never own this lifecycle responsibility.

@@ -4,7 +4,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/FetchCacheHelper.cmake")
 
 # Support both the native Windows and Unix installation layouts, including
 # caches produced before the platform-specific package directory was handled.
-macro(gplatform_load_occt)
+macro(geoplatform_load_occt)
     unset(OpenCASCADE_DIR CACHE)
     unset(OpenCASCADE_DIR)
     find_package(OpenCASCADE REQUIRED CONFIG GLOBAL
@@ -20,20 +20,20 @@ macro(gplatform_load_occt)
 endmacro()
 
 # OCCT version config
-if(NOT DEFINED GPLATFORM_OCCT_VERSION)
-    set(GPLATFORM_OCCT_VERSION "7.8.1" CACHE STRING "OpenCASCADE version to build")
+if(NOT DEFINED GEOPLATFORM_OCCT_VERSION)
+    set(GEOPLATFORM_OCCT_VERSION "7.8.1" CACHE STRING "OpenCASCADE version to build")
 endif()
 
-string(REPLACE "." "_" OCCT_TAG_VERSION "${GPLATFORM_OCCT_VERSION}")
+string(REPLACE "." "_" OCCT_TAG_VERSION "${GEOPLATFORM_OCCT_VERSION}")
 
 # OCCT 版本与 SHA256 校验表
 set(OCCT_KNOWN_SHA256_7.8.1 "7321af48c34dc253bf8aae3f0430e8cb10976961d534d8509e72516978aa82f5")
 
-if(NOT DEFINED OCCT_KNOWN_SHA256_${GPLATFORM_OCCT_VERSION})
+if(NOT DEFINED OCCT_KNOWN_SHA256_${GEOPLATFORM_OCCT_VERSION})
     message(FATAL_ERROR
-        "❌ OCCT ${GPLATFORM_OCCT_VERSION} 未登记 SHA256，请在 fetch_occt.cmake 顶部补充 OCCT_KNOWN_SHA256_${GPLATFORM_OCCT_VERSION}")
+        "❌ OCCT ${GEOPLATFORM_OCCT_VERSION} 未登记 SHA256，请在 fetch_occt.cmake 顶部补充 OCCT_KNOWN_SHA256_${GEOPLATFORM_OCCT_VERSION}")
 endif()
-set(OCCT_EXPECTED_SHA256 "${OCCT_KNOWN_SHA256_${GPLATFORM_OCCT_VERSION}}")
+set(OCCT_EXPECTED_SHA256 "${OCCT_KNOWN_SHA256_${GEOPLATFORM_OCCT_VERSION}}")
 
 # Build type logic (same pattern as fetch_vtk)
 if(DEFINED OCCT_BUILD_TYPE)
@@ -48,13 +48,13 @@ else()
     set(OCCT_ACTUAL_BUILD_TYPE "Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
-    OCCT "occt" "${GPLATFORM_OCCT_VERSION}" "${OCCT_ACTUAL_BUILD_TYPE}")
+geoplatform_resolve_fetch_cache(
+    OCCT "occt" "${GEOPLATFORM_OCCT_VERSION}" "${OCCT_ACTUAL_BUILD_TYPE}")
 set(OCCT_ZIP_FILE "${OCCT_CACHE_DIR}/OCCT-V${OCCT_TAG_VERSION}.tar.gz")
 
 message(STATUS "")
 message(STATUS "OCCT cache manager")
-message(STATUS "  version: ${GPLATFORM_OCCT_VERSION}")
+message(STATUS "  version: ${GEOPLATFORM_OCCT_VERSION}")
 message(STATUS "  build type: ${OCCT_ACTUAL_BUILD_TYPE}")
 message(STATUS "  cache root: ${FETCH_CACHE_DIR}")
 message(STATUS "  cache dir: ${OCCT_CACHE_DIR}")
@@ -132,7 +132,7 @@ message(STATUS "OCCT status: Install=${HAS_INSTALL}, Build=${HAS_BUILD}, Source=
 message(STATUS "OCCT strategy: ${OCCT_STATUS}")
 
 if(OCCT_STATUS STREQUAL "INSTALLED")
-    gplatform_load_occt()
+    geoplatform_load_occt()
 
 elseif(OCCT_STATUS STREQUAL "BUILT_COMPLETE")
     message(STATUS "OCCT: installing from build cache...")
@@ -142,7 +142,7 @@ elseif(OCCT_STATUS STREQUAL "BUILT_COMPLETE")
         WORKING_DIRECTORY ${OCCT_BUILD_DIR}
     )
     if(install_result EQUAL 0)
-        gplatform_load_occt()
+        geoplatform_load_occt()
         set(OCCT_FOUND TRUE)
     else()
         message(FATAL_ERROR "OCCT install failed")
@@ -156,7 +156,7 @@ elseif(OCCT_STATUS STREQUAL "BUILT_NOT_INSTALLED")
         WORKING_DIRECTORY ${OCCT_BUILD_DIR}
     )
     if(install_result EQUAL 0)
-        gplatform_load_occt()
+        geoplatform_load_occt()
         set(OCCT_FOUND TRUE)
     else()
         message(WARNING "OCCT install from partial build failed; rebuilding from source cache...")
@@ -207,7 +207,7 @@ elseif(OCCT_STATUS STREQUAL "SOURCE_ONLY")
             -DCMAKE_BUILD_TYPE=${OCCT_ACTUAL_BUILD_TYPE}
             -DCMAKE_INSTALL_PREFIX=${OCCT_INSTALL_DIR}
             -DBUILD_RELEASE_DISABLE_EXCEPTIONS=OFF
-            # GPlatform uses the modeling kernel, not OCCT's Tcl/Tk Draw harness.
+            # GeoPlatform uses the modeling kernel, not OCCT's Tcl/Tk Draw harness.
             -DBUILD_MODULE_Draw=OFF
             -DUSE_TK=OFF
             -DUSE_TBB=OFF
@@ -243,7 +243,7 @@ elseif(OCCT_STATUS STREQUAL "SOURCE_ONLY")
 
             if(install_result EQUAL 0)
                 message(STATUS "OCCT: install completed")
-                gplatform_load_occt()
+                geoplatform_load_occt()
                 set(OCCT_FOUND TRUE)
             else()
                 message(STATUS "OCCT install output:")
@@ -308,7 +308,7 @@ else()
     message(STATUS "OCCT: downloading source archive...")
 
     set(OCCT_DOWNLOAD_URL "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V${OCCT_TAG_VERSION}.tar.gz")
-    gplatform_download(
+    geoplatform_download(
         ${OCCT_DOWNLOAD_URL}
         ${OCCT_ZIP_FILE}
         EXPECTED_HASH SHA256=${OCCT_EXPECTED_SHA256}

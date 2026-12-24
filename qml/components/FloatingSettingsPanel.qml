@@ -1,5 +1,5 @@
 import QtQuick
-import GPlatform
+import GeoPlatform
 import SmoothUI.Controls as SmoothAnimations
 
 AppPopup {

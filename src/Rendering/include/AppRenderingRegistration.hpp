@@ -1,4 +1,4 @@
 #pragma once
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 void registerAppRendering();
 }

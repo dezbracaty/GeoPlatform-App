@@ -10,10 +10,10 @@
 
 namespace {
 
-constexpr const char* kPrimeDirectiveMarker = "; GPLATFORM_PRIME_LINE_FROM_FIRST_POINT";
-constexpr const char* kPrimeBlockBegin = "; GPLATFORM_PRIME_LINE_BEGIN";
-constexpr const char* kPrimeBlockEnd = "; GPLATFORM_PRIME_LINE_END";
-constexpr const char* kEndResetDirectiveMarker = "; GPLATFORM_END_RESET_HEAD";
+constexpr const char* kPrimeDirectiveMarker = "; GEOPLATFORM_PRIME_LINE_FROM_FIRST_POINT";
+constexpr const char* kPrimeBlockBegin = "; GEOPLATFORM_PRIME_LINE_BEGIN";
+constexpr const char* kPrimeBlockEnd = "; GEOPLATFORM_PRIME_LINE_END";
+constexpr const char* kEndResetDirectiveMarker = "; GEOPLATFORM_END_RESET_HEAD";
 constexpr double kPi = 3.14159265358979323846;
 
 double parseDoubleLoose(const QVariant& value, double fallback) {
@@ -197,7 +197,7 @@ bool locateFirstExtrusionPoint(const QStringList& lines, FirstExtrusionPoint* re
 
 } // namespace
 
-namespace GPlatform::MachineGCodeUtil {
+namespace GeoPlatform::MachineGCodeUtil {
 
 QString defaultMachineStartGCode() {
     return QStringLiteral("G90\nM82\nG92 X0 Y0 Z0 E0\n") + primeLineDirectiveMarker();
@@ -372,4 +372,4 @@ bool injectPrimeLineIntoFile(const QString& gcodePath,
     return true;
 }
 
-} // namespace GPlatform::MachineGCodeUtil
+} // namespace GeoPlatform::MachineGCodeUtil

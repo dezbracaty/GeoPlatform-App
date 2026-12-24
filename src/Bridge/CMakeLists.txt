@@ -74,11 +74,11 @@ target_include_directories(Bridge PUBLIC
 # Link dependencies
 target_link_libraries(Bridge
     PUBLIC
-        GPlatform::UI
+        GeoPlatform::UI
         Qt6::Core
         Qt6::Concurrent
         Foundation::QmlRegistration
-        GPlatform::AI
+        GeoPlatform::AI
         Parametric
         BaseDB    # For DocumentManager and DBInstanceID (BaseDB includes spdlog)
         BaseInteraction  # For ActionManager
@@ -87,11 +87,11 @@ target_link_libraries(Bridge
         Slicing   # Slicer configuration/catalog application service
     PRIVATE
         BaseUI    # Existing process-wide task state during preset preparation
-        GPlatform::ModelSlicingPolicy
+        GeoPlatform::ModelSlicingPolicy
         FacetPaintingCore
         DBRelations
         Printer
-        GPlatformServices # Local model library application service
+        GeoPlatformServices # Local model library application service
 )
 
 # Set properties for Qt MOC
@@ -102,8 +102,8 @@ set_target_properties(Bridge PROPERTIES
 # Export include directory for other modules
 set(BRIDGE_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include PARENT_SCOPE)
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET Bridge
     HEADER BridgeRegistration.hpp
-    FUNCTION GPlatform::Bridge::registerModule
+    FUNCTION GeoPlatform::Bridge::registerModule
 )

@@ -104,7 +104,7 @@ def rerecord(source, application, output, assets, timeout, *, background=True):
         report_dir = output / "capture"
         journal, runtime_source = source, authored_source
         if case:
-            prepare_theme(configuration / "GPlatform.ini", case["metadata"].get("preconditions", {}).get("theme"))
+            prepare_theme(configuration / "GeoPlatform.ini", case["metadata"].get("preconditions", {}).get("theme"))
             exports = output / "exports"
             exports.mkdir()
             journal, _ = materialize_journal(dict(case, runtimeSource=authored_source),

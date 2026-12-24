@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import GPlatform
+import GeoPlatform
 
 MouseArea {
     id: root

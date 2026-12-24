@@ -11,10 +11,10 @@ import threading
 def main():
     if sys.platform != 'darwin' or sys.argv[1:3] != ['run', '--'] or not sys.argv[3:]:
         raise ValueError('Expected a Mac protected task')
-    sys.path.insert(0, str(Path(os.environ['GPLATFORM_MAC_OWNERSHIP_ROOT']).resolve(strict=True)))
+    sys.path.insert(0, str(Path(os.environ['GEOPLATFORM_MAC_OWNERSHIP_ROOT']).resolve(strict=True)))
     from run_ownership import mac_lease, owned_popen
 
-    with mac_lease(os.environ['GPLATFORM_MACHINE_BUILD_LOCK']) as env:
+    with mac_lease(os.environ['GEOPLATFORM_MACHINE_BUILD_LOCK']) as env:
         task = owned_popen(sys.argv[3:], env=env)
 
         def cancel(*_):

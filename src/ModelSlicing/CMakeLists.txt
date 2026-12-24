@@ -7,7 +7,7 @@ add_library(ModelSlicingPolicy STATIC
     include/ModelFilamentSlotResolver.hpp
     src/ModelFilamentSlotResolver.cpp
 )
-add_library(GPlatform::ModelSlicingPolicy ALIAS ModelSlicingPolicy)
+add_library(GeoPlatform::ModelSlicingPolicy ALIAS ModelSlicingPolicy)
 
 target_compile_features(ModelSlicingPolicy PUBLIC cxx_std_17)
 target_include_directories(ModelSlicingPolicy

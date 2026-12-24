@@ -3,14 +3,14 @@
 #include "ModuleRegistration.hpp"
 #include "QmlRegistration.hpp"
 
-namespace GPlatform::Document {
+namespace GeoPlatform::Document {
 
 ModuleRegistrationList& moduleRegistrations();
 void registerModule();
 
-} // namespace GPlatform::Document
+} // namespace GeoPlatform::Document
 
 #define REGISTER_DOCUMENT_QML_SINGLETON_CUSTOM(ClassName, QmlName, Creator)       \
-    GPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                  \
-        GPlatform::Document::moduleRegistrations, "GPlatform", 1, 0,             \
+    GEOPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                  \
+        GeoPlatform::Document::moduleRegistrations, "GeoPlatform", 1, 0,             \
         ClassName, QmlName, Creator)

@@ -40,9 +40,9 @@ int swapInterval(NSOpenGLContext* native) {
 }
 
 void configureMacMainWindowSwapInterval(QQuickWindow* window, bool compatibility) {
-    if (window->objectName() != QStringLiteral("gplatform.main"))
+    if (window->objectName() != QStringLiteral("geoplatform.main"))
         return;
-    const auto overrideValue = qgetenv("GP_MACOS_GL_SWAP_INTERVAL_ZERO");
+    const auto overrideValue = qgetenv("GEOPLATFORM_MACOS_GL_SWAP_INTERVAL_ZERO");
     const bool preferZero = overrideValue.isNull() ? !compatibility : overrideValue == "1";
 
     // Direct scene graph connections keep the binding on the context's thread.

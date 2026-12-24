@@ -329,7 +329,7 @@ void SlicingHandlerBridge::setModelInstance(
     setOriginalModelActor(std::move(instance));
 }
 
-void SlicingHandlerBridge::setToolpathPreviewDB(std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) {
+void SlicingHandlerBridge::setToolpathPreviewDB(std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) {
     m_currentPreview = preview;
 }
 

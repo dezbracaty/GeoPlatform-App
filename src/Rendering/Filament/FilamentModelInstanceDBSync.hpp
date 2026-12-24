@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 class FilamentSceneAdapter;
 class IFilamentDBSync;
 

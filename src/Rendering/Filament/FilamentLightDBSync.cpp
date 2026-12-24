@@ -13,7 +13,7 @@
 
 #include <algorithm>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 class FilamentLightDBSync final : public IFilamentDBSync {
@@ -84,4 +84,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentLightDBSync(
     return std::make_unique<FilamentLightDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

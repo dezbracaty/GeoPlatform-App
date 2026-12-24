@@ -4,7 +4,7 @@
 #include <QThread>
 #include <utility>
 
-using namespace GPlatform::Notifications;
+using namespace GeoPlatform::Notifications;
 
 std::atomic<NotificationManager*> NotificationManager::s_instance{nullptr};
 

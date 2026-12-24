@@ -83,9 +83,9 @@ bool sliceBatchInputChanged(const DocumentManager::ChangeNotification& change) {
     }
 }
 
-std::shared_ptr<GPlatform::SlicingConfigDB> batchSlicingConfig() {
+std::shared_ptr<GeoPlatform::SlicingConfigDB> batchSlicingConfig() {
     const auto configs = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
-    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
 }
 
 QString modelOutputTitle(QString name) {
@@ -253,7 +253,7 @@ ActionState SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         m_slicePrintBedId = INVALID_DB_ID;
         m_sliceSourceModelId = INVALID_DB_ID;
         m_sliceSourceScope =
-            GPlatform::ToolpathPreviewSourceScope::ImportedGCode;
+            GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode;
 
         QString targetError;
         if (actionCode == "slicing.reslice") {
@@ -429,7 +429,7 @@ void SlicingHandler::startPlateBatch() {
     document->flushPendingChanges();
     PlateBatch batch;
     batch.context = m_context;
-    batch.profileRevision = GPlatform::SlicingBackend::instance().configurationRevision();
+    batch.profileRevision = GeoPlatform::SlicingBackend::instance().configurationRevision();
     if (const auto config = batchSlicingConfig()) batch.originalPlate = config->getActivePrintBedDBId();
     int number = 0;
     for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*document)) {
@@ -462,7 +462,7 @@ void SlicingHandler::startPlateBatch() {
 
 bool SlicingHandler::plateBatchInputsChanged() const {
     return m_batch->control->inputsChanged.load() ||
-        m_batch->profileRevision != GPlatform::SlicingBackend::instance().configurationRevision();
+        m_batch->profileRevision != GeoPlatform::SlicingBackend::instance().configurationRevision();
 }
 
 void SlicingHandler::startNextBatchPlate() {
@@ -639,12 +639,12 @@ bool SlicingHandler::resolveResliceTargets(
     }
 
     m_sliceSourceScope = output->sourceScope;
-    if (m_sliceSourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration) {
+    if (m_sliceSourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration) {
         if (errorMessage) *errorMessage = QStringLiteral("Calibration must be prepared and sliced through its native calibration task");
         return false;
     }
     if (m_sliceSourceScope ==
-        GPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
+        GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
         if (errorMessage) {
             *errorMessage =
                 QStringLiteral("Imported GCode cannot be resliced");
@@ -653,7 +653,7 @@ bool SlicingHandler::resolveResliceTargets(
     }
 
     if (m_sliceSourceScope ==
-        GPlatform::ToolpathPreviewSourceScope::Plate) {
+        GeoPlatform::ToolpathPreviewSourceScope::Plate) {
         m_slicePrintBedId = output->printBedId;
         m_sliceAllMode = true;
         targets = collectPlateSliceTargets(m_slicePrintBedId);
@@ -753,7 +753,7 @@ bool SlicingHandler::startSliceTaskForModel(const QString& modelId, QString* err
     }
 
     m_sliceSourceScope =
-        GPlatform::ToolpathPreviewSourceScope::SingleModel;
+        GeoPlatform::ToolpathPreviewSourceScope::SingleModel;
     m_sliceSourceModelId = m_currentModelInstance->getDBInstanceID();
     m_slicePrintBedId = m_currentModelInstance->getParentPrintBedDBId();
     if (!m_slicePrintBedId.isValid()) {
@@ -884,7 +884,7 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
         return false;
     }
 
-    m_sliceSourceScope = GPlatform::ToolpathPreviewSourceScope::Plate;
+    m_sliceSourceScope = GeoPlatform::ToolpathPreviewSourceScope::Plate;
     m_sliceSourceModelId = INVALID_DB_ID;
     m_slicePrintBedId = printBedId;
 
@@ -1056,12 +1056,12 @@ void SlicingHandler::performSlice() {
         // into the whole task range so preparation (0-30%), slicing (30-90%)
         // and preview creation (90-100%) remain monotonic in the shared UI.
         const float taskProgress = 0.3f + std::clamp(progress.progress, 0.0f, 1.0f) * 0.6f;
-        updateProgress(taskProgress, GPlatform::describeSlicingProgress(progress));
+        updateProgress(taskProgress, GeoPlatform::describeSlicingProgress(progress));
     };
     callbacks.is_cancelled = cancelled;
 
     updateProgress(0.3f, tr("Slicing with libslicer..."));
-    const auto result = GPlatform::SlicingBackend::instance().slice(*session, callbacks);
+    const auto result = GeoPlatform::SlicingBackend::instance().slice(*session, callbacks);
     m_success = result.success;
     m_gcodePath = QString::fromStdString(result.output.path);
     m_gcodeIsLibraryTemporary = result.success &&
@@ -1069,7 +1069,7 @@ void SlicingHandler::performSlice() {
     m_gcode3mfPath = QString::fromStdString(result.gcode_3mf.path);
     m_gcode3mfIsLibraryTemporary = result.success &&
         result.gcode_3mf.ownership == libslicer::OutputArtifactOwnership::LibraryTemporary;
-    m_pendingOutput = std::make_shared<GPlatform::SliceOutputRecord>();
+    m_pendingOutput = std::make_shared<GeoPlatform::SliceOutputRecord>();
     m_pendingOutput->setArtifacts(m_gcodePath, m_gcodeIsLibraryTemporary, m_gcode3mfPath,
         m_gcode3mfIsLibraryTemporary, m_outputAtStart);
     m_pendingOutput->name = m_modelName;
@@ -1087,7 +1087,7 @@ void SlicingHandler::performSlice() {
         }
     }
     m_pendingOutput->printBedId = m_slicePrintBedId;
-    m_pendingOutput->displayModelId = m_sliceSourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel
+    m_pendingOutput->displayModelId = m_sliceSourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel
         ? int(m_sliceSourceModelId.getValue()) : int(DBInstanceID(m_modelId).getValue());
     m_pendingOutput->stats.totalTimeS = float(result.summary.estimated_time_seconds);
     m_pendingOutput->stats.totalExtrusionMm = float(result.summary.filament_used_mm);
@@ -1146,8 +1146,8 @@ void SlicingHandler::performSlice() {
     if (m_success) {
         m_success = m_pendingOutput->validate(&m_errorMessage);
         if (m_success && result.preview) {
-            auto source = GPlatform::captureToolpathSource(m_gcodePath, callbacks.is_cancelled);
-            m_preparedPreview = GPlatform::prepareToolpathPreview(*result.preview, std::move(source), callbacks.is_cancelled);
+            auto source = GeoPlatform::captureToolpathSource(m_gcodePath, callbacks.is_cancelled);
+            m_preparedPreview = GeoPlatform::prepareToolpathPreview(*result.preview, std::move(source), callbacks.is_cancelled);
         } else if (m_success) {
             m_preparedPreview.error = QStringLiteral("No toolpath preview was provided");
         }
@@ -1173,7 +1173,7 @@ void SlicingHandler::queueWaitingSliceCompletion() {
     if (!m_waitingForDocument) return;
     const auto epoch = m_publicationEpoch;
     const auto id = m_taskId;
-    const std::weak_ptr<GPlatform::SliceOutputRecord> output = m_pendingOutput;
+    const std::weak_ptr<GeoPlatform::SliceOutputRecord> output = m_pendingOutput;
     QMetaObject::invokeMethod(this, [this, epoch, id, output] {
         if (m_waitingForDocument && m_publicationEpoch == epoch && m_taskId == id &&
             m_pendingOutput == output.lock())
@@ -1236,7 +1236,7 @@ void SlicingHandler::onTaskCompleted() {
         trackedInvocation);
     m_state = State::Ready;
 
-    std::optional<GPlatform::Notifications::Notification> completionNotification;
+    std::optional<GeoPlatform::Notifications::Notification> completionNotification;
     // 只处理切片模式（导入由 GCodeImportHandler 处理）
     if (m_mode == Mode::Slice) {
         const auto completedTaskEpoch = m_publicationEpoch;
@@ -1265,7 +1265,7 @@ void SlicingHandler::onTaskCompleted() {
                 return;
             }
             if (m_success) {
-                const auto active = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+                const auto active = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
                 SliceSettingsBridge::instance()->markAsSlicedForRevision(m_sliceSession->profileRevision,
                     active ? std::optional<std::uint64_t>(active->revision) : std::nullopt);
             } else {
@@ -1279,15 +1279,15 @@ void SlicingHandler::onTaskCompleted() {
         }
 
         // Snapshot the result now; publish only after this invocation's cleanup.
-        completionNotification = GPlatform::Notifications::Notification{
+        completionNotification = GeoPlatform::Notifications::Notification{
             m_success ? tr("Slicing complete") : tr("Slicing failed"),
             m_success ? tr("Slicing is complete. Return to the application to view the results.") : m_errorMessage,
-            m_success ? GPlatform::Notifications::Severity::Success
-                      : GPlatform::Notifications::Severity::Error};
+            m_success ? GeoPlatform::Notifications::Severity::Success
+                      : GeoPlatform::Notifications::Severity::Error};
 
         // Successful output acceptance is independent from preview availability.
         if (m_success) {
-            const auto active = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+            const auto active = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
             SliceSettingsBridge::instance()->markAsSlicedForRevision(m_sliceSession->profileRevision,
                 active ? std::optional<std::uint64_t>(active->revision) : std::nullopt);
             EnvironmentSwitchHandler::switchEnvironment("preview");
@@ -1437,7 +1437,7 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
         .arg(tempDir)
         .arg(QDateTime::currentMSecsSinceEpoch());
 
-    if (GPlatform::MeshExporter::exportToSTL(supportPolyData, tempStl.toStdString(), true)) {
+    if (GeoPlatform::MeshExporter::exportToSTL(supportPolyData, tempStl.toStdString(), true)) {
         m_needCleanupSupportMeshStl = true;
         LOG_INFO("SlicingHandler: Exported temporary support STL: {}", tempStl.toStdString());
         return tempStl;
@@ -1449,7 +1449,7 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
 
 void SlicingHandler::createToolpathPreview() {
     if (!m_success || !m_pendingOutput) return;
-    auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
+    auto published = GeoPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
     m_success = published.accepted;
     if (!m_success) { m_errorMessage = published.error; return; }
     m_sliceWarnings = m_pendingOutput->warnings;

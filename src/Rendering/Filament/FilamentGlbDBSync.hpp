@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentSceneAdapter;
 
@@ -13,4 +13,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentGlbDBSync(
     TypeID type,
     FilamentSceneAdapter& adapter);
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

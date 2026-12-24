@@ -9,7 +9,7 @@
 #include <memory>
 #include <mutex>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class RendererBackendCatalog final {
 public:
@@ -35,4 +35,4 @@ private:
 // renderer backend modules enabled by CMake. Safe to call more than once.
 void registerCompiledRendererBackends();
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

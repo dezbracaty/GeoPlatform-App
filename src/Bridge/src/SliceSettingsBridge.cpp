@@ -166,7 +166,7 @@ namespace {
         }
     }
 
-    GPlatform::SlicingConfigActivationResult bridgeActivationResult(
+    GeoPlatform::SlicingConfigActivationResult bridgeActivationResult(
         libslicer::ActiveConfigView&& view) {
         return {view.valid(), std::move(view), {}};
     }
@@ -179,9 +179,9 @@ namespace {
         return result;
     }
 
-    std::vector<GPlatform::SlicingConfigDB::Filament> convertDocumentFilaments(
+    std::vector<GeoPlatform::SlicingConfigDB::Filament> convertDocumentFilaments(
         const std::vector<libslicer::FilamentSlotInfo>& filamentSlots) {
-        std::vector<GPlatform::SlicingConfigDB::Filament> result;
+        std::vector<GeoPlatform::SlicingConfigDB::Filament> result;
         result.reserve(filamentSlots.size());
         for (const auto& slot : filamentSlots) {
             result.push_back({
@@ -200,17 +200,17 @@ namespace {
         return result;
     }
 
-    std::shared_ptr<GPlatform::SlicingConfigDB> activeSlicingConfigDB() {
+    std::shared_ptr<GeoPlatform::SlicingConfigDB> activeSlicingConfigDB() {
         auto* document = DocumentManager::instance();
         if (!document) return {};
         for (const auto& object :
              document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
             if (auto config =
-                    std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(object)) {
+                    std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(object)) {
                 return config;
             }
         }
-        return GPlatform::SlicingConfigDB::createDefault();
+        return GeoPlatform::SlicingConfigDB::createDefault();
     }
 
     void publishActiveSlicingConfig(
@@ -346,7 +346,7 @@ SchemaProjection prepareSchema(const std::vector<libslicer::SettingItem>& items,
 }
 
 
-std::vector<GPlatform::SlicingConfigDB::Filament> SliceSettingsBridge::documentFilaments(
+std::vector<GeoPlatform::SlicingConfigDB::Filament> SliceSettingsBridge::documentFilaments(
     const std::vector<libslicer::FilamentSlotInfo>& filamentSlots) { return convertDocumentFilaments(filamentSlots); }
 
 SliceSettingsBridge::PreparedConfiguration SliceSettingsBridge::prepareConfiguration(
@@ -421,13 +421,13 @@ void SliceSettingsBridge::publishCommittedConfiguration(bool machineChanged) {
 }
 
 namespace {
-std::optional<GPlatform::SlicingConfigActivationResult> startupConfiguration;
+std::optional<GeoPlatform::SlicingConfigActivationResult> startupConfiguration;
 
-GPlatform::SlicingConfigActivationResult loadStartupConfiguration() {
-    GPlatform::SlicingConfigActivationResult result;
+GeoPlatform::SlicingConfigActivationResult loadStartupConfiguration() {
+    GeoPlatform::SlicingConfigActivationResult result;
     QElapsedTimer timer;
     timer.start();
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     if (!backend.available()) {
         result.diagnostics.push_back({"initialization", "Slicing backend is unavailable"});
         return result;
@@ -461,14 +461,14 @@ GPlatform::SlicingConfigActivationResult loadStartupConfiguration() {
 
 }
 
-QFuture<GPlatform::SlicingConfigActivationResult> SliceSettingsBridge::prepareStartupConfiguration() {
+QFuture<GeoPlatform::SlicingConfigActivationResult> SliceSettingsBridge::prepareStartupConfiguration() {
     Q_ASSERT(QThread::currentThread() == QCoreApplication::instance()->thread());
     // Prime the cached Qt path before entering the startup worker.
     QCoreApplication::applicationDirPath();
     return QtConcurrent::run([] { return loadStartupConfiguration(); });
 }
 
-void SliceSettingsBridge::supplyStartupConfiguration(GPlatform::SlicingConfigActivationResult result) {
+void SliceSettingsBridge::supplyStartupConfiguration(GeoPlatform::SlicingConfigActivationResult result) {
     Q_ASSERT(QThread::currentThread() == QCoreApplication::instance()->thread());
     startupConfiguration = std::move(result);
 }
@@ -506,7 +506,7 @@ SliceSettingsBridge::~SliceSettingsBridge() {
 
 bool SliceSettingsBridge::configurationMutationBlocked(const char* operation) const {
     if (!m_stopping && !machinePreparationPending() &&
-        GPlatform::SlicingBackend::instance().configurationChangesAllowed()) return false;
+        GeoPlatform::SlicingBackend::instance().configurationChangesAllowed()) return false;
     LOG_WARN("SliceSettingsBridge: rejected {} while the slicing backend is busy", operation);
     return true;
 }
@@ -552,9 +552,9 @@ bool SliceSettingsBridge::printerPresetModified() const {
 
 void SliceSettingsBridge::refreshPresetState(bool refreshToolAreas) {
     if (machinePreparationPending() || m_stopping) return;
-    const auto active = GPlatform::SlicingBackend::instance().activeConfigView();
+    const auto active = GeoPlatform::SlicingBackend::instance().activeConfigView();
     if (!active) return;
-    const auto machine = refreshToolAreas ? GPlatform::SlicingBackend::instance().activeProjectMachine()
+    const auto machine = refreshToolAreas ? GeoPlatform::SlicingBackend::instance().activeProjectMachine()
                                           : std::optional<libslicer::ProjectMachine>{};
     bool areasChanged = false;
     bool slotsChanged = false;
@@ -610,7 +610,7 @@ void SliceSettingsBridge::setSettings(const QVariantMap& settings) {
     bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
-        const auto result = GPlatform::SlicingBackend::instance().applyConfigPatch(patch);
+        const auto result = GeoPlatform::SlicingBackend::instance().applyConfigPatch(patch);
         if (!result) {
             const auto message = result.diagnostics.empty() ? std::string("invalid configuration patch")
                                                             : result.diagnostics.front().message;
@@ -660,7 +660,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
             rejection = tr("This setting is no longer available.");
         } else {
             settingLabel = translatedSettingText(QString::fromStdString(item->label));
-            const auto result = GPlatform::SlicingBackend::instance().setConfigValue(
+            const auto result = GeoPlatform::SlicingBackend::instance().setConfigValue(
                 item->key, serializeValueLocked(*item, value));
             if (!result) {
                 QStringList reasons;
@@ -695,7 +695,7 @@ void SliceSettingsBridge::setSetting(const QString& key, const QVariant& value) 
         return;
     }
     if (valueChanged)
-        persistSelection(GPlatform::SlicingBackend::instance().configurationRevision());
+        persistSelection(GeoPlatform::SlicingBackend::instance().configurationRevision());
     if (valueChanged)
         emit settingChanged(key, canonicalDisplay);
     if (valueChanged) {
@@ -730,7 +730,7 @@ void SliceSettingsBridge::removeSetting(const QString& key) {
     bool toolAreasChanged = false;
     {
         QWriteLocker locker(&m_lock);
-        const auto result = GPlatform::SlicingBackend::instance().resetConfigValue(key.toStdString());
+        const auto result = GeoPlatform::SlicingBackend::instance().resetConfigValue(key.toStdString());
         if (!result)
             return;
         valueChanged = !result.changed_items.empty();
@@ -755,7 +755,7 @@ void SliceSettingsBridge::restoreCurrentPreset(const QString& tab, int filamentS
     const auto group = tab == QStringLiteral("process") ? libslicer::SettingGroup::Process
                      : tab == QStringLiteral("filament") ? libslicer::SettingGroup::Filament
                                                          : libslicer::SettingGroup::Printer;
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto revision = backend.configurationRevision();
     auto result = backend.restorePreset(group, filamentSlot < 0 ? std::nullopt
                                                               : std::optional<std::size_t>(filamentSlot));
@@ -774,7 +774,7 @@ QVariantList SliceSettingsBridge::machineModels() const {
     if (machinePreparationPending())
         return m_printerCatalog;
     QVariantList models;
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     auto machines = backend.machineModels();
     for (const auto& project : backend.projectMachineModels()) {
         auto existing = std::find_if(machines.begin(), machines.end(),
@@ -833,7 +833,7 @@ QVariantList SliceSettingsBridge::machineModels() const {
 
 QVariantList SliceSettingsBridge::buildPlateOptions() const {
     QVariantList plates;
-    for (const auto& plate : GPlatform::SlicingBackend::instance().buildPlateOptions()) {
+    for (const auto& plate : GeoPlatform::SlicingBackend::instance().buildPlateOptions()) {
         plates.push_back(QVariantMap{
             {QStringLiteral("value"), QString::fromStdString(plate.value)},
             {QStringLiteral("name"), QString::fromStdString(plate.name)},
@@ -861,7 +861,7 @@ QVariantMap SliceSettingsBridge::savePreset(const QString& type, int filamentSlo
         return {{"valid", false}, {"message", tr("The configuration changed before saving the preset")}};
     const auto mode = saveAs ? libslicer::PresetSaveMode::SaveAs : libslicer::PresetSaveMode::Current;
     const auto slot = filamentSlot >= 0 ? std::optional<std::size_t>(filamentSlot) : std::nullopt;
-    auto result = GPlatform::SlicingBackend::instance().savePreset(expected, domain, mode, name.toStdString(),
+    auto result = GeoPlatform::SlicingBackend::instance().savePreset(expected, domain, mode, name.toStdString(),
         slot, validateOnly, overwriteConfirmed);
     if (!result.diagnostics.empty())
         return {{"valid", false}, {"message", tr(result.diagnostics.front().message.c_str())}};
@@ -877,7 +877,7 @@ bool SliceSettingsBridge::selectProcessPreset(const QString& presetId) {
     if (configurationMutationBlocked("process preset selection"))
         return false;
 
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     if (!backend.available())
         return false;
 
@@ -909,7 +909,7 @@ bool SliceSettingsBridge::selectFilamentPresetForSlot(
     if (configurationMutationBlocked("filament preset selection"))
         return false;
 
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     if (!backend.available() || slotIndex < 0)
         return false;
     return replaceConfig(
@@ -927,7 +927,7 @@ bool SliceSettingsBridge::setFilamentToolMapping(const QVariantList& tools, bool
             mapping += ',';
         mapping += std::to_string(tool.toInt());
     }
-    const auto result = GPlatform::SlicingBackend::instance().applyConfigPatch({
+    const auto result = GeoPlatform::SlicingBackend::instance().applyConfigPatch({
         {"filament_map_mode", automatic ? "Auto For Flush" : "Manual"},
         {"filament_map", mapping}
     });
@@ -953,7 +953,7 @@ bool SliceSettingsBridge::setFilamentSlotCount(int slotCount) {
         previousCount = static_cast<int>(m_filamentSlots.size());
     }
     if (!replaceConfig(
-        GPlatform::SlicingBackend::instance().resizeFilamentSlots(static_cast<std::size_t>(slotCount)),
+        GeoPlatform::SlicingBackend::instance().resizeFilamentSlots(static_cast<std::size_t>(slotCount)),
         true, true)) {
         return false;
     }
@@ -976,7 +976,7 @@ bool SliceSettingsBridge::setFilamentSlotCount(int slotCount) {
 bool SliceSettingsBridge::addFilamentToTool(int physicalTool) {
     if (configurationMutationBlocked("add material to physical tool") || physicalTool < 0)
         return false;
-    return replaceConfig(GPlatform::SlicingBackend::instance()
+    return replaceConfig(GeoPlatform::SlicingBackend::instance()
         .addFilamentToTool(static_cast<std::size_t>(physicalTool)), true, true);
 }
 
@@ -993,7 +993,7 @@ bool SliceSettingsBridge::setFilamentColor(int slotIndex, const QColor& color,
         revision = expectedRevision.toULongLong(&valid);
         if (!valid) return false;
     }
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto result = backend.setFilamentColor(
         static_cast<std::size_t>(slotIndex),
         {static_cast<std::uint8_t>(color.red()),
@@ -1038,7 +1038,7 @@ bool SliceSettingsBridge::setFilamentColor(int slotIndex, const QColor& color,
 
 bool SliceSettingsBridge::refreshActiveConfig() {
     if (machinePreparationPending() || m_stopping) return false;
-    auto active = GPlatform::SlicingBackend::instance().activeConfigView();
+    auto active = GeoPlatform::SlicingBackend::instance().activeConfigView();
     if (!active) {
         LOG_ERROR("SliceSettingsBridge: libslicer has no active configuration after project import");
         return false;
@@ -1077,12 +1077,12 @@ QVariantMap SliceSettingsBridge::filamentSlotSettings(int slotIndex) const {
 }
 
 QString SliceSettingsBridge::configurationRevisionToken() const {
-    return QString::number(GPlatform::SlicingBackend::instance().configurationRevision());
+    return QString::number(GeoPlatform::SlicingBackend::instance().configurationRevision());
 }
 
 QVariantMap SliceSettingsBridge::openFilamentSlotEditor(int slotIndex) const {
     if (slotIndex < 0 || machinePreparationPending()) return {};
-    const auto snapshot = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    const auto snapshot = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!snapshot || std::size_t(slotIndex) >= snapshot->selection.filament_preset_ids.size()) return {};
     const auto rows = libslicer::filament_slot_settings(snapshot->config, std::size_t(slotIndex));
     QReadLocker locker(&m_lock);
@@ -1144,7 +1144,7 @@ QString SliceSettingsBridge::saveFilamentSlotSettings(int slotIndex, const QStri
             patch.emplace_back(item->key, serializeValueLocked(element, it.value()));
         }
     }
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto result = backend.applyFilamentPatch(std::size_t(slotIndex), expected, patch);
     if (!result) {
         QStringList reasons;
@@ -1236,7 +1236,7 @@ QVariantList SliceSettingsBridge::localProcessSettings(const QString& modelId, c
     if (machinePreparationPending() || m_stopping) return {};
     const auto target = localProcessTarget(modelId, partId);
     if (!target) return {};
-    const auto base = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto base = GeoPlatform::SlicingBackend::instance().configSnapshot();
     if (!base) return {};
     try {
         const auto config = libslicer::Config::for_project_overrides(
@@ -1254,7 +1254,7 @@ QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, con
         return tr("Wait for the current task to finish.");
     const auto target = localProcessTarget(modelId, partId);
     if (!target) return tr("Select a model or modifier to edit its slicing parameters.");
-    const auto base = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto base = GeoPlatform::SlicingBackend::instance().configSnapshot();
     if (!base) return tr("No active slicing profile is available.");
 
     const auto name = key.toStdString();
@@ -1469,7 +1469,7 @@ QVariantMap SliceSettingsBridge::selectedMachine() const {
         modelId = m_selection.machine_model_id;
         variantId = m_selection.machine_variant_id;
     }
-    for (const auto& machine : GPlatform::SlicingBackend::instance().machineModels()) {
+    for (const auto& machine : GeoPlatform::SlicingBackend::instance().machineModels()) {
         if (machine.id != modelId)
             continue;
         const auto variant = std::find_if(machine.variants.begin(), machine.variants.end(),
@@ -1621,7 +1621,7 @@ QVariantList SliceSettingsBridge::filamentSlotItems(const libslicer::ActiveConfi
             {QStringLiteral("index"), static_cast<qulonglong>(slot.index)},
             {QStringLiteral("number"), static_cast<qulonglong>(slot.index + 1)},
             {QStringLiteral("presetId"), QString::fromStdString(slot.preset_id)},
-            {QStringLiteral("presetName"), QString::fromStdString(slot.preset_name)},
+            {QStringLiteral("presetName"), presetName(view.compatible_filaments, slot.preset_id)},
             {QStringLiteral("presetModified"), slot.preset_modified},
             {QStringLiteral("modifiedSettingKeys"), slot.index < view.modified_filament_keys.size()
                 ? settingKeys(view.modified_filament_keys[slot.index]) : QStringList{}},
@@ -1758,7 +1758,7 @@ void stageDocumentFilamentChanges(DocumentManager& document, std::size_t count,
             [model](const auto& value) { model->setProjectSemantics(value); });
     };
     for (const auto& node : document.getDBInstancesByType(TypeID::SLICING_CONFIG_DB)) {
-        if (const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(node))
+        if (const auto config = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(node))
             stageDefault(config);
     }
     for (const auto& node : document.getDBInstancesByType(TypeID::MODEL_OBJECT_DB)) {
@@ -1821,7 +1821,7 @@ bool SliceSettingsBridge::removeFilamentSlot(int slotIndex) {
         }
     }
 
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto revision = backend.configurationRevision();
     std::vector<libslicer::ConfigDiagnostic> diagnostics;
     const auto candidate = backend.prepareFilamentRemoval(static_cast<std::size_t>(slotIndex), revision, diagnostics);
@@ -1886,7 +1886,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
             pending.completion(PrinterSwitchStatus::Failed, tr("The configuration is busy. Choose the printer again."));
         return false;
     }
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto current = backend.activeConfigView();
     const auto machine = backend.activeProjectMachine();
     auto candidate = backend.preparePrinterSwitch(pending.target, pending.review.revision,
@@ -1909,7 +1909,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
     auto prepared = prepareConfiguration(candidate.configuration.view(), targetMachine);
     auto* document = DocumentManager::instance();
     std::vector<PrinterDocumentEdit> edits;
-    std::shared_ptr<GPlatform::SlicingConfigDB> projection;
+    std::shared_ptr<GeoPlatform::SlicingConfigDB> projection;
     // Keep a newly created template alive until batched notifications drain,
     // including when it was removed during rollback.
     std::shared_ptr<PrintBedTemplateDB> targetDefinition;
@@ -1933,7 +1933,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
                     [bed](const auto& value) { bed->setProjectSemantics(value); });
             }
             const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
-            if (!configs.empty()) projection = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+            if (!configs.empty()) projection = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
             if (projection)
                 stagePrinterEdit(edits, projection->getFilaments(), documentFilaments(prepared.view.filament_slots),
                     [projection](const auto& value) { projection->setFilaments(value); });
@@ -2007,7 +2007,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
     return true;
 }
 
-bool SliceSettingsBridge::replaceConfig(GPlatform::SlicingConfigActivationResult&& result,
+bool SliceSettingsBridge::replaceConfig(GeoPlatform::SlicingConfigActivationResult&& result,
                                        bool markPending, bool synchronizePlateMaterials, bool rememberSelection) {
     if (!result) {
         const auto message = result.diagnostics.empty() ? std::string("unknown preset selection error")
@@ -2015,7 +2015,7 @@ bool SliceSettingsBridge::replaceConfig(GPlatform::SlicingConfigActivationResult
         setConfigurationError(QString::fromStdString(message));
         return false;
     }
-    auto prepared = prepareConfiguration(std::move(result.view), GPlatform::SlicingBackend::instance().activeProjectMachine());
+    auto prepared = prepareConfiguration(std::move(result.view), GeoPlatform::SlicingBackend::instance().activeProjectMachine());
     bool machineChanged = false;
     {
         QReadLocker locker(&m_lock);
@@ -2043,7 +2043,7 @@ bool SliceSettingsBridge::replaceConfig(GPlatform::SlicingConfigActivationResult
         // Update every real plate on the document thread, before publishing the
         // revision or any Bridge notification. Import refresh and explicit map
         // edits deliberately do not repair bindings: slicing still validates them.
-        const auto target = GPlatform::SlicingBackend::instance().configSnapshot();
+        const auto target = GeoPlatform::SlicingBackend::instance().configSnapshot();
         if (auto* document = DocumentManager::instance(); document && target) {
             TransientUpdateGuard guard;
             for (const auto& object : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
@@ -2078,7 +2078,7 @@ bool SliceSettingsBridge::replaceConfig(GPlatform::SlicingConfigActivationResult
 
 void SliceSettingsBridge::persistSelection(std::uint64_t revision, libslicer::SelectionSaveOptions options) {
     options.remember_current_palette = !m_projectPalette;
-    const auto saved = GPlatform::SlicingBackend::instance().saveUserSelection(revision, options);
+    const auto saved = GeoPlatform::SlicingBackend::instance().saveUserSelection(revision, options);
     if (saved) return;
     for (const auto& diagnostic : saved.diagnostics)
         LOG_WARN("SliceSettingsBridge: {}: {}", diagnostic.key, diagnostic.message);

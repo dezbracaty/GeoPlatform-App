@@ -2,7 +2,7 @@
 #include <QFileInfo>
 #include <QDateTime>
 
-namespace GPlatform {
+namespace GeoPlatform {
 std::shared_ptr<const GCodeSource> GCodeSource::capture(
     const QString& path, qint64 expectedSize, qint64 expectedModified,
     const std::function<void(std::uint32_t, QByteArrayView)>& visitLine,

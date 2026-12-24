@@ -1,6 +1,6 @@
 find_package(spdlog CONFIG REQUIRED)
 include_directories("${PROJECT_SOURCE_DIR}/tests")
-set(GPLATFORM_TEST_ASSETS_DIR "${PROJECT_SOURCE_DIR}/tests/TestAssets")
+set(GEOPLATFORM_TEST_ASSETS_DIR "${PROJECT_SOURCE_DIR}/tests/TestAssets")
 
 add_executable(AppModuleProductRegistrationCheck AppModuleProductRegistrationCheck.cpp
     ${GENERATED_APPLICATION_MODULE_REGISTRATION})
@@ -8,7 +8,7 @@ target_compile_features(AppModuleProductRegistrationCheck PRIVATE cxx_std_17)
 target_include_directories(AppModuleProductRegistrationCheck PRIVATE
     "${PROJECT_SOURCE_DIR}/src/Application/include" "${PROJECT_SOURCE_DIR}/src/core")
 target_link_libraries(AppModuleProductRegistrationCheck PRIVATE Qt6::Core Qt6::Qml)
-gplatform_link_registered_modules(AppModuleProductRegistrationCheck)
+geoplatform_link_registered_modules(AppModuleProductRegistrationCheck)
 add_test(NAME AppModuleProductRegistrationCheck COMMAND AppModuleProductRegistrationCheck)
 
 add_executable(OrcaViewNavigatorCheck OrcaViewNavigatorCheck.cpp)
@@ -18,12 +18,12 @@ add_test(NAME OrcaViewNavigatorCheck COMMAND OrcaViewNavigatorCheck)
 set_tests_properties(OrcaViewNavigatorCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
 
-if(TARGET RendererBackendFilament AND GPLATFORM_ENABLE_FILAMENT)
+if(TARGET RendererBackendFilament AND GEOPLATFORM_ENABLE_FILAMENT)
     add_executable(FilamentAppSceneRegistrationCheck FilamentAppSceneRegistrationCheck.cpp)
     target_compile_features(FilamentAppSceneRegistrationCheck PRIVATE cxx_std_20)
     target_link_libraries(FilamentAppSceneRegistrationCheck PRIVATE
-        AppRendering RendererBackendFilament GPlatform::RendererBackendSDK)
-    gplatform_link_self_registering_modules(FilamentAppSceneRegistrationCheck AppRendering)
+        AppRendering RendererBackendFilament GeoPlatform::RendererBackendSDK)
+    geoplatform_link_self_registering_modules(FilamentAppSceneRegistrationCheck AppRendering)
     add_test(NAME FilamentAppSceneRegistrationCheck COMMAND FilamentAppSceneRegistrationCheck)
 endif()
 
@@ -62,9 +62,9 @@ add_executable(KeyboardShortcutRegistrationCheck
 target_compile_features(KeyboardShortcutRegistrationCheck PRIVATE cxx_std_17)
 target_include_directories(KeyboardShortcutRegistrationCheck PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Application/include)
-gplatform_link_registered_modules(KeyboardShortcutRegistrationCheck)
+geoplatform_link_registered_modules(KeyboardShortcutRegistrationCheck)
 qt_add_resources(KeyboardShortcutRegistrationCheck "shortcut_defaults"
-    PREFIX "/qt/qml/GPlatform"
+    PREFIX "/qt/qml/GeoPlatform"
     BASE "${PROJECT_SOURCE_DIR}"
     FILES "${PROJECT_SOURCE_DIR}/config/default_shortcuts.json")
 add_test(NAME KeyboardShortcutRegistrationCheck COMMAND KeyboardShortcutRegistrationCheck)
@@ -76,7 +76,7 @@ if(WIN32)
     # retain the SDK plugin/QML prefix instead of the App deployment's prefix.
     set_tests_properties(FlashforgePrinterAgentShutdownCheck KeyboardShortcutRegistrationCheck KeyboardShortcutUserOverrideCheck
         PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
 
 add_executable(ModelSTLImportCheck
@@ -86,11 +86,11 @@ target_compile_features(ModelSTLImportCheck PRIVATE cxx_std_17)
 target_include_directories(ModelSTLImportCheck PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Application/include)
 target_compile_definitions(ModelSTLImportCheck PRIVATE
-    STL_IMPORT_FIXTURES="${GPLATFORM_TEST_ASSETS_DIR}/models/basic"
+    STL_IMPORT_FIXTURES="${GEOPLATFORM_TEST_ASSETS_DIR}/models/basic"
     STL_IMPORT_QML="${PROJECT_SOURCE_DIR}/qml"
     STL_IMPORT_MENUS="${PROJECT_SOURCE_DIR}/config/app_menus.json")
 target_link_libraries(ModelSTLImportCheck PRIVATE Utils Qt6::Test)
-gplatform_link_registered_modules(ModelSTLImportCheck)
+geoplatform_link_registered_modules(ModelSTLImportCheck)
 add_test(NAME ModelSTLImportCheck COMMAND ModelSTLImportCheck)
 add_test(NAME ModelSTLFailureRecoveryCheck COMMAND ModelSTLImportCheck --integration)
 add_test(NAME ModelFlattenIntegrationCheck COMMAND ModelSTLImportCheck --flatten)
@@ -104,7 +104,7 @@ set_tests_properties(ModelFlattenRoundIntegrationCheck PROPERTIES
 if(WIN32)
     set_tests_properties(ModelSTLImportCheck ModelSTLFailureRecoveryCheck ModelFlattenIntegrationCheck ModelFlattenRoundIntegrationCheck
         PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
 
 add_executable(BasicModelOperationsCheck
@@ -113,7 +113,7 @@ add_executable(BasicModelOperationsCheck
 target_compile_features(BasicModelOperationsCheck PRIVATE cxx_std_17)
 target_include_directories(BasicModelOperationsCheck PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Application/include)
-gplatform_link_registered_modules(BasicModelOperationsCheck)
+geoplatform_link_registered_modules(BasicModelOperationsCheck)
 foreach(operation IN ITEMS scale-uniform-2 mirror
         align-to-bed center-xy smart-place-group smart-place-rejection
         transform-compound transform-tool-lifecycle transform-world-scale-frame)
@@ -124,7 +124,7 @@ foreach(operation IN ITEMS scale-uniform-2 mirror
     if(WIN32)
         set_tests_properties(BasicModelOperationCheck_${operation}
             PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
 endforeach()
 
@@ -154,7 +154,7 @@ target_compile_features(UserGuideTourCheck PRIVATE cxx_std_17)
 target_compile_definitions(UserGuideTourCheck PRIVATE
     SMOOTHUI_TEST_IMPORTS="${_app_test_import_root}")
 target_link_libraries(UserGuideTourCheck PRIVATE
-    GPlatform::Core Qt6::Test Qt6::QuickControls2
+    GeoPlatform::Core Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 add_test(NAME UserGuideTourCheck COMMAND UserGuideTourCheck)
 set_tests_properties(UserGuideTourCheck PROPERTIES
@@ -166,7 +166,7 @@ target_compile_definitions(UserGuideFirstRunCheck PRIVATE
     APP_UI_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
     SMOOTHUI_TEST_IMPORTS="${_app_test_import_root}")
 target_link_libraries(UserGuideFirstRunCheck PRIVATE
-    GPlatform::Core Qt6::Test Qt6::QuickControls2
+    GeoPlatform::Core Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
 foreach(scenario fresh handled failed late_ready reload complete engine_teardown)
     add_test(NAME UserGuideFirstRun_${scenario} COMMAND UserGuideFirstRunCheck ${scenario})
@@ -178,17 +178,17 @@ add_executable(ToolpathGCodePanelCheck ToolpathGCodePanelCheck.cpp)
 target_compile_features(ToolpathGCodePanelCheck PRIVATE cxx_std_17)
 target_compile_definitions(ToolpathGCodePanelCheck PRIVATE
     PANEL_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
-    PANEL_FIXTURES="${GPLATFORM_TEST_ASSETS_DIR}/models/basic"
+    PANEL_FIXTURES="${GEOPLATFORM_TEST_ASSETS_DIR}/models/basic"
     PANEL_IMPORTS="${_app_test_import_root}")
 target_link_libraries(ToolpathGCodePanelCheck PRIVATE
-    Interaction GPlatform::Core Qt6::Test Qt6::QuickControls2
+    Interaction GeoPlatform::Core Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-gplatform_link_registered_modules(ToolpathGCodePanelCheck AppDB DBRelations)
-set(_app_zh_catalog "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo")
+geoplatform_link_registered_modules(ToolpathGCodePanelCheck AppDB DBRelations)
+set(_app_zh_catalog "${PROJECT_BINARY_DIR}/i18n/zh_CN/geoplatform.mo")
 set_source_files_properties("${_app_zh_catalog}" PROPERTIES GENERATED TRUE)
 qt_add_resources(ToolpathGCodePanelCheck "toolpath_panel_i18n"
     PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES "${_app_zh_catalog}")
-add_dependencies(ToolpathGCodePanelCheck gplatform_i18n_mo)
+add_dependencies(ToolpathGCodePanelCheck geoplatform_i18n_mo)
 add_test(NAME ToolpathGCodePanelCheck COMMAND ToolpathGCodePanelCheck)
 set_tests_properties(ToolpathGCodePanelCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
 set_tests_properties(ToolpathGCodePanelCheck PROPERTIES
@@ -225,7 +225,7 @@ target_link_libraries(GlbDBImportCheck PRIVATE
     Qt6::Gui
     AppDB
     Document
-    GPlatform::Services
+    GeoPlatform::Services
     Utils
 )
 add_test(NAME GlbDBImportCheck COMMAND GlbDBImportCheck)
@@ -233,14 +233,14 @@ add_test(NAME GlbDBImportCheck COMMAND GlbDBImportCheck)
 add_executable(ModelPreviewThumbnailCheck ModelPreviewThumbnailCheck.cpp)
 target_compile_features(ModelPreviewThumbnailCheck PRIVATE cxx_std_17)
 target_compile_definitions(ModelPreviewThumbnailCheck PRIVATE
-    MODEL_PREVIEW_FIXTURES="${GPLATFORM_TEST_ASSETS_DIR}/fixtures/model_preview")
-target_link_libraries(ModelPreviewThumbnailCheck PRIVATE GPlatform::Services miniz)
+    MODEL_PREVIEW_FIXTURES="${GEOPLATFORM_TEST_ASSETS_DIR}/fixtures/model_preview")
+target_link_libraries(ModelPreviewThumbnailCheck PRIVATE GeoPlatform::Services miniz)
 add_test(NAME ModelPreviewThumbnailCheck COMMAND ModelPreviewThumbnailCheck)
 set_tests_properties(ModelPreviewThumbnailCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
 set_tests_properties(ModelPreviewThumbnailCheck PROPERTIES TIMEOUT 40)
 if(WIN32)
     set_tests_properties(ModelPreviewThumbnailCheck PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 endif()
 
 add_executable(PreviewPresentationIsolationCheck
@@ -254,9 +254,9 @@ target_link_libraries(PreviewPresentationIsolationCheck PRIVATE
     Bridge
     DBRelations
     Document
-    GPlatform::Services
+    GeoPlatform::Services
 )
-gplatform_link_registered_modules(
+geoplatform_link_registered_modules(
     PreviewPresentationIsolationCheck DBRelations)
 add_test(
     NAME PreviewPresentationIsolationCheck
@@ -280,7 +280,7 @@ target_link_libraries(ModelColorPaintAsyncCommitCheck PRIVATE
     BaseRender
     Foundation
 )
-gplatform_link_registered_modules(
+geoplatform_link_registered_modules(
     ModelColorPaintAsyncCommitCheck DBRelations)
 add_test(NAME ModelColorPaintAsyncCommitCheck COMMAND ModelColorPaintAsyncCommitCheck)
 
@@ -302,10 +302,10 @@ add_test(NAME ModelColorPaintToolsCheck COMMAND ModelColorPaintToolsCheck)
 add_executable(ModelColorPaintRoundMeshCheck ModelColorPaintRoundMeshCheck.cpp)
 target_compile_features(ModelColorPaintRoundMeshCheck PRIVATE cxx_std_17)
 target_compile_definitions(ModelColorPaintRoundMeshCheck PRIVATE
-    ROUND_MESH_ASSET_DIR="${GPLATFORM_TEST_ASSETS_DIR}/models/round")
+    ROUND_MESH_ASSET_DIR="${GEOPLATFORM_TEST_ASSETS_DIR}/models/round")
 target_link_libraries(ModelColorPaintRoundMeshCheck PRIVATE
     Qt6::Core Qt6::Gui AppDB DBRelations FacetPaintingCore FlattenGeometry)
-gplatform_link_registered_modules(ModelColorPaintRoundMeshCheck DBRelations)
+geoplatform_link_registered_modules(ModelColorPaintRoundMeshCheck DBRelations)
 add_test(NAME ModelColorPaintRoundMeshCheck COMMAND ModelColorPaintRoundMeshCheck)
 set_tests_properties(ModelColorPaintRoundMeshCheck PROPERTIES FIXTURES_REQUIRED TestAssets)
 set_tests_properties(ModelColorPaintRoundMeshCheck PROPERTIES TIMEOUT 60)
@@ -359,9 +359,9 @@ target_link_libraries(FilamentColorProjectionCheck PRIVATE
     DBRelations
     Document
     AppRendering
-    GPlatform::ModelSlicingPolicy
+    GeoPlatform::ModelSlicingPolicy
 )
-gplatform_link_registered_modules(
+geoplatform_link_registered_modules(
     FilamentColorProjectionCheck DBRelations)
 add_test(NAME FilamentColorProjectionCheck COMMAND FilamentColorProjectionCheck)
 
@@ -369,7 +369,7 @@ add_executable(FiberFillDebugConfigCheck FiberFillDebugConfigCheck.cpp)
 target_compile_features(FiberFillDebugConfigCheck PRIVATE cxx_std_17)
 target_link_libraries(FiberFillDebugConfigCheck PRIVATE
     Qt6::Core Qt6::Test AppDB Bridge DBRelations Document Slicing)
-gplatform_link_registered_modules(FiberFillDebugConfigCheck DBRelations)
+geoplatform_link_registered_modules(FiberFillDebugConfigCheck DBRelations)
 add_test(NAME FiberFillDebugConfigCheck COMMAND FiberFillDebugConfigCheck)
 foreach(target IN ITEMS FilamentColorProjectionCheck FiberFillDebugConfigCheck)
     target_sources("${target}" PRIVATE ${GENERATED_APPLICATION_MODULE_REGISTRATION})
@@ -377,8 +377,8 @@ foreach(target IN ITEMS FilamentColorProjectionCheck FiberFillDebugConfigCheck)
     target_compile_definitions("${target}" PRIVATE PRINTER_TEST_IMPORTS="${_app_test_import_root}")
     target_link_libraries("${target}" PRIVATE Qt6::QuickControls2
         SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-    gplatform_link_registered_modules("${target}")
-    qt_add_resources("${target}" "printer_switch_dialog" PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+    geoplatform_link_registered_modules("${target}")
+    qt_add_resources("${target}" "printer_switch_dialog" PREFIX "/qt/qml/GeoPlatform" BASE "${PROJECT_SOURCE_DIR}"
         FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
     set_tests_properties("${target}" PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software" TIMEOUT 70)
 endforeach()
@@ -387,9 +387,9 @@ endforeach()
 add_executable(CameraViewAnimationCheck CameraViewAnimationCheck.cpp)
 target_compile_features(CameraViewAnimationCheck PRIVATE cxx_std_17)
 target_link_libraries(CameraViewAnimationCheck PRIVATE Interaction Qt6::Test Qt6::Quick)
-gplatform_link_registered_modules(CameraViewAnimationCheck AppDB Interaction)
+geoplatform_link_registered_modules(CameraViewAnimationCheck AppDB Interaction)
 qt_add_resources(CameraViewAnimationCheck "camera_shortcut_defaults"
-    PREFIX "/qt/qml/GPlatform"
+    PREFIX "/qt/qml/GeoPlatform"
     BASE "${PROJECT_SOURCE_DIR}"
     FILES "${PROJECT_SOURCE_DIR}/config/default_shortcuts.json")
 add_test(NAME CameraViewAnimationCheck COMMAND CameraViewAnimationCheck)
@@ -420,17 +420,17 @@ target_compile_definitions(ToolbarLocaleCheck PRIVATE
     TOOLBAR_IMPORTS="${_app_test_import_root}"
     TOOLBAR_MENU_CONFIG="${PROJECT_SOURCE_DIR}/config/app_menus.json")
 target_link_libraries(ToolbarLocaleCheck PRIVATE
-    GPlatform::Core GPlatform::Tr Bridge Interaction Qt6::QuickControls2
+    GeoPlatform::Core GeoPlatform::Tr Bridge Interaction Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-gplatform_link_registered_modules(ToolbarLocaleCheck BaseUI)
+geoplatform_link_registered_modules(ToolbarLocaleCheck BaseUI)
 set(_toolbar_locale_catalogs
-    "${PROJECT_BINARY_DIR}/i18n/zh_CN/gplatform.mo"
+    "${PROJECT_BINARY_DIR}/i18n/zh_CN/geoplatform.mo"
     "${PROJECT_BINARY_DIR}/i18n/zh_CN/libslicer.mo")
 set_source_files_properties(${_toolbar_locale_catalogs} PROPERTIES GENERATED TRUE)
 qt_add_resources(ToolbarLocaleCheck "toolbar_locale_i18n"
     PREFIX "/" BASE "${PROJECT_BINARY_DIR}"
     FILES ${_toolbar_locale_catalogs})
-add_dependencies(ToolbarLocaleCheck gplatform_i18n_mo)
+add_dependencies(ToolbarLocaleCheck geoplatform_i18n_mo)
 add_test(NAME ToolbarLocaleCheck COMMAND ToolbarLocaleCheck en_US)
 add_test(NAME ToolbarLocaleChineseStartupCheck COMMAND ToolbarLocaleCheck zh_CN)
 set_tests_properties(ToolbarLocaleCheck ToolbarLocaleChineseStartupCheck PROPERTIES
@@ -453,7 +453,7 @@ target_compile_features(FiberMaskCheck PRIVATE cxx_std_17)
 target_compile_definitions(FiberMaskCheck PRIVATE
     FIBER_MODELS_DIR="${PROJECT_SOURCE_DIR}/ThirdParty/OrcaSlicer/models/continuous_fiber")
 target_link_libraries(FiberMaskCheck PRIVATE Interaction Qt6::Gui AppRendering)
-gplatform_link_registered_modules(FiberMaskCheck AppDB DBRelations Interaction)
+geoplatform_link_registered_modules(FiberMaskCheck AppDB DBRelations Interaction)
 add_test(NAME FiberMaskCheck COMMAND FiberMaskCheck)
 set_tests_properties(FiberMaskCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
@@ -466,7 +466,7 @@ target_compile_definitions(FiberMaskPanelCheck PRIVATE
 target_link_libraries(FiberMaskPanelCheck PRIVATE
     Bridge Qt6::Test Qt6::QuickControls2
     SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-gplatform_link_registered_modules(FiberMaskPanelCheck AppDB DBRelations)
+geoplatform_link_registered_modules(FiberMaskPanelCheck AppDB DBRelations)
 add_test(NAME FiberMaskPanelCheck COMMAND FiberMaskPanelCheck)
 set_tests_properties(FiberMaskPanelCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
@@ -480,18 +480,18 @@ target_compile_definitions(CalibrationWorkflowCheck PRIVATE
     CALIBRATION_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
     CALIBRATION_IMPORTS="${_app_test_import_root}")
 target_link_libraries(CalibrationWorkflowCheck PRIVATE Interaction Qt6::Test Qt6::QuickControls2
-    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-gplatform_link_registered_modules(CalibrationWorkflowCheck DBRelations AppDB Interaction)
-qt_add_resources(CalibrationWorkflowCheck "printer_switch_dialog" PREFIX "/qt/qml/GPlatform" BASE "${PROJECT_SOURCE_DIR}"
+    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin miniz)
+geoplatform_link_registered_modules(CalibrationWorkflowCheck DBRelations AppDB Interaction)
+qt_add_resources(CalibrationWorkflowCheck "printer_switch_dialog" PREFIX "/qt/qml/GeoPlatform" BASE "${PROJECT_SOURCE_DIR}"
     FILES "${PROJECT_SOURCE_DIR}/qml/dialogs/PrinterSwitchDialog.qml")
 add_test(NAME CalibrationWorkflowCheck COMMAND CalibrationWorkflowCheck)
 set_tests_properties(CalibrationWorkflowCheck PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 180)
 target_compile_features(ToolpathLifecycleCheck PRIVATE cxx_std_17)
-target_link_libraries(ToolpathLifecycleCheck PRIVATE Interaction GPlatform::Core Qt6::Test)
-gplatform_link_registered_modules(ToolpathLifecycleCheck DBRelations AppDB)
+target_link_libraries(ToolpathLifecycleCheck PRIVATE Interaction GeoPlatform::Core Qt6::Test)
+geoplatform_link_registered_modules(ToolpathLifecycleCheck DBRelations AppDB)
 qt_add_resources(ToolpathLifecycleCheck "toolpath_lifecycle_i18n"
     PREFIX "/" BASE "${PROJECT_BINARY_DIR}" FILES "${_app_zh_catalog}")
-add_dependencies(ToolpathLifecycleCheck gplatform_i18n_mo)
+add_dependencies(ToolpathLifecycleCheck geoplatform_i18n_mo)
 add_test(NAME ToolpathResultLifecycleCheck COMMAND ToolpathLifecycleCheck)
 add_test(NAME ToolpathResultHelperExitCheck COMMAND ToolpathLifecycleCheck --output-helper-exit)
 add_test(NAME ToolpathSliceQtExitCheck COMMAND ToolpathLifecycleCheck --slice-qt-exit)
@@ -524,7 +524,7 @@ target_link_libraries(ToolpathPreviewRelationCheck PRIVATE
     Foundation
     spdlog::spdlog
 )
-gplatform_link_registered_modules(
+geoplatform_link_registered_modules(
     ToolpathPreviewRelationCheck DBRelations)
 add_test(NAME ToolpathPreviewRelationCheck COMMAND ToolpathPreviewRelationCheck)
 
@@ -592,16 +592,16 @@ add_test(NAME ToolpathPreviewColorModeCheck COMMAND ToolpathPreviewColorModeChec
 
 foreach(target IN ITEMS ProjectImportCheck FilamentColorProjectionCheck FiberFillDebugConfigCheck
         FiberMaskCheck ToolpathGCodePanelCheck ToolpathLifecycleCheck CalibrationWorkflowCheck)
-    if(TARGET gplatform_app_test_libslicer_resources)
-        add_dependencies("${target}" gplatform_app_test_libslicer_resources)
-    elseif(TARGET gplatform_libslicer_install)
-        add_dependencies("${target}" gplatform_libslicer_install)
+    if(TARGET geoplatform_app_test_libslicer_resources)
+        add_dependencies("${target}" geoplatform_app_test_libslicer_resources)
+    elseif(TARGET geoplatform_libslicer_install)
+        add_dependencies("${target}" geoplatform_libslicer_install)
     endif()
 endforeach()
 
 foreach(target IN ITEMS FiberMaskCheck FilamentColorProjectionCheck)
     target_include_directories("${target}" PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-    gplatform_link_self_registering_modules("${target}" AppRendering)
+    geoplatform_link_self_registering_modules("${target}" AppRendering)
 endforeach()
 
 add_executable(PlaneGroupingCheck
@@ -618,7 +618,7 @@ add_executable(PickServiceContractCheck
 )
 target_compile_features(PickServiceContractCheck PRIVATE cxx_std_17)
 target_link_libraries(PickServiceContractCheck PRIVATE
-    GPlatform::InteractionPick
+    GeoPlatform::InteractionPick
 )
 add_test(NAME PickServiceContractCheck COMMAND PickServiceContractCheck)
 
@@ -638,9 +638,9 @@ if(TARGET RendererBackendComposition)
         target_include_directories("${target}" PRIVATE
             "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk" "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
         target_link_libraries("${target}" PRIVATE RendererBackendComposition RendererBackend${backend}
-            GPlatform::RendererBackendSDK AppRendering Interaction DBRelations Qt6::OpenGL)
-        gplatform_link_registered_modules("${target}" AppDB DBRelations Interaction)
-        gplatform_link_self_registering_modules("${target}" AppRendering)
+            GeoPlatform::RendererBackendSDK AppRendering Interaction DBRelations Qt6::OpenGL)
+        geoplatform_link_registered_modules("${target}" AppDB DBRelations Interaction)
+        geoplatform_link_self_registering_modules("${target}" AppRendering)
         add_test(NAME "${target}" COMMAND "${target}")
         set_tests_properties("${target}" PROPERTIES TIMEOUT 40)
     endforeach()
@@ -655,19 +655,19 @@ if(TARGET RendererBackendVtk)
     target_link_libraries(FiberMaskCheck PRIVATE RendererBackendVtk)
 endif()
 
-add_custom_target(gplatform_app_specialized_checks)
+add_custom_target(geoplatform_app_specialized_checks)
 get_property(app_specialized_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS app_specialized_targets)
     get_target_property(kind "${target}" TYPE)
     if(kind STREQUAL "EXECUTABLE")
         set_target_properties("${target}" PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests")
-        add_dependencies(gplatform_app_specialized_checks "${target}")
+        add_dependencies(geoplatform_app_specialized_checks "${target}")
     endif()
 endforeach()
 if(WIN32)
     get_property(app_specialized_tests DIRECTORY PROPERTY TESTS)
     foreach(test IN LISTS app_specialized_tests)
         set_tests_properties("${test}" PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endforeach()
 endif()

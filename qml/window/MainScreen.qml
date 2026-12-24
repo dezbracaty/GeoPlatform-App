@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 import "../components"
 import "../dialogs"
 
@@ -240,11 +240,11 @@ Item {
         }
 
         routes: {
-            "/dock": { url: "qrc:/qt/qml/GPlatform/qml/pages/3DPrintPage.qml", singleton: true },
-            "/model-center": { url: "qrc:/qt/qml/GPlatform/qml/pages/ModelCenterPage.qml", singleton: true },
-            "/": { url: "qrc:/qt/qml/GPlatform/qml/pages/DashboardPage.qml", singleton: true },
-            "/about": "qrc:/qt/qml/GPlatform/qml/pages/AboutPage.qml",
-            "/settings": "qrc:/qt/qml/GPlatform/qml/pages/SettingsPage.qml"
+            "/dock": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/3DPrintPage.qml", singleton: true },
+            "/model-center": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/ModelCenterPage.qml", singleton: true },
+            "/": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/DashboardPage.qml", singleton: true },
+            "/about": "qrc:/qt/qml/GeoPlatform/qml/pages/AboutPage.qml",
+            "/settings": "qrc:/qt/qml/GeoPlatform/qml/pages/SettingsPage.qml"
         }
     }
 
@@ -271,8 +271,9 @@ Item {
         id: navigation_view
         router: page_router
         anchors.fill: parent
-        logo: "qrc:/qt/qml/GPlatform/res/images/logo.png"
-        title: "GPlatform"
+        logo: Theme.dark ? "qrc:/qt/qml/GeoPlatform/res/images/logo-dark.png"
+                         : "qrc:/qt/qml/GeoPlatform/res/images/logo.png"
+        title: Application.displayName
         // Reserve two standard navigation-row widths for the brand label.
         // This keeps the menu slot stable across native font metrics.
         titleMinimumWidth: appBarHeight === 36 ? 2 * appBarHeight : 0
@@ -371,7 +372,7 @@ Item {
             if (TransactionDebugBridge.runtimeEnabled) {
                 if (!root.debugWindowOpened) {
                     WindowRouter.go("/page", {
-                        url: "qrc:/qt/qml/GPlatform/qml/pages/TransactionDebugPage.qml",
+                        url: "qrc:/qt/qml/GeoPlatform/qml/pages/TransactionDebugPage.qml",
                         title: qsTr("Transaction Debug")
                     })
                     root.debugWindowOpened = true

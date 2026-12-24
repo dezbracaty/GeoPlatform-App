@@ -23,10 +23,12 @@ class StartupCoordinator final : public QObject {
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY changed)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    Q_PROPERTY(bool stopped READ stopped NOTIFY changed)
     Q_PROPERTY(bool sceneReady READ sceneReady NOTIFY changed)
     Q_PROPERTY(bool replayMode READ replayMode CONSTANT)
     Q_PROPERTY(bool backgroundReplay READ backgroundReplay CONSTANT)
     Q_PROPERTY(bool loadingDark READ loadingDark CONSTANT)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY reduceMotionChanged)
     Q_PROPERTY(bool precomposeMainWindow READ precomposeMainWindow CONSTANT)
     Q_PROPERTY(bool mainWindowAttached READ mainWindowAttached NOTIFY changed)
     Q_PROPERTY(bool mainLoadingPresented READ mainLoadingPresented NOTIFY changed)
@@ -46,6 +48,7 @@ public:
     bool replayMode() const { return m_replayMode; }
     bool backgroundReplay() const;
     bool loadingDark() const { return m_loadingDark; }
+    bool reduceMotion() const { return m_reduceMotion; }
     bool precomposeMainWindow() const;
     bool mainWindowAttached() const { return !m_main.isNull(); }
     bool mainLoadingPresented() const { return m_mainLoadingPresented; }
@@ -73,6 +76,7 @@ public:
     Q_INVOKABLE void showLogs();
 signals:
     void changed();
+    void reduceMotionChanged();
     void splashWorkAreaChanged();
     void splashGeometryChanged();
     void bootstrapPresented();
@@ -106,6 +110,7 @@ private:
     bool m_sceneReady{false};
     bool m_replayMode{false};
     bool m_loadingDark{false};
+    bool m_reduceMotion{false};
     bool m_bootPresented{false};
     bool m_sceneScheduled{false};
     bool m_sceneInitialized{false};
@@ -116,7 +121,7 @@ private:
     qulonglong m_viewId{0};
     qint64 m_waitMs{0};
     qint64 m_lastTick{0};
-    QFuture<GPlatform::SlicingConfigActivationResult> m_presetTask;
+    QFuture<GeoPlatform::SlicingConfigActivationResult> m_presetTask;
     QElapsedTimer m_clock;
     QTimer m_timer;
     QPointer<QQuickWindow> m_splash;

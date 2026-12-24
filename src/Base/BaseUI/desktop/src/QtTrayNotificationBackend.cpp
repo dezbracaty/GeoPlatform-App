@@ -4,7 +4,7 @@
 #include <QThread>
 #include <utility>
 
-namespace GPlatform::Notifications {
+namespace GeoPlatform::Notifications {
 QtTrayNotificationBackend::QtTrayNotificationBackend(QIcon icon) : m_icon(std::move(icon)) {}
 QtTrayNotificationBackend::~QtTrayNotificationBackend() { stop(); }
 void QtTrayNotificationBackend::start() {

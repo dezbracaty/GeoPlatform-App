@@ -1,6 +1,6 @@
 #include "ServicesRegistration.hpp"
 
-namespace GPlatform::Services {
+namespace GeoPlatform::Services {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::Services
+} // namespace GeoPlatform::Services

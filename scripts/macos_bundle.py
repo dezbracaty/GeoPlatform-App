@@ -76,7 +76,7 @@ def sha(path):
 
 
 def check_deployment(bundle, log):
-    # macdeployqt copies these optional drivers even though GPlatform has no
+    # macdeployqt copies these optional drivers even though GeoPlatform has no
     # external SQL-server integration. They require clients absent from Qt's
     # package; keep SQLite and reject all other deployment errors.
     optional = ("libqsqlmimer.dylib", "libqsqlodbc.dylib", "libqsqlpsql.dylib")
@@ -97,7 +97,7 @@ def check_deployment(bundle, log):
             missing = re.fullmatch(r'ERROR: no file at "([^"]+)"', line)
             if not missing or missing.group(1) not in external:
                 raise BuildError(f"Qt deployment reported an error: {line}; see {log}")
-    # Static QML plugins are already linked into GPlatform. macdeployqt also
+    # Static QML plugins are already linked into GeoPlatform. macdeployqt also
     # copies their build archives, which are not runtime resources and differ
     # across CPUs. Leave the actual QML/module resources for strict comparison.
     for archive in (bundle / "Contents/Resources/qml").rglob("*.a"):

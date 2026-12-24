@@ -8,7 +8,7 @@ struct Matrix {
 };
 
 int main() {
-    using GPlatform::Rendering::PrintBedViewPolicy;
+    using GeoPlatform::Rendering::PrintBedViewPolicy;
     int failures = 0;
     auto check = [&](bool condition, const char* name) {
         if (!condition) { std::cerr << name << '\n'; ++failures; }

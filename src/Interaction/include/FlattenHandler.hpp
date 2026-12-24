@@ -48,7 +48,7 @@ private:
     std::shared_ptr<TransientPolyDataActorDB> m_candidatePreview;
     std::shared_ptr<TransientPolyDataActorDB> m_hoverPreview;
     MeshRayQuery m_candidateRayQuery;
-    std::vector<GPlatform::Interaction::FlattenPlane> m_planes;
+    std::vector<GeoPlatform::Interaction::FlattenPlane> m_planes;
     std::vector<int> m_triangleToPlane;
     DBInstanceID m_modelId{INVALID_DB_ID};
     std::uint64_t m_meshRevision{0};

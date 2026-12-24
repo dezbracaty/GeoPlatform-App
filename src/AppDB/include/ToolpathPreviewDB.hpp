@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 struct ToolpathTemporaryArtifactLease;
 
@@ -157,4 +157,4 @@ private:
     std::shared_ptr<ToolpathTemporaryArtifactLease> m_printGCode3mfLease;
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

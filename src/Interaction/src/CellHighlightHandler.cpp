@@ -59,9 +59,9 @@ CellHighlightHandler::CellHighlightHandler(QObject* parent)
                 }
                 m_pendingPickRequestId = 0;
                 if (snapshot.status ==
-                        GPlatform::Rendering::PickStatus::Hit ||
+                        GeoPlatform::Rendering::PickStatus::Hit ||
                     snapshot.status ==
-                        GPlatform::Rendering::PickStatus::Miss) {
+                        GeoPlatform::Rendering::PickStatus::Miss) {
                     processPickResult(snapshot.result);
                 }
             },
@@ -162,7 +162,7 @@ bool CellHighlightHandler::onMouseMoveEvent(QMouseEvent* event) {
     m_inputView = DBInstanceID(inputViewId());
     auto& picks = interactionPickService();
     if (!picks.supportsFeature(
-            m_inputView, GPlatform::Rendering::PickFeature::Primitive)) {
+            m_inputView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         if (m_trianglePreview) {
             m_trianglePreview->setGeometry({});
         }
@@ -173,7 +173,7 @@ bool CellHighlightHandler::onMouseMoveEvent(QMouseEvent* event) {
     }
     m_pendingPickRequestId = picks.requestForView(
         m_inputView, mousePos, PickChannel::Cell,
-        GPlatform::Rendering::PickDetail::Primitive,
+        GeoPlatform::Rendering::PickDetail::Primitive,
         PickDelivery::LatestOnly);
 
     return false; // 不阻止事件传播，允许其他Handler处理

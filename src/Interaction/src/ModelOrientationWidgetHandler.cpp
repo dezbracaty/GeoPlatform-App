@@ -523,7 +523,7 @@ bool ModelOrientationWidgetHandler::onMousePressEvent(QMouseEvent* event) {
     m_interactionViewId = DBInstanceID(inputViewId());
     if (!interactionPickService().supportsFeature(
             m_interactionViewId,
-            GPlatform::Rendering::PickFeature::SubTarget)) {
+            GeoPlatform::Rendering::PickFeature::SubTarget)) {
         return false;
     }
     if (!isActive()) {
@@ -538,9 +538,9 @@ bool ModelOrientationWidgetHandler::onMousePressEvent(QMouseEvent* event) {
 
     const auto blockingPick = interactionPickService().pickRendererForViewBlocking(
         m_interactionViewId, event->position().toPoint(),
-        GPlatform::Rendering::PickDetail::Object);
+        GeoPlatform::Rendering::PickDetail::Object);
     const PickResult pickResult = blockingPick.status ==
-            GPlatform::Rendering::PickStatus::Hit
+            GeoPlatform::Rendering::PickStatus::Hit
         ? blockingPick.payload
         : PickResult{};
 

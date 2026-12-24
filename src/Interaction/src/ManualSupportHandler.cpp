@@ -73,7 +73,7 @@ constexpr quint32 kManualSupportStateMagic = 0x4D535354u; // "MSST"
 constexpr quint16 kManualSupportStateVersion = 1u;
 
 bool support_pick_timing_enabled() {
-    static const bool enabled = qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING");
+    static const bool enabled = qEnvironmentVariableIsSet("GEOPLATFORM_MANUAL_SUPPORT_PICK_TIMING");
     return enabled;
 }
 
@@ -1470,7 +1470,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     const DBInstanceID sourceView(inputViewId());
     if (sourceView == INVALID_DB_ID ||
         !interactionPickService().supportsFeature(
-            sourceView, GPlatform::Rendering::PickFeature::Primitive)) {
+            sourceView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         clearManualCursor();
         return false;
     }
@@ -1492,7 +1492,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     cancelPendingToolPicks();
     const auto cached = reusablePick(PickChannel::ToolPreview, event->pos());
     if (cached) {
-        if (cached->status != GPlatform::Rendering::PickStatus::Hit ||
+        if (cached->status != GeoPlatform::Rendering::PickStatus::Hit ||
             !beginStrokeFromPick(cached->result, event->pos(), event->modifiers())) {
             abortPendingStroke();
             return false;
@@ -1518,7 +1518,7 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
     const DBInstanceID sourceView(inputViewId());
     if (sourceView == INVALID_DB_ID ||
         !interactionPickService().supportsFeature(
-            sourceView, GPlatform::Rendering::PickFeature::Primitive)) {
+            sourceView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         clearManualCursor();
         return false;
     }
@@ -1537,7 +1537,7 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
             const auto request = interactionPickService().requestForView(
                 m_interactionViewId, event->pos(),
                 PickChannel::ToolPreview,
-                GPlatform::Rendering::PickDetail::Primitive,
+                GeoPlatform::Rendering::PickDetail::Primitive,
                 PickDelivery::LatestOnly);
             m_pendingPreviewPick = {request, m_interactionViewId, m_poseGeneration};
         }
@@ -2910,7 +2910,7 @@ std::uint64_t ManualSupportHandler::requestToolPick(
     const auto requestId = interactionPickService().requestForView(
         m_interactionViewId, screenPos,
         PickChannel::ToolStroke,
-        GPlatform::Rendering::PickDetail::Primitive,
+        GeoPlatform::Rendering::PickDetail::Primitive,
         delivery);
     if (requestId == 0) {
         return 0;
@@ -2928,7 +2928,7 @@ std::uint64_t ManualSupportHandler::requestToolPick(
 }
 
 std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot& snapshot) const {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     if (m_state == State::Inactive || m_poseCheckPending || snapshot.viewId != m_interactionViewId ||
         snapshot.status != PickStatus::Hit) return {};
     auto hit = snapshot.result;
@@ -2964,14 +2964,14 @@ std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot&
 
 void ManualSupportHandler::rememberPick(const PickSnapshot& snapshot, bool hit) {
     if (m_poseCheckPending || m_state == State::Inactive ||
-        (!hit && (m_verifyCurrentPosePicks || snapshot.status != GPlatform::Rendering::PickStatus::Miss))) return;
+        (!hit && (m_verifyCurrentPosePicks || snapshot.status != GeoPlatform::Rendering::PickStatus::Miss))) return;
     auto& last = snapshot.channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
     if (snapshot.requestId > last.id)
         last = {snapshot.requestId, snapshot.viewId, m_poseGeneration};
 }
 
 std::optional<PickSnapshot> ManualSupportHandler::reusablePick(PickChannel channel, const QPoint& position) {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     auto& last = channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
     if (!last.id || last.view != m_interactionViewId || last.pose != m_poseGeneration) return {};
     auto cached = interactionPickService().cachedForView(last.view, channel, PickDetail::Primitive, position);

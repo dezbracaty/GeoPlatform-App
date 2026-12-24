@@ -76,4 +76,4 @@ void ManualSupportDBSync::updateGeometry(const std::string&) {
 }
 
 REGISTER_VTK_DBSYNC(TypeID::MANUAL_SUPPORT_DB, ManualSupportDBSync,
-                    GPlatform::Rendering::RendererRoleSets::Prepare)
+                    GeoPlatform::Rendering::RendererRoleSets::Prepare)

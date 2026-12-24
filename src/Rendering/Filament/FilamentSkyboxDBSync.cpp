@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 class FilamentSkyboxDBSync final : public IFilamentDBSync {
@@ -106,4 +106,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentSkyboxDBSync(
     return std::make_unique<FilamentSkyboxDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

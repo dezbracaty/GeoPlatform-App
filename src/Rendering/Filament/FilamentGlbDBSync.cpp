@@ -23,7 +23,7 @@
 #include <string_view>
 #include <utility>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 class FilamentGlbDBSync final : public IFilamentDBSync {
@@ -301,4 +301,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentGlbDBSync(
     return std::make_unique<FilamentGlbDBSync>(id, type, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

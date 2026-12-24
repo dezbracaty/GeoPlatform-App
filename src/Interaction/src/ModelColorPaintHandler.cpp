@@ -50,11 +50,11 @@ int projectedFilamentSlot(
     std::size_t availableSlots) {
     auto* document = DocumentManager::instance();
     const auto config = document && instance
-        ? document->getDB<GPlatform::SlicingConfigDB>(
+        ? document->getDB<GeoPlatform::SlicingConfigDB>(
               instance->getSlicingConfigDBId())
         : nullptr;
     return part
-        ? GPlatform::Slicing::resolveModelFilamentSlot(
+        ? GeoPlatform::Slicing::resolveModelFilamentSlot(
               *part, config.get(), availableSlots).effectiveSlot
         : 1;
 }
@@ -1438,7 +1438,7 @@ void ModelColorPaintHandler::syncPaletteFromActiveFilaments() {
     std::vector<QColor> palette;
     auto* document = DocumentManager::instance();
     const auto config = document && m_targetMesh
-        ? document->getDB<GPlatform::SlicingConfigDB>(
+        ? document->getDB<GeoPlatform::SlicingConfigDB>(
               m_targetMesh->getSlicingConfigDBId())
         : nullptr;
     if (config && !config->getFilaments().empty()) {

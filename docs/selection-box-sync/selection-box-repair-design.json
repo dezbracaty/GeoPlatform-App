@@ -8,7 +8,7 @@
     "resolvedFindings": ["Stale selection-box map after deletion and undo", "Exact-path fake pointer dereference hazard", "Registry reset and active rule identity lifecycle conflict", "Incorrect WidgetDB inheritance assumption"],
     "implementationNotes": ["Family predicates have no inheritance-depth ordering: multiple matching families for the same logical rule are equal-specificity conflicts", "Exact-source override for a same-name family rule requires a focused test", "Preserve existing ImmediateNotifyGuard and transaction batch behavior"]
   },
-  "baseline": "App feature/gplatform-ui 61d288ffc36403e4317da2a60a033057ba0d775d",
+  "baseline": "App feature/geoplatform-ui 61d288ffc36403e4317da2a60a033057ba0d775d",
   "goal": "Every selected ActorDB with valid bounds keeps its selection box synchronized after transform or geometry changes without re-selection; existing relations and undo history retain their behavior.",
   "evidence": [
     "src/DBRelations/ModelWidgetRelations.cpp declares ModelInstanceDB as source in all four widget dependency and reference declarations, although callbacks already dynamic-cast to ActorDB.",

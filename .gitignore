@@ -12,8 +12,9 @@ package/
 # Python tools and tests generate bytecode locally.
 __pycache__/
 *.py[cod]
-# Former SDK checkout is retained locally; SDK selection is explicit now.
+# Local SDK checkouts use explicit SDK selection.
 /ThirdParty/libs/GPlatformSDK/
+/ThirdParty/libs/GeoPlatformSDK/
 
 /output/
 /tests/TestAssets/

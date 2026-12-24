@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 using FrameId = quint64;
 
@@ -28,4 +28,4 @@ struct FrameRelease {
     }
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

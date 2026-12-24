@@ -41,7 +41,7 @@ struct CandidateBuildResult {
     DBInstanceID modelId{INVALID_DB_ID};
     std::uint64_t meshRevision{0};
     Transform::Matrix4 transform{Transform::Matrix4::Identity()};
-    std::vector<GPlatform::Interaction::FlattenPlane> planes;
+    std::vector<GeoPlatform::Interaction::FlattenPlane> planes;
     std::vector<GeomTriangle> triangles;
     std::vector<int> triangleToPlane;
     QString error;
@@ -99,7 +99,7 @@ ViewportProjectionSnapshot viewportProjection(DBInstanceID viewId) {
 }
 
 std::vector<GeomTriangle> previewTriangles(
-    const std::vector<GPlatform::Interaction::FlattenPlane>& planes, int onlyGroup,
+    const std::vector<GeoPlatform::Interaction::FlattenPlane>& planes, int onlyGroup,
     std::vector<int>* triangleToPlane = nullptr) {
     std::vector<GeomTriangle> output;
     const auto vertex = [](const std::array<double, 3>& point) {
@@ -283,7 +283,7 @@ void FlattenHandler::startCandidateBuild(
     m_candidateTransform = instance->getTransformMatrix();
     const std::uint64_t generation = ++m_buildGeneration;
 
-    GPlatform::Interaction::FlattenRequest request;
+    GeoPlatform::Interaction::FlattenRequest request;
     for (int row = 0; row < 4; ++row)
         for (int column = 0; column < 4; ++column)
             request.model_to_world[row * 4 + column] = m_candidateTransform(row, column);
@@ -294,7 +294,7 @@ void FlattenHandler::startCandidateBuild(
         const auto readHandle = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
         auto* polyData = readHandle ? const_cast<vtkPolyData*>(&readHandle.polyData()) : nullptr;
         if (!polyData || !polyData->GetPoints()) continue;
-        GPlatform::Geometry::TriangleMesh volume;
+        GeoPlatform::Geometry::TriangleMesh volume;
         const Transform::Matrix4 local = part->getLocalTransform().getMatrix();
         volume.vertices.reserve(polyData->GetNumberOfPoints());
         for (vtkIdType pointId = 0; pointId < polyData->GetNumberOfPoints(); ++pointId) {
@@ -391,7 +391,7 @@ void FlattenHandler::startCandidateBuild(
             result.modelId = modelId;
             result.meshRevision = meshRevision;
             result.transform = transform;
-            auto built = GPlatform::Interaction::buildFlattenPlanes(request);
+            auto built = GeoPlatform::Interaction::buildFlattenPlanes(request);
             if (!built.success) {
                 result.error = QString::fromStdString(built.error);
             } else if (built.planes.empty()) {

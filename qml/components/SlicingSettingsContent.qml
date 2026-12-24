@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import GPlatform 1.0
+import GeoPlatform 1.0
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl

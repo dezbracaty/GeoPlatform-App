@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-namespace GPlatform::PrinterCore {
+namespace GeoPlatform::PrinterCore {
 
 // Vendor-neutral printer networking boundary. Implementations translate these
 // operations to a vendor DLL or native protocol; callers never depend on that
@@ -45,4 +45,4 @@ public:
     virtual void controlDevice(const DeviceCommand& command) = 0;
 };
 
-} // namespace GPlatform::PrinterCore
+} // namespace GeoPlatform::PrinterCore

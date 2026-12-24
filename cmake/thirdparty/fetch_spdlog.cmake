@@ -31,7 +31,7 @@ else()
     message(STATUS "   未指定构建类型，默认使用 Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     SPDLOG "spdlog" "${SPDLOG_VERSION}" "${SPDLOG_ACTUAL_BUILD_TYPE}")
 set(SPDLOG_ZIP_FILE "${SPDLOG_CACHE_DIR}/spdlog-${SPDLOG_VERSION}.tar.gz")
 
@@ -367,7 +367,7 @@ else()
     message(STATUS "📥 正在从 GitHub 下载 spdlog (约3MB)...")
     message(STATUS "   URL: ${SPDLOG_DOWNLOAD_URL}")
 
-    gplatform_download(
+    geoplatform_download(
         ${SPDLOG_DOWNLOAD_URL}
         ${SPDLOG_ZIP_FILE}
         EXPECTED_HASH SHA256=${SPDLOG_EXPECTED_SHA256}

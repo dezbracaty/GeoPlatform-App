@@ -7,7 +7,7 @@
 #include <sstream>
 #include <limits>
 
-namespace GPlatform {
+namespace GeoPlatform {
 namespace {
 constexpr auto noIndex = std::numeric_limits<std::size_t>::max();
 const auto contour = static_cast<std::uint8_t>(libslicer::ToolpathExtrusionRole::ContinuousFiberContour);

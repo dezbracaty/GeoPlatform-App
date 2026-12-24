@@ -59,7 +59,7 @@ std::shared_ptr<PrintBedDB> ModelCreationUtil::resolvePrintBed(const QVariant& r
         auto bed = document->getDB<PrintBedDB>(DBInstanceID(requestedId.toULongLong()));
         return usable(bed) ? bed : nullptr;
     }
-    const auto config = document->getDB<GPlatform::SlicingConfigDB>(activeSlicingConfigId());
+    const auto config = document->getDB<GeoPlatform::SlicingConfigDB>(activeSlicingConfigId());
     if (config && config->getActivePrintBedDBId().isValid()) {
         const auto bed = document->getDB<PrintBedDB>(config->getActivePrintBedDBId());
         if (usable(bed)) return bed;

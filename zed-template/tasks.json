@@ -2,7 +2,7 @@
     {
         "label": "Configure",
         "command": "cmake",
-        "args": ["--preset", "REPLACE_WITH_CMAKE_PRESET", "-DGPLATFORM_SDK_ROOT=/REPLACE_WITH_SELECTED_SDK_CHECKOUT_OR_PACKAGE/SDK"],
+        "args": ["--preset", "REPLACE_WITH_CMAKE_PRESET", "-DGEOPLATFORM_SDK_ROOT=/REPLACE_WITH_SELECTED_SDK_CHECKOUT_OR_PACKAGE/SDK"],
         "cwd": "${ZED_WORKTREE_ROOT}",
         "allow_concurrent_runs": false
     },

@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 enum class PickFeature : std::uint32_t {
     Object = 1u << 0u,
@@ -70,8 +70,8 @@ struct RenderPickResult {
     RenderPickPayload payload;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering
 
-Q_DECLARE_METATYPE(GPlatform::Rendering::RenderPickRequest)
-Q_DECLARE_METATYPE(GPlatform::Rendering::RenderPickPayload)
-Q_DECLARE_METATYPE(GPlatform::Rendering::RenderPickResult)
+Q_DECLARE_METATYPE(GeoPlatform::Rendering::RenderPickRequest)
+Q_DECLARE_METATYPE(GeoPlatform::Rendering::RenderPickPayload)
+Q_DECLARE_METATYPE(GeoPlatform::Rendering::RenderPickResult)

@@ -4,7 +4,7 @@ import QtQuick.Controls
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 AppPopup {
     id: catalog
@@ -463,7 +463,7 @@ AppPopup {
                                     anchors.fill: parent
                                     anchors.margins: 1
                                     source: tutorialRow.modelData.cover
-                                            ? "qrc:/qt/qml/GPlatform/resources/tutorials/" + tutorialRow.modelData.cover : ""
+                                            ? "qrc:/qt/qml/GeoPlatform/resources/tutorials/" + tutorialRow.modelData.cover : ""
                                     fillMode: Image.PreserveAspectFit
                                 }
                             }

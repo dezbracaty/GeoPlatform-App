@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtCore
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform  // 导入 GPlatform 以使用 ActionManager
+import GeoPlatform  // 导入 GeoPlatform 以使用 ActionManager
 
 Item {
     id: rightPart
@@ -25,7 +25,7 @@ Item {
         if (!downloadsPath || downloadsPath.length === 0) {
             downloadsPath = StandardPaths.writableLocation(StandardPaths.HomeLocation)
         }
-        return downloadsPath + "/GPlatform/Models/Dragon2.stl"
+        return downloadsPath + "/GeoPlatform/Models/Dragon2.stl"
     }
 
     function extractFileName(filePath) {

@@ -106,7 +106,7 @@ def _child_environment(inherited, scenario, *, environment_overrides=None):
             if (not isinstance(key, str) or not key or "=" in key or "\0" in key or
                     not isinstance(value, str) or "\0" in value):
                 raise ValueError("environment_overrides requires valid string keys and values")
-        if sys.platform == "win32" and "GPLATFORM_CONFIG_ROOT" in environment_overrides:
+        if sys.platform == "win32" and "GEOPLATFORM_CONFIG_ROOT" in environment_overrides:
             # Windows environment variable names are case-insensitive.
             environment = {key: value for key, value in environment.items()
                            if key.upper() not in environment_overrides}
@@ -264,13 +264,13 @@ class JournalExecutionSession:
                 width, height = document["mainWindowLogicalSize"]
                 command += ["--window-size", f"{width}x{height}"]
             inherited = os.environ.copy()
-            inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
+            inherited.pop("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
             environment = _child_environment(inherited, application_environment,
                                              environment_overrides=environment_overrides)
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
-            environment["GPLATFORM_JOURNAL_SESSION"] = "1"
-            environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
+            environment["GEOPLATFORM_JOURNAL_SESSION"] = "1"
+            environment.pop("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
             if sys.platform == "darwin":
                 # Ignore ambient/scenario focus settings: the batch owns
                 # whether this child may activate the shared desktop.

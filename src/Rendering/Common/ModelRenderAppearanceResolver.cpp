@@ -8,12 +8,12 @@
 
 #include <QColor>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 Vector3 resolveModelDisplayColor(
     const ModelPartDB& part,
     const MaterialDB* material,
-    const GPlatform::SlicingConfigDB* slicingConfig) {
+    const GeoPlatform::SlicingConfigDB* slicingConfig) {
     const Vector3 authoredColor = material
         ? material->getDiffuseColor()
         : Vector3(0.8f, 0.8f, 0.8f);
@@ -23,7 +23,7 @@ Vector3 resolveModelDisplayColor(
         return authoredColor;
     }
 
-    const auto binding = GPlatform::Slicing::resolveModelFilamentSlot(part, slicingConfig);
+    const auto binding = GeoPlatform::Slicing::resolveModelFilamentSlot(part, slicingConfig);
     if (!binding.requestedSlotValid) return authoredColor;
     const int requestedSlot = binding.effectiveSlot;
     if (requestedSlot < 1) return authoredColor;
@@ -53,4 +53,4 @@ std::shared_ptr<const GlbAssetSnapshot> resolveModelSourceAppearance(
     return snapshot;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

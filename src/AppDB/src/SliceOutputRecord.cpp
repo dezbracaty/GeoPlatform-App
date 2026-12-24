@@ -5,7 +5,7 @@
 #include <PrintBedPlacementUtil.hpp>
 #include <algorithm>
 
-namespace GPlatform {
+namespace GeoPlatform {
 TemporaryPrintOutput::TemporaryPrintOutput(QString filePath)
     : path(QFileInfo(filePath).canonicalFilePath().isEmpty() ? QFileInfo(filePath).absoluteFilePath() : QFileInfo(filePath).canonicalFilePath()) {}
 TemporaryPrintOutput::~TemporaryPrintOutput() { if (!path.isEmpty()) QFile::remove(path); }

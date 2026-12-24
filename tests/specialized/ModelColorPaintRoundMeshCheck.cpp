@@ -48,7 +48,7 @@ bool contains(const ManualSupportOrcaScaffold::LeafTriangle& leaf,
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     struct Shape { const char* name; int sides; float top; bool open; };
     const Shape shapes[] = {
         {"cone32", 32, 0, false}, {"cone128", 128, 0, false},

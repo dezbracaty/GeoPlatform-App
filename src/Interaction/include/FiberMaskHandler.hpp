@@ -57,7 +57,7 @@ private:
     void updateParameter(const QVariantMap& values);
     QVariantList parameterProjection() const;
     QString parameterError() const;
-    Vector3 snap(Vector3 modelPoint, const GPlatform::Interaction::SnapConstraint&,
+    Vector3 snap(Vector3 modelPoint, const GeoPlatform::Interaction::SnapConstraint&,
                  Qt::KeyboardModifiers);
     std::optional<Vector3> planePoint(const QPoint&);
     std::optional<Vector3> placementPoint(const QPoint&, Qt::KeyboardModifiers);
@@ -98,10 +98,10 @@ private:
     DocumentManager::ListenerID m_listener{};
     TempDBScope m_scope;
     std::shared_ptr<TransientPolyDataActorDB> m_handle, m_reticle;
-    GPlatform::Interaction::SnapPreviewHandler m_snapPreview;
-    GPlatform::Interaction::SnapService m_snapService;
-    std::vector<GPlatform::Interaction::SnapTarget> m_targets;
-    std::optional<GPlatform::Interaction::SnapResult> m_snapResult;
+    GeoPlatform::Interaction::SnapPreviewHandler m_snapPreview;
+    GeoPlatform::Interaction::SnapService m_snapService;
+    std::vector<GeoPlatform::Interaction::SnapTarget> m_targets;
+    std::optional<GeoPlatform::Interaction::SnapResult> m_snapResult;
     std::optional<libslicer::Config> m_config;
     std::string m_savedParameterOverrides{"{}"};
     std::vector<libslicer::SettingItem> m_parameterItems;

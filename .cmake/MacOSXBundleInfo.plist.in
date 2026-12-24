@@ -9,6 +9,8 @@
 
 	<key>CFBundleName</key>
 	<string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+	<key>CFBundleDisplayName</key>
+	<string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
 	<key>CFBundleIdentifier</key>
 	<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
 	<key>CFBundleExecutable</key>
@@ -43,8 +45,8 @@
 	<true/>
     <key>CFBundleURLTypes</key>
     <array><dict>
-        <key>CFBundleURLName</key><string>GPlatform Open</string>
-        <key>CFBundleURLSchemes</key><array><string>gplatform</string></array>
+        <key>CFBundleURLName</key><string>GeoPlatform Open</string>
+        <key>CFBundleURLSchemes</key><array><string>geoplatform</string></array>
     </dict></array>
     <key>CFBundleDocumentTypes</key>
     <array>
@@ -70,8 +72,8 @@
             <key>LSHandlerRank</key><string>Alternate</string>
         </dict>
         <dict>
-            <key>CFBundleTypeName</key><string>GPlatform Journal</string>
-            <key>LSItemContentTypes</key><array><string>com.gplatform.app.journal</string></array>
+            <key>CFBundleTypeName</key><string>${MACOSX_BUNDLE_BUNDLE_NAME} Journal</string>
+            <key>LSItemContentTypes</key><array><string>com.geoplatform.app.journal</string></array>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>CFBundleTypeIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
             <key>LSHandlerRank</key><string>Owner</string>
@@ -80,13 +82,13 @@
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
-            <key>UTTypeIdentifier</key><string>com.gplatform.app.journal</string>
-            <key>UTTypeDescription</key><string>GPlatform Journal</string>
+            <key>UTTypeIdentifier</key><string>com.geoplatform.app.journal</string>
+            <key>UTTypeDescription</key><string>${MACOSX_BUNDLE_BUNDLE_NAME} Journal</string>
             <key>UTTypeConformsTo</key><array><string>public.json</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key><array><string>gpjournal</string></array>
-                <key>public.mime-type</key><string>application/vnd.gplatform.journal+json</string>
+                <key>public.mime-type</key><string>application/vnd.geoplatform.journal+json</string>
             </dict>
         </dict>
     </array>

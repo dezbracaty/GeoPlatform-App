@@ -22,16 +22,16 @@
 #include <vector>
 #include <limits>
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 PickService::PickService(QObject* parent)
     : QObject(parent) {
     qRegisterMetaType<PickChannel>("PickChannel");
     qRegisterMetaType<PickSnapshot>("PickSnapshot");
     qRegisterMetaType<RenderPickRequest>(
-        "GPlatform::Rendering::RenderPickRequest");
+        "GeoPlatform::Rendering::RenderPickRequest");
     qRegisterMetaType<RenderPickResult>(
-        "GPlatform::Rendering::RenderPickResult");
+        "GeoPlatform::Rendering::RenderPickResult");
 }
 
 bool PickService::supports(PickFeatures features,
@@ -580,8 +580,8 @@ void PickService::cancel(std::uint64_t requestId) {
     }
 }
 
-GPlatform::Rendering::RendererRole PickService::roleForView(DBInstanceID viewId) const {
+GeoPlatform::Rendering::RendererRole PickService::roleForView(DBInstanceID viewId) const {
     QMutexLocker locker(&m_mutex);
     const auto it = m_views.find(viewId);
-    return it == m_views.end() ? GPlatform::Rendering::RendererRole::None : it->second.role;
+    return it == m_views.end() ? GeoPlatform::Rendering::RendererRole::None : it->second.role;
 }

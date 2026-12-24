@@ -1,13 +1,13 @@
 #include "AppRenderingRegistration.hpp"
 #include <VtkBackendRegistration.hpp>
-#ifdef GPLATFORM_ENABLE_FILAMENT
-namespace GPlatform::Rendering { void registerAppFilamentSyncs(); }
+#ifdef GEOPLATFORM_ENABLE_FILAMENT
+namespace GeoPlatform::Rendering { void registerAppFilamentSyncs(); }
 #endif
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 void registerAppRendering() {
     registerVtkBackendModule();
-#ifdef GPLATFORM_ENABLE_FILAMENT
+#ifdef GEOPLATFORM_ENABLE_FILAMENT
     registerAppFilamentSyncs();
 #endif
 }

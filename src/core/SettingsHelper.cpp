@@ -1,13 +1,11 @@
 #include "SettingsHelper.h"
 #include "../AppConfigPaths.hpp"
 #include "CoreRegistration.hpp"
-#include "SettingsMigration.hpp"
 #include <QQmlEngine>
 #include <QJSEngine>
 
 #include <QDataStream>
 #include <QFileInfo>
-#include <QStandardPaths>
 #include <QUrl>
 #ifdef Q_OS_MACOS
 #include <QQuickWindow>
@@ -36,16 +34,8 @@ QVariant SettingsHelper::get(const QString& key, QVariant def) {
     return def;
 }
 
-void SettingsHelper::init(char* argv[]) {
-    const auto iniFilePath = GPlatform::ApplicationSettingsFile().configPath();
-    if (GPlatform::canMigrateDesktopSettings()) {
-        const auto previousName = QFileInfo(QString::fromLocal8Bit(argv[0])).completeBaseName() + ".ini";
-        GPlatform::copyLegacySettingsFile(QDir(GPlatform::SettingsBase::configRoot()).filePath(previousName),
-                                          iniFilePath);
-        const auto previousRoot = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-        if (!previousRoot.isEmpty())
-            GPlatform::copyLegacySettingsFile(QDir(previousRoot).filePath(previousName), iniFilePath);
-    }
+void SettingsHelper::init() {
+    const auto iniFilePath = GeoPlatform::ApplicationSettingsFile().configPath();
     m_settings.reset(new QSettings(iniFilePath, QSettings::IniFormat));
 }
 

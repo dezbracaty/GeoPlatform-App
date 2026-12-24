@@ -15,8 +15,8 @@ function(_test_assets_git out path)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env
         --unset=GIT_DIR --unset=GIT_COMMON_DIR --unset=GIT_WORK_TREE --unset=GIT_INDEX_FILE
         --unset=GIT_OBJECT_DIRECTORY --unset=GIT_ALTERNATE_OBJECT_DIRECTORIES
-        GIT_OPTIONAL_LOCKS=0 GIT_LFS_SKIP_SMUDGE=1 ${_gplatform_git_environment}
-        "${GIT_EXECUTABLE}" -C "${path}" -c submodule.recurse=false ${_gplatform_git_config} ${ARGN}
+        GIT_OPTIONAL_LOCKS=0 GIT_LFS_SKIP_SMUDGE=1 ${_geoplatform_git_environment}
+        "${GIT_EXECUTABLE}" -C "${path}" -c submodule.recurse=false ${_geoplatform_git_config} ${ARGN}
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error
         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE
         ENCODING UTF-8)
@@ -100,14 +100,14 @@ function(_test_assets_prepare app)
             _test_assets_error("Invalid TEST_ASSETS_REF: ${_ref}")
         endif()
     endif()
-    set(_sha "${GPLATFORM_TEST_ASSETS_SHA}")
+    set(_sha "${GEOPLATFORM_TEST_ASSETS_SHA}")
     if(NOT _ref STREQUAL "")
         set(_sha "")
     endif()
     if(NOT _sha STREQUAL "")
         string(LENGTH "${_sha}" _length)
         if(NOT _length EQUAL 40 OR NOT _sha MATCHES "^[0-9a-f]+$")
-            _test_assets_error("GPLATFORM_TEST_ASSETS_SHA must be a complete lowercase commit SHA")
+            _test_assets_error("GEOPLATFORM_TEST_ASSETS_SHA must be a complete lowercase commit SHA")
         endif()
     endif()
     set(_url "https://github.com/${_test_assets_repository}")
@@ -202,7 +202,7 @@ function(_test_assets_prepare app)
             _test_assets_error("Could not publish checkout at ${_assets}: ${_result}")
         endif()
     endif()
-    set(GPLATFORM_TEST_ASSETS_SHA "${_head}" PARENT_SCOPE)
+    set(GEOPLATFORM_TEST_ASSETS_SHA "${_head}" PARENT_SCOPE)
     message(STATUS "TestAssets: ${_head} at ${_assets}")
 endfunction()
 

@@ -6,7 +6,7 @@ import Qt.labs.platform as Platform
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../../components"
 

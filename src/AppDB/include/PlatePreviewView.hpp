@@ -4,7 +4,7 @@
 #include <WindowDB.hpp>
 #include <array>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 inline constexpr std::array platePreviewTypes{
     TypeID::PRINT_BED_DB, TypeID::MODEL_INSTANCE_DB, TypeID::TOOLPATH_PREVIEW_DB

@@ -151,7 +151,7 @@ add_library(InteractionPick STATIC
     include/PickService.hpp
     include/PickTypes.hpp
 )
-add_library(GPlatform::InteractionPick ALIAS InteractionPick)
+add_library(GeoPlatform::InteractionPick ALIAS InteractionPick)
 
 target_include_directories(InteractionPick
     PUBLIC
@@ -212,8 +212,8 @@ target_link_libraries(Interaction
         FacetPaintingCore
         BaseUI           # Process-wide notifications and task state
         BaseInteraction  # BaseInteraction module for ActionManager
-        GPlatform::InteractionPick
-        GPlatform::ModelSlicingPolicy
+        GeoPlatform::InteractionPick
+        GeoPlatform::ModelSlicingPolicy
         Bridge       # Bridge module for base bridge classes
         AppDB        # AppDB already includes BaseDB and BaseDB includes TransDB
         DBRelations  # AppDB domain relation names used by interaction handlers
@@ -221,8 +221,8 @@ target_link_libraries(Interaction
         Utils        # Utils library for STLLoader and other IO utilities
         Parametric   # Parametric modeling gateway + services
         Printer      # Printer workflow handlers and startup validation
-        GPlatformServices # Handler-level application services
-        GPlatform::UI # Public MenuData declarations and their binary implementation
+        GeoPlatformServices # Handler-level application services
+        GeoPlatform::UI # Public MenuData declarations and their binary implementation
         Slicing      # Slicing job service and libslicer adapter contract
     PRIVATE
         Qt6::Svg
@@ -235,8 +235,8 @@ set_target_properties(Interaction PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET Interaction
     HEADER InteractionRegistration.hpp
-    FUNCTION GPlatform::Interaction::registerModule
+    FUNCTION GeoPlatform::Interaction::registerModule
 )

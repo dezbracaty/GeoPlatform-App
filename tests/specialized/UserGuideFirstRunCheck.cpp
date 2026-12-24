@@ -67,9 +67,9 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     settingsFixture.initialize("UserGuideFirstRunCheck");
     auto* settings = settingsFixture.reopen();
-    qmlRegisterSingletonType<SettingsHelper>("GPlatform", 1, 0, "SettingsHelper",
+    qmlRegisterSingletonType<SettingsHelper>("GeoPlatform", 1, 0, "SettingsHelper",
         [](QQmlEngine*, QJSEngine*) -> QObject* { return SettingsHelper::getInstance(); });
-    qmlRegisterSingletonType<AppInfo>("GPlatform", 1, 0, "AppInfo",
+    qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo",
         [](QQmlEngine*, QJSEngine*) -> QObject* {
             auto* info = AppInfo::getInstance();
             QQmlEngine::setObjectOwnership(info, QQmlEngine::CppOwnership);
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
     try {
         QTemporaryDir fixture;
         check(fixture.isValid(), "Cannot create isolated fixture directory");
-        const auto module = fixture.path() + "/GPlatform";
+        const auto module = fixture.path() + "/GeoPlatform";
         QDir().mkpath(module + "/window");
         QDir().mkpath(module + "/components");
         QDir().mkpath(module + "/dialogs");
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         copy("components/AppSurface.qml", module + "/components/AppSurface.qml");
         copy("components/PrintPopoverHeader.qml", module + "/components/PrintPopoverHeader.qml");
         copy("global/PrintWorkspaceStyle.qml", module + "/global/PrintWorkspaceStyle.qml");
-        QString qmldir = "module GPlatform\n"
+        QString qmldir = "module GeoPlatform\n"
                          "MainScreen 1.0 window/MainScreen.qml\n"
                          "TutorialCatalog 1.0 dialogs/TutorialCatalog.qml\n"
                          "AppPopup 1.0 components/AppPopup.qml\n"
@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
         write(module + "/components/CalibrationPanel.qml", "import QtQuick\nItem { property var printHost: null }\n");
         write(module + "/components/AIAssistantPanel.qml", R"(
 import QtQuick
-import GPlatform
+import GeoPlatform
 Item {
     id: panel
     width: 240; height: 300
@@ -186,7 +186,7 @@ ContentPage {
         write(fixture.path() + "/Fixture.qml", R"(
 import QtQuick
 import QtQuick.Controls
-import GPlatform
+import GeoPlatform
 ApplicationWindow {
     id: window
     width: 1100; height: 760; visible: true

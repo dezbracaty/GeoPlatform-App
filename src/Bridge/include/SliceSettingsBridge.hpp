@@ -61,15 +61,15 @@ public:
     };
     static PreparedConfiguration prepareConfiguration(libslicer::ActiveConfigView,
         const std::optional<libslicer::ProjectMachine>& = {});
-    static std::vector<GPlatform::SlicingConfigDB::Filament> documentFilaments(
+    static std::vector<GeoPlatform::SlicingConfigDB::Filament> documentFilaments(
         const std::vector<libslicer::FilamentSlotInfo>&);
     void installCommittedConfiguration(PreparedConfiguration&&,
         std::optional<bool> projectPalette = std::nullopt) noexcept;
     void publishCommittedConfiguration(bool machineChanged = true);
     // Capture persisted selection on the GUI thread, load only backend data in
     // a worker, then supply the result before module registration constructs us.
-    static QFuture<GPlatform::SlicingConfigActivationResult> prepareStartupConfiguration();
-    static void supplyStartupConfiguration(GPlatform::SlicingConfigActivationResult result);
+    static QFuture<GeoPlatform::SlicingConfigActivationResult> prepareStartupConfiguration();
+    static void supplyStartupConfiguration(GeoPlatform::SlicingConfigActivationResult result);
     static SliceSettingsBridge* instance();
     static SliceSettingsBridge* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
@@ -180,7 +180,7 @@ private:
     void setPendingLocked(bool* changed);
     void setConfigurationError(const QString& message);
     void persistSelection(std::uint64_t revision, libslicer::SelectionSaveOptions options = {});
-    bool replaceConfig(GPlatform::SlicingConfigActivationResult&& result, bool markPending,
+    bool replaceConfig(GeoPlatform::SlicingConfigActivationResult&& result, bool markPending,
                        bool synchronizePlateMaterials = false, bool rememberSelection = true);
     struct PendingPrinterSwitch {
         libslicer::ConfigSelection target;

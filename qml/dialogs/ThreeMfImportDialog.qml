@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import SmoothUI.Controls
-import GPlatform
+import GeoPlatform
 
 ContentDialog {
     id: dialog

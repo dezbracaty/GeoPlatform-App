@@ -26,6 +26,10 @@
 #include <exception>
 #include <iostream>
 #include <utility>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <dwmapi.h>
+#endif
 
 namespace {
 constexpr QSize defaultMainWindowSize(1440, 960);
@@ -35,6 +39,15 @@ constexpr int exitFadeDurationMs = 180;
 constexpr int workAreaInset = 16;
 #endif
 
+bool prefersReducedMotion() {
+#ifdef Q_OS_WIN
+    BOOL animate = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && !animate;
+#else
+    return false;
+#endif
+}
+
 QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
     // Extended client hit-test regions can report negative frame margins on Windows.
     // They never increase the area available for the rendered client.
@@ -42,7 +55,7 @@ QSize availableClientSize(const QRect& workArea, const QMargins& frame) {
 }
 
 QRect tutorialWindowGeometry() {
-    const auto values = QJsonDocument::fromJson(qgetenv("GPLATFORM_TUTORIAL_WINDOW_GEOMETRY")).array();
+    const auto values = QJsonDocument::fromJson(qgetenv("GEOPLATFORM_TUTORIAL_WINDOW_GEOMETRY")).array();
     if (values.size() != 4 || values.at(2).toInt() <= 0 || values.at(3).toInt() <= 0) return {};
     return {values.at(0).toInt(), values.at(1).toInt(), values.at(2).toInt(), values.at(3).toInt()};
 }
@@ -69,16 +82,24 @@ StartupCoordinator::StartupCoordinator(bool replayMode, QSize windowSize, bool b
         windowColor.red() * 0.2126 + windowColor.green() * 0.7152 + windowColor.blue() * 0.0722;
     m_loadingDark = themeMode == DarkMode::Dark ||
         (themeMode != DarkMode::Light && luminance <= 255.0 / 2);
+    m_reduceMotion = prefersReducedMotion();
     m_clock.start();
     LOG_INFO("[STARTUP STATE] applicationState={} elapsedMs={}",
              int(qGuiApp->applicationState()), elapsedMs());
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
         [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                const bool reduceMotion = prefersReducedMotion();
+                if (m_reduceMotion != reduceMotion) {
+                    m_reduceMotion = reduceMotion;
+                    emit reduceMotionChanged();
+                }
+            }
             if (!ready() && !stopped())
                 LOG_INFO("[STARTUP STATE] applicationState={} elapsedMs={}",
                          int(state), elapsedMs());
         });
-    m_text = tr("Starting GPlatform…");
+    m_text = tr("Starting GeoPlatform…");
     m_timer.setInterval(250);
     connect(&m_timer, &QTimer::timeout, this, &StartupCoordinator::tick);
     m_timer.start();
@@ -159,7 +180,7 @@ void StartupCoordinator::preparePresets(std::function<void()> continuation) {
     startPresetPreparation();
     setStage("Presets", tr("Loading printer and filament presets…"));
     const auto epoch = m_epoch;
-    auto* watcher = new QFutureWatcher<GPlatform::SlicingConfigActivationResult>(this);
+    auto* watcher = new QFutureWatcher<GeoPlatform::SlicingConfigActivationResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this,
         [this, watcher, epoch, continuation=std::move(continuation)] {
             watcher->deleteLater();
@@ -221,7 +242,7 @@ QString StartupCoordinator::admissionError(const QString& code, bool ai) const {
 }
 
 void StartupCoordinator::attachMainWindow(QObject* object) {
-    const bool profile = qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1;
+    const bool profile = qEnvironmentVariableIntValue("GEOPLATFORM_STARTUP_PROFILE") == 1;
     QElapsedTimer profileTimer;
     if (profile) profileTimer.start();
     qint64 previousUs = 0;
@@ -473,7 +494,7 @@ void StartupCoordinator::activateMainWindow() {
 }
 
 void StartupCoordinator::activateMainWindowFromReplayControl() {
-    if (!ready() || !m_main || m_main->objectName() != QStringLiteral("gplatform.main")) return;
+    if (!ready() || !m_main || m_main->objectName() != QStringLiteral("geoplatform.main")) return;
     // This is separately called only after a human click in the registered
     // control window. Never change the background startup policy otherwise.
     if (m_main->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
@@ -505,6 +526,16 @@ void StartupCoordinator::checkFrame() {
 #endif
         m_main->setFlags(flags);
         m_main->setOpacity(1.0);
+#ifdef Q_OS_WIN
+        if (!backgroundReplay()) {
+            // The custom frame fills the normal window's client area. Opt in
+            // once the transparent precomposition surface is gone, and leave
+            // corner rendering for maximized and snapped windows to DWM.
+            const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+            DwmSetWindowAttribute(reinterpret_cast<HWND>(m_main->winId()),
+                                  DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+        }
+#endif
     }
     setStage("Ready", tr("Ready"));
     m_timer.stop();

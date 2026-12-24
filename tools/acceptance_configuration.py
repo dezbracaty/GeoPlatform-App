@@ -58,7 +58,7 @@ def configuration_files(root):
 def initialization_files(root):
     """Validate and select only the settings reused by normal regression scenes."""
     files = configuration_files(root)
-    ini = 'GPlatform.ini'
+    ini = 'GeoPlatform.ini'
     selection = 'slicing/selection.conf'
     if ini not in files or selection not in files:
         raise ValueError('Initialization did not write the guide and printer settings')
@@ -72,7 +72,7 @@ def initialization_files(root):
 
 def configuration_environment(root, environment):
     # Route the owned App's Release diagnostics to the session's captured log.
-    overrides = dict(environment or {}, GPLATFORM_CONFIG_ROOT=str(root), GP_LOG_CONSOLE='1')
+    overrides = dict(environment or {}, GEOPLATFORM_CONFIG_ROOT=str(root), GEOPLATFORM_LOG_CONSOLE='1')
     # libslicer creates model work files under the process temporary directory.
     # Keep them under the same ownership and cleanup as the App's configuration.
     scratch = root.with_name('tmp')

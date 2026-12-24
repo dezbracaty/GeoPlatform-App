@@ -7,7 +7,7 @@
 #include <limits>
 #include <tuple>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
     namespace {
         using Vec = Eigen::Vector3d;
         Vec vector(const Vector3& p) {
@@ -443,4 +443,4 @@ namespace GPlatform::Interaction {
             return best;
         return retained ? retained : best;
     }
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

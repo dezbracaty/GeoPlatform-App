@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("UserGuideTourCheck");
     try {
         QQmlEngine engine;

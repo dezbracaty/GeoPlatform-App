@@ -322,4 +322,4 @@ void CutPreviewDBSync::refreshPresentation() {
 }
 
 REGISTER_VTK_DBSYNC(TypeID::CUT_PREVIEW_DB, CutPreviewDBSync,
-                    GPlatform::Rendering::RendererRoleSets::Prepare)
+                    GeoPlatform::Rendering::RendererRoleSets::Prepare)

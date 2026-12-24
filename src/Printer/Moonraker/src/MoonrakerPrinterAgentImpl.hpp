@@ -14,7 +14,7 @@
 #include <QDateTime>
 #include <memory>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 // Owner-thread-only HTTP adapter. Credentials and endpoint are intentionally never persisted.
 class MoonrakerPrinterAgentImpl : public QObject, public PrinterCore::IPrinterAgent {
@@ -105,4 +105,4 @@ private:
     int m_timeoutMs;
     int m_uploadTimeoutMs;
 };
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

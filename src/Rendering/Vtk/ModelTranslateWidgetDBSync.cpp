@@ -11,7 +11,7 @@
 namespace {
 
 constexpr int kAxisCount = 3;
-namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
+namespace Sizing = GeoPlatform::Rendering::OrcaGizmoSizing;
 
 Color axisColor(const ModelTranslateWidgetDB& widgetDB, int axis)
 {
@@ -362,4 +362,4 @@ void ModelTranslateWidgetDBSync::updateTransformAndAddToRenderer(std::shared_ptr
 }
 
 REGISTER_VTK_DBSYNC(TypeID::MODEL_TRANSLATE_WIDGET_DB, ModelTranslateWidgetDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+                        GeoPlatform::Rendering::RendererRoleSets::Prepare)

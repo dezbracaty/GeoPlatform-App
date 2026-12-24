@@ -3,7 +3,7 @@
 #include <QVariantMap>
 #include <QString>
 
-namespace GPlatform::MachineGCodeUtil {
+namespace GeoPlatform::MachineGCodeUtil {
 
 QString defaultMachineStartGCode();
 QString defaultMachineEndGCode();
@@ -23,4 +23,4 @@ bool injectPrimeLineIntoFile(const QString& gcodePath,
                              const QVariantMap& settings,
                              QString* errorMessage = nullptr);
 
-} // namespace GPlatform::MachineGCodeUtil
+} // namespace GeoPlatform::MachineGCodeUtil

@@ -122,25 +122,25 @@ QImage ScreenshotHandler::captureApplicationWindow() {
                                    QEventLoop::ExcludeSocketNotifiers);
     QPointer<QQuickWindow> mainWindow;
     for (QWindow* window : QGuiApplication::topLevelWindows()) {
-        if (window->objectName() != QStringLiteral("gplatform.main")) {
+        if (window->objectName() != QStringLiteral("geoplatform.main")) {
             continue;
         }
         auto* candidate = qobject_cast<QQuickWindow*>(window);
         if (mainWindow || !candidate) {
-            LOG_ERROR("ScreenshotHandler: invalid or duplicate gplatform.main window");
+            LOG_ERROR("ScreenshotHandler: invalid or duplicate geoplatform.main window");
             return {};
         }
         mainWindow = candidate;
     }
     if (!mainWindow) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window not found");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window not found");
         return {};
     }
     const auto mainWindowVisible = [&mainWindow] {
         return mainWindow && mainWindow->isVisible() && mainWindow->visibility() != QWindow::Minimized;
     };
     if (!mainWindowVisible()) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window is not visible");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window is not visible");
         return {};
     }
 
@@ -176,7 +176,7 @@ QImage ScreenshotHandler::captureApplicationWindow() {
             }
         });
         if (!mainWindowVisible()) {
-            LOG_ERROR("ScreenshotHandler: gplatform.main window became unavailable before capture");
+            LOG_ERROR("ScreenshotHandler: geoplatform.main window became unavailable before capture");
             return {};
         }
         // Read the synchronized Quick frame, not the desktop. Keep the full
@@ -185,7 +185,7 @@ QImage ScreenshotHandler::captureApplicationWindow() {
     }
 
     if (screenshot.isNull() || !mainWindowVisible()) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window capture failed");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window capture failed");
         return {};
     }
 

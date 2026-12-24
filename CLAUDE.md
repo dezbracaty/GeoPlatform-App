@@ -1,4 +1,4 @@
-# GPlatform App
+# GeoPlatform App
 
 开始工作先阅读同目录 `AGENTS.md`，再读取目标目录的指引和任务匹配的 `.agents/skills/<name>/SKILL.md`。
 项目规则和技能正文只维护这一份，不在本文件复制。

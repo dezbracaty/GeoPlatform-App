@@ -89,7 +89,7 @@ PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
     if (m_bridge->configurationMutationBlocked("machine selection") || TransactionManager::instance().isInTransaction() ||
         m_printerSwitch)
         return Status::Failed;
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     SliceSettingsBridge::PendingPrinterSwitch pending;
     auto& selection = pending.target;
     selection.machine_model_id = modelId.toStdString();
@@ -131,7 +131,7 @@ PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
     const auto target = m_printerSwitch->target;
     QElapsedTimer reviewTimer;
     reviewTimer.start();
-    const bool profile = qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1;
+    const bool profile = qEnvironmentVariableIntValue("GEOPLATFORM_STARTUP_PROFILE") == 1;
     if (profile) LOG_INFO("PrinterSwitchHandler: preparation started");
     auto* watcher = new QFutureWatcher<libslicer::PrinterSwitchReview>(this);
     connect(watcher, &QFutureWatcher<libslicer::PrinterSwitchReview>::finished, this,
@@ -146,7 +146,7 @@ PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
             } catch (...) {
                 review.diagnostics.push_back({"printer_switch", "Could not prepare printer presets"});
             }
-            auto& backend = GPlatform::SlicingBackend::instance();
+            auto& backend = GeoPlatform::SlicingBackend::instance();
             if (review.diagnostics.empty() && (review.revision != revision ||
                 !backend.configurationChangesAllowed() ||
                 TaskStateNotifier::instance()->taskCount() != 1 ||
@@ -178,7 +178,7 @@ PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
             }
         });
     m_switchReview = QtConcurrent::run([target] {
-        return GPlatform::SlicingBackend::instance().reviewPrinterSwitch(target);
+        return GeoPlatform::SlicingBackend::instance().reviewPrinterSwitch(target);
     });
     watcher->setFuture(m_switchReview);
     return Status::Pending;
@@ -214,7 +214,7 @@ QVariantMap PrinterSwitchHandler::printerSwitchPresetNameStatus(const QString& n
     if (!m_printerSwitch || m_bridge->machinePreparationPending() || m_bridge->m_stopping) return {};
     const auto& pending = *m_printerSwitch;
     const auto& preset = pending.review.presets.at(pending.decisions.size());
-    const auto status = GPlatform::SlicingBackend::instance().savePrinterSwitchPreset(
+    const auto status = GeoPlatform::SlicingBackend::instance().savePrinterSwitchPreset(
         pending.review.revision, preset.type, name.toStdString(), true, preset.name);
     if (!status.diagnostics.empty())
         return {{"valid", false}, {"message", tr(status.diagnostics.front().message.c_str())}};
@@ -225,7 +225,7 @@ QVariantMap PrinterSwitchHandler::printerSwitchPresetNameStatus(const QString& n
 void PrinterSwitchHandler::resolvePrinterSwitch(const QString& action, const QString& saveName) {
     if (!m_printerSwitch || m_bridge->machinePreparationPending() || m_bridge->m_stopping) return;
     using Action = libslicer::PrinterSwitchAction;
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     auto& pending = *m_printerSwitch;
     const auto& preset = pending.review.presets.at(pending.decisions.size());
     const auto stayOnSource = [&](Status status, const QString& message = {}) {
@@ -253,7 +253,7 @@ void PrinterSwitchHandler::resolvePrinterSwitch(const QString& action, const QSt
         }
         pending.presetSaved = true;
         pending.dependentPresetSaved |= dependent;
-        GPlatform::SlicingConfigActivationResult activation{saved.view.valid(), std::move(saved.view), {}};
+        GeoPlatform::SlicingConfigActivationResult activation{saved.view.valid(), std::move(saved.view), {}};
         m_bridge->replaceConfig(std::move(activation), true, false, !dependent);
         pending.review = backend.reviewPrinterSwitch(pending.target, true);
         if (!pending.review.diagnostics.empty()) {
@@ -314,17 +314,17 @@ void PrinterSwitchHandler::consumeResponse() {
 bool PrinterSwitchHandler::createDialog() {
     if (m_dialog) return true;
     QQuickWindow* window = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
-    if (!window || window->property("gplatformReplayControlWindow").toBool() ||
+    if (!window || window->property("geoPlatformReplayControlWindow").toBool() ||
         !window->isVisible() || !qmlEngine(window)) {
         window = nullptr;
         for (auto* candidate : QGuiApplication::allWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(candidate);
-            if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+            if (quick && !quick->property("geoPlatformReplayControlWindow").toBool() &&
                 quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
         }
     }
     if (!window) return false;
-    QQmlComponent component(qmlEngine(window), QUrl("qrc:/qt/qml/GPlatform/qml/dialogs/PrinterSwitchDialog.qml"));
+    QQmlComponent component(qmlEngine(window), QUrl("qrc:/qt/qml/GeoPlatform/qml/dialogs/PrinterSwitchDialog.qml"));
     auto* dialog = component.createWithInitialProperties({{"hostItem", QVariant::fromValue(window->contentItem())}});
     if (!dialog) {
         LOG_WARN("PrinterSwitchHandler: cannot create confirmation dialog: {}", component.errorString().toStdString());

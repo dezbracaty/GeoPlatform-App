@@ -32,7 +32,7 @@ public:
         if (m_window != cue.window || !m_overlay) {
             clear();
             QQmlComponent component(&m_engine,
-                QUrl("qrc:/qt/qml/GPlatform/qml/components/JournalTutorialOverlay.qml"));
+                QUrl("qrc:/qt/qml/GeoPlatform/qml/components/JournalTutorialOverlay.qml"));
             if (!component.isReady()) {
                 qWarning() << "Journal tutorial overlay unavailable:" << component.errorString();
                 return State::Unavailable;

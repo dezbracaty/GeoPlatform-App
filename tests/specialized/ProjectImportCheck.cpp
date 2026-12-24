@@ -98,7 +98,7 @@ int main(int argc, char* argv[])
 {
     const std::string path = argc > 1 ? argv[1] : PROJECT_IMPORT_TEST_3MF;
     bool runSlice = false;
-    std::string sliceOutput = "/tmp/gplatform-project-import-check.gcode";
+    std::string sliceOutput = "/tmp/geoplatform-project-import-check.gcode";
     std::string requestedMachine;
     std::string requestedVariant;
     for (int index = 2; index < argc; ++index) {
@@ -109,7 +109,7 @@ int main(int argc, char* argv[])
             requestedMachine = argv[++index];
         } else if (argument == "--variant" && index + 1 < argc) {
             requestedVariant = argv[++index];
-        } else if (runSlice && sliceOutput == "/tmp/gplatform-project-import-check.gcode") {
+        } else if (runSlice && sliceOutput == "/tmp/geoplatform-project-import-check.gcode") {
             sliceOutput = argument;
         } else {
             return fail("unknown or incomplete argument: " + argument);

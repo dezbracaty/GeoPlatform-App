@@ -54,7 +54,7 @@ bool ModelFilamentAssignmentHandler::apply(
     const int slot = useDefault
         ? 1
         : context->getParam(QStringLiteral("slot")).toInt(&slotOk);
-    const auto config = document->getDB<GPlatform::SlicingConfigDB>(
+    const auto config = document->getDB<GeoPlatform::SlicingConfigDB>(
         instance->getSlicingConfigDBId());
     const std::size_t slotCount = config
         ? config->getFilaments().size()

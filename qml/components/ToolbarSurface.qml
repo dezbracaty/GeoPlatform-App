@@ -1,4 +1,4 @@
-import GPlatform
+import GeoPlatform
 import SmoothUI.Controls
 
 AppSurface {

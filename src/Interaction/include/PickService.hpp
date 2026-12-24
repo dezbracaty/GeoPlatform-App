@@ -37,16 +37,16 @@ struct PickSnapshot {
     std::uint64_t viewGeneration{0};
     std::uint64_t viewportRevision{0};
     PickChannel channel{PickChannel::Hover};
-    GPlatform::Rendering::PickDetail detail{
-        GPlatform::Rendering::PickDetail::Object};
-    GPlatform::Rendering::PickStatus status{
-        GPlatform::Rendering::PickStatus::Miss};
+    GeoPlatform::Rendering::PickDetail detail{
+        GeoPlatform::Rendering::PickDetail::Object};
+    GeoPlatform::Rendering::PickStatus status{
+        GeoPlatform::Rendering::PickStatus::Miss};
     QPoint screenPosition;
     PickResult result;
 
     bool isReusable() const noexcept {
-        return status == GPlatform::Rendering::PickStatus::Hit ||
-               status == GPlatform::Rendering::PickStatus::Miss;
+        return status == GeoPlatform::Rendering::PickStatus::Hit ||
+               status == GeoPlatform::Rendering::PickStatus::Miss;
     }
 };
 
@@ -64,14 +64,14 @@ Q_DECLARE_METATYPE(PickSnapshot)
  */
 class PickService final
     : public QObject,
-      public GPlatform::Rendering::IRenderViewLifecycleSink {
+      public GeoPlatform::Rendering::IRenderViewLifecycleSink {
     Q_OBJECT
 
 public:
     explicit PickService(QObject* parent = nullptr);
 
     void attachRenderView(
-        GPlatform::Rendering::RenderViewAttachment attachment) override;
+        GeoPlatform::Rendering::RenderViewAttachment attachment) override;
     void updateRenderViewSize(DBInstanceID viewId,
                               std::uint64_t generation,
                               const QSizeF& logicalSize) override;
@@ -82,7 +82,7 @@ public:
         DBInstanceID viewId,
         const QPoint& screenPosition,
         PickChannel channel,
-        GPlatform::Rendering::PickDetail detail,
+        GeoPlatform::Rendering::PickDetail detail,
         PickDelivery delivery = PickDelivery::OneShot);
 
     /**
@@ -90,11 +90,11 @@ public:
      * to consume the current input event. The call never builds or repairs
      * acceleration data; it only reads each Part's eagerly maintained BVH state.
      */
-    GPlatform::Rendering::RenderPickResult pickCpuForView(
+    GeoPlatform::Rendering::RenderPickResult pickCpuForView(
         DBInstanceID viewId,
         const QPoint& screenPosition,
-        GPlatform::Rendering::PickDetail detail =
-            GPlatform::Rendering::PickDetail::Object,
+        GeoPlatform::Rendering::PickDetail detail =
+            GeoPlatform::Rendering::PickDetail::Object,
         const std::vector<DBInstanceID>* candidates = nullptr) const;
 
     /** Builds a ray from the current projection. Callers own their viewport bounds. */
@@ -105,30 +105,30 @@ public:
     DBInstanceID pickPrintBedForView(DBInstanceID viewId, const QPoint& position) const;
 
     /** Exact-position blocking access to the existing renderer Pick path. */
-    GPlatform::Rendering::RenderPickResult pickRendererForViewBlocking(
+    GeoPlatform::Rendering::RenderPickResult pickRendererForViewBlocking(
         DBInstanceID viewId,
         const QPoint& screenPosition,
-        GPlatform::Rendering::PickDetail detail,
+        GeoPlatform::Rendering::PickDetail detail,
         int timeoutMilliseconds = 250);
 
     std::optional<PickSnapshot> cachedForView(
         DBInstanceID viewId,
         PickChannel channel,
-        GPlatform::Rendering::PickDetail detail,
+        GeoPlatform::Rendering::PickDetail detail,
         const QPoint& screenPosition,
         int toleranceLogicalPixels = 0) const;
 
     std::optional<PickSnapshot> latestForView(
         DBInstanceID viewId,
         PickChannel channel,
-        GPlatform::Rendering::PickDetail detail) const;
+        GeoPlatform::Rendering::PickDetail detail) const;
 
-    GPlatform::Rendering::PickFeatures capabilitiesForView(
+    GeoPlatform::Rendering::PickFeatures capabilitiesForView(
         DBInstanceID viewId) const;
     bool supportsFeature(
         DBInstanceID viewId,
-        GPlatform::Rendering::PickFeature feature) const;
-    GPlatform::Rendering::RendererRole roleForView(DBInstanceID viewId) const;
+        GeoPlatform::Rendering::PickFeature feature) const;
+    GeoPlatform::Rendering::RendererRole roleForView(DBInstanceID viewId) const;
     void cancel(std::uint64_t requestId);
 
 signals:
@@ -137,11 +137,11 @@ signals:
 private:
     bool containsViewportPosition(DBInstanceID viewId, const QPoint& position) const;
     struct ViewRegistration {
-        GPlatform::Rendering::RendererRole role{GPlatform::Rendering::RendererRole::Compatibility};
+        GeoPlatform::Rendering::RendererRole role{GeoPlatform::Rendering::RendererRole::Compatibility};
         std::uint64_t generation{0};
         std::uint64_t viewportRevision{1};
         QSizeF logicalSize;
-        std::shared_ptr<GPlatform::Rendering::IRenderPickCapability> capability;
+        std::shared_ptr<GeoPlatform::Rendering::IRenderPickCapability> capability;
         QMetaObject::Connection completionConnection;
         std::map<PickChannel, std::uint64_t> latestOutstanding;
     };
@@ -151,21 +151,21 @@ private:
         std::uint64_t viewGeneration{0};
         std::uint64_t viewportRevision{0};
         PickChannel channel{PickChannel::Hover};
-        GPlatform::Rendering::PickDetail detail{
-            GPlatform::Rendering::PickDetail::Object};
+        GeoPlatform::Rendering::PickDetail detail{
+            GeoPlatform::Rendering::PickDetail::Object};
         QPoint screenPosition;
-        std::shared_ptr<GPlatform::Rendering::IRenderPickCapability> capability;
+        std::shared_ptr<GeoPlatform::Rendering::IRenderPickCapability> capability;
     };
 
     using CacheKey = std::pair<DBInstanceID, PickChannel>;
 
     static bool supports(
-        GPlatform::Rendering::PickFeatures features,
-        GPlatform::Rendering::PickDetail detail) noexcept;
+        GeoPlatform::Rendering::PickFeatures features,
+        GeoPlatform::Rendering::PickDetail detail) noexcept;
     void completeUnsupported(const PendingRequest& pending,
                              std::uint64_t requestId);
     void onRenderPickCompleted(
-        const GPlatform::Rendering::RenderPickResult& result);
+        const GeoPlatform::Rendering::RenderPickResult& result);
 
     mutable QMutex m_mutex;
     std::map<DBInstanceID, ViewRegistration> m_views;

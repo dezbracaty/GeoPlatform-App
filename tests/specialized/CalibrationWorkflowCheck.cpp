@@ -1,5 +1,6 @@
 #include <CalibrationBridge.hpp>
 #include <SlicingBackend.hpp>
+#include <SlicingConfigDB.hpp>
 #include <SliceSettingsBridge.hpp>
 #include <SlicingPreviewBridge.hpp>
 #include <SliceOutputRecord.hpp>
@@ -19,6 +20,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDir>
@@ -31,6 +33,7 @@
 #include <QQuickWindow>
 #include <QSet>
 #include <QtQml/QQmlExtensionPlugin>
+#include <miniz.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,7 +42,7 @@
 #include <map>
 #include <stdexcept>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 Q_IMPORT_QML_PLUGIN(SmoothUIPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_ControlsPlugin)
 Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
@@ -562,11 +565,11 @@ QObject* control(QObject* root,const QString& name) {
     return nullptr;
 }
 std::unique_ptr<QQmlEngine> flowParameterControls() {
-    qmlRegisterSingletonType<CalibrationBridge>("GPlatform",1,0,"CalibrationBridge",&CalibrationBridge::create);
-    qmlRegisterSingletonType<SliceSettingsBridge>("GPlatform",1,0,"SliceSettingsBridge",&SliceSettingsBridge::create);
-    qmlRegisterSingletonType<TaskStateNotifier>("GPlatform",1,0,"TaskStateNotifier",&TaskStateNotifier::create);
+    qmlRegisterSingletonType<CalibrationBridge>("GeoPlatform",1,0,"CalibrationBridge",&CalibrationBridge::create);
+    qmlRegisterSingletonType<SliceSettingsBridge>("GeoPlatform",1,0,"SliceSettingsBridge",&SliceSettingsBridge::create);
+    qmlRegisterSingletonType<TaskStateNotifier>("GeoPlatform",1,0,"TaskStateNotifier",&TaskStateNotifier::create);
     qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/global/PrintWorkspaceStyle.qml")),
-        "GPlatform",1,0,"PrintWorkspaceStyle");
+        "GeoPlatform",1,0,"PrintWorkspaceStyle");
     auto engine=std::make_unique<QQmlEngine>();
     engine->addImportPath(QStringLiteral(CALIBRATION_IMPORTS));
     QQmlComponent component(engine.get(),QUrl::fromLocalFile(QStringLiteral(CALIBRATION_QML_ROOT "/components/CalibrationPanel.qml")));
@@ -608,6 +611,96 @@ std::unique_ptr<QQmlEngine> flowParameterControls() {
     std::cout<<"Production calibration QML: mouse-selected material slot and reopened library form stay consistent.\n";
     return engine;
 }
+void verifyProjectPresetDisplay(SliceSettingsBridge& settings, const std::vector<std::string>& ids,
+                                const libslicer::ConfigSnapshot& config) {
+    const auto filamentSlots = settings.filamentSlots();
+    require(filamentSlots.size() == 2, "two projected material slots");
+    const auto normal = filamentSlots.at(0).toMap();
+    const auto generated = filamentSlots.at(1).toMap();
+    const auto original = QString::fromStdString(ids.at(0));
+    const auto storedId = QString::fromStdString(ids.at(1));
+    const auto display = original + "(GeoPlatform active project.3mf)";
+    require(normal.value("presetName").toString() == original, "a regular material label changed");
+    require(generated.value("presetId").toString() == storedId &&
+            generated.value("presetName").toString() == display, "generated material ID or display label");
+    const auto choices = generated.value("compatiblePresets").toList();
+    require(std::any_of(choices.begin(), choices.end(), [&](const QVariant& item) {
+        const auto choice = item.toMap();
+        return choice.value("id").toString() == storedId && choice.value("name").toString() == display;
+    }), "generated material choice lost its stable ID or display label");
+
+    auto& backend = SlicingBackend::instance();
+    const auto view = backend.activeConfigView();
+    require(bool(view), "active material slots are unavailable");
+    const auto projections = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    require(projections.size() == 1, "document slicing configuration projection");
+    const auto db = std::dynamic_pointer_cast<SlicingConfigDB>(projections.front());
+    require(db && db->getFilaments().size() == 2 && db->getFilaments().at(1).presetId == ids.at(1) &&
+            db->getFilaments().at(1).presetName == ids.at(1), "document database acquired the display label");
+
+    QTemporaryDir fixtures;
+    require(fixtures.isValid(), "temporary 3MF and custom preset directory");
+    auto mesh = std::make_shared<libslicer::ProjectMesh>();
+    mesh->vertices = {{0,0,0},{10,0,0},{0,10,0},{0,0,10}};
+    mesh->triangles = {{0,2,1},{0,1,3},{0,3,2},{1,2,3}};
+    libslicer::ProjectPart part;
+    part.mesh = mesh;
+    libslicer::ProjectObject object;
+    object.name = "Project preset test";
+    object.default_filament_slot = 1;
+    object.parts.push_back(part);
+    object.instances.emplace_back();
+    libslicer::ProjectWriteRequest request;
+    request.path = fixtures.filePath("project.3mf").toStdString();
+    request.config = config;
+    request.scene.objects.push_back(std::move(object));
+    require(bool(backend.writeProject(request)), "export generated project material to 3MF");
+    mz_zip_archive archive{};
+    require(mz_zip_reader_init_file(&archive, request.path.c_str(), 0), "open exported 3MF archive");
+    size_t size = 0;
+    auto* bytes = mz_zip_reader_extract_file_to_heap(&archive, "Metadata/project_settings.config", &size, 0);
+    const auto projectSettings =
+        QJsonDocument::fromJson(QByteArray(static_cast<const char*>(bytes), qsizetype(size))).object();
+    mz_free(bytes);
+    mz_zip_reader_end(&archive);
+    const auto exportedIds = projectSettings.value("filament_settings_id").toArray();
+    require(exportedIds.size() == 2 && exportedIds.at(1).toString() == storedId,
+            "3MF embedded filament ID used the display label");
+
+    libslicer::ProjectReadRequest reopen;
+    reopen.path = request.path;
+    reopen.mode = libslicer::ProjectReadMode::Project;
+    const auto reloaded = backend.readProject(reopen);
+    require(reloaded && reloaded.configuration.valid(), "read back the exported 3MF");
+    // Project import adds the actual filename to unmatched embedded material IDs.
+    auto importedIds = ids;
+    importedIds.at(1) += "(project.3mf)";
+    const auto& readIds = reloaded.configuration.view().selection.filament_preset_ids;
+    require(readIds == importedIds, "project import did not retain the raw material ID: " +
+            QString::fromStdString(readIds.size() == 2 ? readIds.at(1) : std::string{}));
+
+    libslicer::LibraryOptions options;
+    options.user_preset_directory = fixtures.filePath("user").toStdString();
+    auto library = libslicer::Library::open(options, libslicer::PresetLoadingMode::OnDemand);
+    require(bool(library), "isolated custom material library");
+    libslicer::ConfigSelection selection;
+    selection.machine_model_id = view->selection.machine_model_id;
+    selection.machine_variant_id = view->selection.machine_variant_id;
+    selection.printer_preset_id = view->selection.printer_preset_id;
+    selection.process_preset_id = view->selection.process_preset_id;
+    selection.filament_preset_ids = {ids.front()};
+    require(bool(library->activate_config(selection)), "activate ordinary material for a user preset");
+    const auto active = library->active_config();
+    require(active && active->valid(), "isolated active configuration");
+    const auto saved = library->save_preset(active->revision, libslicer::PrinterSwitchPreset::Filament,
+        libslicer::PresetSaveMode::SaveAs, ids.at(1), 0);
+    require(bool(saved), "save a user material with the same literal name");
+    require(std::any_of(saved.view.compatible_filaments.begin(), saved.view.compatible_filaments.end(),
+        [&](const libslicer::PresetOption& option) { return option.id == ids.at(1) && option.name == ids.at(1); }),
+        "a same-name user preset was relabeled");
+    std::cout << "Project material display, stable DB/3MF IDs and same-name user preset passed.\n";
+}
+
 void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSignalSpy& completion,
     std::unique_ptr<QQmlEngine>& qmlLifetime) {
     auto& backend=SlicingBackend::instance();
@@ -657,6 +750,7 @@ void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSig
     expectedPresets[1]+="(GPlatform active project.3mf)";
     require(applied->selection.filament_preset_ids==expectedPresets,
         "flow acceptance did not isolate the edit to the target material slot");
+    verifyProjectPresetDisplay(*settings, expectedPresets, applied->config);
     require(!bridge->acceptResult(chosen)&&backend.activeProfileSnapshot()->revision==applied->revision,"sample applied twice");
     require(!SlicingPreviewBridge::instance()->printOutputReady()&&
         !SlicingPreviewBridge::instance()->canExportPrintOutput("gcode")&&
@@ -714,6 +808,45 @@ void flowWorkflow(CalibrationBridge* bridge, SliceSettingsBridge* settings, QSig
     require(settings->refreshActiveConfig(),"external change notification");
     require(!bridge->canContinueRefinement()&&!bridge->refinementForm().value("error").toString().isEmpty(),"stale task early return retained refinement");
     QFile::remove(bridge->recordPath());bridge->clear();
+    require(settings->selectFilamentPresetForSlot(1, QString::fromStdString(expectedPresets.at(1))),
+        "select generated material using its stored ID");
+    require(backend.activeProfileSnapshot()->selection.filament_preset_ids == expectedPresets,
+        "selecting the generated material changed the persisted ID");
+    // Both logical slots use the same physical tool. PA must preserve their
+    // independent material identities when producing paths and adopting a result.
+    auto* preview = SlicingPreviewBridge::instance();
+    const auto beforePA = backend.activeProfileSnapshot();
+    require(bool(beforePA),"two-material PA fixture");
+    const auto firstPA = QString::fromStdString(beforePA->config.value("pressure_advance").value()).section(',',0,0);
+    for (const auto& [mode, slot] : std::array<std::pair<int,int>,4>{{{3,0},{3,1},{1,1},{2,1}}}) {
+        const QVariantMap input{{"mode",mode},{"pa_filament_slot",QString::number(slot)},
+            {"start","0"},{"end","0.006"},{"step","0.002"}};
+        auto form = bridge->parameterForm(mode,input);
+        require(form.value("context").toMap().value("slot").toInt()==slot,"PA form lost the selected material");
+        previous=completion.count();require(bridge->prepare(form.value("values").toMap()),bridge->error());
+        wait(bridge,completion,previous);
+        require(bridge->state()=="ready",bridge->error());
+        require(bridge->resultContext().value("slot").toInt()==slot,"PA result lost the selected material");
+        const auto code=read(preview->printOutputPath());
+        require(code.contains("SET_PRESSURE_ADVANCE") &&
+            code.contains("; outer_wall_filament_id = "+QByteArray::number(slot+1)+"\n") &&
+            !code.contains(";FIBER_BEGIN"),"PA generated incorrect material configuration or commands");
+        const auto parsed = backend.loadGCodePreview({preview->printOutputPath().toStdString()});
+        require(bool(parsed) && parsed.preview,"PA output preview missing");
+        require(std::any_of(parsed.preview->segments.begin(), parsed.preview->segments.end(), [&](const auto& segment) {
+            return segment.deposition == libslicer::ToolpathDepositionKind::Thermoplastic && segment.filament_id == slot;
+        }),"PA output did not extrude the selected material");
+        require(backend.activeProfileSnapshot()->config.values()==beforePA->config.values(),"PA changed the active profile");
+    }
+    require(bridge->acceptResult({{"value","0.005"},{"observed",true},{"enablePressureAdvance",true}}),bridge->error());
+    const auto paValues = QString::fromStdString(backend.configSnapshot()->value("pressure_advance").value()).split(',');
+    require(paValues.size()==2 && paValues[0]==firstPA && std::abs(paValues[1].toDouble()-.005)<1e-8,
+        "PA result changed the wrong material slot");
+    const auto paRecord=QJsonDocument::fromJson(read(bridge->recordPath())).object();
+    require(paRecord.value("materialSlot").toInt()==1 && paRecord.contains("physicalTool") &&
+        paRecord.contains("logicalExtruder"),"PA record lost its material tool binding");
+    std::cout<<"PA: selected both shared-tool material slots, executed tower/line/pattern on the chosen slot, applied only slot 2.\n";
+    QFile::remove(bridge->recordPath());bridge->clear();
     require(bool(backend.resizeFilamentSlots(1)),"restore one material");
     std::vector<std::pair<std::string,std::string>> restore;
     for(const auto* key:{"filament_flow_ratio","printable_area","top_surface_filament_id","sparse_infill_filament_id","enable_support","layer_height"})
@@ -729,15 +862,15 @@ int main(int argc,char** argv) {
     std::unique_ptr<QQmlEngine> qmlLifetime;
     QTemporaryDir dir;
     QStandardPaths::setTestModeEnabled(true);
-    QCoreApplication::setOrganizationName("GPlatformCalibrationTests");
+    QCoreApplication::setOrganizationName("GeoPlatformCalibrationTests");
     QCoreApplication::setApplicationName("CalibrationWorkflow");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
     try {
         require(dir.isValid(),"temporary directory");
-        qputenv("GPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
+        qputenv("GEOPLATFORM_CONFIG_ROOT", dir.path().toUtf8());
         DBRelations::registerModule();
-        GPlatform::Interaction::registerModule();
+        GeoPlatform::Interaction::registerModule();
         auto definition=trans::TransDB::create<PrintBedTemplateDB>();
         auto bed=trans::TransDB::create<PrintBedDB>();
         require(bool(bed) && bool(definition),"print bed");
@@ -835,13 +968,63 @@ int main(int argc,char** argv) {
         require(settings->selectProcessPreset("CCF&CIRON @CFSYS"),"CFSYS fiber process");
         const auto dualProfile=SlicingBackend::instance().activeProfileSnapshot();
         require(dualProfile&&dualProfile->selection.filament_preset_ids.size()==2,"CFSYS dual-material fixture");
+        const auto paForm = bridge->parameterForm(3);
+        QVariantList paChoices;
+        for (const auto& item : paForm.value("fields").toList()) {
+            const auto field = item.toMap();
+            if (field.value("key") == "pa_filament_slot") paChoices = field.value("choices").toList();
+        }
+        require(paChoices.size()==1 && paChoices.front().toMap().value("value")=="0",
+            "PA offered the dedicated CCF slot for thermoplastic calibration");
         auto smallLine=line;smallLine["end"]="0.03";
         completed=completion.count();require(bridge->prepare(smallLine),bridge->error());wait(bridge,completion,completed);
         require(bridge->state()=="ready",bridge->error());
         require(preview->geometryAvailable()&&preview->canExportPrintOutput("gcode-3mf"),"CFSYS calibration preview/package");
         require(preview->exportCurrentPrintOutputAs("gcode-3mf",dir.filePath("dual-material.gcode.3mf")),"CFSYS calibration package export");
+        const auto checkPressureAdvance = [&] {
+            const auto code = read(preview->printOutputPath());
+            require(code.contains("; generate_reinforced_perimeters = 0\n") &&
+                code.contains("; generate_reinforced_infills = 0\n"),
+                "PA calibration did not disable reinforcement in its effective configuration");
+            require(!code.contains(";FIBER_BEGIN") && !code.contains(";FIBER_CUT") &&
+                !code.contains(";TYPE:Continuous fiber") && code.contains("SET_PRESSURE_ADVANCE"),
+                "PA calibration emitted fiber paths or lost PA commands");
+        };
+        checkPressureAdvance();
         const auto afterPackaging=SlicingBackend::instance().activeProfileSnapshot();
         require(afterPackaging&&afterPackaging->revision==dualProfile->revision&&afterPackaging->config.values()==dualProfile->config.values(),"packaging changed active calibration configuration");
+
+        auto& backend = SlicingBackend::instance();
+        const QVariantMap tower{{"mode",3},{"start","0"},{"end","0.006"},{"step","0.002"}};
+        for (const auto* reinforcement : {"1","0"}) {
+            require(bool(backend.applyConfigPatch({{"generate_reinforced_perimeters",reinforcement},
+                {"generate_reinforced_infills",reinforcement}})) && settings->refreshActiveConfig(),
+                "prepare PA reinforcement fixture");
+            const auto before = backend.activeProfileSnapshot();
+            require(before && before->config.value("generate_reinforced_perimeters") == reinforcement &&
+                before->config.value("generate_reinforced_infills") == reinforcement,
+                "PA reinforcement fixture snapshot mismatch");
+            completed=completion.count();
+            require(bridge->prepare(tower),bridge->error());wait(bridge,completion,completed);
+            require(bridge->state()=="ready",bridge->error());
+            checkPressureAdvance();
+            const auto code = read(preview->printOutputPath());
+            require(code.contains(";TYPE:Outer wall") && code.contains(";TYPE:Inner wall") &&
+                code.contains("SET_PRESSURE_ADVANCE ADVANCE=0.006"),
+                "PA tower lost the thermoplastic walls or PA sweep");
+            const auto after = backend.activeProfileSnapshot();
+            require(after && after->revision == before->revision && after->config.values() == before->config.values(),
+                "PA calibration changed the active printing configuration");
+        }
+        require(bool(backend.applyConfigPatch({{"generate_reinforced_perimeters","1"},
+            {"generate_reinforced_infills","1"}})) && settings->refreshActiveConfig(),
+            "restore fiber process after PA tower");
+        const QVariantMap fiberProfilePattern{{"mode",2},{"start","0"},{"end","0.006"},{"step","0.002"}};
+        completed=completion.count();
+        require(bridge->prepare(fiberProfilePattern),bridge->error());wait(bridge,completion,completed);
+        require(bridge->state()=="ready",bridge->error());
+        checkPressureAdvance();
+        std::cout<<"PA: Alpha500 offered only CIRON, emitted no fiber with reinforcement on/off and preserved the active process.\n";
         fiberVfaWorkflow(bridge, preview, completion, dir);
         fiberLoopWorkflow(bridge, preview, completion, dir);
         fiberTurnWorkflow(bridge, preview, completion, dir);

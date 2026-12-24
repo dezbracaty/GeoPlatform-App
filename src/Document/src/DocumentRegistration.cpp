@@ -1,6 +1,6 @@
 #include "DocumentRegistration.hpp"
 
-namespace GPlatform::Document {
+namespace GeoPlatform::Document {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::Document
+} // namespace GeoPlatform::Document

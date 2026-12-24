@@ -45,7 +45,7 @@ REGISTER_INTERACTION_ACTION(
 
 namespace {
 
-QVariantMap commandResultToMap(const GPlatform::Parametric::CommandResult& result) {
+QVariantMap commandResultToMap(const GeoPlatform::Parametric::CommandResult& result) {
     QVariantMap map;
     map.insert("success", result.success);
     map.insert("status", result.status);
@@ -77,7 +77,7 @@ CreateGeometryHandler::CreateGeometryHandler(QObject* parent)
 }
 
 const QHash<QString, QVariantMap>& CreateGeometryHandler::aiDescriptorTable() const {
-    namespace Names = GPlatform::Parametric::CommandNames;
+    namespace Names = GeoPlatform::Parametric::CommandNames;
 
     auto geometrySchema = makeInputSchema({
         {"x", "number", false},
@@ -214,7 +214,7 @@ ActionState CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> contex
     if (actionCode == "geometry.create.sphere" || actionCode == "geometry.create.cube" ||
         actionCode == "geometry.create.cone" || actionCode == "geometry.create.cylinder") {
         createPrimitive(actionCode, params);
-    } else if (GPlatform::Parametric::CommandNames::isParametricActionType(actionCode)) {
+    } else if (GeoPlatform::Parametric::CommandNames::isParametricActionType(actionCode)) {
         QVariantMap parametricResult;
         QString parametricError;
         if (!executeParametricCommand(actionCode, params, parametricResult, parametricError)) {
@@ -360,7 +360,7 @@ bool CreateGeometryHandler::executeParametricCommand(const QString& commandType,
     outResult.clear();
     outError.clear();
 
-    const auto result = GPlatform::Parametric::GeometryCommandBridge::instance().executeAction(
+    const auto result = GeoPlatform::Parametric::GeometryCommandBridge::instance().executeAction(
         commandType, params);
 
     if (!result.success) {
@@ -382,10 +382,10 @@ bool CreateGeometryHandler::executeParametricCommand(const QString& commandType,
 
     outResult = commandResultToMap(result);
 
-    if (commandType == GPlatform::Parametric::CommandNames::graphCreate() ||
-        commandType == GPlatform::Parametric::CommandNames::graphUpdateParameter() ||
-        commandType == GPlatform::Parametric::CommandNames::graphUndo() ||
-        commandType == GPlatform::Parametric::CommandNames::graphRedo()) {
+    if (commandType == GeoPlatform::Parametric::CommandNames::graphCreate() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphUpdateParameter() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphUndo() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphRedo()) {
         smartFitCamera();
     }
     return true;

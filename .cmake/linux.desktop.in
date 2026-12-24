@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=${PROJECT_APP_NAME}
-Exec="/opt/${PROJECT_APP_NAME}/${PROJECT_APP_NAME}" %U
-Icon=/opt/${PROJECT_APP_NAME}/${PROJECT_APP_NAME}.png
+Exec="/opt/${PROJECT_PACKAGE_NAME}/${PROJECT_APP_NAME}" %U
+Icon=/opt/${PROJECT_PACKAGE_NAME}/${PROJECT_APP_NAME}.png
 Comment=${PROJECT_DESCRIPTION}
 Terminal=false
-MimeType=model/stl;model/3mf;application/vnd.ms-3mfdocument;text/x.gcode;application/vnd.gplatform.journal+json;x-scheme-handler/gplatform;
+MimeType=model/stl;model/3mf;application/vnd.ms-3mfdocument;text/x.gcode;application/vnd.geoplatform.journal+json;x-scheme-handler/geoplatform;
 Categories=Graphics;3DGraphics;

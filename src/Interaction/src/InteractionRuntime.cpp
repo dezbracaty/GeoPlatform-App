@@ -23,7 +23,7 @@ void registerInteractionRuntime() {
     });
 }
 
-std::shared_ptr<GPlatform::Rendering::IRenderViewLifecycleSink>
+std::shared_ptr<GeoPlatform::Rendering::IRenderViewLifecycleSink>
 interactionRenderViewLifecycleSink() {
     return pickServiceStorage();
 }
@@ -32,8 +32,8 @@ PickService& interactionPickService() {
     return *pickServiceStorage();
 }
 
-const GPlatform::Interaction::SnapService& interactionSnapService() {
-    static const GPlatform::Interaction::SnapService service;
+const GeoPlatform::Interaction::SnapService& interactionSnapService() {
+    static const GeoPlatform::Interaction::SnapService service;
     return service;
 }
 

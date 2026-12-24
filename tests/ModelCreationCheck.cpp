@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
     Log::setup(argv, "ModelCreationCheck");
     try {
         ModelGraphRelations::registerRelations();
-        GPlatform::DBRelations::PrintBedRelations::registerRelations();
+        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
         auto* document = DocumentManager::instance();
         auto& history = TransactionManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         definition->setOrigin({0, 0, 7});
         auto bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
-        auto config = trans::TransDB::create<GPlatform::SlicingConfigDB>();
+        auto config = trans::TransDB::create<GeoPlatform::SlicingConfigDB>();
         history.clear();
 
         for (const QString shape : {"cube", "sphere", "cylinder", "cone"}) {

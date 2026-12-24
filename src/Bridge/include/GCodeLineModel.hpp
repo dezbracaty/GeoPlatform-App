@@ -20,7 +20,7 @@ public:
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
-    void setPreview(std::shared_ptr<GPlatform::ToolpathPreviewDB> preview);
+    void setPreview(std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview);
     void inspect(std::uint32_t line, const QString& description, int elementIndex = -1);
     void clearInspection();
     // Explicit layer/Step navigation takes precedence over hover and its pin.
@@ -49,10 +49,10 @@ signals:
 
 private:
     void applyInspection(std::uint32_t line, const QString& description, int elementIndex = -1);
-    void install(std::shared_ptr<const GPlatform::GCodeSource> source);
+    void install(std::shared_ptr<const GeoPlatform::GCodeSource> source);
     QString lineText(int row) const;
-    std::weak_ptr<GPlatform::ToolpathPreviewDB> m_preview;
-    std::shared_ptr<const GPlatform::GCodeSource> m_source;
+    std::weak_ptr<GeoPlatform::ToolpathPreviewDB> m_preview;
+    std::shared_ptr<const GeoPlatform::GCodeSource> m_source;
     mutable QCache<int, QStringList> m_blocks{16};
     std::uint64_t m_generation{0};
     int m_line{0};

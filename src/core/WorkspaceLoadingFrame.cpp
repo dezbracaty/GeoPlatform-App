@@ -4,8 +4,8 @@
 #include <QQuickWindow>
 #include <QSGSimpleRectNode>
 
-GPLATFORM_QML_TYPE_REGISTRATION(
-    GPlatform::Core::moduleRegistrations, "GPlatform", 1, 0,
+GEOPLATFORM_QML_TYPE_REGISTRATION(
+    GeoPlatform::Core::moduleRegistrations, "GeoPlatform", 1, 0,
     WorkspaceLoadingFrame, "WorkspaceLoadingFrame")
 
 WorkspaceLoadingFrame::WorkspaceLoadingFrame(QQuickItem* parent)

@@ -2,10 +2,11 @@
 ; SEE THE DOCUMENTATION FOR DETAILS ON CREATING INNO SETUP SCRIPT FILES!
 
 #define MyAppName "${PROJECT_APP_NAME}"
+#define MyInstallName "${PROJECT_DATA_NAME}"
 #define MyAppVersion "${PROJECT_VERSION}"
 #define MyAppBuildDate GetDateTimeString("yyyymmdd", "", "")
 #define MyAppPublisher "${PROJECT_COMPANY}"
-#define MyAppURL "${PROJECT_DOMAIN}"
+#define MyAppURL "${PROJECT_WEBSITE}"
 #define MyAppExeName "${PROJECT_APP_NAME}.exe"
 #define MyAppFileDir "dist"
 #define VCRuntimeVersion GetVersionNumbersString(AddBackslash(SourcePath) + "..\" + MyAppFileDir + "\vc_redist.x64.exe")
@@ -13,7 +14,7 @@
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
-AppId={{A053D1AE-AEA9-4105-B79C-B5F5BEDC9208}
+AppId={{32DCC4FD-9EED-4E65-A067-46DF479DE87F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 ;AppVerName={#MyAppName} {#MyAppVersion}
@@ -21,7 +22,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName={commonpf64}\{#MyAppName}
+DefaultDirName={commonpf64}\{#MyInstallName}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
@@ -42,52 +43,52 @@ MinVersion=10.0.17763
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
-Name: "settingsreset"; Description: "全新安装（重置全部设置）"; GroupDescription: "安装方式："; Flags: exclusive
-Name: "settingskeep"; Description: "覆盖安装（保留全部设置）"; GroupDescription: "安装方式："; Flags: exclusive unchecked
+Name: "settingsreset"; Description: "重置 {#MyAppName} 默认选项和切片选择"; GroupDescription: "安装方式："; Flags: exclusive
+Name: "settingskeep"; Description: "保留现有 {#MyAppName} 设置"; GroupDescription: "安装方式："; Flags: exclusive unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkablealone
 
 [Registry]
 ; Advertise handlers without changing extension defaults or UserChoice.
-Root: HKA; Subkey: "Software\Classes\GPlatform.STL"; ValueType: string; ValueData: "GPlatform stl"
-Root: HKA; Subkey: "Software\Classes\GPlatform.STL\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Subkey: "Software\Classes\GPlatform.STL\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.STL"; ValueData: ""
-Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".stl"; ValueData: "GPlatform.STL"
-Root: HKA; Subkey: "Software\Classes\GPlatform.3MF"; ValueType: string; ValueData: "GPlatform 3mf"
-Root: HKA; Subkey: "Software\Classes\GPlatform.3MF\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Subkey: "Software\Classes\GPlatform.3MF\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\.3mf\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.3MF"; ValueData: ""
-Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3mf"; ValueData: "GPlatform.3MF"
-Root: HKA; Subkey: "Software\Classes\GPlatform.GCode"; ValueType: string; ValueData: "GPlatform gcode"
-Root: HKA; Subkey: "Software\Classes\GPlatform.GCode\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Subkey: "Software\Classes\GPlatform.GCode\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\.gcode\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.GCode"; ValueData: ""
-Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gcode"; ValueData: "GPlatform.GCode"
-Root: HKA; Subkey: "Software\Classes\GPlatform.Journal"; ValueType: string; ValueData: "GPlatform Journal"
-Root: HKA; Subkey: "Software\Classes\GPlatform.Journal\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Subkey: "Software\Classes\GPlatform.Journal\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\.gpjournal\OpenWithProgids"; ValueType: string; ValueName: "GPlatform.Journal"; ValueData: ""
-Root: HKA; Subkey: "Software\GPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gpjournal"; ValueData: "GPlatform.Journal"
-Root: HKA; Subkey: "Software\Classes\gplatform"; ValueType: string; ValueData: "URL:GPlatform Open"
-Root: HKA; Subkey: "Software\Classes\gplatform"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\gplatform\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\GPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "GPlatform"
-Root: HKA; Subkey: "Software\GPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Open STL and 3MF models and preview G-code in GPlatform."
-Root: HKA; Subkey: "Software\GPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#MyAppExeName},0"
-Root: HKA; Subkey: "Software\GPlatform\Capabilities\URLAssociations"; ValueType: string; ValueName: "gplatform"; ValueData: "gplatform"
-Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "GPlatform"; ValueData: "Software\GPlatform\Capabilities"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL"; ValueType: string; ValueData: "{#MyAppName} stl"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.STL\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.STL"; ValueData: ""
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".stl"; ValueData: "GeoPlatform.STL"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF"; ValueType: string; ValueData: "{#MyAppName} 3mf"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.3MF\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.3mf\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.3MF"; ValueData: ""
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3mf"; ValueData: "GeoPlatform.3MF"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode"; ValueType: string; ValueData: "{#MyAppName} gcode"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.GCode\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.gcode\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.GCode"; ValueData: ""
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gcode"; ValueData: "GeoPlatform.GCode"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal"; ValueType: string; ValueData: "{#MyAppName} Journal"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\GeoPlatform.Journal\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.gpjournal\OpenWithProgids"; ValueType: string; ValueName: "GeoPlatform.Journal"; ValueData: ""
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\FileAssociations"; ValueType: string; ValueName: ".gpjournal"; ValueData: "GeoPlatform.Journal"
+Root: HKA; Subkey: "Software\Classes\geoplatform"; ValueType: string; ValueData: "URL:{#MyAppName} Open"
+Root: HKA; Subkey: "Software\Classes\geoplatform"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\geoplatform\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Open STL and 3MF models and preview G-code in {#MyAppName}."
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\GeoPlatform\Capabilities\URLAssociations"; ValueType: string; ValueName: "geoplatform"; ValueData: "geoplatform"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "GeoPlatform"; ValueData: "Software\GeoPlatform\Capabilities"
 
 [Files]
 ; Extract prerequisites before the application files in this solid-compressed archive.
 Source: ".\..\{#MyAppFileDir}\vc_redist.x64.exe"; Flags: dontcopy
 Source: ".\..\{#MyAppFileDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "${CMAKE_CURRENT_SOURCE_DIR}/config/GPlatform.defaults.ini"; DestDir: "{app}"; Flags: ignoreversion
+Source: "${CMAKE_CURRENT_SOURCE_DIR}/config/GeoPlatform.defaults.ini"; DestDir: "{app}"; Flags: ignoreversion
 Source: ".\..\{#MyAppFileDir}\*"; DestDir: "{app}"; Excludes: "{#MyAppExeName},vc_redist.x64.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Flags: uninsneveruninstall
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Flags: uninsneveruninstall; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -98,8 +99,8 @@ var
   DefaultSettingsTasks: String;
 
 const
-  UserSettingsDir = '%LOCALAPPDATA%\{#MyAppName}';
-  UserSettingsFile = UserSettingsDir + '\{#MyAppName}.ini';
+  UserSettingsDir = '%LOCALAPPDATA%\{#MyInstallName}';
+  UserSettingsFile = UserSettingsDir + '\{#MyInstallName}.ini';
   UserSlicingSelection = UserSettingsDir + '\slicing\selection.conf';
 
 function RunUserSettingsCommand(const Command, WorkingDir: String;
@@ -165,9 +166,9 @@ begin
     '(if not defined LOCALAPPDATA exit /b 2) & (if not exist "' +
     UserSettingsDir + '" mkdir "' + UserSettingsDir +
     '") & (if not exist "' + UserSettingsDir +
-    '" exit /b 3) & copy /B /Y "GPlatform.defaults.ini" "' +
+    '" exit /b 3) & copy /B /Y "GeoPlatform.defaults.ini" "' +
     UserSettingsFile + '" >nul && "%SystemRoot%\System32\fc.exe" /B ' +
-    '"GPlatform.defaults.ini" "' + UserSettingsFile +
+    '"GeoPlatform.defaults.ini" "' + UserSettingsFile +
     '" >nul && (if exist "' + UserSlicingSelection + '\NUL" exit /b 4) && (if exist "' + UserSlicingSelection + '" del /Q "' +
     UserSlicingSelection + '") && (if exist "' + UserSlicingSelection + '" exit /b 4)',
     ExpandConstant('{app}'), ExitCode) then
@@ -204,8 +205,16 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExitCode: Integer;
+  InstallDir: String;
 begin
   Result := '';
+  InstallDir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if (CompareText(InstallDir, ExpandConstant('{commonpf64}\GPlatform')) = 0) or
+     FileExists(AddBackslash(InstallDir) + 'GPlatform.exe') then
+  begin
+    Result := '请选择独立的 {#MyAppName} 安装目录。原程序的安装目录仍由原安装器管理。';
+    Exit;
+  end;
   if WizardIsTaskSelected('settingsreset') = WizardIsTaskSelected('settingskeep') then
   begin
     Result := '请选择一种安装方式：全新安装或覆盖安装。';
@@ -247,26 +256,53 @@ begin
     if Extension <> '' then
       RegDeleteValue(RootKey, 'Software\Classes\.' + Extension + '\OpenWithProgids', ProgId);
     RegDeleteKeyIncludingSubkeys(RootKey, 'Software\Classes\' + ProgId);
+    if Extension = 'gpjournal' then
+    begin
+      RegDeleteKeyIfEmpty(RootKey, 'Software\Classes\.gpjournal\OpenWithProgids');
+      RegDeleteKeyIfEmpty(RootKey, 'Software\Classes\.gpjournal');
+    end;
+  end;
+end;
+
+procedure RemoveOwnedShortcut(const LinkPath, Executable: String);
+var
+  Shell, Shortcut: Variant;
+  Target, Arguments: String;
+begin
+  if not FileExists(LinkPath) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(LinkPath);
+    Target := Shortcut.TargetPath;
+    Arguments := Shortcut.Arguments;
+    if (CompareText(Target, Executable) = 0) and (Arguments = '') then
+      DeleteFile(LinkPath);
+  except
+    Log('Could not verify shortcut ownership: ' + LinkPath);
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var RootKey: Integer; Expected, Icon, Registered: String;
+var RootKey: Integer; Executable, Expected, Icon, Registered: String;
 begin
   if CurUninstallStep <> usUninstall then Exit;
   if IsAdminInstallMode then RootKey := HKLM64 else RootKey := HKCU;
-  Expected := '"' + ExpandConstant('{app}\{#MyAppExeName}') + '" "%1"';
-  RemoveOwnedHandler(RootKey, 'GPlatform.STL', 'stl', Expected);
-  RemoveOwnedHandler(RootKey, 'GPlatform.3MF', '3mf', Expected);
-  RemoveOwnedHandler(RootKey, 'GPlatform.GCode', 'gcode', Expected);
-  RemoveOwnedHandler(RootKey, 'GPlatform.Journal', 'gpjournal', Expected);
-  RemoveOwnedHandler(RootKey, 'gplatform', '', Expected);
-  if RegQueryStringValue(RootKey, 'Software\GPlatform\Capabilities', 'ApplicationIcon', Icon)
+  Executable := ExpandConstant('{app}\{#MyAppExeName}');
+  Expected := '"' + Executable + '" "%1"';
+  RemoveOwnedShortcut(ExpandConstant('{autoprograms}\{#MyAppName}.lnk'), Executable);
+  RemoveOwnedShortcut(ExpandConstant('{autodesktop}\{#MyAppName}.lnk'), Executable);
+  RemoveOwnedHandler(RootKey, 'GeoPlatform.STL', 'stl', Expected);
+  RemoveOwnedHandler(RootKey, 'GeoPlatform.3MF', '3mf', Expected);
+  RemoveOwnedHandler(RootKey, 'GeoPlatform.GCode', 'gcode', Expected);
+  RemoveOwnedHandler(RootKey, 'GeoPlatform.Journal', 'gpjournal', Expected);
+  RemoveOwnedHandler(RootKey, 'geoplatform', '', Expected);
+  if RegQueryStringValue(RootKey, 'Software\GeoPlatform\Capabilities', 'ApplicationIcon', Icon)
      and (CompareText(Icon, ExpandConstant('{app}\{#MyAppExeName},0')) = 0) then
   begin
-    RegDeleteKeyIncludingSubkeys(RootKey, 'Software\GPlatform\Capabilities');
-    if RegQueryStringValue(RootKey, 'Software\RegisteredApplications', 'GPlatform', Registered)
-       and (Registered = 'Software\GPlatform\Capabilities') then
-      RegDeleteValue(RootKey, 'Software\RegisteredApplications', 'GPlatform');
+    RegDeleteKeyIncludingSubkeys(RootKey, 'Software\GeoPlatform\Capabilities');
+    if RegQueryStringValue(RootKey, 'Software\RegisteredApplications', 'GeoPlatform', Registered)
+       and (Registered = 'Software\GeoPlatform\Capabilities') then
+      RegDeleteValue(RootKey, 'Software\RegisteredApplications', 'GeoPlatform');
+    RegDeleteKeyIfEmpty(RootKey, 'Software\GeoPlatform');
   end;
 end;

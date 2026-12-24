@@ -9,7 +9,7 @@
 #include <QJsonParseError>
 #include <QUuid>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 namespace {
 
 QString fromUtf8(const std::string& value) {
@@ -77,7 +77,7 @@ CodexAgentBackend::CodexAgentBackend(QObject* parent)
                         requestId,
                         false,
                         QJsonArray{QJsonObject{{"type", "inputText"},
-                                               {"text", "No active GPlatform Agent turn."}}});
+                                               {"text", "No active GeoPlatform Agent turn."}}});
                     return;
                 }
                 m_toolRequestIds.insert(callId, requestId);
@@ -222,4 +222,4 @@ void CodexAgentBackend::completeTurn(bool success,
     }
 }
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

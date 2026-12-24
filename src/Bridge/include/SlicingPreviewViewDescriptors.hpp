@@ -7,7 +7,7 @@
 #include <array>
 #include <optional>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 struct SlicingPreviewViewDescriptor {
     ToolpathPreviewViewType type;
@@ -63,4 +63,4 @@ inline std::optional<ToolpathPreviewColorMode> slicingPreviewColorModeForViewTyp
     return descriptor ? std::optional{descriptor->colorMode} : std::nullopt;
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

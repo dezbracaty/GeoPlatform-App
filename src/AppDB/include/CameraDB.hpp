@@ -23,7 +23,7 @@
  * - 支持透视和正交两种投影模式
  * - 提供轨道相机接口（围绕目标点旋转）
  * - 自动计算相机方向向量
- * - 集成到 GPlatform 的变更通知系统
+ * - 集成到 GeoPlatform 的变更通知系统
  */
 class CameraDB : public AutoRegisterDB {
 public:

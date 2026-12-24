@@ -138,15 +138,15 @@ private:
     bool m_sliceAllMode{false};
     bool m_useManualSupportMeshForSlice{false};
     int m_sliceAllTotalCount{0};
-    GPlatform::ToolpathPreviewSourceScope m_sliceSourceScope{
-        GPlatform::ToolpathPreviewSourceScope::ImportedGCode};
+    GeoPlatform::ToolpathPreviewSourceScope m_sliceSourceScope{
+        GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode};
     DBInstanceID m_slicePrintBedId{INVALID_DB_ID};
     DBInstanceID m_sliceSourceModelId{INVALID_DB_ID};
 
     // The document thread captures a lightweight immutable source lease. The
     // worker materializes its large vertex/triangle arrays into m_sliceSession.
     std::shared_ptr<const SliceSessionBuilder::CapturedRequest> m_sliceSessionCapture;
-    std::shared_ptr<const GPlatform::SliceSession> m_sliceSession;
+    std::shared_ptr<const GeoPlatform::SliceSession> m_sliceSession;
     std::uint64_t m_localProcessRevision{0};
     QString m_supportMeshStlPath;
     bool m_needCleanupSupportMeshStl{false};
@@ -165,9 +165,9 @@ private:
     double m_filamentUsed{0.0};
     int m_layerCount{0};
 
-    GPlatform::PreparedToolpathPreview m_preparedPreview;
-    std::shared_ptr<GPlatform::SliceOutputRecord> m_pendingOutput;
-    std::shared_ptr<const GPlatform::SliceOutputRecord> m_outputAtStart;
+    GeoPlatform::PreparedToolpathPreview m_preparedPreview;
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> m_pendingOutput;
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> m_outputAtStart;
     std::uint64_t m_publicationEpoch{0};
 
     // Import 模式参数

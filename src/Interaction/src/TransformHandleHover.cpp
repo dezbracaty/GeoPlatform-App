@@ -12,9 +12,9 @@
 #include <QMouseEvent>
 #include <utility>
 
-using GPlatform::Rendering::PickDetail;
-using GPlatform::Rendering::PickFeature;
-using GPlatform::Rendering::PickStatus;
+using GeoPlatform::Rendering::PickDetail;
+using GeoPlatform::Rendering::PickFeature;
+using GeoPlatform::Rendering::PickStatus;
 
 TransformHandleHover::TransformHandleHover() {
     connect(&interactionPickService(), &PickService::pickCompleted, this,

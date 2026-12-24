@@ -25,8 +25,8 @@
 #include <vector>
 
 namespace {
-using namespace GPlatform::Printer;
-using namespace GPlatform::PrinterCore;
+using namespace GeoPlatform::Printer;
+using namespace GeoPlatform::PrinterCore;
 void check(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }

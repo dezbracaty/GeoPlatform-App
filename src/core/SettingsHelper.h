@@ -39,7 +39,7 @@ public:
     }
 
     ~SettingsHelper() override;
-    void init(char* argv[]);
+    void init();
 
     Q_INVOKABLE void saveDarkMode(int darkModel) {
         save("darkMode", darkModel);

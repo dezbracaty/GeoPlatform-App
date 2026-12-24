@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 enum class RendererRole : std::uint32_t {
     None = 0,
@@ -48,4 +48,4 @@ inline constexpr RendererRoleMask PrepareAndPreview =
 
 } // namespace RendererRoleSets
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -7,10 +7,10 @@
 #include <cmath>
 #include <limits>
 
-#if defined(GPLATFORM_HAS_EMBREE)
+#if defined(GEOPLATFORM_HAS_EMBREE)
 #  if __has_include(<embree4/rtcore.h>)
 #    include <embree4/rtcore.h>
-#    define GPLATFORM_EMBREE_HEADER_AVAILABLE 1
+#    define GEOPLATFORM_EMBREE_HEADER_AVAILABLE 1
 #  endif
 #endif
 
@@ -135,7 +135,7 @@ MeshRayQuery::RayHit brute_force_first_hit(
 } // namespace
 
 struct MeshRayQuery::Impl {
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     struct Float3 {
         float x;
         float y;
@@ -174,7 +174,7 @@ MeshRayQuery::MeshRayQuery()
 MeshRayQuery::~MeshRayQuery() = default;
 
 bool MeshRayQuery::isAvailable() const {
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     return true;
 #else
     return false;
@@ -185,7 +185,7 @@ bool MeshRayQuery::build(const std::vector<QVector3D>& vertices,
                                      const std::vector<std::array<int, 3>>& triangles) {
     clear();
 
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     if (!m_impl) {
         m_impl = std::make_unique<Impl>();
     }
@@ -274,7 +274,7 @@ bool MeshRayQuery::build(const std::vector<QVector3D>& vertices,
 }
 
 void MeshRayQuery::clear() {
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     m_impl.reset();
     m_impl = std::make_unique<Impl>();
 #endif
@@ -285,7 +285,7 @@ void MeshRayQuery::clear() {
 float MeshRayQuery::firstHitBelow(const QPointF& xy,
                                               float startZ,
                                               float fallbackZ) const {
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     if (m_impl && m_impl->scene) {
         RTCRayHit rayhit{};
         rayhit.ray.org_x = static_cast<float>(xy.x());
@@ -331,7 +331,7 @@ MeshRayQuery::RayHit MeshRayQuery::firstHit(
     }
     normalizedDirection.normalize();
 
-#if defined(GPLATFORM_EMBREE_HEADER_AVAILABLE)
+#if defined(GEOPLATFORM_EMBREE_HEADER_AVAILABLE)
     if (m_impl && m_impl->scene) {
         RTCRayHit rayhit{};
         rayhit.ray.org_x = origin.x();

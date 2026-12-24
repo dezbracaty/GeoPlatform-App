@@ -3,7 +3,7 @@
 set -e
 case "$1" in
   configure)
-    install -Dm644 /opt/${PROJECT_APP_NAME}/${PROJECT_APP_NAME}.desktop /usr/share/applications/${PROJECT_APP_NAME}.desktop
+    install -Dm644 /opt/${PROJECT_PACKAGE_NAME}/${PROJECT_PACKAGE_NAME}.desktop /usr/share/applications/${PROJECT_PACKAGE_NAME}.desktop
     if command -v update-mime-database >/dev/null 2>&1; then update-mime-database /usr/share/mime; fi
     if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database /usr/share/applications; fi
     ;;

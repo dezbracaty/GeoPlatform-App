@@ -64,20 +64,20 @@ protected:
     void initializeSubMaterialProperties() override;
 
 private:
-#define GPLATFORM_PBR_PROP(name)                                      \
+#define GEOPLATFORM_PBR_PROP(name)                                      \
     static const trans::Prop& PROP_##name() {                         \
         static const trans::Prop prop(typeid(PBRMaterialDB), #name);  \
         return prop;                                                   \
     }
-    GPLATFORM_PBR_PROP(Transmission)
-    GPLATFORM_PBR_PROP(IndexOfRefraction)
-    GPLATFORM_PBR_PROP(Thickness)
-    GPLATFORM_PBR_PROP(AbsorptionColor)
-    GPLATFORM_PBR_PROP(AbsorptionDistance)
-    GPLATFORM_PBR_PROP(Dispersion)
-    GPLATFORM_PBR_PROP(ClearCoat)
-    GPLATFORM_PBR_PROP(ClearCoatRoughness)
-    GPLATFORM_PBR_PROP(Anisotropy)
-    GPLATFORM_PBR_PROP(RefractionMode)
-#undef GPLATFORM_PBR_PROP
+    GEOPLATFORM_PBR_PROP(Transmission)
+    GEOPLATFORM_PBR_PROP(IndexOfRefraction)
+    GEOPLATFORM_PBR_PROP(Thickness)
+    GEOPLATFORM_PBR_PROP(AbsorptionColor)
+    GEOPLATFORM_PBR_PROP(AbsorptionDistance)
+    GEOPLATFORM_PBR_PROP(Dispersion)
+    GEOPLATFORM_PBR_PROP(ClearCoat)
+    GEOPLATFORM_PBR_PROP(ClearCoatRoughness)
+    GEOPLATFORM_PBR_PROP(Anisotropy)
+    GEOPLATFORM_PBR_PROP(RefractionMode)
+#undef GEOPLATFORM_PBR_PROP
 };

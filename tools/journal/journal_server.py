@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the Journal workbench on the computer that runs GPlatform."""
+"""Serve the Journal workbench on the computer that runs GeoPlatform."""
 import argparse
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +21,7 @@ from session_repository import JOURNAL_FILENAME
 
 WEB = Path(__file__).resolve().parent / 'web'
 LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
-REGRESSION_SKIP_RETURN_CODE = 77  # GPlatformJournalRegression SKIP_RETURN_CODE
+REGRESSION_SKIP_RETURN_CODE = 77  # GeoPlatformJournalRegression SKIP_RETURN_CODE
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -235,10 +235,10 @@ def run_regression(workbench):
                          and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
     finally:
         workbench.close()
-    if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
+    if receipt := os.environ.get('GEOPLATFORM_CI_JOURNAL_RECEIPT'):
         path = Path(receipt)
         temporary = path.with_suffix('.json.tmp')
-        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(output)}
+        data = {'task_key': os.environ.get('GEOPLATFORM_CI_TASK_KEY'), 'session': str(output)}
         temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
         temporary.replace(path)
     print('Journal report: ' + str(output), flush=True)
@@ -247,14 +247,14 @@ def run_regression(workbench):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--application', type=Path, help='A 电脑上的 GPlatform 可执行文件')
+    parser.add_argument('--application', type=Path, help='A 电脑上的 GeoPlatform 可执行文件')
     parser.add_argument('--app-root', type=Path, help='包含 tests/TestAssets 的 App 源码目录')
     parser.add_argument('--assets', type=Path, help='显式测试资产目录，默认使用 App 的 tests/TestAssets')
     parser.add_argument('--exports', type=Path, help='可选导出目录；默认在执行电脑的系统临时目录中为每次回放创建独立目录')
     parser.add_argument('--output-root', type=Path, help='回放结果保存目录')
     parser.add_argument('--parallelism', type=int, default=DEFAULT_PARALLELISM, help='默认同时回放的场景数（正整数，默认3）')
     parser.add_argument('--listen', default='127.0.0.1', help='本机默认127.0.0.1；局域网访问指定受信任网卡的 IPv4 地址')
-    parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GPlatform 的 Journal 端口')
+    parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GeoPlatform 的 Journal 端口')
     parser.add_argument('--token', help=argparse.SUPPRESS)  # Legacy launch scripts.
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--regression', action='store_true', help=argparse.SUPPRESS)

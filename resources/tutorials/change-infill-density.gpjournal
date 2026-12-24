@@ -1,11 +1,11 @@
 {
   "entries": [
-    "#gplatform.startup.statusViewport.animation.start",
-    "#gplatform.startup.status.animation.start",
-    "#gplatform.startup.statusViewport.animation.stop",
-    "#gplatform.startup.statusViewport.animation.start",
-    "#gplatform.startup.opened",
-    "#gplatform.startup.statusViewport.animation.stop",
+    "#geoplatform.startup.statusViewport.animation.start",
+    "#geoplatform.startup.status.animation.start",
+    "#geoplatform.startup.statusViewport.animation.stop",
+    "#geoplatform.startup.statusViewport.animation.start",
+    "#geoplatform.startup.opened",
+    "#geoplatform.startup.statusViewport.animation.stop",
     "#camera.panRotate.completed",
     "#interaction.model.completed",
     "#preview.inspect.completed",
@@ -27,17 +27,17 @@
     "#print.workspace.tab.prepare.animation.start",
     "#print.workspace.tab.preview.animation.start",
     "#print.workspace.tab.realistic.animation.start",
-    "#gplatform.main.animation.start",
-    "#gplatform.main.animation.stop",
+    "#geoplatform.main.animation.start",
+    "#geoplatform.main.animation.stop",
     "#machineSelectorPopup.animation.start",
     "#machineSelectorPopup.animation.start",
     "#machineSelectorPopup.animation.start",
     "#machineSelectorPopup.animation.start",
-    "#gplatform.startup.status.animation.stop",
+    "#geoplatform.startup.status.animation.stop",
     "#scene.init.completed",
     "#normalWorkspaceCentralPart.animation.start",
     "#normalWorkspaceCentralPart.animation.start",
-    "#gplatform.main.opened",
+    "#geoplatform.main.opened",
     "#print.workspace.tab.preview.animation.stop",
     "#print.workspace.tab.prepare.animation.stop",
     "#print.workspace.tab.realistic.animation.stop",
@@ -61,7 +61,7 @@
     "#normalWorkspaceCentralPart.animation.stop",
     "#machineSelectorPopup.animation.stop",
     "#machineSelectorPopup.animation.stop",
-    "#gplatform.startup.closed",
+    "#geoplatform.startup.closed",
     {
       "atMs": 185,
       "kind": "input.mouse",
@@ -82,8 +82,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -108,8 +108,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -134,8 +134,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -160,8 +160,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -186,8 +186,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -212,8 +212,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -238,8 +238,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -264,8 +264,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -291,8 +291,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -317,8 +317,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -343,8 +343,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -399,8 +399,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -425,8 +425,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -451,8 +451,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -478,8 +478,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -512,8 +512,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -544,8 +544,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -576,8 +576,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -602,8 +602,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -628,8 +628,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -667,8 +667,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -697,8 +697,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -723,8 +723,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -745,13 +745,13 @@
     "#slicing.preview.viewSelector.animation.start",
     "#machineSelectorButton.animation.start",
     "#model.sliceAll.outputReady",
-    "#gplatform.infoBarOverlay.animation.start",
-    "#gplatform.infoBarOverlay.success.opened",
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.success.opened",
     "#globalPrintCommandBar.animation.stop",
     "#model.sliceAll.completed",
     "#slicing.preview.viewSelector.animation.stop",
     "#machineSelectorButton.animation.stop",
-    "#gplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.animation.stop",
     "#printWorkspaceHost.animation.start",
     "#printWorkspaceHost.animation.start",
     "#printWorkspaceHost.animation.stop",
@@ -782,8 +782,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -808,8 +808,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -834,8 +834,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -863,8 +863,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -899,8 +899,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -933,8 +933,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -959,13 +959,13 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
     },
-    "#gplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.animation.start",
     {
       "atMs": 11467,
       "kind": "input.mouse",
@@ -986,8 +986,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1012,8 +1012,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1038,8 +1038,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1064,8 +1064,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1090,14 +1090,14 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
     },
-    "#gplatform.infoBarOverlay.animation.stop",
-    "#gplatform.infoBarOverlay.success.closed",
+    "#geoplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.success.closed",
     {
       "atMs": 11623,
       "kind": "input.mouse",
@@ -1118,8 +1118,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1144,8 +1144,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1170,8 +1170,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1196,8 +1196,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1222,8 +1222,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1248,8 +1248,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1274,8 +1274,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1300,8 +1300,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1326,8 +1326,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1354,8 +1354,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1380,8 +1380,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1412,8 +1412,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1438,8 +1438,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1464,8 +1464,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1510,8 +1510,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1536,8 +1536,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1562,8 +1562,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1589,8 +1589,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1623,8 +1623,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1647,8 +1647,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1669,8 +1669,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1688,8 +1688,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1714,8 +1714,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1738,8 +1738,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1762,8 +1762,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1786,8 +1786,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1810,8 +1810,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1834,8 +1834,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1859,8 +1859,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1883,8 +1883,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         },
         "target": "sliceSettingEditor_sparse_infill_density"
@@ -1907,8 +1907,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1930,8 +1930,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1956,8 +1956,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -1982,8 +1982,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2008,8 +2008,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2045,8 +2045,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2077,8 +2077,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2103,8 +2103,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2134,8 +2134,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2157,8 +2157,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2184,8 +2184,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2213,8 +2213,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2240,8 +2240,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2258,12 +2258,12 @@
     "#machineSelectorButton.animation.stop",
     "#machineSelectorButton.animation.start",
     "#model.sliceAll.outputReady",
-    "#gplatform.infoBarOverlay.animation.start",
-    "#gplatform.infoBarOverlay.success.opened",
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.success.opened",
     "#globalPrintCommandBar.animation.stop",
     "#model.sliceAll.completed",
     "#machineSelectorButton.animation.stop",
-    "#gplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.animation.stop",
     {
       "atMs": 21872,
       "kind": "input.mouse",
@@ -2284,8 +2284,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2310,8 +2310,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2337,8 +2337,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2363,8 +2363,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2389,8 +2389,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2415,8 +2415,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2442,8 +2442,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2468,8 +2468,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2494,8 +2494,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2520,8 +2520,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2546,8 +2546,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2572,8 +2572,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2598,8 +2598,8 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
@@ -2624,15 +2624,15 @@
           "className": "MainWindow_QMLTYPE_125",
           "height": 960,
           "index": 0,
-          "objectName": "gplatform.main",
-          "title": "GPlatform",
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
           "width": 1440
         }
       }
     },
-    "#gplatform.infoBarOverlay.animation.start",
-    "#gplatform.infoBarOverlay.animation.stop",
-    "#gplatform.infoBarOverlay.success.closed"
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.success.closed"
   ],
   "mainWindowLogicalSize": [
     1440,

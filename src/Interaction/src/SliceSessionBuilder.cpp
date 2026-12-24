@@ -69,7 +69,7 @@ public:
         std::vector<std::string> supportEnforcerPaths;
     };
 
-    GPlatform::SlicingProfileSnapshot profile;
+    GeoPlatform::SlicingProfileSnapshot profile;
     std::vector<Model> models;
     std::string plateSemantics;
     int defaultFilamentSlot{1};
@@ -104,7 +104,7 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
         return result;
     }
 
-    auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    auto profile = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!profile || !profile->valid()) {
         result.error = "No active slicing profile is available";
         return result;
@@ -124,9 +124,9 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
     captured->profile = std::move(*profile);
     captured->generateGcode3mf = request.generateGcode3mf;
     captured->beltSupportDebugOnly =
-        qEnvironmentVariableIntValue("GPLATFORM_BELT_SUPPORT_AUDIT") != 0;
+        qEnvironmentVariableIntValue("GEOPLATFORM_BELT_SUPPORT_AUDIT") != 0;
     captured->beltSupportDebugOutputPath =
-        qEnvironmentVariable("GPLATFORM_BELT_SUPPORT_AUDIT_PATH").toStdString();
+        qEnvironmentVariable("GEOPLATFORM_BELT_SUPPORT_AUDIT_PATH").toStdString();
     captured->models.reserve(request.modelIds.size());
 
     bool supportTargetFound = request.supportEnforcerPaths.empty();
@@ -138,7 +138,7 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
             return result;
         }
         const auto slicingConfig =
-            document->getDB<GPlatform::SlicingConfigDB>(
+            document->getDB<GeoPlatform::SlicingConfigDB>(
                 instance->getSlicingConfigDBId());
 
         CapturedRequest::Model model;
@@ -253,7 +253,7 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
                     state->getTopologyFingerprint(),
                     state->getSourceTriangleCount(), state->getRevision()};
             }
-            const auto filament = GPlatform::Slicing::resolveModelFilamentSlot(
+            const auto filament = GeoPlatform::Slicing::resolveModelFilamentSlot(
                 *part, slicingConfig.get(), filamentCount);
             if (!filament.requestedSlotValid) {
                 result.error = "Model part references a missing filament slot";
@@ -349,7 +349,7 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
         return result;
     }
 
-    auto session = std::make_shared<GPlatform::SliceSession>();
+    auto session = std::make_shared<GeoPlatform::SliceSession>();
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     session->id = "slice-" + std::to_string(milliseconds) + "-" +

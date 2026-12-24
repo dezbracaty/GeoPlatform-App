@@ -21,7 +21,7 @@ public:
     };
 
     struct Result {
-        std::shared_ptr<const GPlatform::SliceSession> session;
+        std::shared_ptr<const GeoPlatform::SliceSession> session;
         std::string error;
 
         explicit operator bool() const noexcept {

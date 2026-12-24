@@ -4,7 +4,7 @@ import QtQuick.Controls as Controls
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../../components"
 

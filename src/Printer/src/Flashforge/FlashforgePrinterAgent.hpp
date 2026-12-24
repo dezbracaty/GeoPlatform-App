@@ -4,7 +4,7 @@
 
 #include <memory>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 class FlashforgePrinterAgent final : public PrinterCore::IPrinterAgent {
 public:
@@ -12,7 +12,7 @@ public:
     ~FlashforgePrinterAgent() override;
 
     void setEventSink(EventSink sink) override;
-    GPlatform::PrinterCore::Capabilities capabilities() const override {
+    GeoPlatform::PrinterCore::Capabilities capabilities() const override {
         return {true, true, true, true, true, true, true, true, true};
     }
     std::vector<std::string> supportedPrintFormats() const override;
@@ -34,4 +34,4 @@ private:
     std::shared_ptr<Impl> m_impl;
 };
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

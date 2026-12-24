@@ -2,7 +2,7 @@
 #include <QObject>
 #include <QString>
 
-namespace GPlatform::Notifications {
+namespace GeoPlatform::Notifications {
 Q_NAMESPACE
 enum class Severity { Info, Success, Warning, Error };
 Q_ENUM_NS(Severity)

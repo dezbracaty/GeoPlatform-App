@@ -18,7 +18,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 QString describeSlicingProgress(const libslicer::SliceProgress& progress)
 {
@@ -154,7 +154,7 @@ void copyPresetTree(const fs::path& source, const fs::path& destination,
 std::unique_ptr<QTemporaryDir> makeReplayConfiguration(const QString& sourceDirectory)
 {
     auto copy = std::make_unique<QTemporaryDir>(
-        QDir::temp().filePath(QStringLiteral("gplatform-journal-slicing-XXXXXX")));
+        QDir::temp().filePath(QStringLiteral("geoplatform-journal-slicing-XXXXXX")));
     if (!copy->isValid())
         throw std::runtime_error("Cannot create the Journal slicing configuration: " + copy->errorString().toStdString());
 
@@ -224,16 +224,16 @@ SlicingBackend::SlicingBackend()
     std::vector<libslicer::ConfigDiagnostic> diagnostics;
     libslicer::LibraryOptions options;
     const auto directory = SlicingSettingsDirectory().configPath();
-    const bool configuredRoot = !qEnvironmentVariableIsEmpty("GPLATFORM_CONFIG_ROOT");
-    const bool journalSession = qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") != 0;
-    const bool gplatform = QCoreApplication::applicationName() == QStringLiteral("GPlatform");
-    const bool desktopReplay = gplatform && journalSession &&
-        qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG") == 1;
+    const bool configuredRoot = !qEnvironmentVariableIsEmpty("GEOPLATFORM_CONFIG_ROOT");
+    const bool journalSession = qEnvironmentVariableIntValue("GEOPLATFORM_JOURNAL_SESSION") != 0;
+    const bool geoplatform = QCoreApplication::applicationName() == QStringLiteral("GeoPlatform");
+    const bool desktopReplay = geoplatform && journalSession &&
+        qEnvironmentVariableIntValue("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG") == 1;
     if (desktopReplay) {
         m_impl->temporaryConfiguration = makeReplayConfiguration(directory);
         options.config_directory = m_impl->temporaryConfiguration->path().toStdString();
         LOG_INFO("SlicingBackend: using session slicing configuration {}", options.config_directory);
-    } else if (!configuredRoot && (journalSession || !gplatform)) {
+    } else if (!configuredRoot && (journalSession || !geoplatform)) {
         m_impl->temporaryConfiguration = std::make_unique<QTemporaryDir>();
         if (m_impl->temporaryConfiguration->isValid())
             options.user_preset_directory = m_impl->temporaryConfiguration->path().toStdString();
@@ -866,4 +866,4 @@ std::optional<libslicer::ProjectMachine> SlicingBackend::activeProjectMachine() 
     return m_impl->invoke([this] { return m_impl->library->active_project_machine(); });
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

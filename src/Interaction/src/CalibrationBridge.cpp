@@ -30,13 +30,17 @@ REGISTER_INTERACTION_QML_SINGLETON_CUSTOM(
     CalibrationBridge, "CalibrationBridge", &CalibrationBridge::create)
 
 namespace {
-using namespace GPlatform;
+using namespace GeoPlatform;
 QString value(const libslicer::ConfigSnapshot& config, const char* key) {
     const auto found = config.value(key);
     return found ? QString::fromStdString(*found) : QString();
 }
 QString first(const libslicer::ConfigSnapshot& config, const char* key) {
     return value(config, key).section(',', 0, 0).trimmed();
+}
+QString slotValue(const libslicer::ConfigSnapshot& config, const char* key, std::size_t slot) {
+    const auto items = value(config, key).split(',');
+    return items.value(qsizetype(slot), items.value(0)).trimmed();
 }
 QString title(libslicer::CalibMode mode) {
     switch (mode) {
@@ -169,7 +173,8 @@ QVariantMap formView(const libslicer::CalibrationParameters& form) {
     view.insert("fiberCanSlice", form.fiber_sample_count > 0 && view.value("error").toString().isEmpty());
     const auto values = formValues(form);
     const int slot = libslicer::is_fiber_calibration(form.mode) ? (form.fiber_filament_slot ? int(*form.fiber_filament_slot) : values.value("fiber_filament_slot").toInt()) :
-        form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() : 0;
+        form.mode == libslicer::CalibMode::Calib_Flow_Rate ? values.value("flow_filament_slot").toInt() :
+        values.contains("pa_filament_slot") ? values.value("pa_filament_slot").toInt() : 0;
     const auto material = slot >= 0 && slot < materials.size() ? materials[slot].toMap() : QVariantMap{};
     QVariant baseMaterial;
     if (form.fiber_base_filament_slot && *form.fiber_base_filament_slot < std::size_t(materials.size()))
@@ -208,13 +213,13 @@ QString turnProcessKey(libslicer::CalibMode mode) {
 
 struct CalibrationBridge::Session {
     struct Plate {
-        std::shared_ptr<GPlatform::SliceOutputRecord> output;
+        std::shared_ptr<GeoPlatform::SliceOutputRecord> output;
         libslicer::ToolpathPreviewPtr preview;
         QString error;
     };
     QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     QString materialName;
-    GPlatform::SlicingProfileSnapshot profile;
+    GeoPlatform::SlicingProfileSnapshot profile;
     libslicer::CalibrationRequest request;
     std::unique_ptr<libslicer::CalibrationTask> task;
     std::vector<Plate> plates;
@@ -228,7 +233,7 @@ struct CalibrationBridge::Session {
     bool success = false, canRefine = false;
     std::optional<std::uint64_t> appliedRevision;
     bool canContinue = false;
-    GPlatform::PreparedToolpathPreview prepared;
+    GeoPlatform::PreparedToolpathPreview prepared;
 };
 
 void CalibrationBridge::installMenu() {
@@ -279,7 +284,7 @@ CalibrationBridge* CalibrationBridge::create(QQmlEngine*, QJSEngine*) {
     return bridge;
 }
 CalibrationBridge::CalibrationBridge(QObject* parent) : QObject(parent) {
-    m_available = GPlatform::SlicingBackend::instance().available();
+    m_available = GeoPlatform::SlicingBackend::instance().available();
     connect(&m_watcher, &QFutureWatcher<void>::finished, this, &CalibrationBridge::finishWork);
     auto* settings = SliceSettingsBridge::instance();
     connect(settings, &SliceSettingsBridge::settingsChanged, this, &CalibrationBridge::invalidate);
@@ -293,10 +298,10 @@ bool CalibrationBridge::configurationValid() const { return m_session && m_sessi
 bool CalibrationBridge::canContinueRefinement() const { return m_session && m_session->canContinue && !m_running && !m_closing; }
 QVariantMap CalibrationBridge::refinementForm() {
     if (!canContinueRefinement() || !m_session->canRefine || !m_session->appliedRevision ||
-        TaskStateNotifier::instance()->isBusy() || !GPlatform::SlicingBackend::instance().configurationChangesAllowed())
+        TaskStateNotifier::instance()->isBusy() || !GeoPlatform::SlicingBackend::instance().configurationChangesAllowed())
         return {{"error", tr("This result is not yet available for fine-tuning.")}};
     const auto session = m_session;
-    const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    const auto profile = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!profile || profile->revision != *session->appliedRevision) {
         invalidate(); return {{"error", tr("The configuration changed. Recalibrate.")}};
     }
@@ -314,8 +319,8 @@ bool CalibrationBridge::previewActive() const {
 }
 QVariantMap CalibrationBridge::currentContext() const {
     // Never enqueue a synchronous configuration query behind a long SDK job.
-    if (TaskStateNotifier::instance()->isBusy() || !GPlatform::SlicingBackend::instance().configurationChangesAllowed()) return {};
-    const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    if (TaskStateNotifier::instance()->isBusy() || !GeoPlatform::SlicingBackend::instance().configurationChangesAllowed()) return {};
+    const auto profile = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!profile) return {};
     auto* settings = SliceSettingsBridge::instance();
     return {{"printer", settings->selectedMachine().value("name")},
@@ -323,10 +328,10 @@ QVariantMap CalibrationBridge::currentContext() const {
             {"flowRatio", first(profile->config,"filament_flow_ratio")}};
 }
 QVariantMap CalibrationBridge::parameterForm(int mode, const QVariantMap& values) {
-    if (TaskStateNotifier::instance()->isBusy() || !GPlatform::SlicingBackend::instance().configurationChangesAllowed())
+    if (TaskStateNotifier::instance()->isBusy() || !GeoPlatform::SlicingBackend::instance().configurationChangesAllowed())
         return {{"error", tr("Wait for the running task to finish before editing parameters.")}};
     try {
-        const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+        const auto profile = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
         if (!profile) throw std::runtime_error("Calibration has no configuration");
         m_form = libslicer::calibration_parameters(static_cast<libslicer::CalibMode>(mode), profile->config, parameterValues(values));
         m_formRevision = profile->revision;
@@ -358,7 +363,7 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
     if (m_closing || m_running || !m_available || TaskStateNotifier::instance()->isBusy()) return false;
     auto session = std::make_shared<Session>();
     m_error.clear();
-    const auto profile = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    const auto profile = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     session->bed = printBed();
     if (!profile || !profile->valid() || !session->bed.isValid()) {
         m_error = tr("Select a valid print configuration and open the Prepare workspace first."); emit changed(); return false;
@@ -379,9 +384,12 @@ bool CalibrationBridge::prepare(const QVariantMap& parameters) {
     } catch (const std::exception& e) { m_error = calibrationMessage(e.what()); emit changed(); return false; }
     const auto materials = SliceSettingsBridge::instance()->filamentSlots();
     const auto slot = session->request.fiber ? session->request.fiber->fiber_filament_slot :
-        session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? session->request.flow_filament_slot : 0;
+        session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? session->request.flow_filament_slot :
+        session->request.pa_target ? session->request.pa_target->material_slot : 0;
     if (slot >= std::size_t(materials.size())) { m_error = tr("The target material no longer exists."); emit changed(); return false; }
     session->materialName = materials[qsizetype(slot)].toMap().value("presetName").toString();
+    if (session->request.pa_target)
+        session->materialName += QStringLiteral(" · T%1").arg(session->request.pa_target->physical_tool);
     session->request.config = profile->config;
     invalidate();
     m_session = session;
@@ -464,7 +472,7 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
             callbacks.is_cancelled = cancelled;
             if (prepareTask) {
                 session->details.clear();
-                auto prepared = GPlatform::SlicingBackend::instance().prepareCalibration(session->request, callbacks);
+                auto prepared = GeoPlatform::SlicingBackend::instance().prepareCalibration(session->request, callbacks);
                 for (const auto& d : prepared.diagnostics) session->details << QString::fromStdString(d.message);
                 if (!prepared || cancelled()) { session->cancelled.store(prepared.cancelled || cancelled()); session->error = diagnostics(prepared.diagnostics); return; }
                 session->task = std::move(prepared.task);
@@ -481,13 +489,13 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
                     update("slicing", float(i)/float(count), tr("Slicing build plate %1 / %2…").arg(i+1).arg(count));
                     callbacks.progress_details = [update, i, count](const libslicer::SliceProgress& progress) {
                         update("slicing", (float(i)+std::clamp(progress.progress,0.0f,1.0f))/float(count),
-                            tr("Build plate %1 / %2 · %3").arg(i+1).arg(count).arg(GPlatform::describeSlicingProgress(progress)));
+                            tr("Build plate %1 / %2 · %3").arg(i+1).arg(count).arg(GeoPlatform::describeSlicingProgress(progress)));
                     };
                     libslicer::CalibrationOutputOptions options;
                     options.generate_preview = true; options.generate_gcode_3mf = true;
                     const bool fiber = libslicer::is_fiber_calibration(session->request.mode);
-                    auto result = GPlatform::SlicingBackend::instance().sliceCalibration(*session->task, i, options, callbacks);
-                    auto output = std::make_shared<GPlatform::SliceOutputRecord>();
+                    auto result = GeoPlatform::SlicingBackend::instance().sliceCalibration(*session->task, i, options, callbacks);
+                    auto output = std::make_shared<GeoPlatform::SliceOutputRecord>();
                     output->setArtifacts(QString::fromStdString(result.output.path),
                         result.output.ownership == libslicer::OutputArtifactOwnership::LibraryTemporary,
                         QString::fromStdString(result.gcode_3mf.path),
@@ -497,7 +505,7 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
                         item.error = diagnostics(result.diagnostics); session->error = item.error; return;
                     }
                     output->name = title(session->request.mode)+QStringLiteral("_plate_%1").arg(i+1);
-                    output->sourceScope = GPlatform::ToolpathPreviewSourceScope::Calibration;
+                    output->sourceScope = GeoPlatform::ToolpathPreviewSourceScope::Calibration;
                     output->requiresPreview = fiber;
                     output->printBedId = session->bed;
                     output->calibrationTaskId = session->id;
@@ -517,8 +525,8 @@ void CalibrationBridge::startWork(bool prepareTask, int plate) {
             if (!selected.output) { session->error = tr("This build plate has not been sliced successfully."); return; }
             update("loading", -1, tr("Loading preview for build plate %1…").arg(session->target+1));
             if (selected.preview) {
-                auto source = GPlatform::captureToolpathSource(selected.output->gcode.path, cancelled);
-                session->prepared = GPlatform::prepareToolpathPreview(*selected.preview, std::move(source), cancelled);
+                auto source = GeoPlatform::captureToolpathSource(selected.output->gcode.path, cancelled);
+                session->prepared = GeoPlatform::prepareToolpathPreview(*selected.preview, std::move(source), cancelled);
             } else session->prepared.error = tr("Calibration output is available without a toolpath preview.");
             if (selected.output->requiresPreview && !session->prepared.geometryAvailable && !cancelled()) {
                 session->error = session->prepared.error.isEmpty() ? tr("Fiber calibration has no drawable preview.") : session->prepared.error;
@@ -561,18 +569,18 @@ void CalibrationBridge::finishWork() {
     try { m_watcher.future().waitForFinished(); } catch (...) { session->success=false; }
     // The SDK worker is now idle. A single synchronous revision check here is
     // safe; no QML getter ever waits behind the calibration job.
-    std::optional<GPlatform::SlicingProfileSnapshot> active;
+    std::optional<GeoPlatform::SlicingProfileSnapshot> active;
     if (!session->cancelled.load() && session->valid->load() &&
         SlicingPreviewBridge::instance()->acceptsPublication(session->epoch) &&
-        GPlatform::SlicingBackend::instance().configurationChangesAllowed()) {
-        active=GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+        GeoPlatform::SlicingBackend::instance().configurationChangesAllowed()) {
+        active=GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
         if (!active || active->revision!=session->profile.revision) session->valid->store(false);
     } else session->cancelled.store(true);
     if (!session->valid->load() || !SlicingPreviewBridge::instance()->acceptsPublication(session->epoch)) session->cancelled.store(true);
     bool accepted=false;
     if (session->success && !session->cancelled.load()) {
         try {
-            const auto result=GPlatform::publishToolpathResult(session->plates[session->target].output,
+            const auto result=GeoPlatform::publishToolpathResult(session->plates[session->target].output,
                 std::move(session->prepared),session->epoch);
             accepted=result.accepted;
             if (!accepted) session->error=result.error;
@@ -605,8 +613,9 @@ QVariantMap CalibrationBridge::resultContext() const {
     const auto key=resultKey(mode);
     const auto processKey = turnProcessKey(mode);
     const auto& config=m_session->profile.config;
-    const auto slot = m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? m_session->request.flow_filament_slot : 0;
-    QString oldValue = key.isEmpty() ? QString() : first(config, key.toUtf8().constData());
+    const auto slot = m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate ? m_session->request.flow_filament_slot :
+        m_session->request.pa_target ? m_session->request.pa_target->material_slot : 0;
+    QString oldValue = key.isEmpty() ? QString() : slotValue(config, key.toUtf8().constData(), slot);
     if (m_session->request.mode == libslicer::CalibMode::Calib_Flow_Rate)
         oldValue = m_parameters.value("flow_baseline_ratio").toString();
     QVariantList turnSamples;
@@ -639,7 +648,7 @@ QVariantMap CalibrationBridge::resultContext() const {
             m_session->request.mode==libslicer::CalibMode::Calib_Cornering?
                 (first(config,"gcode_flavor")=="marlin2"&&first(config,"machine_max_junction_deviation").toDouble()>0?QStringLiteral("mm"):QStringLiteral("mm/s")):QString()},
         {"inheritedRetraction",first(config,"retraction_length")},
-        {"pressureAdvanceEnabled",first(config,"enable_pressure_advance")=="1"}};
+        {"pressureAdvanceEnabled",slotValue(config,"enable_pressure_advance",slot)=="1"}};
 }
 bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     if (!m_session || m_running || m_closing || !configurationValid() || TaskStateNotifier::instance()->isBusy() ||
@@ -648,7 +657,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     m_error.clear();
     const auto fail=[this](const QString& error){m_error=error;emit changed();return false;};
     if (!observation.value("observed").toBool()) return fail(tr("Inspect the test print first."));
-    const auto active=GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+    const auto active=GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
     if (!active || active->revision!=m_session->profile.revision) { invalidate(); return fail(tr("The material or print configuration changed. Recalibrate.")); }
     const auto key=resultKey(m_session->request.mode);
     const auto processKey=turnProcessKey(m_session->request.mode);
@@ -685,6 +694,9 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         }
     }
     std::vector<std::pair<std::string,std::string>> patch = flowResult.config_patch;
+    const auto slot = turnSample ? m_session->request.fiber->fiber_filament_slot :
+        flow ? m_session->request.flow_filament_slot :
+        m_session->request.pa_target ? m_session->request.pa_target->material_slot : 0;
     if (turnSample && observation.value("applyToProcess").toBool())
         patch.emplace_back(processKey.toStdString(), QString::number(*turnSample->process_value, 'g', 15).toStdString());
     if (!key.isEmpty() && !flow) {
@@ -693,16 +705,17 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
             ((key=="filament_flow_ratio" || key=="filament_max_volumetric_speed") && number<=0) ||
             (key=="nozzle_temperature" && (number>500 || number!=std::floor(number))))
             return fail(tr("Enter a valid calibration result. Use a whole number for temperature."));
-        const auto replaceFirst=[&](const QString& k,const QString& v){
+        const auto replaceSlot=[&](const QString& k,const QString& v){
             auto items=value(active->config,k.toUtf8().constData()).split(',');
-            if(items.isEmpty())items<<v;else items[0]=v;
+            while (items.size() <= qsizetype(slot)) items << items.value(0);
+            items[qsizetype(slot)]=v;
             patch.emplace_back(k.toStdString(),items.join(',').toStdString());
         };
-        replaceFirst(key,QString::number(number,'g',15));
+        replaceSlot(key,QString::number(number,'g',15));
         if(key=="pressure_advance") {
-            if (!observation.value("enablePressureAdvance").toBool() && first(active->config,"enable_pressure_advance")!="1")
+            if (!observation.value("enablePressureAdvance").toBool() && slotValue(active->config,"enable_pressure_advance",slot)!="1")
                 return fail(tr("Confirm that pressure advance will be enabled for the current material before applying the PA value."));
-            replaceFirst("enable_pressure_advance","1");
+            replaceSlot("enable_pressure_advance","1");
         }
         if(key=="filament_retraction_length" && !observation.value("overrideRetraction").toBool())
             return fail(tr("Confirm the override of the retraction length inherited by the current material."));
@@ -710,8 +723,6 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     const auto directory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/calibration";
     if (!QDir().mkpath(directory)) return fail(tr("Could not create the calibration records folder."));
     const auto path=directory+"/"+m_session->id+".json";
-    const auto slot = turnSample ? m_session->request.fiber->fiber_filament_slot :
-        flow ? m_session->request.flow_filament_slot : 0;
     QJsonObject record{{"version",2},{"task",m_session->id},{"mode",int(m_session->request.mode)},
         {"applicationPid",QCoreApplication::applicationPid()},
         {"plate",m_selectedPlate},{"parameters",QJsonObject::fromVariantMap(m_parameters)},
@@ -726,6 +737,10 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         record.insert("logicalExtruder", qint64(flowResult.logical_extruder_index));
         record.insert("physicalTool", qint64(flowResult.physical_tool_index)); record.insert("nozzleDiameterMm", flowResult.nozzle_diameter_mm);
     }
+    if (m_session->request.pa_target) {
+        record.insert("logicalExtruder", qint64(m_session->request.pa_target->logical_extruder));
+        record.insert("physicalTool", qint64(m_session->request.pa_target->physical_tool));
+    }
     if (turnSample) {
         record.insert("sampleIndex", sampleIndex);
         record.insert("sampleValue", turnSample->value);
@@ -738,7 +753,7 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
     m_recordPath=path;
     if (!patch.empty()) {
         m_session->canContinue = false;
-        const auto result=GPlatform::SlicingBackend::instance().applyConfigPatchIfRevision(m_session->profile.revision,patch);
+        const auto result=GeoPlatform::SlicingBackend::instance().applyConfigPatchIfRevision(m_session->profile.revision,patch);
         if (!result) {
             if (std::any_of(result.settings.diagnostics.begin(), result.settings.diagnostics.end(),
                 [](const auto& d) { return d.key == "revision"; })) invalidate();
@@ -752,8 +767,8 @@ bool CalibrationBridge::acceptResult(const QVariantMap& observation) {
         const bool saved=write();
         const bool refreshed=SliceSettingsBridge::instance()->refreshActiveConfig();
         if (refreshed && m_session == session && !m_closing && session->canRefine && !TaskStateNotifier::instance()->isBusy() &&
-            GPlatform::SlicingBackend::instance().configurationChangesAllowed()) {
-            const auto current=GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+            GeoPlatform::SlicingBackend::instance().configurationChangesAllowed()) {
+            const auto current=GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
             session->canContinue = current && current->revision == result.appliedRevision;
         }
         if (m_session == session && !m_closing) {

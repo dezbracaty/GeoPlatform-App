@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 // Deterministic replacement for the external printer service. It implements
 // the same event boundary as the real agent so the facade and QML continue to
@@ -22,7 +22,7 @@ public:
     void selectDevice(const PrinterCore::Device& device) override;
     void provideDeviceAccess(const std::string& credential) override;
     void releaseDevice() override;
-    GPlatform::PrinterCore::Capabilities capabilities() const override {
+    GeoPlatform::PrinterCore::Capabilities capabilities() const override {
         return {true, true, true, true, true, true, true, true, true};
     }
     std::vector<std::string> supportedPrintFormats() const override { return {"gcode-3mf"}; }
@@ -41,4 +41,4 @@ private:
     PrinterCore::Status m_status;
 };
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

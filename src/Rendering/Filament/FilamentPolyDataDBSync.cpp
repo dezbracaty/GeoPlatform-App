@@ -16,7 +16,7 @@
 #include <array>
 #include <map>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 class FilamentPolyDataDBSync final : public IFilamentDBSync {
 public:
@@ -175,4 +175,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentPolyDataDBSync(DBInstanceID id,
                                                               FilamentSceneAdapter& adapter) {
     return std::make_unique<FilamentPolyDataDBSync>(id, adapter);
 }
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

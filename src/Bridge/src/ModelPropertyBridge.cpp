@@ -161,10 +161,10 @@ void ModelPropertyBridge::updateFromPart() {
     m_position = QVector3D(pos.x, pos.y, pos.z);
     m_rotation = QVector3D(rot.x, rot.y, rot.z);
     m_scale = QVector3D(scale.x, scale.y, scale.z);
-    const auto config = document->getDB<GPlatform::SlicingConfigDB>(instance->getSlicingConfigDBId());
+    const auto config = document->getDB<GeoPlatform::SlicingConfigDB>(instance->getSlicingConfigDBId());
     const int mode = part->getFilamentBindingMode();
     const int slot = mode == int(ModelFilamentBindingMode::InheritProjectDefault) ? 0
-        : GPlatform::Slicing::resolveModelFilamentSlot(*part, config.get()).effectiveSlot;
+        : GeoPlatform::Slicing::resolveModelFilamentSlot(*part, config.get()).effectiveSlot;
     if (m_filamentSlot != slot || m_filamentBindingMode != mode) {
         m_filamentSlot = slot;
         m_filamentBindingMode = mode;
@@ -453,8 +453,8 @@ void ModelPropertyBridge::updateFilamentBinding(
             if (mode == static_cast<int>(ModelFilamentBindingMode::ExplicitSlot))
                 value = part->getDefaultFilamentSlot();
             else if (mode == static_cast<int>(ModelFilamentBindingMode::InheritObject)) {
-                const auto config = DocumentManager::instance()->getDB<GPlatform::SlicingConfigDB>(instance->getSlicingConfigDBId());
-                value = GPlatform::Slicing::resolveModelFilamentSlot(*part,config.get()).effectiveSlot;
+                const auto config = DocumentManager::instance()->getDB<GeoPlatform::SlicingConfigDB>(instance->getSlicingConfigDBId());
+                value = GeoPlatform::Slicing::resolveModelFilamentSlot(*part,config.get()).effectiveSlot;
             }
             if (!initialized) {
                 projected = value;

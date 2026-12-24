@@ -9,7 +9,7 @@
 #include <QString>
 #include <QTimer>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 
 class CodexAppServerClient final : public QObject {
     Q_OBJECT
@@ -49,7 +49,7 @@ public:
     void resetConversation();
 
 signals:
-    void lifecycleStateChanged(GPlatform::AI::CodexAppServerClient::LifecycleState state);
+    void lifecycleStateChanged(GeoPlatform::AI::CodexAppServerClient::LifecycleState state);
     void ready();
     void accountChanged(bool signedIn, const QString& email, const QString& planType);
     void deviceCodeReady(const QString& loginId,
@@ -116,4 +116,4 @@ private:
     bool m_stoppingProcess = false;
 };
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

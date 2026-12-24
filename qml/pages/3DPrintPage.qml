@@ -4,7 +4,7 @@ import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
-import GPlatform
+import GeoPlatform
 import com.kdab.dockwidgets as KDDW
 import "../components"
 import "../dialogs"
@@ -779,14 +779,16 @@ ContentPage {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: parent.width < 248 ? 12 : 16
                     spacing: 12
-                    LoadingGlyph {
+                    LoftMotion {
+                        objectName: loadingOverlay.objectName + ".motion"
                         visible: loadingOverlay.state !== "failed"
-                        Layout.preferredWidth: width
-                        Layout.preferredHeight: height
-                        accentColor: Colors.blue.defaultBrushFor(viewport.SmoothUI.dark)
-                        mutedColor: Theme.res.textFillColorSecondary
-                        animating: (loadingOverlay.state === "waiting" || viewportReveal.running)
-                                   && viewport.animateLoading
+                        Layout.preferredWidth: implicitWidth
+                        Layout.preferredHeight: implicitHeight
+                        waiting: true
+                        dark: viewport.SmoothUI.dark
+                        active: loadingOverlay.state === "waiting"
+                        animate: viewport.animateLoading && !StartupState.reduceMotion
+                        staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
                     }
                     Label {
                         visible: loadingOverlay.state === "failed"
@@ -848,13 +850,13 @@ ContentPage {
         id: dockArea
         anchors.fill: parent
         options: SmoothUIDock.MainWindowOption_HasCentralGroup
-        uniqueName: "gplatform.print.workspace"
+        uniqueName: "geoplatform.print.workspace"
         contentsMargin: 0
         titleBarContentsMargin: 0
 
         DockWidget {
             id: prepareDock
-            uniqueName: "gplatform.print.prepare"
+            uniqueName: "geoplatform.print.prepare"
             title: qsTr("Prepare")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -881,7 +883,7 @@ ContentPage {
 
         DockWidget {
             id: previewDock
-            uniqueName: "gplatform.print.preview"
+            uniqueName: "geoplatform.print.preview"
             title: qsTr("Preview")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -912,7 +914,7 @@ ContentPage {
 
         DockWidget {
             id: realisticDock
-            uniqueName: "gplatform.print.realistic"
+            uniqueName: "geoplatform.print.realistic"
             title: qsTr("Realistic")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -1084,6 +1086,9 @@ ContentPage {
                         globalPrintBar.implicitWidth)
         z: 1000
         visible: root.dockReady
+        animateTaskWait: prepareViewport.loadingState !== "waiting"
+                         && previewViewport.loadingState !== "waiting"
+                         && realisticViewport.loadingState !== "waiting"
         workspaceName: root.activePageName === "preview" ? "slicing" : "normal"
         popupHost: root
         objectCount: preparePage.workspaceContent

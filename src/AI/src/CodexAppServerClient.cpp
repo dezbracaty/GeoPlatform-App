@@ -9,7 +9,7 @@
 #include <QJsonParseError>
 #include <QStandardPaths>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 namespace {
 constexpr int kStartupTimeoutMs = 10000;
 
@@ -36,8 +36,8 @@ CodexAppServerClient::CodexAppServerClient(QObject* parent)
         setLifecycleState(LifecycleState::Initializing);
 
         QJsonObject clientInfo{
-            {"name", "gplatform"},
-            {"title", "GPlatform"},
+            {"name", "geoplatform"},
+            {"title", "GeoPlatform"},
             {"version", QCoreApplication::applicationVersion().isEmpty()
                             ? QStringLiteral("1.0.0")
                             : QCoreApplication::applicationVersion()},
@@ -113,11 +113,11 @@ QString CodexAppServerClient::activeLoginId() const {
 
 QString CodexAppServerClient::resolveExecutable(QString& error) const {
     error.clear();
-    const QString configured = qEnvironmentVariable("GP_CODEX_EXECUTABLE").trimmed();
+    const QString configured = qEnvironmentVariable("GEOPLATFORM_CODEX_EXECUTABLE").trimmed();
     if (!configured.isEmpty()) {
         const QFileInfo info(configured);
         if (!info.exists() || !info.isFile() || !info.isExecutable()) {
-            error = QStringLiteral("GP_CODEX_EXECUTABLE is not an executable file: %1")
+            error = QStringLiteral("GEOPLATFORM_CODEX_EXECUTABLE is not an executable file: %1")
                         .arg(configured);
             return {};
         }
@@ -127,7 +127,7 @@ QString CodexAppServerClient::resolveExecutable(QString& error) const {
     const QString discovered = QStandardPaths::findExecutable(QStringLiteral("codex"));
     if (discovered.isEmpty()) {
         error = QStringLiteral(
-            "Codex CLI was not found in PATH. Install Codex CLI or set GP_CODEX_EXECUTABLE.");
+            "Codex CLI was not found in PATH. Install Codex CLI or set GEOPLATFORM_CODEX_EXECUTABLE.");
         return {};
     }
     return discovered;
@@ -518,13 +518,13 @@ void CodexAppServerClient::updateAccount(bool signedIn,
 
 void CodexAppServerClient::startThreadForPendingTurn() {
     QJsonObject params{
-        {"serviceName", "gplatform"},
+        {"serviceName", "geoplatform"},
         {"ephemeral", true},
         {"approvalPolicy", "never"},
         {"sandbox", "read-only"},
         {"baseInstructions", m_pendingBaseInstructions},
         {"developerInstructions",
-         "You are embedded inside GPlatform. Use only the supplied GPlatform dynamic tools for "
+         "You are embedded inside GeoPlatform. Use only the supplied GeoPlatform dynamic tools for "
          "application queries and mutations. Do not use shell, filesystem, web, or code-editing tools."},
         {"dynamicTools", m_pendingDynamicTools},
     };
@@ -569,4 +569,4 @@ void CodexAppServerClient::stopProcess() {
     m_stoppingProcess = false;
 }
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

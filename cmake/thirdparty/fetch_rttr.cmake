@@ -23,7 +23,7 @@ else()
     message(STATUS "   未指定构建类型，默认使用 Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     RTTR "rttr" "${RTTR_VERSION}" "${RTTR_ACTUAL_BUILD_TYPE}")
 
 message(STATUS "🔧 RTTR 库缓存管理系统")
@@ -249,7 +249,7 @@ if(RTTR_STATUS STREQUAL "DOWNLOAD")
     message(STATUS "📥 正在从 GitHub 下载 RTTR (约3MB)...")
     message(STATUS "   URL: ${RTTR_DOWNLOAD_URL}")
 
-    gplatform_download(
+    geoplatform_download(
         ${RTTR_DOWNLOAD_URL}
         ${RTTR_ZIP_FILE}
         EXPECTED_HASH SHA256=${RTTR_EXPECTED_SHA256}

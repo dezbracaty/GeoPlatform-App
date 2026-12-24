@@ -3,7 +3,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-namespace GPlatform {
+namespace GeoPlatform {
 namespace {
 
 QVariantMap serializeFilament(const SlicingConfigDB::Filament& filament) {
@@ -140,4 +140,4 @@ bool SlicingConfigDB::deserialize(const PropertyMap& properties) {
     return true;
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

@@ -2,4 +2,4 @@
 
 #include <RenderPickTypes.hpp>
 
-using PickResult = GPlatform::Rendering::RenderPickPayload;
+using PickResult = GeoPlatform::Rendering::RenderPickPayload;

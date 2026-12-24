@@ -4,7 +4,7 @@ project(AI VERSION 1.0.0)
 find_package(Qt6 REQUIRED COMPONENTS Core)
 
 add_library(AICore INTERFACE)
-add_library(GPlatform::AICore ALIAS AICore)
+add_library(GeoPlatform::AICore ALIAS AICore)
 
 target_include_directories(AICore INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -22,15 +22,15 @@ add_library(AI STATIC
     include/AI/IAgentBackend.hpp
 )
 
-add_library(GPlatform::AI ALIAS AI)
-add_library(GPlatform::AIQt ALIAS AI)
+add_library(GeoPlatform::AI ALIAS AI)
+add_library(GeoPlatform::AIQt ALIAS AI)
 
 target_include_directories(AI PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 target_link_libraries(AI PUBLIC
-    GPlatform::AICore
+    GeoPlatform::AICore
     Qt6::Core
     Foundation::Foundation
 )

@@ -31,8 +31,8 @@ target_include_directories(AppRendering
     PRIVATE Common Vtk ${VTK_INCLUDE_DIRS})
 target_link_libraries(AppRendering PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
-    GPlatformRendererBackendSDK RendererBackendVtk Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
-if(GPLATFORM_ENABLE_FILAMENT)
+    GeoPlatformRendererBackendSDK RendererBackendVtk Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
+if(GEOPLATFORM_ENABLE_FILAMENT)
     target_sources(AppRendering PRIVATE
         Filament/FilamentCameraDBSync.cpp
         Filament/FilamentGlbDBSync.cpp
@@ -45,7 +45,7 @@ if(GPLATFORM_ENABLE_FILAMENT)
         Filament/FilamentSyncRegistration.cpp
     )
     target_include_directories(AppRendering PRIVATE Filament)
-    target_compile_definitions(AppRendering PRIVATE GPLATFORM_ENABLE_FILAMENT)
+    target_compile_definitions(AppRendering PRIVATE GEOPLATFORM_ENABLE_FILAMENT)
     target_link_libraries(AppRendering PRIVATE
         RendererBackendFilament Filament::Filament Filament::gltfio_core
         Filament::uberarchive Filament::ktxreader)
@@ -53,9 +53,9 @@ endif()
 if(COMMAND vtk_module_autoinit)
     vtk_module_autoinit(TARGETS AppRendering MODULES ${VTK_LIBRARIES})
 endif()
-gplatform_register_module(
+geoplatform_register_module(
     TARGET AppRendering
     HEADER AppRenderingRegistration.hpp
-    FUNCTION GPlatform::Rendering::registerAppRendering)
+    FUNCTION GeoPlatform::Rendering::registerAppRendering)
 # Preserve the same read-only Document boundary for source-owned adapters.
-_gplatform_assert_backend_uses_document_read_view(AppRendering)
+_geoplatform_assert_backend_uses_document_read_view(AppRendering)

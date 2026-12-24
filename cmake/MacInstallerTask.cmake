@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
+include("${CMAKE_CURRENT_LIST_DIR}/GeoPlatformProduct.cmake")
 
 # The Universal builder owns packaging. This script only brackets that task
 # with the same CI receipt/temporary-deployment contract as Windows.
-set(task_key "$ENV{GPLATFORM_CI_TASK_KEY}")
+set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 if(NOT task_key)
     if(MODE STREQUAL "cleanup")
         message(FATAL_ERROR "Installer cleanup requires a CI task identity")
@@ -20,8 +21,9 @@ if(NOT build STREQUAL BUILD_DIRECTORY)
 endif()
 set(owner "${build}/ci-installer-owner.txt")
 set(receipt "${build}/ci-installer.json")
-set(installer "${build}/GPlatform.dmg")
-set(bundle "${build}/GPlatform.app")
+set(installer_name "${PROJECT_APP_NAME}.dmg")
+set(installer "${build}/${installer_name}")
+set(bundle "${build}/${PROJECT_APP_NAME}.app")
 foreach(path IN ITEMS "${owner}" "${receipt}" "${receipt}.tmp" "${installer}" "${build}/report.json")
     if(IS_SYMLINK "${path}" OR IS_DIRECTORY "${path}")
         message(FATAL_ERROR "Unexpected macOS installer output path")
@@ -60,7 +62,7 @@ elseif(MODE STREQUAL "record")
     endif()
     file(SHA256 "${installer}" digest)
     file(WRITE "${receipt}.tmp"
-        "{\"task_key\":\"${task_key}\",\"installer\":\"GPlatform.dmg\",\"sha256\":\"${digest}\"}\n")
+        "{\"task_key\":\"${task_key}\",\"installer\":\"${installer_name}\",\"sha256\":\"${digest}\"}\n")
 else()
     # Retain the installer/receipt for local verification; remove only this
     # task's deployed bundle and interrupted assembly directories.
@@ -76,4 +78,4 @@ else()
     return()
 endif()
 file(RENAME "${receipt}.tmp" "${receipt}")
-message(STATUS "GPLATFORM_TASK_RESULT=${receipt}")
+message(STATUS "GEOPLATFORM_TASK_RESULT=${receipt}")

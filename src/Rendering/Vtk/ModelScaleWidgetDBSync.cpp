@@ -11,7 +11,7 @@
 
 namespace {
 
-namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
+namespace Sizing = GeoPlatform::Rendering::OrcaGizmoSizing;
 constexpr double kOrcaGrabberOpacity = 1.0;
 const Color kOrcaUniformColor(0.0f, 1.0f, 1.0f);
 const Color kOrcaUniformHoverColor(0.0f, 0.7f, 0.7f);
@@ -537,4 +537,4 @@ vtkActor* ModelScaleWidgetDBSync::getActorForPart(int partId) const
 }
 
 REGISTER_VTK_DBSYNC(TypeID::MODEL_SCALE_WIDGET_DB, ModelScaleWidgetDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+                        GeoPlatform::Rendering::RendererRoleSets::Prepare)

@@ -600,7 +600,7 @@ int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("STL-" + QUuid::createUuid().toString(QUuid::Id128));
     const auto configDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const auto cleanup = qScopeGuard([&] { QDir(configDirectory).removeRecursively(); });
