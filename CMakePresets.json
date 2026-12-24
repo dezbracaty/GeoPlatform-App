@@ -13,7 +13,12 @@
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": true,
         "GPLATFORM_BUILD_TESTS": false,
-        "GPLATFORM_LOCAL_REGRESSION": false
+        "GPLATFORM_LOCAL_REGRESSION": false,
+        "GPLATFORM_SDK_ONLY": false,
+        "GPLATFORM_BUILD_INSTALLER": false,
+        "GPLATFORM_UNIVERSAL_BUILD": false,
+        "GPLATFORM_BUILD_ORCA_NATIVE_PROBES": false,
+        "GPLATFORM_BUILD_SDK_CHECKS": false
       }
     },
     {
@@ -25,16 +30,6 @@
       }
     },
     {
-      "name": "release",
-      "inherits": "release-config",
-      "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "binaryDir": "${sourceDir}/build-Release"
-    },
-    {
       "name": "debug-config",
       "hidden": true,
       "inherits": "base",
@@ -43,112 +38,126 @@
       }
     },
     {
+      "name": "release",
+      "inherits": "release-config",
+      "binaryDir": "${sourceDir}/build-Release",
+      "cacheVariables": {
+        "GPLATFORM_PRESET": "release"
+      }
+    },
+    {
       "name": "debug",
       "inherits": "debug-config",
-      "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "binaryDir": "${sourceDir}/build-Debug"
+      "binaryDir": "${sourceDir}/build-Debug",
+      "cacheVariables": {
+        "GPLATFORM_PRESET": "debug"
+      }
     },
     {
-      "name": "arm_release",
-      "displayName": "macOS arm64 Release",
+      "name": "release-arm64",
       "inherits": "release-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
       "binaryDir": "${sourceDir}/build-arm64-Release",
       "cacheVariables": {
+        "GPLATFORM_PRESET": "release-arm64",
         "GPLATFORM_TARGET_ARCH": "arm64"
-      }
-    },
-    {
-      "name": "arm_debug",
-      "displayName": "macOS arm64 Debug",
-      "inherits": "debug-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-arm64-Debug",
-      "cacheVariables": {
-        "GPLATFORM_TARGET_ARCH": "arm64"
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
       }
     },
     {
-      "name": "x86_release",
-      "displayName": "macOS x86_64 Release",
+      "name": "release-x86_64",
       "inherits": "release-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
       "binaryDir": "${sourceDir}/build-x86_64-Release",
       "cacheVariables": {
+        "GPLATFORM_PRESET": "release-x86_64",
         "GPLATFORM_TARGET_ARCH": "x86_64"
-      }
-    },
-    {
-      "name": "x86_debug",
-      "displayName": "macOS x86_64 Debug",
-      "inherits": "debug-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
       },
-      "binaryDir": "${sourceDir}/build-x86_64-Debug",
-      "cacheVariables": {
-        "GPLATFORM_TARGET_ARCH": "x86_64"
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
       }
     },
     {
-      "name": "universal_release",
-      "displayName": "macOS universal Release",
+      "name": "installer",
       "inherits": "release-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "binaryDir": "${sourceDir}/build-universal-Release",
+      "binaryDir": "${sourceDir}/build-installer",
       "cacheVariables": {
-        "GPLATFORM_UNIVERSAL_BUILD": true
+        "GPLATFORM_PRESET": "installer",
+        "GPLATFORM_BUILD_INSTALLER": true,
+        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
+        "GPLATFORM_TARGET_ARCH": ""
+      },
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
       }
     },
     {
-      "name": "universal_debug",
-      "displayName": "macOS universal Debug",
-      "inherits": "debug-config",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "binaryDir": "${sourceDir}/build-universal-Debug",
+      "name": "installer-arm64",
+      "inherits": "release-config",
+      "binaryDir": "${sourceDir}/build-installer-arm64",
       "cacheVariables": {
-        "GPLATFORM_UNIVERSAL_BUILD": true
+        "GPLATFORM_PRESET": "installer-arm64",
+        "GPLATFORM_BUILD_INSTALLER": true,
+        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
+        "GPLATFORM_TARGET_ARCH": "arm64"
+      },
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
+      }
+    },
+    {
+      "name": "installer-x86_64",
+      "inherits": "release-config",
+      "binaryDir": "${sourceDir}/build-installer-x86_64",
+      "cacheVariables": {
+        "GPLATFORM_PRESET": "installer-x86_64",
+        "GPLATFORM_BUILD_INSTALLER": true,
+        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
+        "GPLATFORM_TARGET_ARCH": "x86_64"
+      },
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
       }
     },
     {
       "name": "regression",
       "inherits": "release-config",
-      "binaryDir": "${sourceDir}/build-Release",
+      "binaryDir": "${sourceDir}/build-regression",
+      "cacheVariables": {
+        "GPLATFORM_PRESET": "regression",
+        "GPLATFORM_BUILD_TESTS": true,
+        "GPLATFORM_LOCAL_REGRESSION": true,
+        "GPLATFORM_TARGET_ARCH": "",
+        "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}"
+      },
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
-        "list": ["Windows", "Darwin"]
-      },
-      "cacheVariables": {
-        "GPLATFORM_BUILD_TESTS": true,
-        "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}",
-        "GPLATFORM_LOCAL_REGRESSION": true
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
       }
     }
   ],
@@ -156,11 +165,6 @@
     {
       "name": "release",
       "configurePreset": "release",
-      "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
       "targets": [
         "GPlatform"
       ]
@@ -168,104 +172,95 @@
     {
       "name": "debug",
       "configurePreset": "debug",
-      "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
       "targets": [
         "GPlatform"
       ]
     },
     {
-      "name": "arm_release",
-      "displayName": "macOS arm64 Release",
-      "configurePreset": "arm_release",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
+      "name": "release-arm64",
+      "configurePreset": "release-arm64",
       "targets": [
         "GPlatform"
-      ]
+      ],
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
+      }
     },
     {
-      "name": "arm_debug",
-      "displayName": "macOS arm64 Debug",
-      "configurePreset": "arm_debug",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
+      "name": "release-x86_64",
+      "configurePreset": "release-x86_64",
       "targets": [
         "GPlatform"
-      ]
+      ],
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
+      }
     },
     {
-      "name": "x86_release",
-      "displayName": "macOS x86_64 Release",
-      "configurePreset": "x86_release",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
+      "name": "installer",
+      "configurePreset": "installer",
       "targets": [
-        "GPlatform"
-      ]
+        "GPlatform_installer"
+      ],
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
+      }
     },
     {
-      "name": "x86_debug",
-      "displayName": "macOS x86_64 Debug",
-      "configurePreset": "x86_debug",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
+      "name": "installer-arm64",
+      "configurePreset": "installer-arm64",
       "targets": [
-        "GPlatform"
-      ]
+        "GPlatform_installer"
+      ],
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
+      }
     },
     {
-      "name": "universal_release",
-      "displayName": "macOS universal Release",
-      "configurePreset": "universal_release",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
+      "name": "installer-x86_64",
+      "configurePreset": "installer-x86_64",
       "targets": [
-        "GPlatform"
-      ]
-    },
-    {
-      "name": "universal_debug",
-      "displayName": "macOS universal Debug",
-      "configurePreset": "universal_debug",
+        "GPlatform_installer"
+      ],
       "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      },
-      "targets": [
-        "GPlatform"
-      ]
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": [
+          "Darwin"
+        ]
+      }
     },
     {
       "name": "regression",
       "configurePreset": "regression",
+      "targets": [
+        "all"
+      ],
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
-        "list": ["Windows", "Darwin"]
-      },
-      "targets": [
-        "all"
-      ]
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
+      }
     },
     {
       "name": "regression-check",
@@ -273,7 +268,10 @@
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
-        "list": ["Windows", "Darwin"]
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
       },
       "targets": [
         "GPlatform_regression"
@@ -287,7 +285,10 @@
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
-        "list": ["Windows", "Darwin"]
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
       },
       "output": {
         "outputOnFailure": true
@@ -307,7 +308,10 @@
       "condition": {
         "type": "inList",
         "string": "${hostSystemName}",
-        "list": ["Windows", "Darwin"]
+        "list": [
+          "Windows",
+          "Darwin"
+        ]
       },
       "output": {
         "verbosity": "verbose"
@@ -324,8 +328,72 @@
   ],
   "workflowPresets": [
     {
+      "name": "release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "release"
+        },
+        {
+          "type": "build",
+          "name": "release"
+        }
+      ]
+    },
+    {
+      "name": "debug",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "debug"
+        },
+        {
+          "type": "build",
+          "name": "debug"
+        }
+      ]
+    },
+    {
+      "name": "installer",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "installer"
+        },
+        {
+          "type": "build",
+          "name": "installer"
+        }
+      ]
+    },
+    {
+      "name": "installer-arm64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "installer-arm64"
+        },
+        {
+          "type": "build",
+          "name": "installer-arm64"
+        }
+      ]
+    },
+    {
+      "name": "installer-x86_64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "installer-x86_64"
+        },
+        {
+          "type": "build",
+          "name": "installer-x86_64"
+        }
+      ]
+    },
+    {
       "name": "regression",
-      "displayName": "Local regression",
       "steps": [
         {
           "type": "configure",

@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 
 from macos_bundle import (ARCHITECTURES, BuildError, audit_bundle, capture,
-                          create_disk_image, deploy_bundle, merge_bundles, run)
+                          create_disk_image, deploy_bundle, merge_bundles, run, sdk_provenance)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def preset_build_path(source, preset):
     declaration = source / "CMakePresets.json"
     presets = json.loads(declaration.read_text(encoding="utf-8-sig"))["configurePresets"]
-    binary_dir = next(row["binaryDir"] for row in presets if row["name"] == preset)
+    row = next((row for row in presets if row["name"] == preset), {})
+    binary_dir = row.get("binaryDir", "")
+    if row.get("cacheVariables", {}).get("GPLATFORM_PRESET") != preset:
+        raise BuildError(f"Selected App has no compatible configure preset {preset}: {source}")
     prefix = "${sourceDir}/"
     if not binary_dir.startswith(prefix) or "$" in binary_dir[len(prefix):]:
         raise BuildError(f"Preset must declare a source-relative build tree: {preset}")
@@ -75,7 +78,14 @@ def main(argv=None, default_source=None):
         parser.error("Standalone App requires --sdk-root pointing to the selected SDK directory")
     app_source = source_root / "App" if producer else source_root
     targets = args.targets or (["gplatform_build"] if producer else ["GPlatform"])
-    work = (args.build_dir or preset_build_path(source_root, 'universal_' + args.config.lower())).resolve()
+    if not args.merge_only and (producer or args.config != "Release"):
+        parser.error("The Universal installer builds standalone Release; use both thin directories for merge-only.")
+    arm64 = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
+                           capture_output=True, text=True, check=False)
+    native_arch = "arm64" if arm64.stdout.strip() == "1" else platform.machine()
+    if native_arch not in ARCHITECTURES:
+        parser.error(f"Unsupported native macOS architecture: {native_arch}")
+    work = (args.build_dir or source_root / "build-installer").resolve()
     if work == source_root or source_root.is_relative_to(work):
         parser.error("Build directory must not contain the source repository")
     work.mkdir(parents=True, exist_ok=True)
@@ -101,24 +111,32 @@ def main(argv=None, default_source=None):
             deployments = []
             for arch in ARCHITECTURES:
                 override = getattr(args, arch + "_build_dir")
-                thin_preset = ('arm' if arch == 'arm64' else 'x86') + '_' + args.config.lower()
-                default_build = preset_build_path(source_root, thin_preset)
-                build = (override or default_build).resolve()
+                thin_preset = "release" if arch == native_arch else f"release-{arch}"
+                if args.merge_only:
+                    if not override:
+                        raise BuildError("Merge-only requires both actual thin build directories")
+                    build = override.resolve()
+                else:
+                    default_build = preset_build_path(source_root, thin_preset)
+                    build = (override or default_build).resolve()
                 if build == source_root or source_root.is_relative_to(build):
                     raise BuildError("Thin build directories must not contain the source repository")
                 values = cache(build)
+                if values.get("CMAKE_HOME_DIRECTORY"):
+                    values["CMAKE_HOME_DIRECTORY"] = str(Path(values["CMAKE_HOME_DIRECTORY"]).resolve())
                 if not producer and args.merge_only:
                     selected = values.get('GPLATFORM_SDK_ROOT')
                     if not selected or Path(selected).resolve() != sdk_root:
                         raise BuildError(f"{build}: cached GPLATFORM_SDK_ROOT differs from the selected SDK")
                 for key, expected in (("CMAKE_OSX_ARCHITECTURES", arch), ("CMAKE_BUILD_TYPE", args.config),
                                       ("CMAKE_HOME_DIRECTORY", str(source_root))):
-                    if values.get(key, expected) != expected:
+                    if values.get(key) and values[key] != expected:
                         raise BuildError(f"{build}: cached {key} differs; use a separate build directory")
                 if not args.merge_only:
                     if build != default_build:
                         raise BuildError('Select the thin build directory through its configure/build preset')
-                    command = [args.cmake, "--preset", thin_preset, "-S", source_root]
+                    command = [args.cmake, "--preset", thin_preset, "-S", source_root,
+                               f"-DGPLATFORM_TARGET_ARCH={arch}"]
                     if qt:
                         command.append(f"-DQt6_DIR={qt.resolve()}")
                     if not producer:
@@ -127,7 +145,17 @@ def main(argv=None, default_source=None):
                     run([args.cmake, "--build", "--preset", thin_preset, "--target", *targets, "-j", args.jobs],
                         work / f"{arch}-build.log", environment, cwd=source_root)
                 values = cache(build)
+                if values.get("CMAKE_HOME_DIRECTORY"):
+                    values["CMAKE_HOME_DIRECTORY"] = str(Path(values["CMAKE_HOME_DIRECTORY"]).resolve())
+                for key, expected in (("CMAKE_OSX_ARCHITECTURES", arch), ("CMAKE_BUILD_TYPE", args.config),
+                                      ("CMAKE_HOME_DIRECTORY", str(source_root))):
+                    if values.get(key) != expected:
+                        raise BuildError(f"{build}: configured {key} differs from {expected}")
+                if not producer and Path(values["GPLATFORM_SDK_ROOT"]).resolve() != sdk_root:
+                    raise BuildError(f"{build}: configured SDK differs from the selected SDK")
                 qt_directory = Path(values["Qt6_DIR"]).resolve()
+                if qt and qt.resolve() != qt_directory:
+                    raise BuildError(f"{build}: configured Qt differs from the selected Qt")
                 if selected_qt is not None and selected_qt != qt_directory:
                     raise BuildError("Both architectures must use the same Qt installation")
                 selected_qt = qt_directory
@@ -169,6 +197,8 @@ def main(argv=None, default_source=None):
                       "removedExternalLoaderRpaths": removed_rpaths,
                       "qmlStaticArchivesDeployed": False,
                       "runtimeTested": False, "signing": "local ad-hoc; not notarized"}
+            if sdk_root:
+                report.update(sdk_provenance(sdk_root, args.config, ARCHITECTURES))
             (work / "report.json").write_text(json.dumps(report, indent=2) + "\n")
             print(f"Universal application: {output} ({len(binaries)} checked binaries)")
 

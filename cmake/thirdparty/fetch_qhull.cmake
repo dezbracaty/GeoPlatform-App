@@ -15,6 +15,21 @@ function(gplatform_fetch_qhull)
     include("${GPLATFORM_THIRDPARTY_SOURCE_DIR}/OrcaSlicer/deps/Qhull/Qhull.cmake")
     find_package(Qhull ${QHULL_VERSION} CONFIG REQUIRED
         PATHS "${QHULL_INSTALL_DIR}/lib/cmake/Qhull" NO_DEFAULT_PATH)
+    # Orca names its static Debug targets with a suffix. Qhull 8.0.2
+    # exports the genuine Debug archives under the ordinary target names.
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        foreach(pair IN ITEMS "qhullcpp;qhullcpp_d" "qhullstatic_r;qhullstatic_rd")
+            list(GET pair 0 target)
+            list(GET pair 1 debug_target)
+            if(NOT TARGET Qhull::${debug_target})
+                get_target_property(archive Qhull::${target} IMPORTED_LOCATION_DEBUG)
+                if(NOT EXISTS "${archive}")
+                    message(FATAL_ERROR "Qhull Debug archive missing for Qhull::${target}: ${archive}")
+                endif()
+                add_library(Qhull::${debug_target} ALIAS Qhull::${target})
+            endif()
+        endforeach()
+    endif()
 endfunction()
 
 gplatform_fetch_qhull()

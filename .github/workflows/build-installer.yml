@@ -38,7 +38,7 @@ jobs:
       - uses: ./.github/actions/run-cmake-task
         with:
           task: installer
-          preset: release
+          preset: installer
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:
@@ -73,7 +73,7 @@ jobs:
       - uses: ./.mac-installer-control/.github/actions/run-cmake-task
         with:
           task: installer
-          preset: universal_release
+          preset: installer
           source-ref: ${{ inputs.app_ref }}
           dependency-ref: ${{ inputs.sdk_ref }}
         env:

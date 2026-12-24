@@ -75,6 +75,12 @@ def sha(path):
     return digest.hexdigest()
 
 
+def sdk_provenance(sdk_root, configuration, architectures):
+    return {"sdkRoot": str(sdk_root), "sdkSlotManifests": {
+        arch: sha(sdk_root / arch / configuration / "sdk-manifest.json") for arch in architectures
+    }}
+
+
 def check_deployment(bundle, log):
     # macdeployqt copies these optional drivers even though GPlatform has no
     # external SQL-server integration. They require clients absent from Qt's
@@ -177,6 +183,21 @@ def remove_external_loader_rpaths(binary, arch, output, bundle, removed=None):
                 removed.append({"path": str(output.relative_to(bundle)), "architecture": arch, "rpath": value})
 
 
+def thin_bundle(bundle, arch):
+    """Keep the requested slice in staged binaries before signing."""
+    with tempfile.TemporaryDirectory(prefix="thin-", dir=bundle.parent) as temporary:
+        thin = Path(temporary) / "slice"
+        for path in inventory(bundle).values():
+            if path.is_symlink() or not is_macho(path):
+                continue
+            arches = capture(["lipo", "-archs", path]).split()
+            if arch not in arches:
+                raise BuildError(f"Missing {arch} slice: {path} ({arches})")
+            if len(arches) > 1:
+                subprocess.run(["lipo", str(path), "-thin", arch, "-output", str(thin)], check=True)
+                shutil.copyfile(thin, path)
+
+
 def clean_bundle_rpaths(bundle):
     """Apply the shared cleanup to every slice of an ordinary deployed bundle."""
     removed = []
@@ -241,8 +262,8 @@ def audit_bundle(bundle, architectures=ARCHITECTURES):
         if not is_macho(path):
             continue
         arches = capture(["lipo", "-archs", path]).split()
-        if not set(architectures).issubset(arches):
-            raise BuildError(f"Missing required architectures {architectures}: {relative}: {arches}")
+        if set(architectures) != set(arches):
+            raise BuildError(f"Unexpected architectures, expected {architectures}: {relative}: {arches}")
         images[path.resolve()] = {arch: load_commands(path, arch) for arch in architectures}
         binaries.append({"path": str(relative), "architectures": arches, "sha256": sha(path)})
     if not binaries:

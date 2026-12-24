@@ -40,7 +40,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-Windows 本地全量回归使用 `cmake --workflow --preset regression`，复用所选源码根目录下的 `build-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
+Windows 本地全量回归使用 `cmake --workflow --preset regression`，使用所选源码根目录下的 `build-regression/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
 批量验收的单例回放上限为录制时长加 120 秒。到时取消当前用例，记录仍在等待的事件组，并继续其它用例。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，

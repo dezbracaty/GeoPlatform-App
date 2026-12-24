@@ -2,6 +2,7 @@
 """Serve the Journal workbench on the computer that runs GPlatform."""
 import argparse
 from collections import OrderedDict
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv4Network
 import json
@@ -21,7 +22,7 @@ from session_repository import JOURNAL_FILENAME
 
 WEB = Path(__file__).resolve().parent / 'web'
 LOCAL_NETWORKS = tuple(map(IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
-REGRESSION_SKIP_RETURN_CODE = 77  # GPlatformJournalRegression SKIP_RETURN_CODE
+REGRESSION_SKIP_RETURN_CODE = 77  # Preserve a diagnostic skip while CTest fails the formal run.
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -217,11 +218,38 @@ def skip_empty_regression(workbench):
     return output
 
 
+def _journal_passed(summary, assets, *, expected_cases=None, full=True):
+    if not isinstance(summary, dict):
+        return False
+    planned, cases = summary.get("plannedCases"), summary.get("cases")
+    if (summary.get("assetsRoot") != str(assets)
+            or type(summary.get("schemaVersion")) is not int or summary["schemaVersion"] != 1
+            or any(summary.get(key) for key in ("candidateCollection", "cancelled", "error", "cleanupError"))
+            or summary.get("notRunCases") != [] or not isinstance(planned, list)
+            or not isinstance(cases, list) or not planned):
+        return False
+    if full and summary.get("selectionScope") != "all":
+        return False
+    if not full and summary.get("selectionScope") not in ("all", "explicit"):
+        return False
+    if expected_cases is not None and planned != expected_cases:
+        return False
+    for field, rows in (("plannedCaseCount", planned), ("completedCaseCount", cases)):
+        if type(summary.get(field)) is not int or summary[field] != len(rows):
+            return False
+    return (summary.get("status") == "passed" and summary.get("executionStatus") == "passed"
+            and "skipReason" not in summary and summary.get("runComplete") is True
+            and all(isinstance(name, str) and name for name in planned)
+            and len(set(planned)) == len(planned) == len(cases)
+            and all(isinstance(row, dict) and row.get("id") == name and row.get("status") == "passed"
+                    for name, row in zip(planned, cases)))
+
 def run_regression(workbench):
     selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
     request = {'compactEvidence': True}
     if selected:
         request['cases'] = selected.split(',')
+    expected_cases = request['cases'] if selected else [case['id'] for case in workbench.cases]
     try:
         if not selected and not workbench.cases:
             output = skip_empty_regression(workbench)
@@ -231,18 +259,24 @@ def run_regression(workbench):
             while workbench.worker.is_alive():
                 workbench.worker.join(.25)
             task = workbench.task
-            output = task['output']
+            output = Path(task['output'])
             if task.get('error'):
                 print(task['error'], flush=True)
             summary = task.get('summary', {})
-            code = 0 if (task['state'] == 'completed' and summary.get('status') == 'passed'
-                         and summary.get('runComplete') and summary.get('plannedCaseCount', 0) > 0) else 1
+            code = 0 if (task['state'] == 'completed' and _journal_passed(
+                summary, workbench.assets, expected_cases=expected_cases, full=not bool(selected))) else 1
     finally:
         workbench.close()
     if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
         path = Path(receipt)
         temporary = path.with_suffix('.json.tmp')
-        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': str(output)}
+        session = output.resolve(strict=True)
+        summary_bytes = (session / 'summary.json').read_bytes()
+        full_passed = (code == 0 and not selected and _journal_passed(
+            json.loads(summary_bytes), workbench.assets, expected_cases=expected_cases))
+        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': session.as_posix(),
+                'full_passed': full_passed,
+                'summary_sha256': hashlib.sha256(summary_bytes).hexdigest()}
         temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
         temporary.replace(path)
     print('Journal report: ' + str(output), flush=True)

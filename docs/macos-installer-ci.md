@@ -1,7 +1,7 @@
 # Installer and Regression workflows on macOS
 
 The existing manual `build-installer.yml` defaults to Windows. Select `macos`
-to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `universal_release` and
+to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `installer` and
 `GPlatform_installer`. Windows keeps its existing control ref, launcher and
 Release preset. The Mac job accepts the control ref or the isolated
 `test/macos-shared-source` workflow ref; other refs do not run it.
@@ -106,28 +106,26 @@ export GPLATFORM_CI_SOURCE_ROOT='/absolute/product/S'
 export APP_REF='<full-app-sha>'
 export SDK_REF='<full-sdk-sha>'
 export LIBSLICER_REF='' # use the selected App gitlink
-cmake --preset universal_release
-cmake --build --preset universal_release --target GPlatform_installer
+cmake --workflow --preset installer
 # Or, for regression with the same selected inputs:
 export TEST_ASSETS_REF='<full-test-assets-sha>'
 cmake --workflow --preset regression
 ```
 
 Windows uses the same variable names (set with `$env:NAME = 'value'` in an MSVC
-PowerShell session), explicit `Qt6_DIR`, and `release` for both Installer
-configure/build commands. Both platforms retain the `regression` workflow:
+PowerShell session), explicit `Qt6_DIR`, and the same `installer` workflow. Both platforms retain the `regression` workflow:
 configure `regression`, build `regression`, then build `regression-check`
 (`GPlatform_regression`, native CTest followed by Journal). Installer retains
 `GPlatform_installer` and `GPlatform_installer_cleanup`; Mac uses
-`build-universal-Release/GPlatform.dmg`, Windows uses
+`build-installer/GPlatform.dmg`, Windows uses
 `build-Release/installer-stage/package/`, and regression uses
-`build-Release/Testing/` and `output/regression/`, all below the selected App.
+`build-regression/Testing/` and `output/regression/`, all below the selected App.
 
-With the default full selection, a ready TestAssets checkout with zero discovered
-scenarios yields a Journal skip. CI requires the current run's `no_scenarios`
-receipt with zero planned and completed cases, a successful CMake workflow, and
-passing native results. A macOS run with an explicit case selection still requires
-the selected cases to complete and pass.
+An empty discovery records a Journal `no_scenarios` skip and fails the workflow.
+CI requires a fresh receipt, passing native results, and a nonempty Journal plan
+completed in full. Explicit macOS selections produce diagnostic evidence and
+cannot pass the full workflow. Installer receipts resolve to the actual selected
+App's product tree. Thin DMGs are in its appropriate Release tree's `installer-stage`.
 
 Record `GPLATFORM_SELECTED_APP`, `GPLATFORM_SELECTED_LIBSLICER` and
 `GPLATFORM_SELECTED_SDK` from configure output, with their source paths; these

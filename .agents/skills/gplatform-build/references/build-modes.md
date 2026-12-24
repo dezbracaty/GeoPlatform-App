@@ -24,7 +24,7 @@ App 路径相对 `APP_ROOT`；完整源码宿主用 `HOST_ROOT` 明示。
 
 ## 选 preset 与环境
 
-当前 macOS 薄架构 build tree 为 `build-arm64-Release/Debug`、`build-x86_64-Release/Debug`，universal 为 `build-universal-Release/Debug`；其他平台 native 为 `build-Release/Debug`。这些来自 presets，实际使用时重新核对。
+各平台普通构建使用原生 `build-Release/Debug`。App 回归使用 `build-regression`，Mac Installer 复用实际原生 Release 树，并为另一架构使用 `build-<arch>-Release`。
 `cmake/GPlatformBuildInputs.cmake` 在 project 前处理输入；Windows 必须提供包含 `Qt6Config.cmake` 的 `Qt6_DIR`，并使用 MSVC 与匹配 Qt。macOS/Linux 使用标准 Qt 查找输入；不要写死个人安装路径。
 cache/命令行值优先，环境只初始化未定义项。Windows 诊断缺 Qt、工具链不匹配和 SDK 契约时保留当前选择，不静默切换另一套安装。
 MSVC/Ninja 通过共享 `GPlatformMsvcDependencies.cmake` 和 `msvc_includes.py` 将本地化 `/showIncludes` 依赖行统一为 Ninja 使用的 UTF-8 前缀，保留编译参数、普通诊断、退出码及用户已有 launcher。仅设置 `VSLANG=1033` 在未安装英文编译器资源时无效。首次切换会使相关编译命令失效并重新编译；复用旧缓存时用 Ninja 的只读 `-t deps` 确认头文件依赖实际被记录，不能只检查链接成功。

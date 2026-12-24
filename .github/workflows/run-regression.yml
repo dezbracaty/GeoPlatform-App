@@ -11,7 +11,7 @@ on:
         type: choice
         options: [windows, macos]
       macos_cases:
-        description: Optional comma-separated Mac Journal IDs; empty runs all
+        description: Optional comma-separated Mac Journal IDs for diagnostics. Formal success requires empty input.
         required: false
         type: string
       app_ref:

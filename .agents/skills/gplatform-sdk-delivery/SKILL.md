@@ -21,8 +21,8 @@ description: 导出、检查或验证 GPlatform SDK 与独立 App 消费。先�
 
 ## 执行方法
 
-1. 生产：用匹配的薄架构 preset 构建完整宿主的标准目标，核对 `sdk-export/settings.json`、导出清单与产物来源。
-2. 导出：使用宿主唯一入口 `cmake/sdk/publish_sdk.py --export <build>/sdk-export --output <build>/package`，核对包清单和校验结果。
+1. 生产：从宿主根运行 `cmake --workflow --preset sdk`，核对实际薄树的 `sdk-export/settings.json`、导出清单与来源。Mac 的双槽成功指针位于 `build-sdk-Release/sdk-package-root.txt`。
+2. 导出：workflow 的打包目标使用宿主唯一导出器 `cmake/sdk/publish_sdk.py --export <build>/sdk-export --output <build>/package`，核对包清单和校验结果。
 3. 消费：独立配置 App，以 `GPLATFORM_SDK_ROOT=<package>/SDK` 指向候选包。
 4. 本地验证：检查 App 真正消费候选槽位，运行相关 SDK 检查与应用场景，核对实际部署/加载的库和 QML 资源。
 上述为相关阶段的入口，不要求每个检查任务重新生产全部 SDK；已有匹配且可验证的包可直接用于所请求的消费检查。

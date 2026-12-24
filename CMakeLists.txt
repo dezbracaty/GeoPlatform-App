@@ -1,17 +1,45 @@
 cmake_minimum_required(VERSION 3.24)
 include(cmake/GPlatformBuildInputs.cmake)
-gplatform_initialize_sources()
-if(_gplatform_selected_app)
-    project(GPlatform LANGUAGES NONE)
-    gplatform_configure_selected_app()
-    return()
-endif()
-if("$ENV{GPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
-    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    if(GPLATFORM_BUILD_INSTALLER)
+        # The preset supplies the current environment value. CMake gives -D
+        # priority, and the saved file selection is used only without a new
+        # path. SDK_REF is resolved below without updating that selection.
+        if(NOT GPLATFORM_SDK_ROOT OR NOT "$ENV{SDK_REF}" STREQUAL "")
+            if(EXISTS "${CMAKE_BINARY_DIR}/CMakeCache.txt")
+                load_cache("${CMAKE_BINARY_DIR}" READ_WITH_PREFIX _previous_sdk_ GPLATFORM_SDK_ROOT)
+            endif()
+            set(GPLATFORM_SDK_ROOT "${_previous_sdk_GPLATFORM_SDK_ROOT}")
+        endif()
+        if(GPLATFORM_SDK_ROOT)
+            get_filename_component(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" ABSOLUTE)
+        endif()
+        set(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package" FORCE)
+    elseif(NOT DEFINED GPLATFORM_SDK_ROOT AND NOT "$ENV{GPLATFORM_SDK_ROOT}" STREQUAL "")
+        set(GPLATFORM_SDK_ROOT "$ENV{GPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package")
+    endif()
+    if(GPLATFORM_SDK_ROOT)
+        get_filename_component(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" ABSOLUTE)
+    endif()
+    gplatform_initialize_sources()
+    # The local Windows and thin Mac installer tasks reuse the very same
+    # actual Release preset as a developer or a selected checkout.
+    if(NOT _gplatform_selected_app AND GPLATFORM_BUILD_INSTALLER AND NOT GPLATFORM_UNIVERSAL_BUILD)
+        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _gplatform_selected_app)
+    endif()
+    if(_gplatform_selected_app)
+        project(GPlatform LANGUAGES NONE)
+        gplatform_configure_selected_app()
+        return()
+    endif()
 endif()
 if(GPLATFORM_UNIVERSAL_BUILD)
     include(cmake/GPlatformUniversal.cmake)
     return()
+endif()
+if("$ENV{GPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" _gplatform_task_build)
+    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${_gplatform_task_build}")
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -20,6 +48,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
 endif()
 project(GPlatform VERSION 0.0.6)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    gplatform_validate_build_inputs()
+endif()
 if(APPLE AND NOT CMAKE_OBJCXX_COMPILER_LOADED)
     enable_language(OBJCXX)
 endif()
@@ -687,6 +718,28 @@ if (APPLE)
         COMMENT "Deploy, sign, audit and package the macOS application"
         USES_TERMINAL VERBATIM
     )
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CMAKE_BUILD_TYPE STREQUAL "Release")
+        file(REAL_PATH "${CMAKE_BINARY_DIR}" _mac_installer_build)
+        add_custom_target(GPlatform_installer
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=prepare -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/deploy_macos.py"
+                --source-bundle "$<TARGET_BUNDLE_DIR:GPlatform>"
+                --build-dir "${CMAKE_BINARY_DIR}" --qt-dir "${Qt6_DIR}"
+                --qml-dir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                --output-dir "${CMAKE_BINARY_DIR}/installer-stage"
+                --architectures ${_gplatform_deploy_architectures} --dmg
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=record -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            DEPENDS GPlatform
+            COMMENT "Package the compiled macOS Release application"
+            USES_TERMINAL VERBATIM)
+        add_custom_target(GPlatform_installer_cleanup
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=cleanup -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            VERBATIM)
+    endif()
+
 endif()
 if (LINUX)
     set(LINUXDEPLOY_URL "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage")

@@ -42,14 +42,14 @@ Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要�
 请使用与 SDK 二进制兼容的 C++ 工具链及 Qt；实际生产环境记录在所选 `<架构>/<构建类型>/sdk-build.json`。当前独立 App 要求 Qt 版本完全匹配；Windows 的 MSVC 主次版本及运行库也必须与 SDK 匹配。
 Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
 安装 CMake 3.25+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
-将 Ninja 等构建工具加入 PATH；macOS/Linux 将所选 CMake 加入 PATH。下面是 Windows/Linux 的终端示例；
-macOS Apple Silicon 使用 `arm_release`，Intel 使用 `x86_release`。VS Code 用户使用下述界面入口即可。
-在本仓库根目录执行：
+将 Ninja 等构建工具加入 PATH。普通编译使用原生 `release/debug`，从本仓库根目录执行：
 
 ```bash
-cmake --preset release -DGPLATFORM_SDK_ROOT=../GeoPlatform-SDK
-cmake --build --preset release
+export GPLATFORM_SDK_ROOT=/absolute/path/to/GeoPlatform-SDK
+cmake --workflow --preset release
 ```
+
+也可传入固定完整 `SDK_REF`、可选 `APP_REF`，由 App 通过 Git/LFS 初始化实际选定源码和 SDK。未设置 `GPLATFORM_CI_SOURCE_ROOT` 时，选定检出放在控制 App 的 `build-selected/{App,SDK}`，同一候选的 Release 和 Installer 可复用实际编译树。
 
 VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整个目录复制为本仓库的 `.vscode`，安装推荐的 CMake Tools、C++ 扩展，在 `settings.json` 中填写：
 
@@ -58,11 +58,8 @@ VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整
 - `cmake.configureEnvironment.Qt6_DIR`：包含本机所选 `Qt6Config.cmake` 的目录。
 
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
-macOS 只显示六个预设：`arm_release`、`arm_debug`、`x86_release`、`x86_debug`、`universal_release`、`universal_debug`。
-目录分别为 `build-arm64-Release/Debug`、`build-x86_64-Release/Debug`、`build-universal-Release/Debug`（Release、Debug 为两个不同目录）。
-`x86` 指 64 位 Intel。Windows/Linux 普通构建使用 `release/debug`，目录分别为 `build-Release/` 和 `build-Debug/`。Windows 的 `regression` 与普通 `release` 共用 `build-Release/`。
-架构由预设选择；SDK_ROOT 与 Qt 路径由本机设置明确提供。完整源码主仓库与独立 App 使用相同的预设名和模板，
-前者构建应用及 SDK 导出产物，后者只构建 App。
+各平台使用原生 `release/debug` 对，输出位于 `build-Release/` 和 `build-Debug/`。日常命令可用同名 workflow。IDE 仍选同名 configure/build 进行调试。SDK_ROOT 与 Qt 路径由本机明确提供。回归使用自己的 `build-regression/`。
+
 整个 `.vscode/` 和 `CMakeUserPresets.json` 均为本机文件，默认忽略。已有个人设置时按模板补充，不覆盖原有内容。
 
 Qt 路径占位符必须替换。若 Ninja 或 Python 不在 VS Code 的 PATH 中，可在
@@ -70,27 +67,26 @@ Qt 路径占位符必须替换。若 Ninja 或 Python 不在 VS Code 的 PATH �
 `Python3_EXECUTABLE`（Python 3 可执行文件完整路径），不需要在终端导出环境。
 Windows 的 MSVC 开发环境由 CMake Tools 加载；macOS 使用系统选中的 Xcode。
 独立 App 必须有对应架构及配置的 SDK 包，尤其 Debug 不能使用 Release SDK；缺少时 CMake 会列出可用包。
-Apple Silicon 上构建/运行 Intel 程序需要 Rosetta。Universal 预设自动构建同配置的两个架构，部署 Qt、合并并验证所有运行时二进制及签名；
-输出为 `build-universal-<配置>/GPlatform.app`。完整源码主仓库与独立 App 使用同一套 Universal 实现，
-独立 App 的两侧 SDK 包均须存在，Debug 不能回退到 Release。
-
-独立 App 的 Mac 安装包复用 `universal_release`，显式选择 Installer 目标：
+Apple Silicon 上的 Intel 第三方宿主工具及 Intel App 可能需要 Rosetta。
+在 App 根设置 SDK 和 Qt，再选择固定安装包：
 
 ```sh
-cmake --preset universal_release -DGPLATFORM_SDK_ROOT=/path/to/GeoPlatform-SDK
-cmake --build --preset universal_release --target GPlatform_installer
+cmake --workflow --preset installer          # Universal
+cmake --workflow --preset installer-arm64
+cmake --workflow --preset installer-x86_64
 ```
 
-该目标执行一次现有 Universal 构建、部署、Mach-O 审计和签名流程，再生成
-`build-universal-Release/GPlatform.dmg`。普通 Universal 构建仍只生成 App；本地签名不含公证。
+Installer 在实际架构的 Release 树中先构建 `GPlatform`，然后部署、签验并创建 DMG。同机架构复用 `build-Release`，另一架构使用 `build-<架构>-Release`。Universal 各构建一次薄目标并合并，在 `build-installer/GPlatform.dmg` 输出成品。薄 DMG 在相应实际 Release 树下的 `installer-stage/GPlatform.dmg`。Universal 要求同一 SDK 的两架构 Release 槽。签名为本地 ad-hoc。
+
+Installer 配置优先解析 `SDK_REF`。使用文件包时，显式 `-DGPLATFORM_SDK_ROOT=...` 优先于本次环境路径，本次环境路径优先于 Installer 缓存。没有新输入时沿用该任务保存的文件路径。通过 `SDK_REF` 选中的 checkout 不写入文件路径缓存。
 
 命令行用户在已配置 MSVC 开发环境的 PowerShell 中显式选择本机安装路径和 Qt：
 
 ```powershell
 $CMakePath = 'C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 $env:Qt6_DIR = 'C:/path/to/Qt/msvc2022_64/lib/cmake/Qt6'
-& $CMakePath --preset release -DGPLATFORM_SDK_ROOT=../GeoPlatform-SDK
-& $CMakePath --build --preset release
+$env:GPLATFORM_SDK_ROOT = 'C:/path/to/GeoPlatform-SDK'
+& $CMakePath --workflow --preset release
 ```
 
 `CMakePath` 是终端变量，用来选择启动工具；不是项目要求新增的 CMake 配置变量。VS Code 的 `cmake.cmakePath` 不影响终端中的裸 `cmake` 命令。
@@ -110,7 +106,7 @@ Windows 必须提供有效的 `Qt6_DIR`；缺失或目录不含 `Qt6Config.cmake
 Windows 只查找所选 Qt 目录，不自动改用其他安装。macOS/Linux 保留标准 Qt6_DIR、prefix 和 Kit 查找方式。
 Qt 组件查找失败时会停止配置，保留原始诊断，并提示标准路径配置示例；其他 SDK 依赖错误不会被当作 Qt 配置错误。
 不在仓库中固定安装路径。Qt 版本须与 SDK 匹配；更换 Qt 或依赖 ABI 时重建配套 SDK，并使用新的项目构建目录。
-仅修改环境不会覆盖旧缓存，无需清理机器级依赖缓存。纯 build 未触发重新 configure 时不会执行这些输入检查。
+普通 `release`、`debug` 配置的环境默认值不会覆盖旧缓存。Installer 的 SDK 路径按上述规则重新选择。纯 build 未触发重新 configure 时不会执行这些输入检查。
 SDK 导出器只生成 SDK 文件包，不复制 App 源码或内嵌 SDK 到 App。独立 App 源码与 Orca 输入另行准备，配置时始终显式指定外置 SDK_ROOT。Git checkout 根据实际受管源码校验输入；非 Git 源码文件包须携带完整 ThirdParty/source-inputs.json 并通过相同内容摘要检查，不能伪造 Git 元数据或来源。
 SDK 动态库会自动复制到应用包中。Qt 开发环境由本机提供；Windows 安装包通过下面的目标完成 Qt 部署，应用签名由发布者处理。
 libslicer 运行库和预设资源由现有部署任务跟踪；增量更新运行库时，即使主程序不重新链接，也会复制到运行目录。
@@ -131,16 +127,16 @@ open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
 
 ## Windows 安装包
 
-安装 Inno Setup 7，并完成上面的 Release configure 后，在 App 根目录执行：
+安装 Inno Setup 7 并提供 Qt 和 SDK 后，在 App 根目录执行：
 
 ```powershell
-& $CMakePath --build --preset release --target GPlatform_installer
+& $CMakePath --workflow --preset installer
 ```
 
-该目标在当前 Release 构建树内重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
+该入口先复用实际 x64 Release 编译，再在该构建树重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
 安装包位于 `build-Release/installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
 CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
-非标准位置可在 configure 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
+非标准位置可先在 `cmake --preset installer` 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
 缺少 ISCC 只会让安装包目标报错，普通 configure 和编译仍可使用；安装工具后重新 configure。
 此目标仅用于 Windows Release，不自动安装工具、运行安装器或发布产物。
 
@@ -245,7 +241,7 @@ Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dis
 崩溃分析使用 `scripts/analyze_crash.sh`，通过 PATH、`MINIDUMP_STACKWALK` 或 `--stackwalk` 选择工具，
 可用 `--symbols` 指定符号目录；工具失败会原样返回失败码。
 
-在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-Release/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
+在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-regression/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
 
 ```powershell
 $env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
@@ -262,13 +258,13 @@ cmake --build --preset release --target gplatform_build gplatform_basic_checks
 ctest --test-dir build-Release -L '^gplatform-basic$' --output-on-failure --no-tests=error
 ```
 
-macOS 在本机架构上使用 `arm_release` 或 `x86_release` 和对应的 `build-arm64-Release` 或 `build-x86_64-Release`。Linux 使用 `release` 和 `build-Release`。可用后端决定注册哪些渲染检查。
+macOS 和 Linux 也在原生 `release` 的 `build-Release` 中运行相应宿主 CTest。可用后端决定注册哪些渲染检查。
 
 宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。Journal 测试从 CTest 的原生测试及正式场景入口执行。所需测试数据由测试生成，预设由正式构建部署。
 
 App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `gplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
 
-同一工作区顺序执行构建、回归和安装包。回归后重新运行 `cmake --preset release` 即可恢复普通构建的测试开关。
+同一实际编译树中的普通构建和安装包顺序执行。回归单独配置 `build-regression`。
 
 从 App 根目录显式准备资产：
 
@@ -276,14 +272,14 @@ App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正�
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，正式回归将 Journal 记录为 `skipped`，计划和执行均为 0。资产缺失或无效时回归失败，显式选择只接受有效且存在的场景 ID。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，Journal 记录 `skipped`，计划和执行均为 0，正式回归返回失败。资产缺失或无效时回归失败，显式选例用于诊断，正式全量回归仍返回失败。
 共享执行业务验收的是 `tools/run_acceptance.py`。从 App 根目录运行 `bash tools/journal/run_gui.sh` 启动网页工作台，即使场景库为空也可录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)；
 默认业务场景的操作和检查点见 [Journal 业务回归场景](docs/regression-scenarios.md)。
 
 Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build 任务直接运行 CMake。
-将两个任务中的预设占位符设为本机的 `release`、`arm_release` 或 `x86_release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
+将两个任务中的预设占位符设为本机的 `release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
 `.zed/` 与 `.vscode/` 一样默认忽略；复制模板前保留原有个人设置。
 
 ## 模型文件导出与工程保存

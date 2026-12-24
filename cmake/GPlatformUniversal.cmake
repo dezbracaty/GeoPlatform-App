@@ -5,8 +5,9 @@ if(NOT CMAKE_HOST_APPLE)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/GPlatformBuildInputs.cmake")
 project(GPlatformUniversal LANGUAGES NONE)
-if(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|Debug)$")
-    message(FATAL_ERROR "Select universal_release or universal_debug")
+gplatform_validate_build_inputs()
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    message(FATAL_ERROR "The installer workflow fixes Release.")
 endif()
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 find_package(Git REQUIRED)
@@ -48,19 +49,20 @@ add_custom_target(GPlatform ALL
     USES_TERMINAL VERBATIM)
 add_custom_target(gplatform_build DEPENDS GPlatform)
 if(_universal_target STREQUAL "GPlatform" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" _universal_build)
     add_custom_target(GPlatform_installer
-        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_universal_build}
             -DMODE=prepare -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
         COMMAND ${_universal_command} --dmg
-        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_universal_build}
             -DMODE=record -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
         COMMENT "Build, deploy, verify and package macOS Universal installer"
         USES_TERMINAL VERBATIM)
     add_custom_target(GPlatform_installer_cleanup
-        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}
+        COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_universal_build}
             -DMODE=cleanup -P "${CMAKE_CURRENT_LIST_DIR}/MacInstallerTask.cmake"
         VERBATIM)
-    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
+    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${_universal_build}")
 endif()
 message(STATUS "Universal App: ${CMAKE_BINARY_DIR}/GPlatform.app")
 if(CMAKE_EXPORT_COMPILE_COMMANDS)

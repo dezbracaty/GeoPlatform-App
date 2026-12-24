@@ -9,7 +9,7 @@ description: 编写或执行 GPlatform 的真实应用 Journal 验收。先明�
 
 ## 明确验收入口
 
-**Windows 和 macOS 的 CMake 回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，启动本机 Journal Server。默认提交全部场景，发现确实零场景时记录 `skipped`，计划和执行均为 0。单例失败后继续，最后汇总原生测试和 Journal 结果。macOS 可显式选择场景。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。先完成实际候选的配置、编译与部署再测；失败先定点定位、修正和验证，再对最终候选执行全量。已有回放或未保存录制时先检查当前任务，不因耗时长随意取消或重启；零场景、缺项或未结束不能满足完整回归门禁。
+**Windows 和 macOS 的 CMake 回归从 `cmake --workflow --preset regression` 发起。** CMake 使用本次构建的应用和已校验的测试资产，启动本机 Journal Server。提交全部场景。零场景记录 `skipped`（计划和执行均为 0），正式命令返回失败。单例失败后继续，最后汇总原生测试和 Journal 结果。macOS 可显式选择诊断场景，诊断期间正式命令返回非零。`run_acceptance.py` 是共享执行器，其 CLI 用于定点排障。先完成实际候选的配置、编译与部署再测；失败先定点定位、修正和验证，再对最终候选执行全量。已有回放或未保存录制时先检查当前任务，不因耗时长随意取消或重启；零场景、缺项或未结束不能满足完整回归门禁。
 
 独立使用网页工作台时，提供当前可访问的地址，见 [网页工作台](../../../tools/journal/README.md)。CMake 会等待 Journal 的最终结论并输出报告位置，pending 仍不能算通过。
 
