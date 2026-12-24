@@ -170,15 +170,6 @@ Item {
         if (!compactPanel) return []
         if (!localMode)
             return currentCompactPageId ? schemaSections("process", currentCompactPageId) : []
-        if (globalSearchMode) {
-            const query = searchText.trim().toLowerCase()
-            const rows = localRows.filter(function(row) {
-                return row.visible && compactPageApplies(row.page)
-                    && (row.key.toLowerCase().includes(query)
-                        || localizedSchemaText(row.label, row.key).toLowerCase().includes(query))
-            })
-            return rows.length ? [{title: qsTr("Search Results"), rows: rows}] : []
-        }
         return compactLocalPages.find(page => page.id === currentCompactPageId)?.sections || []
     }
 
@@ -186,6 +177,20 @@ Item {
     property int workspaceIndex: 0
     property bool showAdvancedMode: false
     property string searchText: ""
+    property string appliedSearchText: ""
+    onSearchTextChanged: {
+        if (searchText.trim().length > 0) {
+            searchDelay.restart()
+        } else {
+            searchDelay.stop()
+            appliedSearchText = ""
+        }
+    }
+    Timer {
+        id: searchDelay
+        interval: 100
+        onTriggered: root.appliedSearchText = root.searchText.trim()
+    }
     property string focusedSettingKey: ""
     property string selectedProcessPage: "quality"
     property string selectedFilamentPage: "filament"
@@ -268,35 +273,49 @@ Item {
 
     readonly property bool useSchemaDriven: SliceSettingsBridge.schemaLoaded
     readonly property int schemaRevisionToken: SliceSettingsBridge.schemaRevision
-    readonly property bool globalSearchMode: searchText.trim().length > 0
+    readonly property bool globalSearchMode: appliedSearchText.length > 0
     readonly property bool sidebarVisible: !globalSearchMode
                                             && !(workspaceIndex === 1
                                                  && currentSidebarModel.length <= 1)
-    readonly property var globalSearchResults: (schemaRevisionToken >= 0 && localeTranslationToken.length >= 0
-                                                 && useSchemaDriven && globalSearchMode && !localMode)
-                                              ? SliceSettingsBridge.getGlobalSearchResults(searchText, showAdvancedMode)
-                                                  .filter(row => (!scopedWorkspace || row.tab === currentSchemaTab)
-                                                          && (!compactPanel || (row.tab === "process" && compactPageApplies(row.page)))
-                                                          && filamentSettingApplies(row))
-                                              : []
+    readonly property var globalSearchResults: {
+        if (schemaRevisionToken < 0 || localeTranslationToken.length < 0
+                || !useSchemaDriven || !appliedSearchText.length || localMode)
+            return []
+        if (compactPanel && scopedWorkspace && currentSchemaTab !== "process")
+            return []
+        const tab = compactPanel ? "process" : (scopedWorkspace ? currentSchemaTab : "")
+        const excludedPage = compactPanel && !compactPageApplies("continuous-fiber") ? "continuous-fiber" : ""
+        const keys = inspectFilament ? Object.keys(filamentParameters) : []
+        if (inspectFilament && keys.length === 0)
+            return []
+        return SliceSettingsBridge.getGlobalSearchResults(appliedSearchText, showAdvancedMode,
+                                                         tab, excludedPage, keys)
+    }
     readonly property int globalSearchResultCount: globalSearchResults.length
-    readonly property var globalSearchGroups: {
-        const groups = []
-        const byPath = {}
+    readonly property var searchItems: {
+        if (!globalSearchMode) return []
+        const groups = new Map()
+        if (localMode) {
+            const query = appliedSearchText.toLowerCase()
+            const matches = localRows.filter(row => row.visible && compactPageApplies(row.page)
+                && (row.key.toLowerCase().includes(query)
+                    || localizedSchemaText(row.label, row.key).toLowerCase().includes(query)))
+            if (matches.length) groups.set("", matches)
+        }
         // The bridge orders rows by relevance. The first row determines each
         // group's position, and appending preserves relevance within the group.
         for (const row of globalSearchResults) {
             const path = JSON.stringify([row.tab, row.page, row.section])
-            let group = byPath[path]
-            if (!group) {
-                group = {tab: row.tab, page: row.page, pageTitle: row.pageTitle,
-                         section: row.section, sectionTitle: row.sectionTitle, rows: []}
-                byPath[path] = group
-                groups.push(group)
-            }
-            group.rows.push(row)
+            if (!groups.has(path)) groups.set(path, [])
+            groups.get(path).push(row)
         }
-        return groups
+        const items = []
+        for (const rows of groups.values()) {
+            items.push({heading: true, row: rows[0]})
+            for (let index = 0; index < rows.length; ++index)
+                items.push({heading: false, row: rows[index], last: index === rows.length - 1})
+        }
+        return items
     }
     readonly property string currentSchemaTab: workspaceIndex === 0 ? "process" : (workspaceIndex === 1 ? "filament" : "printer")
     readonly property string currentSchemaPageId: currentSidebarModel[currentSidebarIndex]?.id || ""
@@ -333,6 +352,8 @@ Item {
         showAdvancedMode = true
         focusedSettingKey = key
         searchText = key
+        searchDelay.stop()
+        appliedSearchText = key
         return true
     }
 
@@ -798,9 +819,7 @@ Item {
                     text: root.searchText
                     selectByMouse: true
 
-                    onTextChanged: {
-                        root.searchText = text
-                    }
+                    onTextEdited: root.searchText = text
                 }
 
                 Switch {
@@ -1177,6 +1196,7 @@ Item {
 
                 ScrollView {
                     id: schemaScrollView
+                    visible: !root.globalSearchMode
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -1188,7 +1208,7 @@ Item {
                         spacing: 10
 
                         Repeater {
-                            model: root.compactPanel || root.globalSearchMode ? [] : root.currentSchemaSections
+                            model: root.compactPanel ? [] : root.currentSchemaSections
 
                             delegate: SectionCard {
                                 required property var modelData
@@ -1221,22 +1241,11 @@ Item {
                             }
                         }
 
-                        Repeater {
-                            model: !root.compactPanel && root.globalSearchMode ? root.globalSearchGroups : []
-
-                            delegate: SearchResultGroup {}
-                        }
-
                         Label {
-                            visible: root.globalSearchMode
-                                     ? (root.globalSearchResultCount === 0)
-                                     : (root.currentSchemaSections.length === 0)
+                            visible: root.currentSchemaSections.length === 0
                             Layout.fillWidth: true
-                            text: root.globalSearchMode
-                                  ? qsTr("No matching parameters found")
-                                  : (root.useSchemaDriven
-                                     ? qsTr("No parameters on this page")
-                                     : qsTr("Parameter schema not loaded"))
+                            text: root.useSchemaDriven ? qsTr("No parameters on this page")
+                                                       : qsTr("Parameter schema not loaded")
                             horizontalAlignment: Text.AlignHCenter
                             color: root.SmoothUI.theme.res.textFillColorSecondary
                             padding: 12
@@ -1244,6 +1253,9 @@ Item {
 
                         Item { Layout.preferredHeight: 8 }
                     }
+                }
+                SearchResultsView {
+                    visible: !root.compactPanel && root.globalSearchMode
                 }
             }
         }
@@ -1446,7 +1458,8 @@ Item {
         }
         ScrollView {
             id: compactScroll
-            objectName: root.compactPanel ? root.automationName("parameters") : ""
+            objectName: root.compactPanel && !root.globalSearchMode ? root.automationName("parameters") : ""
+            visible: !root.globalSearchMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -1458,7 +1471,7 @@ Item {
                 width: compactScroll.availableWidth
                 spacing: 0
                 Repeater {
-                    model: root.compactPanel && (root.localMode || !root.globalSearchMode) ? root.compactSections : []
+                    model: root.compactPanel ? root.compactSections : []
                     delegate: SectionCard {
                         required property var modelData
                         title: root.localizedSchemaText(modelData.title, "")
@@ -1481,56 +1494,109 @@ Item {
                         }
                     }
                 }
-                Repeater {
-                    model: root.compactPanel && !root.localMode && root.globalSearchMode
-                           ? root.globalSearchGroups : []
-                    delegate: SearchResultGroup {}
-                }
+            }
+        }
+        SearchResultsView {
+            visible: root.compactPanel && root.globalSearchMode
+        }
+    }
+
+    component SearchResultsView: ScrollView {
+        id: searchView
+        objectName: visible && root.compactPanel ? root.automationName("parameters") : ""
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        leftPadding: root.compactPanel ? 16 : 0
+        rightPadding: leftPadding
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+        ListView {
+            id: resultsList
+            model: searchView.visible ? root.searchItems : []
+            currentIndex: -1
+            cacheBuffer: 64
+            header: searchView.visible && root.searchItems.length === 0 && !root.localMode
+                    ? emptySearchLabel : null
+
+            Component {
+                id: emptySearchLabel
                 Label {
-                    visible: root.compactPanel && !root.localMode && root.globalSearchMode
-                             && root.globalSearchResultCount === 0
-                    Layout.fillWidth: true
-                    Layout.topMargin: 12
+                    width: resultsList.width
+                    padding: 12
                     text: qsTr("No matching parameters found")
                     font: Typography.caption
+                    horizontalAlignment: root.compactPanel ? Text.AlignLeft : Text.AlignHCenter
                     color: root.SmoothUI.theme.res.textFillColorSecondary
                     wrapMode: Text.Wrap
                 }
             }
-        }
-    }
-
-    component SearchResultGroup: SectionCard {
-        required property var modelData
-        searchGroup: true
-
-        title: root.localizedSchemaText(modelData.sectionTitle, modelData.section || "")
-        titleObjectName: root.automationName("searchGroup." + modelData.tab + "." + modelData.page + "." + modelData.section)
-        contextTitle: (root.scopedWorkspace || root.compactPanel ? "" : root.displayTabTitle(modelData.tab) + " / ")
-                      + root.localizedSchemaText(modelData.pageTitle, modelData.page || "")
-
-        Repeater {
-            model: modelData.rows
-
-            delegate: SettingRow {
-                id: searchSettingRow
+            delegate: Loader {
+                id: resultItem
                 required property var modelData
+                readonly property var row: modelData.row
+                width: ListView.view.width
+                // Reserve space while the visible editors incubate across frames.
+                height: item ? item.implicitHeight : (root.compactPanel ? 35 : 44)
+                asynchronous: true
+                sourceComponent: modelData.heading ? resultHeading : resultEditor
 
-                searchResult: true
-                editorObjectNamePrefix: root.automationName("sliceSettingSearchEditor_")
-                title: root.localizedSchemaText(modelData.label, modelData.key || "")
-                paramKey: modelData.key || ""
-                presetTab: modelData.tab || root.currentSchemaTab
-                autoInit: modelData.autoInit === undefined ? true : !!modelData.autoInit
-                schemaEnabled: modelData.enabled === undefined ? true : !!modelData.enabled
-                configRevision: root.schemaRevisionToken
-                providedControl: searchSettingInput.editorControl
-                providedControlKind: searchSettingInput.editorKind
+                Component {
+                    id: resultHeading
+                    SectionCard {
+                        headerOnly: true
+                        searchGroup: !root.localMode
+                        title: root.localMode ? qsTr("Search Results")
+                                              : root.localizedSchemaText(resultItem.row.sectionTitle, resultItem.row.section)
+                        titleObjectName: root.localMode ? "" : root.automationName("searchGroup."
+                            + resultItem.row.tab + "." + resultItem.row.page + "." + resultItem.row.section)
+                        contextTitle: root.localMode ? "" : (root.scopedWorkspace || root.compactPanel
+                            ? "" : root.displayTabTitle(resultItem.row.tab) + " / ")
+                            + root.localizedSchemaText(resultItem.row.pageTitle, resultItem.row.page)
+                    }
+                }
+                Component {
+                    id: resultEditor
+                    Item {
+                        implicitHeight: searchSettingRow.implicitHeight + (root.compactPanel
+                            ? (resultItem.modelData.last ? 11 : 0) : (resultItem.modelData.last ? 14 : 2))
 
-                SchemaSettingInput {
-                    id: searchSettingInput
-                    visible: !root.inspectFilament || !!searchSettingRow.filamentParameter?.editable
-                    definition: root.filamentDefinition(modelData)
+                        SettingRow {
+                            id: searchSettingRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: root.compactPanel ? 0 : 10
+                            anchors.rightMargin: anchors.leftMargin
+                            height: implicitHeight
+                            localSetting: root.localMode ? resultItem.row : null
+                            searchResult: !root.localMode
+                            editorObjectNamePrefix: root.automationName(root.localMode
+                                ? "editor." : "sliceSettingSearchEditor_")
+                            title: root.localizedSchemaText(resultItem.row.label, resultItem.row.key)
+                            paramKey: resultItem.row.key
+                            presetTab: resultItem.row.tab
+                            autoInit: false
+                            schemaEnabled: resultItem.row.enabled === undefined || !!resultItem.row.enabled
+                            configRevision: root.schemaRevisionToken
+                            providedControl: searchSettingInput.editorControl
+                            providedControlKind: searchSettingInput.editorKind
+
+                            SchemaSettingInput {
+                                id: searchSettingInput
+                                visible: !root.inspectFilament || !!searchSettingRow.filamentParameter?.editable
+                                definition: root.filamentDefinition(resultItem.row)
+                            }
+                        }
+                        Rectangle {
+                            visible: root.compactPanel && resultItem.modelData.last
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: root.SmoothUI.theme.res.dividerStrokeColorDefault
+                        }
+                    }
                 }
             }
         }
@@ -1543,6 +1609,7 @@ Item {
         property string titleObjectName: ""
         property string contextTitle: ""
         property bool searchGroup: false
+        property bool headerOnly: false
         default property alias content: bodyColumn.data
 
         Layout.fillWidth: true
@@ -1552,15 +1619,18 @@ Item {
         color: "transparent"
         radius: 0
         border.width: 0
-        implicitHeight: sectionLayout.implicitHeight + (root.compactPanel ? 0 : 12)
+        implicitHeight: sectionLayout.implicitHeight + (headerOnly
+            ? (root.compactPanel ? (searchGroup ? 16 : 12) : 16)
+            : (root.compactPanel ? 0 : 12))
 
         ColumnLayout {
             id: sectionLayout
             anchors.fill: parent
             anchors.leftMargin: root.compactPanel ? 0 : 10
             anchors.rightMargin: root.compactPanel ? 0 : 10
-            anchors.topMargin: root.compactPanel ? 0 : 8
-            anchors.bottomMargin: root.compactPanel ? 0 : 8
+            anchors.topMargin: root.compactPanel ? (sectionCard.headerOnly
+                ? (sectionCard.searchGroup ? 16 : 12) : 0) : 8
+            anchors.bottomMargin: root.compactPanel || sectionCard.headerOnly ? 0 : 8
             spacing: root.compactPanel ? 0 : 6
 
             RowLayout {
@@ -1607,12 +1677,13 @@ Item {
 
             ColumnLayout {
                 id: bodyColumn
+                visible: !sectionCard.headerOnly
                 Layout.fillWidth: true
                 spacing: root.compactPanel ? 0 : 2
             }
 
             Rectangle {
-                visible: root.compactPanel
+                visible: root.compactPanel && !sectionCard.headerOnly
                 Layout.fillWidth: true
                 Layout.topMargin: 10
                 Layout.preferredHeight: 1
@@ -1804,6 +1875,12 @@ Item {
                 return
             }
             var currentValue = extractControlValue(primaryControl)
+            if (searchResult) {
+                const settingValue = SliceSettingsBridge.getSetting(paramKey, currentValue)
+                if (settingValue !== currentValue)
+                    applyControlValue(primaryControl, settingValue)
+                return
+            }
             if (!SliceSettingsBridge.hasSetting(paramKey)) {
                 if (autoInit && currentValue !== undefined) {
                     SliceSettingsBridge.ensureSetting(paramKey, currentValue)
@@ -1877,6 +1954,29 @@ Item {
                 return
             }
 
+            if (searchResult) {
+                if (primaryControlKind === "switch")
+                    primaryControl.toggled.connect(commitToBridge)
+                else if (primaryControlKind === "combo")
+                    primaryControl.activated.connect(commitToBridge)
+                else if (primaryControlKind === "slider")
+                    primaryControl.moved.connect(commitToBridge)
+                else if (primaryControlKind === "number")
+                    primaryControl.valueCommitted.connect(commitToBridge)
+                else if (primaryControlKind === "text") {
+                    primaryControl.textEdited.connect(function() { textEditedByUser = true })
+                    primaryControl.editingFinished.connect(function() {
+                        if (textEditedByUser) {
+                            textEditedByUser = false
+                            commitToBridge()
+                        }
+                    })
+                } else if (primaryControlKind === "multiline")
+                    primaryControl.textChanged.connect(commitToBridge)
+                controlConnected = true
+                return
+            }
+
             if (primaryControlKind === "switch") {
                 primaryControl.checkedChanged.connect(commitToBridge)
                 controlConnected = true
@@ -1920,7 +2020,7 @@ Item {
                 if (invalid !== undefined && primaryControlKind === "number")
                     primaryControl.text = invalid
             }
-            if (paramKey)
+            if (paramKey && !controlConnected)
                 resolvedControl.objectName = editorObjectNamePrefix + paramKey
             connectControlSignal()
             syncFromBridge()
@@ -1934,16 +2034,23 @@ Item {
         }
 
         Component.onCompleted: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (!searchResult)
+                bindLoadedEditor(providedControl, providedControlKind)
             controlSyncTimer.restart()
         }
 
         onProvidedControlChanged: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (searchResult)
+                controlSyncTimer.restart()
+            else
+                bindLoadedEditor(providedControl, providedControlKind)
         }
 
         onProvidedControlKindChanged: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (searchResult)
+                controlSyncTimer.restart()
+            else
+                bindLoadedEditor(providedControl, providedControlKind)
         }
 
         onParamKeyChanged: {
@@ -1966,7 +2073,12 @@ Item {
             id: controlSyncTimer
             interval: 0
             repeat: false
-            onTriggered: settingRow.bindCurrentControlAndSync()
+            onTriggered: {
+                if (settingRow.searchResult)
+                    settingRow.bindLoadedEditor(settingRow.providedControl, settingRow.providedControlKind)
+                else
+                    settingRow.bindCurrentControlAndSync()
+            }
         }
 
         Rectangle {

@@ -24,6 +24,7 @@
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QPointer>
+#include <QSet>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QThread>
@@ -1339,13 +1340,15 @@ QVariantList SliceSettingsBridge::getPageSchema(const QString& tab, const QStrin
             definition.value(QStringLiteral("page")).toString() != targetPage ||
             !isVisibleInMode(definition, showAdvancedMode))
             continue;
-        const QString label = definition.value(QStringLiteral("label")).toString();
-        const QString description = definition.value(QStringLiteral("description")).toString();
-        const QString haystack = definition.value(QStringLiteral("key")).toString() + QLatin1Char(' ') + label +
-                                 QLatin1Char(' ') + description + QLatin1Char(' ') + translatedSettingText(label) +
-                                 QLatin1Char(' ') + translatedSettingText(description);
-        if (!needle.isEmpty() && !haystack.toLower().contains(needle))
-            continue;
+        if (!needle.isEmpty()) {
+            const QString label = definition.value(QStringLiteral("label")).toString();
+            const QString description = definition.value(QStringLiteral("description")).toString();
+            const QString haystack = definition.value(QStringLiteral("key")).toString() + QLatin1Char(' ') + label +
+                                     QLatin1Char(' ') + description + QLatin1Char(' ') + translatedSettingText(label) +
+                                     QLatin1Char(' ') + translatedSettingText(description);
+            if (!haystack.toLower().contains(needle))
+                continue;
+        }
         const auto sectionId = definition.value(QStringLiteral("section"));
         if (section.value(QStringLiteral("id")) != sectionId) {
             if (!rows.isEmpty()) {
@@ -1366,47 +1369,74 @@ QVariantList SliceSettingsBridge::getPageSchema(const QString& tab, const QStrin
     return sections;
 }
 
-QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchText,
-                                                         bool showAdvancedMode) const {
-    QReadLocker locker(&m_lock);
-    const QString needle = searchText.trimmed().toLower();
-    if (needle.isEmpty())
-        return {};
-    QVariantList results;
-    for (const QVariant& value : m_schemaSettings) {
-        const QVariantMap definition = value.toMap();
-        if (!isVisibleInMode(definition, showAdvancedMode))
-            continue;
+void SliceSettingsBridge::rebuildSearchIndexLocked(const QString& locale) const {
+    m_searchIndex.clear();
+    m_searchIndex.reserve(m_schemaSettings.size());
+    for (qsizetype index = 0; index < m_schemaSettings.size(); ++index) {
+        const auto definition = m_schemaSettings.at(index).toMap();
         const QString label = definition.value(QStringLiteral("label")).toString();
         const QString description = definition.value(QStringLiteral("description")).toString();
         const QString key = definition.value(QStringLiteral("key")).toString();
         const QString localizedLabel = translatedSettingText(label);
+        const QString tab = definition.value(QStringLiteral("tab")).toString();
         const QString haystack = key + QLatin1Char(' ') + label + QLatin1Char(' ') + description +
                                  QLatin1Char(' ') + localizedLabel + QLatin1Char(' ') +
                                  translatedSettingText(description);
-        if (!haystack.toLower().contains(needle))
+        m_searchIndex.push_back({index, key, label, localizedLabel, haystack.toLower(), tab,
+                                 definition.value(QStringLiteral("page")).toString(), tabOrder(tab),
+                                 isVisibleInMode(definition, false)});
+    }
+    m_searchSchemaRevision = m_schemaRevision;
+    m_searchLocale = locale;
+}
+
+QVariantList SliceSettingsBridge::getGlobalSearchResults(const QString& searchText, bool showAdvancedMode,
+                                                         const QString& tab, const QString& excludedPage,
+                                                         const QStringList& allowedKeys) const {
+    const QString needle = searchText.trimmed().toLower();
+    if (needle.isEmpty())
+        return {};
+
+    QWriteLocker locker(&m_lock);
+    // AppInfo updates the default locale after loading the corresponding catalogs.
+    const QString locale = QLocale().name();
+    if (m_searchSchemaRevision != m_schemaRevision || m_searchLocale != locale)
+        rebuildSearchIndexLocked(locale);
+
+    const QSet<QString> keys(allowedKeys.cbegin(), allowedKeys.cend());
+    struct Match {
+        const SearchEntry* entry;
+        int rank;
+    };
+    QList<Match> matches;
+    for (const auto& entry : std::as_const(m_searchIndex)) {
+        if ((!showAdvancedMode && !entry.basic) || (!tab.isEmpty() && entry.tab != tab) ||
+            (!excludedPage.isEmpty() && entry.page == excludedPage) ||
+            (!keys.isEmpty() && !keys.contains(entry.key)) || !entry.searchableText.contains(needle))
             continue;
-        const bool exactKey = key.compare(needle, Qt::CaseInsensitive) == 0;
-        const bool directMatch = key.contains(needle, Qt::CaseInsensitive) ||
-                                 label.contains(needle, Qt::CaseInsensitive) ||
-                                 localizedLabel.contains(needle, Qt::CaseInsensitive);
-        QVariantMap row = rowForDefinitionLocked(definition);
-        // Preserve description matches while prioritizing names and keys.
-        row.insert(QStringLiteral("searchMatchRank"), exactKey ? 0 : (directMatch ? 1 : 2));
-        row.insert(QStringLiteral("tabOrder"), tabOrder(row.value(QStringLiteral("tab")).toString()));
+        const bool exactKey = entry.key.compare(needle, Qt::CaseInsensitive) == 0;
+        const bool directMatch = entry.key.contains(needle, Qt::CaseInsensitive) ||
+                                 entry.label.contains(needle, Qt::CaseInsensitive) ||
+                                 entry.localizedLabel.contains(needle, Qt::CaseInsensitive);
+        matches.push_back({&entry, exactKey ? 0 : (directMatch ? 1 : 2)});
+    }
+    std::sort(matches.begin(), matches.end(), [](const Match& left, const Match& right) {
+        if (left.rank != right.rank)
+            return left.rank < right.rank;
+        if (left.entry->tabOrder != right.entry->tabOrder)
+            return left.entry->tabOrder < right.entry->tabOrder;
+        if (left.entry->label != right.entry->label)
+            return left.entry->label < right.entry->label;
+        return left.entry->key < right.entry->key;
+    });
+    QVariantList results;
+    results.reserve(matches.size());
+    for (const auto& match : std::as_const(matches)) {
+        auto row = rowForDefinitionLocked(m_schemaSettings.at(match.entry->schemaIndex).toMap());
+        row.insert(QStringLiteral("searchMatchRank"), match.rank);
+        row.insert(QStringLiteral("tabOrder"), match.entry->tabOrder);
         results.push_back(row);
     }
-    std::sort(results.begin(), results.end(), [](const QVariant& left, const QVariant& right) {
-        const auto l = left.toMap();
-        const auto r = right.toMap();
-        if (l.value(QStringLiteral("searchMatchRank")) != r.value(QStringLiteral("searchMatchRank")))
-            return l.value(QStringLiteral("searchMatchRank")).toInt() < r.value(QStringLiteral("searchMatchRank")).toInt();
-        if (l.value(QStringLiteral("tabOrder")) != r.value(QStringLiteral("tabOrder")))
-            return l.value(QStringLiteral("tabOrder")).toInt() < r.value(QStringLiteral("tabOrder")).toInt();
-        if (l.value(QStringLiteral("label")) != r.value(QStringLiteral("label")))
-            return l.value(QStringLiteral("label")).toString() < r.value(QStringLiteral("label")).toString();
-        return l.value(QStringLiteral("key")).toString() < r.value(QStringLiteral("key")).toString();
-    });
     return results;
 }
 
@@ -2127,7 +2157,8 @@ bool SliceSettingsBridge::applyChangedItemsLocked(
                         current.enabled != changed.enabled || current.group != changed.group ||
                         current.label != changed.label || current.description != changed.description ||
                         current.category != changed.category || current.type != changed.type ||
-                        current.element_type != changed.element_type || current.read_only != changed.read_only;
+                        current.element_type != changed.element_type || current.level != changed.level ||
+                        current.read_only != changed.read_only;
         current = changed;
     }
     if (schemaChanged)

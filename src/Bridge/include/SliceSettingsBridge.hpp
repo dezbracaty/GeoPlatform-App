@@ -124,7 +124,10 @@ public:
                                            bool showAdvancedMode = false,
                                            const QString& searchText = QString()) const;
     Q_INVOKABLE QVariantList getGlobalSearchResults(const QString& searchText,
-                                                    bool showAdvancedMode = false) const;
+                                                    bool showAdvancedMode = false,
+                                                    const QString& tab = {},
+                                                    const QString& excludedPage = {},
+                                                    const QStringList& allowedKeys = {}) const;
 
     bool hasPendingReslice() const;
     bool schemaLoaded() const;
@@ -163,6 +166,7 @@ private:
     ~SliceSettingsBridge() override;
 
     void buildSchemaLocked();
+    void rebuildSearchIndexLocked(const QString& locale) const;
     void refreshPresetState(bool refreshToolAreas = false);
     bool configurationMutationBlocked(const char* operation) const;
     const libslicer::SettingItem* findItemLocked(std::string_view key) const;
@@ -213,6 +217,15 @@ private:
     QHash<QString, QVariantMap> m_schemaByKey;
     bool m_schemaLoaded{false};
     int m_schemaRevision{0};
+    struct SearchEntry {
+        qsizetype schemaIndex;
+        QString key, label, localizedLabel, searchableText, tab, page;
+        int tabOrder;
+        bool basic;
+    };
+    mutable QList<SearchEntry> m_searchIndex;
+    mutable int m_searchSchemaRevision{-1};
+    mutable QString m_searchLocale;
     bool m_hasPendingReslice{false};
     bool m_projectPalette{false};
     std::atomic<std::uint64_t> m_localProcessRevision{0};
