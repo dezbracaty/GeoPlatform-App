@@ -569,7 +569,7 @@ if(WIN32)
         get_target_property(RTTR_DLL_LOCATION rttr_core IMPORTED_LOCATION)
     endif()
 
-    function(_geoplatform_windows_deploy_commands destination output)
+    function(_geoplatform_windows_deploy_commands destination compiler_runtime output)
         set(commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_RUNTIME_DLLS:${PROJECT_NAME}>" "${destination}")
         if(RTTR_DLL_LOCATION)
@@ -587,10 +587,19 @@ if(WIN32)
                     "${library}" "${destination}")
             endforeach()
         endif()
+        set(qt_deploy "${WINDEPLOYQT_EXECUTABLE}")
+        if(compiler_runtime STREQUAL "--no-compiler-runtime"
+            AND CMAKE_RC_COMPILER MATCHES "^(.+)/[Bb][Ii][Nn]/([^/]+/)?[^/]+/[Rr][Cc][.]exe$")
+            set(windows_sdk_dir "${CMAKE_MATCH_1}")
+            if(IS_DIRECTORY "${windows_sdk_dir}/Redist/D3D")
+                # Qt uses WindowsSdkDir to find the SDK's redistributable D3D helpers.
+                list(PREPEND qt_deploy "${CMAKE_COMMAND}" -E env "WindowsSdkDir=${windows_sdk_dir}/" --)
+            endif()
+        endif()
         # Deploy the selected Qt SDK's runtime before adding the WebP plugin.
-        list(APPEND commands COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+        list(APPEND commands COMMAND ${qt_deploy}
             --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" --qmlimporttimeout 300000
-            --no-translations --compiler-runtime
+            --no-translations "${compiler_runtime}"
             "${destination}/$<TARGET_FILE_NAME:${PROJECT_NAME}>")
         list(APPEND commands
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}/imageformats"
@@ -606,7 +615,7 @@ if(WIN32)
     endfunction()
 
     _geoplatform_windows_deploy_commands("$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-        _geoplatform_build_deploy_commands)
+        --compiler-runtime _geoplatform_build_deploy_commands)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         ${_geoplatform_build_deploy_commands}
         COMMAND_EXPAND_LISTS VERBATIM
@@ -670,15 +679,25 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
                 COMMAND "${CMAKE_COMMAND}" -E copy_directory
                     "${LIBSLICER_RESOURCE_DIR}" "${DIST_PATH}/resources/libslicer")
         endif()
+        set(GEOPLATFORM_VC_REDIST_X64 "" CACHE FILEPATH
+            "Microsoft Visual C++ v14 x64 Redistributable installer (optional override)")
+        set(_installer_dist_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake")
         _geoplatform_windows_deploy_commands("${DIST_PATH}"
-            _geoplatform_dist_deploy_commands)
+            --no-compiler-runtime _geoplatform_dist_deploy_commands)
         add_custom_target(${PROJECT_NAME}_dist
             COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                "-DGEOPLATFORM_VC_REDIST_X64=${GEOPLATFORM_VC_REDIST_X64}"
+                "-DCOMPILER=${CMAKE_CXX_COMPILER}"
+                "-DCOMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}"
+                "-DCOMPILER_ARCH=${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}"
+                "-DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}"
+                -P "${_installer_dist_script}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_PATH}"
             ${_geoplatform_dist_resource_commands}
             ${_geoplatform_dist_deploy_commands}
+            COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
+                -DSTAGE_REDIST=ON -P "${_installer_dist_script}"
             COMMAND_EXPAND_LISTS VERBATIM
             COMMENT "Preparing complete Windows distribution"
         )
@@ -700,7 +719,7 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
             add_dependencies(${PROJECT_NAME}_installer ${PROJECT_NAME}_dist)
             add_custom_target(${PROJECT_NAME}_installer_cleanup
                 COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" -DCLEANUP_ONLY=ON
-                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                    -P "${_installer_dist_script}"
                 VERBATIM
             )
         else()

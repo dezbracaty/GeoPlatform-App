@@ -18,6 +18,57 @@ foreach(path IN ITEMS "${stage}" "${distribution}")
     endif()
 endforeach()
 
+# Carry the preflight selection through Qt deployment, then remove the marker
+# before Inno reads the distribution.
+set(redist_selection "${distribution}/.vc-redist-source")
+if(STAGE_REDIST)
+    file(READ "${redist_selection}" redist)
+    file(COPY_FILE "${redist}" "${distribution}/vc_redist.x64.exe")
+    file(REMOVE "${redist_selection}")
+    return()
+endif()
+
+if(NOT CLEANUP_ONLY)
+    string(TOLOWER "${COMPILER_ARCH}" compiler_arch)
+    if(NOT compiler_arch MATCHES "^(x64|amd64|x86_64)$")
+        message(FATAL_ERROR "The Windows installer requires an x64 MSVC toolchain: ${COMPILER} (${COMPILER_ARCH})")
+    endif()
+    set(resolver_args -Compiler "${COMPILER}" -CompilerVersion "${COMPILER_VERSION}")
+    if(NOT GENERATOR_INSTANCE STREQUAL "")
+        list(APPEND resolver_args -GeneratorInstance "${GENERATOR_INSTANCE}")
+    endif()
+    if(NOT GEOPLATFORM_VC_REDIST_X64 STREQUAL "")
+        list(APPEND resolver_args -OverridePath "${GEOPLATFORM_VC_REDIST_X64}")
+    endif()
+    execute_process(
+        COMMAND "$ENV{SystemRoot}/System32/WindowsPowerShell/v1.0/powershell.exe"
+            -NoProfile -NonInteractive -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_LIST_DIR}/ResolveInstallerRedist.ps1" ${resolver_args}
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE redist
+        ERROR_VARIABLE diagnostic
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_STRIP_TRAILING_WHITESPACE
+        ENCODING UTF-8
+    )
+    if(NOT result STREQUAL "0")
+        message(FATAL_ERROR
+            "Could not select a Microsoft Visual C++ x64 Redistributable for ${COMPILER} (${COMPILER_VERSION}).\n"
+            "Resolver result: ${result}\n${diagnostic}")
+    endif()
+    file(REAL_PATH "${redist}" redist)
+    if(NOT EXISTS "${redist}" OR IS_DIRECTORY "${redist}")
+        message(FATAL_ERROR "The selected VC Redistributable is unavailable: ${redist}")
+    endif()
+    string(TOLOWER "${redist}" redist_file)
+    string(TOLOWER "${distribution}" dist_dir)
+    cmake_path(IS_PREFIX dist_dir "${redist_file}" NORMALIZE redist_in_distribution)
+    if(redist_in_distribution)
+        message(FATAL_ERROR "Select GEOPLATFORM_VC_REDIST_X64 outside the installer distribution being reset: ${redist}")
+    endif()
+    message(STATUS "Windows installer VC redist: ${redist}")
+endif()
+
 set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 set(owner "${stage}/ci-dist-owner.txt")
 if(DEFINED CLEANUP_ONLY OR task_key MATCHES "-installer$")
@@ -60,4 +111,5 @@ if(CLEANUP_ONLY)
     file(REMOVE "${owner}")
 else()
     file(MAKE_DIRECTORY "${distribution}")
+    file(WRITE "${redist_selection}" "${redist}")
 endif()
