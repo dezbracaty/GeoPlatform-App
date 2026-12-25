@@ -40,6 +40,7 @@ public:
     void flushInputs() { emit commitInputsRequested(); }
 signals:
     void commitInputsRequested();
+    void creationCompleted();
     void changed();
     void parametersChanged();
     void modelGroupsChanged();

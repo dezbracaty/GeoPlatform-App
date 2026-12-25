@@ -4,7 +4,7 @@ import QtQuick.Controls as Controls
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../../components"
 
@@ -340,7 +340,7 @@ Item {
                                 centralFragment.exportFormatId,
                                 centralFragment.toLocalFilePath(urls[0]))
                 else
-                    NotificationManager.showWarning("导出", "当前打印盘或切片结果已经改变，请重新导出。")
+                    NotificationManager.showWarning(qsTr("Export"), qsTr("The current plate or slicing result changed. Export again."))
             }
             centralFragment.exportFormatId = ""
             centralFragment.exportSourcePath = ""
@@ -409,6 +409,7 @@ Item {
     }
 
     OrcaViewNavigator {
+        id: viewNavigator
         objectName: "print.viewport.slicing.navigator"
         anchors.left: leftPrintToolbar.right
         anchors.leftMargin: 12
@@ -420,6 +421,14 @@ Item {
                                    CameraBridge.cameraY - CameraBridge.focalY,
                                    CameraBridge.cameraZ - CameraBridge.focalZ)
         viewUp: Qt.vector3d(CameraBridge.upX, CameraBridge.upY, CameraBridge.upZ)
+        ToolTip {
+            text: viewNavigator.hoverText
+            visible: text.length > 0 && viewNavigator.visible
+            delay: 170
+            font.pixelSize: 12
+            topPadding: 5
+            bottomPadding: 5
+        }
         onDirectionActivated: function(direction) {
             if (!threadRenderer || !threadRenderer.renderActive || !threadRenderer.viewId
                     || ViewportInputRouter.cameraDirectionAnimating())

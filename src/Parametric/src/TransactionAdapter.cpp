@@ -5,7 +5,7 @@
 #include "transdb.h"
 #include "Foundation/Log.h"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 CommandResult TransactionAdapter::executeTopLevelCommand(const QString& description,
                                                          const CommandExecutor& executor) const {
@@ -35,4 +35,4 @@ CommandResult TransactionAdapter::executeTopLevelCommand(const QString& descript
     return result;
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

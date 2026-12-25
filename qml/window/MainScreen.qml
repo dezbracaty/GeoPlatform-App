@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 import "../components"
 import "../dialogs"
 
@@ -64,7 +64,8 @@ Item {
         return host
     }
     function tryAutomaticGuide() {
-        if (!StartupState.ready || StartupState.replayMode || automaticGuidePending || workspaceGuide.running || SettingsHelper.printGuideHandled
+        if (!StartupState.ready || StartupState.replayMode || automaticGuidePending
+                || tutorialCatalog.visible || workspaceGuide.running || SettingsHelper.printGuideHandled
                 || SettingsHelper.printGuideAutoAttempted || !automaticGuideHost())
             return
         automaticGuidePending = true
@@ -72,17 +73,28 @@ Item {
         Qt.callLater(function() {
             automaticGuidePending = false
             const host = automaticGuideHost()
-            if (!host || workspaceGuide.running || !SettingsHelper.claimPrintGuideAutoAttempt())
+            if (!host || tutorialCatalog.visible || workspaceGuide.running || !SettingsHelper.claimPrintGuideAutoAttempt())
                 return
-            root.startUserGuide(host.activeWorkspaceContent)
+            tutorialCatalog.open()
         })
     }
     Timer {
         interval: 200
         repeat: true
         running: StartupState.ready && !StartupState.replayMode && !SettingsHelper.printGuideHandled && !SettingsHelper.printGuideAutoAttempted
-                 && !workspaceGuide.running
+                 && !tutorialCatalog.visible && !workspaceGuide.running
         onTriggered: root.tryAutomaticGuide()
+    }
+    TutorialCatalog {
+        id: tutorialCatalog
+        parent: root
+    }
+    Connections {
+        target: root.Window.window
+        function onVisibleChanged() {
+            if (!root.Window.window.visible && tutorialCatalog.visible)
+                tutorialCatalog.close()
+        }
     }
     UserGuide {
         id: workspaceGuide
@@ -115,7 +127,7 @@ Item {
     }
 
     function handleMenuAction(item) {
-        if (!StartupState.ready) return
+        if (!StartupState.ready || ExternalOpenService.tutorialPlaybackInProgress) return
         if (!item || !item.actionCode)
             return
         var actionCode = String(item.actionCode)
@@ -132,7 +144,15 @@ Item {
             if (host) host.openSceneSettings()
             return
         }
+        if (actionCode === "ui.journal.tutorial") {
+            Global.starter.chooseTutorialJournal()
+            return
+        }
         if (actionCode === "ui.guide.start") {
+            tutorialCatalog.open()
+            return
+        }
+        if (actionCode === "ui.guide.interactive") {
             const host = currentPrintHost()
             if (host && host.activePageName === "prepare" && host.activeWorkspaceContent)
                 root.startUserGuide(host.activeWorkspaceContent)
@@ -220,11 +240,11 @@ Item {
         }
 
         routes: {
-            "/dock": { url: "qrc:/qt/qml/GPlatform/qml/pages/3DPrintPage.qml", singleton: true },
-            "/model-center": { url: "qrc:/qt/qml/GPlatform/qml/pages/ModelCenterPage.qml", singleton: true },
-            "/": { url: "qrc:/qt/qml/GPlatform/qml/pages/DashboardPage.qml", singleton: true },
-            "/about": "qrc:/qt/qml/GPlatform/qml/pages/AboutPage.qml",
-            "/settings": "qrc:/qt/qml/GPlatform/qml/pages/SettingsPage.qml"
+            "/dock": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/3DPrintPage.qml", singleton: true },
+            "/model-center": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/ModelCenterPage.qml", singleton: true },
+            "/": { url: "qrc:/qt/qml/GeoPlatform/qml/pages/DashboardPage.qml", singleton: true },
+            "/about": "qrc:/qt/qml/GeoPlatform/qml/pages/AboutPage.qml",
+            "/settings": "qrc:/qt/qml/GeoPlatform/qml/pages/SettingsPage.qml"
         }
     }
 
@@ -251,8 +271,9 @@ Item {
         id: navigation_view
         router: page_router
         anchors.fill: parent
-        logo: "qrc:/qt/qml/GPlatform/res/images/logo.png"
-        title: "GPlatform"
+        logo: Theme.dark ? "qrc:/qt/qml/GeoPlatform/res/images/logo-dark.png"
+                         : "qrc:/qt/qml/GeoPlatform/res/images/logo.png"
+        title: Application.displayName
         // Reserve two standard navigation-row widths for the brand label.
         // This keeps the menu slot stable across native font metrics.
         titleMinimumWidth: appBarHeight === 36 ? 2 * appBarHeight : 0
@@ -351,7 +372,7 @@ Item {
             if (TransactionDebugBridge.runtimeEnabled) {
                 if (!root.debugWindowOpened) {
                     WindowRouter.go("/page", {
-                        url: "qrc:/qt/qml/GPlatform/qml/pages/TransactionDebugPage.qml",
+                        url: "qrc:/qt/qml/GeoPlatform/qml/pages/TransactionDebugPage.qml",
                         title: qsTr("Transaction Debug")
                     })
                     root.debugWindowOpened = true

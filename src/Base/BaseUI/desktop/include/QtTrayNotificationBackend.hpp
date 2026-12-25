@@ -5,7 +5,7 @@
 
 class QSystemTrayIcon;
 
-namespace GPlatform::Notifications {
+namespace GeoPlatform::Notifications {
 class QtTrayNotificationBackend final : public IDesktopNotificationBackend {
 public:
     explicit QtTrayNotificationBackend(QIcon icon);

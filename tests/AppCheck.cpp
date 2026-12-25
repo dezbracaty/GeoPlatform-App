@@ -178,7 +178,7 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 
 struct ToolpathHandlerTestAccess {
     static void backendFinished(SlicingHandler& handler, QString task,
-        std::shared_ptr<GPlatform::SliceOutputRecord> output, ActionContext::SPtr context) {
+        std::shared_ptr<GeoPlatform::SliceOutputRecord> output, ActionContext::SPtr context) {
         handler.m_state = SlicingHandler::State::Processing;
         handler.m_slicePending = true;
         handler.m_publicationEpoch = SlicingPreviewBridge::instance()->beginOutputTask();
@@ -243,17 +243,17 @@ int parse(int argc, char** argv) {
         ExternalOpenRequest request;
         QString error;
         const QString source = "https://example.com/model%20name.stl?signature=a%2Bb&other=1";
-        QUrl link("gplatform://open"); QUrlQuery query;
+        QUrl link("geoplatform://open"); QUrlQuery query;
         query.addQueryItem("file", QString::fromLatin1(QUrl::toPercentEncoding(source)));
         link.setQuery(query);
         require(parseExternalUrl(link, request, error), "valid encoded URL rejected");
         require(request.downloadUrl.toString(QUrl::FullyEncoded) == source, "signature or encoding changed");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&file=x"), request, error), "duplicate accepted");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=http%3A%2F%2Fexample.com%2Fa.stl"), request, error), "HTTP accepted");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&name=..%2Fa.stl"), request, error), "path filename accepted");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&name=a.3mf"), request, error), "conflicting extension accepted");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.obj&name=a.stl"), request, error), "unsupported URL format disguised by name");
-        require(parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2F123&name=model.3mf"), request, error), "opaque endpoint rejected");
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&file=x"), request, error), "duplicate accepted");
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=http%3A%2F%2Fexample.com%2Fa.stl"), request, error), "HTTP accepted");
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&name=..%2Fa.stl"), request, error), "path filename accepted");
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2Fa.stl&name=a.3mf"), request, error), "conflicting extension accepted");
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2Fa.obj&name=a.stl"), request, error), "unsupported URL format disguised by name");
+        require(parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2F123&name=model.3mf"), request, error), "opaque endpoint rejected");
         const QDir workingDirectory(QDir::tempPath());
         const QString journalName = "中文 回放.GPJOURNAL";
         const QString journalPath = workingDirectory.absoluteFilePath(journalName);
@@ -305,9 +305,9 @@ int parse(int argc, char** argv) {
             "desktop playback without its request id accepted");
         require(!parseStartupInputs({"app", "--ghost-port", "9999", "--journal-desktop-file", journalPath,
             "--journal-desktop-request", id}, workingDirectory.path()).errors.isEmpty(), "native and RPC playback inputs mixed");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2Fa.gpjournal"), request, error),
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2Fa.gpjournal"), request, error),
             "remote Journal accepted");
-        require(!parseExternalUrl(QUrl("gplatform://open?file=https%3A%2F%2Fexample.com%2F123&name=a.gpjournal"), request, error),
+        require(!parseExternalUrl(QUrl("geoplatform://open?file=https%3A%2F%2Fexample.com%2F123&name=a.gpjournal"), request, error),
             "remote Journal filename accepted");
         const auto mixed = parseStartupInputs({"app", "one.stl", "bad.obj", "two.stl"}, workingDirectory.path());
         require(mixed.errors.isEmpty() && mixed.requests.size() == 3 &&
@@ -327,7 +327,7 @@ int parse(int argc, char** argv) {
 namespace ipc {
 int forward(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    QCoreApplication::setOrganizationName("GPlatformTests");
+    QCoreApplication::setOrganizationName("GeoPlatformTests");
     QCoreApplication::setApplicationName("LocalInstanceEndpointCheck");
     QStandardPaths::setTestModeEnabled(true);
     const auto args = app.arguments();
@@ -338,9 +338,9 @@ int forward(int argc, char** argv) {
 #endif
         const auto key = QString::fromLatin1(QCryptographicHash::hash((executable + '\n' +
             QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).toUtf8(), QCryptographicHash::Sha256).toHex());
-        QString address = "gplatform-" + key;
+        QString address = "geoplatform-" + key;
 #ifdef Q_OS_UNIX
-        address = QString("/tmp/gplatform-%1/").arg(getuid()) + key;
+        address = QString("/tmp/geoplatform-%1/").arg(getuid()) + key;
 #endif
         QLocalSocket socket; socket.connectToServer(address);
         if (!socket.waitForConnected(3000)) return 3;
@@ -491,8 +491,8 @@ int transfer(int argc, char** argv) {
         legacy.start(&network); network.current->data("legacy"); network.current->complete();
         require(legacy.status() == "completed", "legacy HTTP source contract changed"); QFile::remove(legacy.filePath());
 
-        const auto base = "gplatform-readonly-" + id();
-        const auto root = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GPlatform/Models/";
+        const auto base = "geoplatform-readonly-" + id();
+        const auto root = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GeoPlatform/Models/";
         QStringList protectedFiles{root + base + ".stl"};
         const auto now = QDateTime::currentDateTime();
         for (int i = -2; i <= 2; ++i) protectedFiles << root + base + now.addSecs(i).toString("_yyyyMMdd_HHmmss") + ".stl";
@@ -524,21 +524,21 @@ public:
     std::function<void()> cleaned;
     std::shared_ptr<ActionContext> current;
     HandlerType getHandlerType() const override { return HandlerType::Exclusive; }
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
         current = context;
         if (context->getParams().value("immediate").toBool()) {
             context->setResult(QVariantMap{{"success", true}});
-            completeInvocation(context);
-            setActive(false);
-            return;
+            completeInvocation(context, CompletionDisposition::Exit);
+            return ActionState::FinishedAndExit;
         }
         if (context->getParams().value("syncFail").toBool()) {
             context->setError(ActionErrorCode::InvalidParams, "unreadable");
-            setActive(false);
-            return;
+            return ActionState::FinishedAndExit;
         }
         setActive(true);
+        reportInvocationState(context, "running");
         emit requestBackgroundExecution();
+        return ActionState::Pending;
     }
     void onSuspend() override { setActive(false); }
     void onResume() override {
@@ -547,14 +547,14 @@ public:
         const auto complete = [this, context] {
             context->setResult(QVariantMap{{"success", !context->getParams().value("cancel").toBool() && !context->getParams().value("failure").toBool()},
                 {"cancelled", context->getParams().value("cancel")}, {"diagnostics", "preserve me"}});
-            completeInvocation(context);
+            completeInvocation(context, CompletionDisposition::Exit);
             setActive(false);
         };
         if (context->getParams().value("inlineFinish").toBool()) complete();
         else QTimer::singleShot(0, this, complete);
     }
     void finish() { emit requestResume(); }
-    void lateFinish(const std::shared_ptr<ActionContext>& context) { completeInvocation(context); }
+    void lateFinish(const std::shared_ptr<ActionContext>& context) { completeInvocation(context, CompletionDisposition::Exit); }
     void onExit() override {
         ++exits;
         cleanupReentryRejected &= !ActionManager::getInstance()->invokeTrackedAction("test.native.import").value("accepted").toBool();
@@ -567,24 +567,28 @@ public:
 class WaitingOperation final : public IActionHandlerBase {
 public:
     std::shared_ptr<ActionContext> current;
+    int exits{0};
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
-    void onEnter(std::shared_ptr<ActionContext> context) override {
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
         current = context; setActive(true);
+        if (context->getParam("retain").toBool()) return ActionState::FinishedAndKeepActive;
         reportInvocationState(context, "running");
         if (context->getParams().value("unchanged").toBool()) {
             context->setResult(QVariantMap{{"changed", false}});
-            setActive(false); completeInvocation(context); return;
+            completeInvocation(context, CompletionDisposition::Exit); return ActionState::FinishedAndExit;
         }
         reportInvocationState(context, "waiting");
+        return ActionState::Pending;
     }
-    void onExit() override { setActive(false); current.reset(); }
+    void onExit() override { ++exits; setActive(false); current.reset(); }
+    void exit() { emit requestExit(); }
     QVariantMap respond(const std::shared_ptr<ActionContext>& context, const QVariantMap& value) {
         if (context != current || context->invocationFinished()) return {{"accepted", false}};
         context->setResult(QVariantMap{{"cancelled", value.value("cancel").toBool()}});
-        setActive(false); completeInvocation(context); completeInvocation(context);
+        setActive(false); completeInvocation(context, CompletionDisposition::Exit); completeInvocation(context, CompletionDisposition::Exit);
         return {{"accepted", true}};
     }
-    void late(const std::shared_ptr<ActionContext>& context) { completeInvocation(context); }
+    void late(const std::shared_ptr<ActionContext>& context) { completeInvocation(context, CompletionDisposition::Exit); }
 };
 
 int track(int argc, char** argv) {
@@ -626,6 +630,16 @@ int track(int argc, char** argv) {
             !unchanged.value("result").toMap().value("changed").toBool(), "unchanged did not complete");
         QCoreApplication::processEvents();
         require(terminal == 2 && journalTerminal == 2, "unchanged terminal duplicated");
+        const auto retained = manager->invokeActionWithReceipt("test.waiting", {{"retain", true}});
+        const auto repeated = manager->invokeActionWithReceipt("test.waiting", {{"retain", true}});
+        require(!retained.value("pending").toBool() && !repeated.value("pending").toBool() &&
+            retained.value("status") == "completed" && repeated.value("status") == "completed" &&
+            retained.value("invocationId") != repeated.value("invocationId") && waiting->isActive() &&
+            waiting->exits == 2 && terminal == 4 && journalTerminal == 4,
+            "Retained activation did not independently complete both invocations");
+        waiting->exit();
+        require(!waiting->isActive() && waiting->exits == 3 && terminal == 4 && journalTerminal == 4,
+            "Resident exit repeated a terminal notification or failed to release routing");
         QObject::disconnect(terminalConnection); QObject::disconnect(stateConnection);
         manager->setActionEventFactory({});
         const auto failed = manager->invokeTrackedAction("test.native.import", {{"syncFail", true}});
@@ -684,7 +698,7 @@ int track(int argc, char** argv) {
             });
         QTimer::singleShot(3000, &oldCallback, &QEventLoop::quit);
         oldCallback.exec();
-        require(oldCompletions == 1 && handler->current == newerContext && handler->exits == 4,
+        require(oldCompletions == 1 && handler->current == newerContext && handler->exits == 5,
                 "old callback cleaned the registry's newer context");
         QObject::disconnect(late);
         QEventLoop cleanup;
@@ -693,7 +707,7 @@ int track(int argc, char** argv) {
         QTimer::singleShot(3000, &cleanup, &QEventLoop::quit);
         cleanup.exec();
         handler->cleaned = {};
-        require(handler->exits == 5, "legacy cleanup contract changed");
+        require(handler->exits == 6, "legacy cleanup contract changed");
         manager->cleanupBeforeShutdown();
         std::cout << "PASS native completion identity, rejection, cancellation, cleanup and immediate next import\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
@@ -714,23 +728,25 @@ public:
     bool suspended = false;
     QVariantMap params;
 
-    void onEnter(std::shared_ptr<ActionContext> context) override {
-        StandardActionHandler::onEnter(context);
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        StandardActionHandler::activate(context);
         ++calls;
         params = context->getParams();
         if (reject) {
             context->setError(ActionErrorCode::InvalidParams, "Importer rejected file");
-            setActive(false);
-        } else {
-            emit requestBackgroundExecution();
+            return ActionState::FinishedAndExit;
         }
+        reportInvocationState(context, "running");
+        emit requestBackgroundExecution();
+        return ActionState::Pending;
     }
     void onSuspend() override { suspended = true; setActive(false); }
     void onResume() override { suspended = false; setActive(true); }
     void onExit() override { ++exits; StandardActionHandler::onExit(); }
     void finish() {
         emit requestResume();
-        ActionManager::getInstance()->deactivateActiveHandler();
+        completeInvocation(m_context, CompletionDisposition::Exit, QVariantMap{{"success", true}});
+        QCoreApplication::processEvents();
     }
 };
 
@@ -807,7 +823,15 @@ int dispatch(int argc, char* argv[]) {
         valid &= require(!invoke(path), "Concurrent import accepted");
         valid &= require(manager->lastActionOutcome().value("error_code") == "ERR_SYSTEM_UNAVAILABLE",
                          "Nested importer error code lost");
+        valid &= require(manager->lastActionOutcome().value("result").toMap()
+                             .value("importOutcome").toMap().value("accepted") == false,
+                         "The dispatcher did not reach the busy concrete importer");
+        const auto parentId = receipt.value("invocationId");
         gcode->finish();
+        const auto final = manager->lastActionOutcome();
+        valid &= require(final.value("invocationId") == parentId && final.value("status") == "completed" &&
+            !final.value("pending").toBool() && final.value("result").toMap().value("importOutcome").toMap().value("status") == "completed",
+            "Delegated parent did not receive the concrete terminal result");
     }
 
     EnvironmentSwitchHandler::switchEnvironment("normal");
@@ -940,9 +964,7 @@ QString importAndWait(const QString& filename, const QString& intent,
     int completions=0;
     const auto connection=QObject::connect(actions, &ActionManager::actionCompleted,
         actions, [&](const QString& action, bool) {
-            // This observes cleanup, not success. The independently checked
-            // published graph below owns the business success assertion.
-            if (action=="ProjectImportHandler") ++completions;
+            if (action == "project.import" || action == "project.open") ++completions;
         });
     const auto disconnect=qScopeGuard([&]{QObject::disconnect(connection);});
     QVariantMap params{{"filePath",path},{"confirmReplace",true},
@@ -957,11 +979,20 @@ QString importAndWait(const QString& filename, const QString& intent,
         params.insert("libraryItemId",libraryId);
     }
     const auto receipt=actions->invokeActionWithReceipt(action, params);
-    require(receipt.value("accepted").toBool() && receipt.value("success").toBool(),
-            "Common file.import rejected controlled 3MF input");
+    require(receipt.value("accepted").toBool(), "Common file.import rejected controlled 3MF dispatch");
+    // Without a window, an undecided import immediately reaches a real
+    // rejection. The receipt must reflect that terminal result.
+    if (intent.isEmpty()) {
+        require(!receipt.value("success").toBool() && !receipt.value("pending").toBool() &&
+                receipt.value("status") == "failed", "Undecided import reported a successful or pending receipt");
+    } else {
+        require(receipt.value("success").toBool(), "Common file.import rejected controlled 3MF input");
+    }
     if (!action.startsWith("project.")) {
         const auto routed=receipt.value("result").toMap();
-        require(routed.value("importAction").toString()=="project.import" && routed.value("importAccepted").toBool(),
+        require(routed.value("importAction").toString()=="project.import" &&
+                routed.value("importOutcome").toMap().value("accepted").toBool() &&
+                routed.value("importAccepted").toBool() == !intent.isEmpty(),
                 "3MF did not route to the real ProjectImportHandler");
     }
     require(QTest::qWaitFor([&]{return completions==1 && !TaskStateNotifier::instance()->isBusy();},20000),
@@ -1015,28 +1046,28 @@ int run(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("Shared3MF-" + QUuid::createUuid().toString(QUuid::Id128));
     QTemporaryDir settings;
     int status = 0;
     try {
         require(settings.isValid(), "Cannot create isolated 3MF integration settings");
-        qputenv("GPLATFORM_CONFIG_ROOT", settings.path().toUtf8());
-        SettingsHelper::getInstance()->init(argv);
+        qputenv("GEOPLATFORM_CONFIG_ROOT", settings.path().toUtf8());
+        SettingsHelper::getInstance()->init();
         registerApplicationModules();
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(SHARED_3MF_MENUS));
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         const auto bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
         const auto input = writeSharedModel(settings.filePath("shared.3mf"));
-        const auto revision = GPlatform::SlicingBackend::instance().configurationRevision();
+        const auto revision = GeoPlatform::SlicingBackend::instance().configurationRevision();
         for (const auto* action : {"file.import", "import_model", "model.library.import"}) {
             const auto warnings = importAndWait(input, {}, action);
             require(warnings.contains("Confirm the import options to continue."),
                     "An interactive 3MF alias silently chose an import mode");
             require(objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty() &&
                     objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB).size() == 1 &&
-                    GPlatform::SlicingBackend::instance().configurationRevision() == revision,
+                    GeoPlatform::SlicingBackend::instance().configurationRevision() == revision,
                     "An undecided import modified the document or configuration");
         }
         importAndWait(input, "geometry", "model.library.import");
@@ -1070,8 +1101,8 @@ template<class T> std::vector<std::shared_ptr<T>> plateFixtureObjects(trans::Typ
     return result;
 }
 
-std::shared_ptr<GPlatform::SlicingConfigDB> printerFixtureConfig() {
-    const auto configs = plateFixtureObjects<GPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
+std::shared_ptr<GeoPlatform::SlicingConfigDB> printerFixtureConfig() {
+    const auto configs = plateFixtureObjects<GeoPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
     require(configs.size() == 1, "Expected one live slicing configuration");
     return configs.front();
 }
@@ -1120,7 +1151,7 @@ QByteArray readPlateFixtureGCode(const QString& path) {
 void checkPrinterPlateLayout(QObject* decisionOwner) {
     auto* document = DocumentManager::instance();
     auto& settings = *SliceSettingsBridge::instance();
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     auto* actions = ActionManager::getInstance();
     auto* preview = SlicingPreviewBridge::instance();
     const QString large = "CFSYS Alpha500 Printer";
@@ -1204,9 +1235,9 @@ void checkPrinterPlateLayout(QObject* decisionOwner) {
     { QFile file(path); require(file.open(QIODevice::WriteOnly) && file.write(gcode) == gcode.size(),
                               "Write old printer G-code fixture"); }
     const auto model = modelOn(active);
-    auto output = std::make_shared<GPlatform::SliceOutputRecord>();
+    auto output = std::make_shared<GeoPlatform::SliceOutputRecord>();
     output->setArtifacts(path, false, {}, false);
-    output->sourceScope = GPlatform::ToolpathPreviewSourceScope::Plate;
+    output->sourceScope = GeoPlatform::ToolpathPreviewSourceScope::Plate;
     output->printBedId = active;
     output->sourceModelIds = {model->getDBInstanceID()};
     output->profileRevision = printerFixtureConfig()->getActiveRevision();
@@ -1253,7 +1284,7 @@ void checkAlpha500ToolArea(QObject* decisionOwner) {
     QTemporaryDir directory;
     require(directory.isValid(), "Cannot create Alpha500 tool area fixture directory");
     auto* bridge = SliceSettingsBridge::instance();
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const auto decision = PrinterSwitchTestSupport::observeDecisions(decisionOwner,
         [](const QVariantMap&) { PrinterSwitchTestSupport::resolvePrinterSwitch("discard"); });
     const auto disconnect = qScopeGuard([&] { QObject::disconnect(decision); });
@@ -1345,22 +1376,22 @@ void edit(QQuickWindow& window, QQuickItem* root, const QString& name, const cha
 }
 
 int run(int argc, char** argv) {
-    qputenv("GPLATFORM_JOURNAL_SESSION", "1");
+    qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
     QStandardPaths::setTestModeEnabled(true);
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     const bool presetMarkers = app.arguments().contains("--preset-markers");
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("AppCheckConfiguration");
     QTemporaryDir settingsDirectory;
     if (!settingsDirectory.isValid()) return 1;
-    qputenv("GPLATFORM_CONFIG_ROOT", settingsDirectory.path().toUtf8());
-    SettingsHelper::getInstance()->init(argv);
+    qputenv("GEOPLATFORM_CONFIG_ROOT", settingsDirectory.path().toUtf8());
+    SettingsHelper::getInstance()->init();
     registerApplicationModules();
     AppInfo::getInstance()->setLocale("zh_CN");
     AppInfo::getInstance()->initializeTranslations();
     qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(POPUP_QML_ROOT "/global/PrintWorkspaceStyle.qml")),
-                             "GPlatform", 1, 0, "PrintWorkspaceStyle");
+                             "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
     try {
         if (app.arguments().contains("--printer-plate-layout") || app.arguments().contains("--alpha500-tool-area")) {
             QQmlEngine engine;
@@ -1376,7 +1407,7 @@ int run(int argc, char** argv) {
         auto* document = DocumentManager::instance();
         auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
         require(configs.size() == 1, "Missing active slicing DB");
-        const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+        const auto config = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
         require(config != nullptr, "Invalid slicing DB");
         TestModelGraphFixture model;
         {
@@ -1496,7 +1527,7 @@ int run(int argc, char** argv) {
             waitForMachine(settings, "CFSYS Alpha500 Printer");
             settings->setSetting("toolchange_z_lift", 10.0);
             settings->markCurrentAsSliced();
-            const auto rejectedBefore = GPlatform::SlicingBackend::instance().configSnapshot();
+            const auto rejectedBefore = GeoPlatform::SlicingBackend::instance().configSnapshot();
             require(rejectedBefore && rejectedBefore->value("toolchange_z_lift") == "10" &&
                         rejectedBefore->value("manual_filament_change") == "0", "Invalid rejection fixture state");
             panel->setVisible(false);
@@ -1526,7 +1557,7 @@ int run(int argc, char** argv) {
             require(!rejectedControl->property("checked").toBool() && notificationReadBack,
                     "Rejected switch retained the requested value or notified while holding the settings lock");
             require(!warnings.front().at(1).toString().isEmpty(), "Rejection notification omitted the reason");
-            require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == rejectedBefore->values() &&
+            require(GeoPlatform::SlicingBackend::instance().configSnapshot()->values() == rejectedBefore->values() &&
                         !settings->hasPendingReslice() && settings->configurationError().isEmpty(),
                     "Rejected edit changed accepted configuration, invalidated slicing, or disabled valid configuration");
             QObject::disconnect(observer);
@@ -1538,7 +1569,7 @@ int run(int argc, char** argv) {
                 "Native parameter editor did not write active library configuration");
         // SlicingConfigDB's historical LayerHeight is not the slicer's source.
         // Exercise the same immutable snapshot captured by the slice session.
-        const auto captured = GPlatform::SlicingBackend::instance().configSnapshot();
+        const auto captured = GeoPlatform::SlicingBackend::instance().configSnapshot();
         require(captured && captured->value("layer_height") == "0.12",
                 "Native parameter editor did not update captured slicer configuration");
         require(settings->modifiedSettingKeys().contains("layer_height"),
@@ -1547,18 +1578,18 @@ int run(int argc, char** argv) {
         settings->markCurrentAsSliced();
         require(!settings->hasPendingReslice() && settings->modifiedSettingKeys().contains("layer_height"),
                 "Slicing incorrectly cleared unsaved process preset edits");
-        require(config->getActiveRevision() == GPlatform::SlicingBackend::instance().configurationRevision(),
+        require(config->getActiveRevision() == GeoPlatform::SlicingBackend::instance().configurationRevision(),
                 "Parameter edit left the publication input revision stale");
         require(settings->setFilamentColor(0, QColor("#33aabb")), "Cannot change actual filament color");
         require(settings->modifiedSettingKeys().contains("layer_height"), "Material change lost the process modification baseline");
-        const auto colorBeforeReset = GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour");
+        const auto colorBeforeReset = GeoPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour");
         click(window, panel, "print.configuration.reset");
         require(settings->modifiedSettingKeys().isEmpty() &&
                 std::abs(settings->getSetting("layer_height").toDouble()-initialLayerHeight)<1e-6,
                 qPrintable(QString("Restore did not reactivate the selected preset baseline: initial=%1 actual=%2 modified=%3")
                     .arg(initialLayerHeight).arg(settings->getSetting("layer_height").toDouble())
                     .arg(settings->modifiedSettingKeys().join(','))));
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeReset,
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeReset,
                 "Restoring process edits changed filament color");
         QTest::qWait(30);
         require(find(panel, "print.configuration.editor.layer_height")->property("text").toString() == QString::number(initialLayerHeight, 'f', 2),
@@ -1628,17 +1659,17 @@ int run(int argc, char** argv) {
                 "Sidebar remove did not restore the minimum or rebind the deleted material");
         require(settings->filamentSlotSettings(1).contains("filament_max_volumetric_speed"),
                 "The live filament inspector cannot read the selected slot's parameter values");
-        const auto fiberBefore = GPlatform::SlicingBackend::instance().configSnapshot();
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->values() == fiberBefore->values(),
+        const auto fiberBefore = GeoPlatform::SlicingBackend::instance().configSnapshot();
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->values() == fiberBefore->values(),
                 "Browsing complete fiber parameter categories changed the slicing configuration");
         require(PrinterSwitchTestSupport::selectMachine("P3", "0.4"), "Cannot activate P3");
         waitForMachine(settings, "P3");
-        const auto repeatRevision = GPlatform::SlicingBackend::instance().configurationRevision();
+        const auto repeatRevision = GeoPlatform::SlicingBackend::instance().configurationRevision();
         const auto repeat = ActionManager::getInstance()->invokeActionWithReceipt("printer.switch",
             {{"modelId", "P3"}, {"variantId", "0.4"}});
         require(repeat.value("success").toBool() && !repeat.value("pending").toBool() &&
                     !repeat.value("result").toMap().value("changed").toBool() &&
-                    GPlatform::SlicingBackend::instance().configurationRevision() == repeatRevision,
+                    GeoPlatform::SlicingBackend::instance().configurationRevision() == repeatRevision,
                 "Repeated machine selection changed the committed configuration or stayed pending");
         require(panel->property("fiberCapable").toBool(), "Mixed-capability P3 tools hid the fiber settings");
         for (int tool = 0; tool < 6; ++tool) {
@@ -1674,12 +1705,12 @@ int run(int argc, char** argv) {
         materials->setProperty("workspaceIndex", 1);
         materials->setWidth(780);
         QTest::qWait(60);
-        const auto colorBeforeCancel = GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour");
+        const auto colorBeforeCancel = GeoPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour");
         click(window, materials, "filamentColorButton_1");
         QTest::qWait(30);
         QTest::keyClick(&window, Qt::Key_Escape);
         QTest::qWait(30);
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeCancel,
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeCancel,
                 "Canceling the color picker changed filament colors");
         require(!find(materials, "restoreCurrentPresetButton")->isVisible(),
                 "The material page must not offer an ambiguous all-presets reset");
@@ -1694,7 +1725,7 @@ int run(int argc, char** argv) {
         click(window, materials, "restoreFilamentPresetButton_5");
         require(!find(materials, "restoreFilamentPresetButton_5")->isEnabled(),
                 "Restored material must not offer a no-op rollback");
-        const auto nativeAfterRestore = *GPlatform::SlicingBackend::instance().activeConfigView();
+        const auto nativeAfterRestore = *GeoPlatform::SlicingBackend::instance().activeConfigView();
         require(settings->filamentSlots()[4].toMap().value("presetModified").toBool() == nativeAfterRestore.filament_slots[4].preset_modified,
                 "Material restore state is not projected from the library");
         const auto restoredFlow = settings->getSetting("filament_max_volumetric_speed").toString().split(',');
@@ -1710,7 +1741,7 @@ int run(int argc, char** argv) {
                 "Full editor restore button did not restore the actual process preset");
         require(!find(materials, "restoreCurrentPresetButton")->isEnabled(),
                 "Restored process must not offer a no-op rollback");
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeCancel,
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->value("filament_colour") == colorBeforeCancel,
                 "Full editor process restore changed project colors");
         materials->setVisible(false);
         panel->setVisible(true);
@@ -1735,26 +1766,26 @@ void write(const QString& path, const QString& text) {
     file.write(text.toUtf8());
 }
 
-class SupportReplayPick final : public GPlatform::Rendering::IRenderPickCapability {
+class SupportReplayPick final : public GeoPlatform::Rendering::IRenderPickCapability {
 public:
     DBInstanceID view;
     std::vector<std::uint64_t> requests;
-    GPlatform::Rendering::PickFeatures capabilities() const noexcept override {
-        using namespace GPlatform::Rendering;
+    GeoPlatform::Rendering::PickFeatures capabilities() const noexcept override {
+        using namespace GeoPlatform::Rendering;
         return pickFeature(PickFeature::Object) | pickFeature(PickFeature::Surface) | pickFeature(PickFeature::Primitive);
     }
-    void requestPick(const GPlatform::Rendering::RenderPickRequest& request) override { requests.push_back(request.requestId); }
+    void requestPick(const GeoPlatform::Rendering::RenderPickRequest& request) override { requests.push_back(request.requestId); }
     void cancelPick(std::uint64_t) override {}
     void complete(std::uint64_t id, const PickResult& payload) {
-        using namespace GPlatform::Rendering;
+        using namespace GeoPlatform::Rendering;
         emit pickCompleted({id, view, payload.objectId.isValid() ? PickStatus::Hit : PickStatus::Miss, payload});
         QCoreApplication::sendPostedEvents(&renderPickService(), QEvent::MetaCall);
     }
 };
 
 void checkManualSupportPlateReplay(bool highPoly) {
-    using namespace GPlatform;
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform;
+    using namespace GeoPlatform::Rendering;
     using Access = ManualSupportPlateReplayTestAccess;
     auto* document = DocumentManager::instance();
     auto* history = document->getUndoRedoManager();
@@ -2019,10 +2050,10 @@ void checkManualSupportPlateReplay(bool highPoly) {
     std::cout << "Active support half stroke, completed caches, stale callbacks, both occluders and current facet passed\n";
 }
 
-std::shared_ptr<GPlatform::SliceOutputRecord> makePlateSourceOutput(
+std::shared_ptr<GeoPlatform::SliceOutputRecord> makePlateSourceOutput(
     const std::shared_ptr<PrintBedDB>& bed, const std::shared_ptr<ModelInstanceDB>& instance,
     const QString& path) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     write(path, QStringLiteral("G90\nG1 X40 E2 F600\n"));
     auto output = std::make_shared<SliceOutputRecord>();
     output->setArtifacts(path, true, {}, false);
@@ -2040,8 +2071,8 @@ std::shared_ptr<GPlatform::SliceOutputRecord> makePlateSourceOutput(
 }
 
 void checkPreviewPlates(const QTemporaryDir& fixture) {
-    using namespace GPlatform;
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform;
+    using namespace GeoPlatform::Rendering;
     auto* document = DocumentManager::instance();
     auto* bridge = SlicingPreviewBridge::instance();
     DBRelations::PrintBedRelations::registerRelations();
@@ -2140,7 +2171,7 @@ void checkPreviewPlates(const QTemporaryDir& fixture) {
 }
 
 void checkMovePrintPlate(const QTemporaryDir& fixture) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto* actions = ActionManager::getInstance();
     auto* bridge = SlicingPreviewBridge::instance();
@@ -2307,7 +2338,7 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
 }
 
 void checkCompactPrintPlate(const QTemporaryDir& fixture) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto* menu = document->getUndoRedoManager();
     auto& history = TransactionManager::instance();
@@ -2583,7 +2614,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
 }
 
 void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto* actions = ActionManager::getInstance();
     auto* bridge = SlicingPreviewBridge::instance();
@@ -2970,7 +3001,7 @@ void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& brid
 }
 
 void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* bridge) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto& history = TransactionManager::instance();
     const auto drain = [&] {
@@ -3127,7 +3158,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
 }
 void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBridge* bridge,
                                DBInstanceID& throwFor, unsigned& thrown) {
-    using namespace GPlatform;
+    using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto& history = TransactionManager::instance();
     const auto drain = [&] {
@@ -3622,7 +3653,7 @@ int run(int argc, char** argv) {
         QTemporaryDir fixture;
         const bool highSupportFixture = app.arguments().contains("--support-plate-replay-high");
         if (highSupportFixture || app.arguments().contains("--support-plate-replay-only")) {
-            if (qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING"))
+            if (qEnvironmentVariableIsSet("GEOPLATFORM_MANUAL_SUPPORT_PICK_TIMING"))
                 Log::setup(argv, "PrintPlateMoveFrontSupportCheck", static_cast<int>(LogLevel::Info));
             checkManualSupportPlateReplay(highSupportFixture);
             return 0;
@@ -3652,7 +3683,7 @@ int run(int argc, char** argv) {
         });
         const auto removeListener = qScopeGuard([&] { document->removeChangeListener(listener); });
         if (app.arguments().contains("--orientation-only")) {
-            GPlatform::DBRelations::PrintBedRelations::registerRelations();
+            GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
             ToolpathPreviewRelations::registerRelations();
             checkOrientOutputLifecycle(fixture, SlicingPreviewBridge::instance(), throwFor, thrown);
             return 0;
@@ -3711,9 +3742,9 @@ public:
         setProperty(dbIdProp(), DBInstanceID(42));
         setProperty(dbIdsProp(), std::vector<DBInstanceID>{DBInstanceID(42), DBInstanceID(83)});
         setProperty(colorModeProp(),
-                    GPlatform::ToolpathPreviewColorMode::Acceleration);
+                    GeoPlatform::ToolpathPreviewColorMode::Acceleration);
         setProperty(sourceScopeProp(),
-                    GPlatform::ToolpathPreviewSourceScope::SingleModel);
+                    GeoPlatform::ToolpathPreviewSourceScope::SingleModel);
     }
 
     void clearDbIds() { setProperty(dbIdsProp(), std::vector<DBInstanceID>{}); }
@@ -3725,13 +3756,13 @@ public:
     Transform transform() const { return getProperty<Transform>(transformProp()); }
     DBInstanceID dbId() const { return getProperty<DBInstanceID>(dbIdProp()); }
     std::vector<DBInstanceID> dbIds() const { return getProperty<std::vector<DBInstanceID>>(dbIdsProp()); }
-    GPlatform::ToolpathPreviewColorMode colorMode() const
+    GeoPlatform::ToolpathPreviewColorMode colorMode() const
     {
-        return getProperty<GPlatform::ToolpathPreviewColorMode>(colorModeProp());
+        return getProperty<GeoPlatform::ToolpathPreviewColorMode>(colorModeProp());
     }
-    GPlatform::ToolpathPreviewSourceScope sourceScope() const
+    GeoPlatform::ToolpathPreviewSourceScope sourceScope() const
     {
-        return getProperty<GPlatform::ToolpathPreviewSourceScope>(sourceScopeProp());
+        return getProperty<GeoPlatform::ToolpathPreviewSourceScope>(sourceScopeProp());
     }
 
 private:
@@ -3794,24 +3825,24 @@ int serialization(int argc, char* argv[])
     QCoreApplication application(argc, argv);
 
     try {
-        const auto slicingConfig = GPlatform::SlicingConfigDB::createDefault();
+        const auto slicingConfig = GeoPlatform::SlicingConfigDB::createDefault();
         requireThrows(
             [&] { (void)trans::serializeState(*slicingConfig); },
             "SlicingConfigDB construction must not implicitly register codecs");
 
-        GPlatform::AppDB::registerModule();
-        GPlatform::AppDB::registerModule();
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::AppDB::registerModule();
 
         const QColor preciseColor = QColor::fromRgba64(
             QRgba64::fromRgba64(0x1234, 0x5678, 0x9abc, 0xdef0));
-        const std::vector<GPlatform::SlicingConfigDB::Filament> filaments{
+        const std::vector<GeoPlatform::SlicingConfigDB::Filament> filaments{
             {3, "preset-a", "Preset A", "Vendor", "PLA", preciseColor, 1.75},
             {7, "preset-b", "Preset B", "Vendor", "PETG", QColor{}, 2.85}};
         slicingConfig->setFilaments(filaments);
 
         const trans::SerializedState slicingState =
             trans::serializeState(*slicingConfig);
-        const auto restoredConfig = GPlatform::SlicingConfigDB::createDefault();
+        const auto restoredConfig = GeoPlatform::SlicingConfigDB::createDefault();
         trans::deserializeState(*restoredConfig, slicingState);
         require(restoredConfig->getFilaments() == filaments,
                 "Filament FIELD value did not survive round trip");
@@ -3884,12 +3915,12 @@ void checkSemantics() {
     graph.parts.front()->setAnnotationsTopologyFingerprint("source topology");
     graph.parts.front()->setAnnotationsSourceTriangleCount(12);
     graph.parts.front()->setFilamentBindingMode(static_cast<int>(ModelFilamentBindingMode::InheritObject));
-    auto config = GPlatform::SlicingConfigDB::createDefault();
+    auto config = GeoPlatform::SlicingConfigDB::createDefault();
     config->setDefaultFilamentSlot(1);
-    require(GPlatform::Slicing::resolveModelFilamentSlot(*graph.parts.front(), config.get(), 2).effectiveSlot == 2,
+    require(GeoPlatform::Slicing::resolveModelFilamentSlot(*graph.parts.front(), config.get(), 2).effectiveSlot == 2,
             "part did not inherit object filament");
     graph.parts.front()->setFilamentBindingMode(static_cast<int>(ModelFilamentBindingMode::InheritProjectDefault));
-    require(GPlatform::Slicing::resolveModelFilamentSlot(*graph.parts.front(), config.get(), 2).effectiveSlot == 1,
+    require(GeoPlatform::Slicing::resolveModelFilamentSlot(*graph.parts.front(), config.get(), 2).effectiveSlot == 1,
             "existing use-project-default behavior changed");
     auto objectCopy = std::dynamic_pointer_cast<ModelObjectDB>(graph.object->clone());
     auto partCopy = std::dynamic_pointer_cast<ModelPartDB>(graph.parts.front()->clone());
@@ -3923,7 +3954,7 @@ void checkPublication() {
     int events = 0, callbacks = 0;
     bool checkingCommit = false, coherent = true;
     ModelGraphUtil::CreateResult published;
-    std::shared_ptr<GPlatform::SlicingConfigDB> publishedConfig;
+    std::shared_ptr<GeoPlatform::SlicingConfigDB> publishedConfig;
     std::shared_ptr<PrintBedDB> publishedBed;
     const auto publishedStateCoherent = [&] {
         return !doc->getDBInstance(originalId) &&
@@ -3982,7 +4013,7 @@ void checkPublication() {
         TransactionGuard transaction("committed project");
         auto bed = trans::TransDB::create<PrintBedDB>();
         publishedBed = bed;
-        publishedConfig = GPlatform::SlicingConfigDB::createDefault();
+        publishedConfig = GeoPlatform::SlicingConfigDB::createDefault();
         publishedConfig->setActivePrintBedDBId(bed->getDBInstanceID());
         publishedConfig->setDefaultFilamentSlot(2);
         require(history.isInTransaction() && history.getUndoStackSize() == oldUndo,
@@ -4031,7 +4062,7 @@ void checkCoordinates() {
     require(std::abs(local(0,3)-30) < 1e-5 && std::abs(local(1,3)-50) < 1e-5,
             "slice matrix retained plate display offset");
     require(graph.instance->worldBounds().min.x > 260, "world bounds removed plate display offset");
-    auto config = GPlatform::SlicingConfigDB::createDefault();
+    auto config = GeoPlatform::SlicingConfigDB::createDefault();
     config->setActivePrintBedDBId(bed->getDBInstanceID());
     doc->flushPendingChanges();
     require(!config->reportRelations().empty(), "active plate reference omitted from copy graph");
@@ -4042,8 +4073,8 @@ void checkCoordinates() {
 }
 int semantics(int argc, char** argv) {
     QCoreApplication application(argc, argv);
-    GPlatform::AppDB::registerModule();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::AppDB::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     try {
         checkSemantics(); checkPublication(); checkCoordinates();
         std::cout << "Project document semantics, rollback/publication and plate coordinates verified\n";
@@ -4065,7 +4096,7 @@ int fail(const char* message) {
 } // namespace
 
 int lifetime() {
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     auto* document = DocumentManager::instance();
     auto& transactions = TransactionManager::instance();
     transactions.clear();
@@ -4486,7 +4517,7 @@ bool sameBounds(const ActorDB::BoundingBox& lhs,
 
 int graph(int argc, char** argv) {
     QCoreApplication application(argc, argv);
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto* document = DocumentManager::instance();
     const auto graph = createTestModelGraph();
@@ -5000,7 +5031,7 @@ void modifierCase(const Fixture& f) {
             point.x(),point.y(),point.x(),point.y(),point.x(),point.y());
     };
     const auto hit = interactionPickService().pickCpuForView(f.view->getDBInstanceID(), press,
-        GPlatform::Rendering::PickDetail::Object);
+        GeoPlatform::Rendering::PickDetail::Object);
     require(hit.payload.objectId == owner && hit.payload.partId == sourcePart,
         "CPU object pick must retain the actual modifier ID");
     mouse("press",press);
@@ -5198,7 +5229,7 @@ void copyAcrossPlates(const Fixture& fixture) {
         target->setTemplateDBId(definition->getDBInstanceID());
         target->setPosition(bOffset);
         if (document()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB).empty())
-            GPlatform::SlicingConfigDB::createDefault();
+            GeoPlatform::SlicingConfigDB::createDefault();
         setup.commit();
     }
     const auto targetId = target->getDBInstanceID();
@@ -5207,7 +5238,7 @@ void copyAcrossPlates(const Fixture& fixture) {
     require(activation.value("success").toBool(), "Fixture could not activate plate B: " +
         activation.value("error").toString().toStdString());
     const auto configId = ModelCreationUtil::activeSlicingConfigId();
-    const auto config = document()->getDB<GPlatform::SlicingConfigDB>(configId);
+    const auto config = document()->getDB<GeoPlatform::SlicingConfigDB>(configId);
     require(config && config->getActivePrintBedDBId() == targetId,
             "Fixture did not activate plate B in the slicing configuration used by paste");
     const auto targetVolume = PrintBedCollisionDetector::buildVolume(*target);
@@ -5358,7 +5389,7 @@ void historyCase(const Fixture& f) {
 
 int run(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen"); QStandardPaths::setTestModeEnabled(true);
-    QGuiApplication app(argc, argv); app.setOrganizationName("GPlatformTests");
+    QGuiApplication app(argc, argv); app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("ModelEditing-"+QUuid::createUuid().toString(QUuid::Id128));
     const auto config = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const auto cleanup = qScopeGuard([&]{ QDir(config).removeRecursively(); });
@@ -5513,7 +5544,7 @@ int run(int argc, char** argv) {
     registry.clear();
     chain.clear();
     TransactionManager::instance().clear();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-name-only") return checkPlateName();
 
@@ -5673,7 +5704,7 @@ int run(int argc, char** argv) {
 
     document->removeChangeListener(listener);
 
-    auto config = GPlatform::SlicingConfigDB::createDefault();
+    auto config = GeoPlatform::SlicingConfigDB::createDefault();
     auto secondBed = trans::TransDB::create<PrintBedDB>();
     if (!config || !secondBed) return fail("failed to create active plate fixture");
     secondBed->setTemplateDBId(definition->getDBInstanceID());
@@ -5774,7 +5805,7 @@ int bounds() {
     registry.clear();
     chain.clear();
     TransactionManager::instance().clear();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     const auto cubeGraph = createTestBoxModel({2.0f, 3.0f, 4.0f}, {2.0f, 4.0f, 6.0f});
     const auto cube = cubeGraph.instance;
@@ -5892,7 +5923,7 @@ int ownership() {
     registry.clear();
     chain.clear();
     transactions.clear();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto graph = createTestModelGraph();
     auto mesh = graph.instance;
@@ -6092,7 +6123,7 @@ int ownership() {
     auto& transactions = TransactionManager::instance();
     registry.clear();
     transactions.clear();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto model = createTestModelGraph().instance;
     if (!document || !model) return fail("failed to create support source model");
@@ -6242,7 +6273,7 @@ int runGCodeImportProbe(int argc, char* argv[]) {
                                 {"error", error}, {"dbInstanceId", id},
                                 {"environment", MenuData::getInstance()->currentEnvironment()}};
         const auto object = DocumentManager::instance()->getDBInstance(DBInstanceID(id.toLongLong()));
-        if (const auto preview = std::dynamic_pointer_cast<GPlatform::ToolpathPreviewDB>(object)) {
+        if (const auto preview = std::dynamic_pointer_cast<GeoPlatform::ToolpathPreviewDB>(object)) {
             observation.insert("totalLayers", preview->getTotalLayers());
             observation.insert("renderSegmentCount", static_cast<qint64>(preview->getSegments().size()));
             observation.insert("totalTimeSeconds", preview->getTotalTime());
@@ -6282,17 +6313,17 @@ int startDeployedApplication(int argc, char** argv) {
     QTemporaryDir fixture;
     if (!fixture.isValid()) return 1;
     auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("GPLATFORM_CONFIG_ROOT", fixture.filePath("config"));
-    environment.insert("GPLATFORM_OUTPUT_ROOT", fixture.filePath("output"));
-    environment.remove("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG");
+    environment.insert("GEOPLATFORM_CONFIG_ROOT", fixture.filePath("config"));
+    environment.insert("GEOPLATFORM_OUTPUT_ROOT", fixture.filePath("output"));
+    environment.remove("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG");
     QProcess probe;
     if (arguments.size() != 3) return 1;
     QTcpServer reservation;
     if (!reservation.listen(QHostAddress::LocalHost)) return 1;
     const auto port = QString::number(reservation.serverPort());
     reservation.close();
-    environment.insert("GP_LOG_CONSOLE", "1");
-    environment.insert("GPLATFORM_JOURNAL_SESSION", "1");
+    environment.insert("GEOPLATFORM_LOG_CONSOLE", "1");
+    environment.insert("GEOPLATFORM_JOURNAL_SESSION", "1");
     probe.setProcessEnvironment(environment);
     probe.setProcessChannelMode(QProcess::MergedChannels);
     probe.start(arguments[2], {"--ghost-port", port, "--journal-replay-id",
@@ -6324,12 +6355,12 @@ int startDeployedApplication(int argc, char** argv) {
 int sliceAndExport(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("AppCheckSlice");
     QTemporaryDir fixture;
     if (!fixture.isValid()) return 1;
-    qputenv("GPLATFORM_CONFIG_ROOT", fixture.path().toUtf8());
-    SettingsHelper::getInstance()->init(argv);
+    qputenv("GEOPLATFORM_CONFIG_ROOT", fixture.path().toUtf8());
+    SettingsHelper::getInstance()->init();
     NotificationManager::initialize(app);
     registerApplicationModules();
     const auto cleanup = qScopeGuard([] {
@@ -6338,7 +6369,7 @@ int sliceAndExport(int argc, char** argv) {
         SlicingPreviewBridge::instance()->clearPreview();
     });
     try {
-        using namespace GPlatform;
+        using namespace GeoPlatform;
         const auto require = [](bool ok, const char* message) {
             if (!ok) throw std::runtime_error(message);
         };

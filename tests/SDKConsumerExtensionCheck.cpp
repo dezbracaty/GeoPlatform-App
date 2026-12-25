@@ -19,14 +19,14 @@ public:
     bool needsVTKSync() const override { return false; }
 };
 
-class ConsumerRendererFactory final : public GPlatform::Rendering::IRendererBackendFactory {
+class ConsumerRendererFactory final : public GeoPlatform::Rendering::IRendererBackendFactory {
 public:
-    GPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
+    GeoPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
         return {QStringLiteral("consumer-extension"), QStringLiteral("Consumer extension"),
-                {GPlatform::Rendering::GraphicsApi::OpenGL}};
+                {GeoPlatform::Rendering::GraphicsApi::OpenGL}};
     }
-    std::shared_ptr<GPlatform::Rendering::IRendererSession> createSession(
-        const GPlatform::Rendering::RendererSessionCreateInfo&) const override {
+    std::shared_ptr<GeoPlatform::Rendering::IRendererSession> createSession(
+        const GeoPlatform::Rendering::RendererSessionCreateInfo&) const override {
         return {};
     }
 };
@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         std::cerr << "Consumer type ID deletion contract failed\n";
         return 7;
     }
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     auto& catalog = RendererBackendCatalog::instance();
     if (!catalog.backendIds().isEmpty() ||
         !catalog.registerFactory(std::make_shared<ConsumerRendererFactory>()) ||

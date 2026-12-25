@@ -1,4 +1,4 @@
-add_library(GPlatformServices STATIC
+add_library(GeoPlatformServices STATIC
     DownloadManager.h
     DownloadManager.cpp
     FlashForgeModelService.h
@@ -16,13 +16,13 @@ add_library(GPlatformServices STATIC
     ServicesRegistration.hpp
     ServicesRegistration.cpp
 )
-add_library(GPlatform::Services ALIAS GPlatformServices)
+add_library(GeoPlatform::Services ALIAS GeoPlatformServices)
 
-target_include_directories(GPlatformServices PUBLIC
+target_include_directories(GeoPlatformServices PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(GPlatformServices
+target_link_libraries(GeoPlatformServices
     PUBLIC
         Qt6::Core
         Foundation::QmlRegistration
@@ -36,13 +36,13 @@ target_link_libraries(GPlatformServices
         miniz
 )
 
-set_target_properties(GPlatformServices PROPERTIES
+set_target_properties(GeoPlatformServices PROPERTIES
     AUTOMOC ON
     POSITION_INDEPENDENT_CODE ON
 )
 
-gplatform_register_module(
-    TARGET GPlatformServices
+geoplatform_register_module(
+    TARGET GeoPlatformServices
     HEADER ServicesRegistration.hpp
-    FUNCTION GPlatform::Services::registerModule
+    FUNCTION GeoPlatform::Services::registerModule
 )

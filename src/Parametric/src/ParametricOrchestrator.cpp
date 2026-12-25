@@ -12,8 +12,8 @@
 
 namespace {
 
-void appendDiagnostics(QVector<GPlatform::Parametric::CommandDiagnostics>& target,
-                       const QVector<GPlatform::Parametric::CommandDiagnostics>& source) {
+void appendDiagnostics(QVector<GeoPlatform::Parametric::CommandDiagnostics>& target,
+                       const QVector<GeoPlatform::Parametric::CommandDiagnostics>& source) {
     for (const auto& diagnostic : source) {
         target.push_back(diagnostic);
     }
@@ -62,7 +62,7 @@ const QSet<QString>& blockedOperators() {
 const QSet<QString>& supportedOperatorSet() {
     static const QSet<QString> kSupported = []() {
         QSet<QString> out;
-        const QStringList supported = GPlatform::Parametric::GraphMeshExecutor::supportedOperators();
+        const QStringList supported = GeoPlatform::Parametric::GraphMeshExecutor::supportedOperators();
         for (const auto& op : supported) {
             out.insert(op);
         }
@@ -73,7 +73,7 @@ const QSet<QString>& supportedOperatorSet() {
 
 QVariantList supportedOperatorsVariantList() {
     QVariantList list;
-    const QStringList supported = GPlatform::Parametric::GraphMeshExecutor::supportedOperators();
+    const QStringList supported = GeoPlatform::Parametric::GraphMeshExecutor::supportedOperators();
     list.reserve(supported.size());
     for (const auto& op : supported) {
         list.push_back(op);
@@ -83,7 +83,7 @@ QVariantList supportedOperatorsVariantList() {
 
 QVariantList supportedOperatorPrefixList() {
     QSet<QString> prefixes;
-    const QStringList supported = GPlatform::Parametric::GraphMeshExecutor::supportedOperators();
+    const QStringList supported = GeoPlatform::Parametric::GraphMeshExecutor::supportedOperators();
     for (const auto& op : supported) {
         const int split = op.indexOf('.');
         if (split > 0) {
@@ -403,12 +403,12 @@ QMap<QString, double> collectEvaluatedNumericParameters(const QVariantMap& param
     return numericParameters;
 }
 
-GPlatform::Parametric::CommandResult makeGateError(const GPlatform::Parametric::CommandEnvelope& command,
+GeoPlatform::Parametric::CommandResult makeGateError(const GeoPlatform::Parametric::CommandEnvelope& command,
                                                    const QString& stage,
                                                    const QString& code,
                                                    const QString& message) {
-    auto result = GPlatform::Parametric::makeErrorResult(code, message, command.modelId);
-    GPlatform::Parametric::appendDiagnostic(result, "error", code, QString("[%1] %2").arg(stage, message));
+    auto result = GeoPlatform::Parametric::makeErrorResult(code, message, command.modelId);
+    GeoPlatform::Parametric::appendDiagnostic(result, "error", code, QString("[%1] %2").arg(stage, message));
     result.delta.insert("stage", stage);
     result.delta.insert("traceId", command.traceId);
     return result;
@@ -416,7 +416,7 @@ GPlatform::Parametric::CommandResult makeGateError(const GPlatform::Parametric::
 
 } // namespace
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 CommandResult ParametricOrchestrator::runPreExecutionGates(const CommandEnvelope& command,
                                                            const QString& canonicalCommandType) const {
@@ -1369,4 +1369,4 @@ bool ParametricOrchestrator::checkExpectedVersion(const CommandEnvelope& command
     return false;
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

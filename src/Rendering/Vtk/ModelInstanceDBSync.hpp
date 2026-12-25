@@ -18,7 +18,7 @@ class vtkPolyDataMapper;
 class vtkPolyData;
 class vtkLookupTable;
 
-namespace GPlatform {
+namespace GeoPlatform {
 class SlicingConfigDB;
 }
 
@@ -93,7 +93,7 @@ private:
     std::shared_ptr<const class ModelSurfaceColorDB> findSurfaceColors(
         DBInstanceID partId) const;
     std::vector<Color> activeFilamentPalette() const;
-    std::shared_ptr<const GPlatform::SlicingConfigDB>
+    std::shared_ptr<const GeoPlatform::SlicingConfigDB>
     activeSlicingConfig() const;
     void scheduleSurfaceColorProjection(DBInstanceID partId);
     void applySurfaceColorProjection(

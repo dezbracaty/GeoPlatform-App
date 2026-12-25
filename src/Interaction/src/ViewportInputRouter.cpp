@@ -44,6 +44,11 @@ void ViewportInputRouter::pushPointerExited(qulonglong viewId) {
     emit pointerExited(viewId);
 }
 
+void ViewportInputRouter::pushViewportFocusLost(qulonglong viewId) {
+    m_pointerPositions.remove(viewId);
+    emit viewportFocusLost(viewId);
+}
+
 std::uint64_t ViewportInputRouter::lastInputViewId() const noexcept {
     return m_lastInputViewId;
 }

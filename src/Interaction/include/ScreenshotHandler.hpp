@@ -28,7 +28,7 @@ protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
 
 protected:
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     /**

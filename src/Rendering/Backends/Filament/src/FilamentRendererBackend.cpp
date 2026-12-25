@@ -2,7 +2,7 @@
 
 #include <utility>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 void registerFilamentRendererBackend(const RegisterAppRendererBackend& registerBackend) {
     registerBackend({QStringLiteral("filament"), QStringLiteral("Google Filament"), {GraphicsApi::OpenGL}},
@@ -12,4 +12,4 @@ void registerFilamentRendererBackend(const RegisterAppRendererBackend& registerB
         });
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

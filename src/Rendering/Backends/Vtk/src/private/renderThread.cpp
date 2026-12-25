@@ -54,7 +54,7 @@
 #include "vtkTransform.h"
 
 namespace {
-using GPlatform::Rendering::RendererRole;
+using GeoPlatform::Rendering::RendererRole;
 using AntialiasingFallback = VtkAntialiasingSettings::AntialiasingFallback;
 
 bool supportsAntialiasingSettings(RendererRole role) {
@@ -147,7 +147,7 @@ void collectFinishedRenderer(RenderThread* ptr) {
 }
 std::shared_ptr<RenderThread> RenderThread::create(
     const QSize& size, FPSMonitor* fpsMonitor,
-    GPlatform::Rendering::RendererInstanceContext rendererContext,
+    GeoPlatform::Rendering::RendererInstanceContext rendererContext,
     std::shared_ptr<IDocumentReadView> document) {
     std::shared_ptr<VtkAntialiasingSettings::WorkerAccess> antialiasing;
     if (supportsAntialiasingSettings(rendererContext.role)) {
@@ -214,8 +214,8 @@ bool RenderThread::startRenderer() {
             worker->requestShutdown();
         }
     });
-#ifdef GPLATFORM_VTK_FRAME_TESTS
-    if (qEnvironmentVariableIsSet("GP_TEST_DEFER_RENDER_WORKER_START")) return true;
+#ifdef GEOPLATFORM_VTK_FRAME_TESTS
+    if (qEnvironmentVariableIsSet("GEOPLATFORM_TEST_DEFER_RENDER_WORKER_START")) return true;
 #endif
     start();
     return true;
@@ -255,7 +255,7 @@ bool RenderThread::waitForShutdown(unsigned long waitMs) {
 RenderThread::RenderThread(
     const QSize& size,
     FPSMonitor* fpsMonitor,
-    GPlatform::Rendering::RendererInstanceContext rendererContext,
+    GeoPlatform::Rendering::RendererInstanceContext rendererContext,
     std::shared_ptr<IDocumentReadView> document)
     : m_surface(nullptr),
       m_context(nullptr),
@@ -314,7 +314,7 @@ void RenderThread::handleEvent() {
     // Events can be handled through other means if needed
 }
 
-void RenderThread::setFramePolicy(GPlatform::Rendering::FramePolicy policy) {
+void RenderThread::setFramePolicy(GeoPlatform::Rendering::FramePolicy policy) {
     m_frameScheduler.setPolicy(policy);
 }
 
@@ -404,7 +404,7 @@ void RenderThread::dispatchCommandSync(CommandFunction command) {
 }
 
 void RenderThread::requestPick(
-    const GPlatform::Rendering::RenderPickRequest& request) {
+    const GeoPlatform::Rendering::RenderPickRequest& request) {
     if (request.requestId == 0 ||
         !m_acceptRenderRequests.load(std::memory_order_acquire)) {
         return;
@@ -530,8 +530,8 @@ void RenderThread::wakeFrameProgress() {
     }, Qt::QueuedConnection);
 }
 
-GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
-    using GPlatform::Rendering::FrameAttempt;
+GeoPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
+    using GeoPlatform::Rendering::FrameAttempt;
     if (m_exchangeFaulted || !m_acceptRenderRequests.load()) return FrameAttempt::Failed;
     if (m_renderingSuspended.load() || !m_frameExchange->canRender()) return FrameAttempt::Blocked;
     if (!m_context || !m_surface || !m_context->isValid() || !m_context->makeCurrent(m_surface)) {
@@ -559,13 +559,14 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
         return FrameAttempt::Failed;
     }
     m_renderOutput->frameId = reserved->frame.frameId;
-#ifdef GPLATFORM_VTK_FRAME_TESTS
+    m_renderOutput->sceneSyncStartedNs = 0;
+#ifdef GEOPLATFORM_VTK_FRAME_TESTS
     if (m_testFault == TestFault::BeforeSubmission) {
         failFrameExchange(QStringLiteral("test: producer context unavailable after reservation"));
         return FrameAttempt::Failed;
     }
 #endif
-    if (envFlagEnabled("GP_TRACE_FRAME_HANDOFF") && m_renderOutput->frameId <= 40)
+    if (envFlagEnabled("GEOPLATFORM_TRACE_FRAME_HANDOFF") && m_renderOutput->frameId <= 40)
         LOG_INFO("FrameTrace produce-begin role={} id={}", static_cast<int>(m_rendererContext.role), m_renderOutput->frameId);
 
     QMutexLocker renderLocker(&m_renderMutex);
@@ -634,6 +635,8 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
     }
 
     auto frameStartTime = std::chrono::high_resolution_clock::now();
+    const auto sceneSyncStartedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 
     // 处理DBRenderAdapter的待更新队列（与渲染循环同步）
     // 这里可能包含耗时的模型几何同步（大模型加载时需要数秒）。
@@ -644,6 +647,8 @@ GPlatform::Rendering::FrameAttempt RenderThread::renderNext() {
     // 处理命令队列（在渲染前执行）
     // ⚠️ 这里可能包含耗时的 VTK 操作
     processCommands();
+    if (m_dbRenderAdapter && !m_dbRenderAdapter->hasPendingUpdates())
+        m_renderOutput->sceneSyncStartedNs = sceneSyncStartedNs;
 
     // ★★★ 检测帧准备耗时（包含 processPendingUpdates + processCommands）★★★
     auto afterCommandsTime = std::chrono::high_resolution_clock::now();
@@ -704,7 +709,7 @@ void RenderThread::processPickRequests() {
         return;
     }
 
-    GPlatform::Rendering::RenderPickRequest request;
+    GeoPlatform::Rendering::RenderPickRequest request;
     bool hasRequest = false;
     bool hasMoreRequests = false;
     {
@@ -745,12 +750,12 @@ void RenderThread::processPickRequests() {
                   mousePos.x(), mousePos.y());
     }
 
-    GPlatform::Rendering::RenderPickResult result;
+    GeoPlatform::Rendering::RenderPickResult result;
     result.requestId = request.requestId;
     result.windowId = m_rendererContext.windowId;
     result.status = legacy.valid
-        ? GPlatform::Rendering::PickStatus::Hit
-        : GPlatform::Rendering::PickStatus::Miss;
+        ? GeoPlatform::Rendering::PickStatus::Hit
+        : GeoPlatform::Rendering::PickStatus::Miss;
     if (legacy.valid) {
         result.payload.objectId = legacy.dbId;
         if (legacy.partId.isValid()) {
@@ -760,10 +765,10 @@ void RenderThread::processPickRequests() {
             result.payload.subTarget =
                 static_cast<std::uint32_t>(legacy.widgetPartId);
         }
-        if (request.detail != GPlatform::Rendering::PickDetail::Object) {
+        if (request.detail != GeoPlatform::Rendering::PickDetail::Object) {
             result.payload.worldPosition = legacy.worldPosition;
         }
-        if (request.detail == GPlatform::Rendering::PickDetail::Primitive) {
+        if (request.detail == GeoPlatform::Rendering::PickDetail::Primitive) {
             if (legacy.cellId >= 0) {
                 result.payload.primitiveIndex =
                     static_cast<std::uint64_t>(legacy.cellId);
@@ -774,7 +779,7 @@ void RenderThread::processPickRequests() {
             }
             if (legacy.hasCellTriangle) {
                 result.payload.primitiveTriangle =
-                    GPlatform::Rendering::PickTriangle{
+                    GeoPlatform::Rendering::PickTriangle{
                         legacy.cellV0, legacy.cellV1, legacy.cellV2};
             }
         }
@@ -912,7 +917,7 @@ void RenderThread::initializeVTK() {
 
         // Depth peeling adds extra passes and is unnecessary for the normal
         // opaque editing path. Transparent-heavy views can opt in explicitly.
-        const bool useDepthPeeling = envFlagEnabled("GP_ENABLE_DEPTH_PEELING");
+        const bool useDepthPeeling = envFlagEnabled("GEOPLATFORM_ENABLE_DEPTH_PEELING");
         m_renderer->SetUseDepthPeeling(useDepthPeeling);
         m_renderer->SetMaximumNumberOfPeels(4);
         m_renderer->SetOcclusionRatio(0.0);
@@ -1124,11 +1129,12 @@ void RenderThread::renderVTKAndGetTexture() {
             failFrameExchange(QStringLiteral("producer fence creation failed")); return;
         }
         gl->glFlush();
-        if (envFlagEnabled("GP_TRACE_FRAME_HANDOFF") && m_renderOutput->frameId <= 40)
+        if (envFlagEnabled("GEOPLATFORM_TRACE_FRAME_HANDOFF") && m_renderOutput->frameId <= 40)
             LOG_INFO("FrameTrace produce-submitted role={} id={}", static_cast<int>(m_rendererContext.role), m_renderOutput->frameId);
         m_renderOutput->submittedAt = std::chrono::steady_clock::now();
         m_renderOutput->tracePollCount = 0;
-        if (m_frameExchange->markSubmitted(m_renderOutput->frameId, m_dbRefreshPending))
+        if (m_frameExchange->markSubmitted(m_renderOutput->frameId, m_dbRefreshPending,
+                                           m_renderOutput->sceneSyncStartedNs))
             m_dbRefreshPending = false;
         m_lastTextureId = m_renderOutput->fbo->texture();
         m_lastValidTextureId.store(m_lastTextureId);
@@ -1568,7 +1574,7 @@ bool RenderThread::ensureBufferGeneration(const QSize& size) {
     if (size.isEmpty()) return false;
     if (size == m_failedResizeSize) return m_activeGeneration != 0;
     if (m_activeGeneration && m_size == size) return true;
-    if (m_outputBuffers.size() > GPlatform::Rendering::VtkFrameExchange::buffersPerGeneration)
+    if (m_outputBuffers.size() > GeoPlatform::Rendering::VtkFrameExchange::buffersPerGeneration)
         return m_activeGeneration != 0;
     QOpenGLFramebufferObjectFormat format;
     // These output FBOs only receive a color blit and are sampled as textures.
@@ -1577,11 +1583,11 @@ bool RenderThread::ensureBufferGeneration(const QSize& size) {
     format.setInternalTextureFormat(GL_RGBA8);
     format.setSamples(0);
     std::array<std::unique_ptr<QOpenGLFramebufferObject>,
-               GPlatform::Rendering::VtkFrameExchange::buffersPerGeneration> candidate;
+               GeoPlatform::Rendering::VtkFrameExchange::buffersPerGeneration> candidate;
     for (auto& fbo : candidate) {
         fbo = std::make_unique<QOpenGLFramebufferObject>(size, format);
         bool valid = fbo->isValid();
-#ifdef GPLATFORM_VTK_FRAME_TESTS
+#ifdef GEOPLATFORM_VTK_FRAME_TESTS
         valid = valid && m_testFault != TestFault::InitialOutput;
 #endif
         if (!valid) {
@@ -1604,9 +1610,9 @@ bool RenderThread::ensureBufferGeneration(const QSize& size) {
         buffer.id = m_nextBufferId++;
         buffer.generation = generation;
         buffer.fbo = std::move(fbo);
-        GPlatform::Rendering::PresentableFrame frame;
-        frame.api = GPlatform::Rendering::GraphicsApi::OpenGL;
-        frame.deviceIdentity = reinterpret_cast<GPlatform::Rendering::DeviceIdentity>(m_context->shareGroup());
+        GeoPlatform::Rendering::PresentableFrame frame;
+        frame.api = GeoPlatform::Rendering::GraphicsApi::OpenGL;
+        frame.deviceIdentity = reinterpret_cast<GeoPlatform::Rendering::DeviceIdentity>(m_context->shareGroup());
         frame.nativeTexture = buffer.fbo->texture();
         frame.pixelSize = size;
         const bool added = m_frameExchange->addBuffer(buffer.id, generation, frame);
@@ -1681,7 +1687,7 @@ void RenderThread::failFrameExchange(const QString& reason) {
 }
 
 void RenderThread::pollFrameProgress() {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     if (m_framePollTimer) m_framePollTimer->stop();
     if (m_drainStarted && m_frameExchange->drained()) { shutDown(); return; }
     if (!m_context || !m_surface || !m_context->isValid() || !m_context->makeCurrent(m_surface)) return;
@@ -1696,14 +1702,14 @@ void RenderThread::pollFrameProgress() {
     for (auto* producer : producers) {
         auto& buffer = *producer;
         const auto result = gl->glClientWaitSync(buffer.producerFence, 0, 0);
-        if (envFlagEnabled("GP_TRACE_FRAME_HANDOFF") && buffer.frameId <= 40) {
+        if (envFlagEnabled("GEOPLATFORM_TRACE_FRAME_HANDOFF") && buffer.frameId <= 40) {
             const auto polls = ++buffer.tracePollCount;
             if (polls <= 3 || result != GL_TIMEOUT_EXPIRED)
                 LOG_INFO("FrameTrace producer-poll role={} id={} count={} status={} delayUs={}", static_cast<int>(m_rendererContext.role), buffer.frameId, polls, result,
                          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - buffer.submittedAt).count());
         }
         if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED) {
-            if (envFlagEnabled("GP_TRACE_FRAME_HANDOFF") && buffer.frameId <= 40)
+            if (envFlagEnabled("GEOPLATFORM_TRACE_FRAME_HANDOFF") && buffer.frameId <= 40)
                 LOG_INFO("FrameTrace producer-complete role={} id={} delayUs={}", static_cast<int>(m_rendererContext.role), buffer.frameId,
                          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - buffer.submittedAt).count());
             const auto publication = m_frameExchange->producerCompleted(buffer.frameId);

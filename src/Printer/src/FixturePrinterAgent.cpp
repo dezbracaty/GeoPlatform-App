@@ -5,7 +5,7 @@
 #include <iterator>
 #include <utility>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 namespace {
 
@@ -224,4 +224,4 @@ void FixturePrinterAgent::publishStatus() {
     publish(event);
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

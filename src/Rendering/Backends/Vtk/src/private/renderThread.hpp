@@ -54,13 +54,13 @@ public:
     static std::shared_ptr<RenderThread> create(
         const QSize& size,
         FPSMonitor* fpsMonitor = nullptr,
-        GPlatform::Rendering::RendererInstanceContext rendererContext = {},
+        GeoPlatform::Rendering::RendererInstanceContext rendererContext = {},
         std::shared_ptr<IDocumentReadView> document = {});
     friend std::shared_ptr<RenderThread>;
     RenderThread(
         const QSize& size,
         FPSMonitor* fpsMonitor = nullptr,
-        GPlatform::Rendering::RendererInstanceContext rendererContext = {},
+        GeoPlatform::Rendering::RendererInstanceContext rendererContext = {},
         std::shared_ptr<IDocumentReadView> document = {});
     ~RenderThread(); // 添加析构函数
     bool adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface, std::shared_ptr<void> owner);
@@ -68,7 +68,7 @@ public:
     void requestShutdown();
     bool waitForShutdown(unsigned long waitMs);
     bool hasValidContext() const noexcept { return m_graphicsValid.load(std::memory_order_acquire); }
-#ifdef GPLATFORM_VTK_FRAME_TESTS
+#ifdef GEOPLATFORM_VTK_FRAME_TESTS
     enum class TestFault { None, InitialOutput, BeforeSubmission };
     void setTestFault(TestFault fault) { m_testFault = fault; }
 #endif
@@ -82,12 +82,12 @@ public:
 
     // Backend-neutral explicit Pick queue. Requests are consumed only on this
     // render thread while its VTK context and scene are current.
-    void requestPick(const GPlatform::Rendering::RenderPickRequest& request);
+    void requestPick(const GeoPlatform::Rendering::RenderPickRequest& request);
     void cancelPick(std::uint64_t requestId);
     void cancelAllPicks();
 
     // 渲染控制
-    void setFramePolicy(GPlatform::Rendering::FramePolicy policy);
+    void setFramePolicy(GeoPlatform::Rendering::FramePolicy policy);
 
     void markSceneChanged(); // 标记场景需要更新
 
@@ -111,7 +111,7 @@ public:
     /**
      * @brief 获取当前RenderThread的标识符
      */
-    GPlatform::Rendering::RendererRole rendererRole() const { return m_rendererContext.role; }
+    GeoPlatform::Rendering::RendererRole rendererRole() const { return m_rendererContext.role; }
     DBInstanceID windowId() const { return m_rendererContext.windowId; }
 
     const QString& getRenderThreadId() const {
@@ -161,7 +161,7 @@ public slots:
     // the VSync-paced activity burst while rendering work is still active.
     void onFrameAcquired();
     void wakeFrameProgress();
-    std::shared_ptr<GPlatform::Rendering::VtkFrameExchange> frameExchange() const { return m_frameExchange; }
+    std::shared_ptr<GeoPlatform::Rendering::VtkFrameExchange> frameExchange() const { return m_frameExchange; }
     void processPickTask();
     void shutDown();
     void resizeFBO(const QSize& newSize);
@@ -223,7 +223,7 @@ signals:
     // 帧准备状态信号
     void framePreparationStarted();   // VTK 开始准备新帧（可能耗时）
     void framePreparationFinished();  // VTK 新帧准备完成
-    void pickCompleted(const GPlatform::Rendering::RenderPickResult& result);
+    void pickCompleted(const GeoPlatform::Rendering::RenderPickResult& result);
 
 protected:
     RenderThread(const RenderThread&) = delete;
@@ -236,7 +236,7 @@ private:
     bool ensureBufferGeneration(const QSize& size);
     void collectRetiredGenerations();
     void beginDrain();
-    GPlatform::Rendering::FrameAttempt renderNext();
+    GeoPlatform::Rendering::FrameAttempt renderNext();
     void schedulePickTask();
     void processPickRequests();
     void initializeVTK();
@@ -289,14 +289,14 @@ private:
     std::atomic<bool> m_progressScheduled{false};
     std::atomic<bool> m_renderingSuspended{false};
 
-    GPlatform::Rendering::FrameScheduler m_frameScheduler;
-    const GPlatform::Rendering::RendererInstanceContext m_rendererContext;
+    GeoPlatform::Rendering::FrameScheduler m_frameScheduler;
+    const GeoPlatform::Rendering::RendererInstanceContext m_rendererContext;
     std::shared_ptr<VtkAntialiasingSettings::WorkerAccess> m_antialiasing;
     std::shared_ptr<IDocumentReadView> m_document;
 
     GLuint m_lastTextureId{0}; // 上一帧的纹理ID，用于帧率控制时重用
 
-    QQueue<GPlatform::Rendering::RenderPickRequest> m_pickRequests;
+    QQueue<GeoPlatform::Rendering::RenderPickRequest> m_pickRequests;
     QSet<std::uint64_t> m_cancelledPickRequests;
     std::uint64_t m_inFlightPickRequest{0};
     QMutex m_pickRequestMutex;
@@ -337,19 +337,20 @@ private:
         std::uint64_t generation{};
         std::unique_ptr<QOpenGLFramebufferObject> fbo;
         GLsync producerFence{};
-        GPlatform::Rendering::FrameId frameId{};
+        GeoPlatform::Rendering::FrameId frameId{};
+        qint64 sceneSyncStartedNs{};
         unsigned tracePollCount{};
         std::chrono::steady_clock::time_point submittedAt;
     };
     std::vector<OutputBuffer> m_outputBuffers;
-    std::shared_ptr<GPlatform::Rendering::VtkFrameExchange> m_frameExchange{
-        std::make_shared<GPlatform::Rendering::VtkFrameExchange>()};
+    std::shared_ptr<GeoPlatform::Rendering::VtkFrameExchange> m_frameExchange{
+        std::make_shared<GeoPlatform::Rendering::VtkFrameExchange>()};
     std::shared_ptr<void> m_surfaceOwner;
     std::uint64_t m_activeGeneration{};
     std::uint64_t m_nextBufferId{1};
     OutputBuffer* m_renderOutput{};
     bool m_outputWritten{};
-#ifdef GPLATFORM_VTK_FRAME_TESTS
+#ifdef GEOPLATFORM_VTK_FRAME_TESTS
     TestFault m_testFault{TestFault::None};
 #endif
     QSize m_requestedSize;

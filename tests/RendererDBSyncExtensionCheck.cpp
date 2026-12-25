@@ -27,12 +27,12 @@
 #include <string_view>
 #include <vector>
 
-#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
+#ifdef GEOPLATFORM_TEST_FILAMENT_EXTENSION
 int runFilamentDBSyncExtensionCheck(int argc, char** argv);
 #endif
 int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy);
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 namespace {
 constexpr trans::TypeID kActorType = trans::TypeID{0x7f000002};
 constexpr trans::TypeID kWidgetType = trans::TypeID{0x7f000004};
@@ -388,14 +388,14 @@ int runVtkCheck(QGuiApplication& app, int widgetDpr) {
 
 int main(int argc, char** argv) {
     const std::string_view mode = argc == 2 ? argv[1] : "";
-#ifdef GPLATFORM_TEST_FILAMENT_EXTENSION
+#ifdef GEOPLATFORM_TEST_FILAMENT_EXTENSION
     if (mode == "--filament" || mode == "--filament-default" || mode == "--filament-app-non-actor") {
         return runFilamentDBSyncExtensionCheck(argc, argv);
     }
 #endif
     QTemporaryDir renderPreferences;
     if (!renderPreferences.isValid()) return 1;
-    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
     const auto vtkAntialiasing = createAppVtkAntialiasingPreferences();
     if (mode == "--vtk-preview-scope") return runVtkPreviewScopeCheck(app, false);

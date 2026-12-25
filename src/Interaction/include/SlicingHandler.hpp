@@ -82,7 +82,10 @@ Q_SIGNALS:
 
 protected:
     // StandardActionHandler 接口实现
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    bool acceptsWhilePending(const QString& actionCode) const override {
+        return !m_exitContext && (actionCode == "slicing.exit" || actionCode == "slicing.clearAllSliceData" || actionCode == "model.importGCode");
+    }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
 
@@ -135,15 +138,15 @@ private:
     bool m_sliceAllMode{false};
     bool m_useManualSupportMeshForSlice{false};
     int m_sliceAllTotalCount{0};
-    GPlatform::ToolpathPreviewSourceScope m_sliceSourceScope{
-        GPlatform::ToolpathPreviewSourceScope::ImportedGCode};
+    GeoPlatform::ToolpathPreviewSourceScope m_sliceSourceScope{
+        GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode};
     DBInstanceID m_slicePrintBedId{INVALID_DB_ID};
     DBInstanceID m_sliceSourceModelId{INVALID_DB_ID};
 
     // The document thread captures a lightweight immutable source lease. The
     // worker materializes its large vertex/triangle arrays into m_sliceSession.
     std::shared_ptr<const SliceSessionBuilder::CapturedRequest> m_sliceSessionCapture;
-    std::shared_ptr<const GPlatform::SliceSession> m_sliceSession;
+    std::shared_ptr<const GeoPlatform::SliceSession> m_sliceSession;
     std::uint64_t m_localProcessRevision{0};
     QString m_supportMeshStlPath;
     bool m_needCleanupSupportMeshStl{false};
@@ -162,9 +165,9 @@ private:
     double m_filamentUsed{0.0};
     int m_layerCount{0};
 
-    GPlatform::PreparedToolpathPreview m_preparedPreview;
-    std::shared_ptr<GPlatform::SliceOutputRecord> m_pendingOutput;
-    std::shared_ptr<const GPlatform::SliceOutputRecord> m_outputAtStart;
+    GeoPlatform::PreparedToolpathPreview m_preparedPreview;
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> m_pendingOutput;
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> m_outputAtStart;
     std::uint64_t m_publicationEpoch{0};
 
     // Import 模式参数
@@ -180,6 +183,7 @@ private:
     // TaskStateNotifier 任务ID
     QString m_taskId;
     ActionContext::SPtr m_sliceContext;
+    ActionContext::SPtr m_exitContext;
 
     // 时间追踪（用于性能分析）
     std::chrono::steady_clock::time_point m_taskStartTime;

@@ -50,23 +50,93 @@
 #include <vector>
 
 namespace {
-bool outputPrintBedAvailable(const GPlatform::SliceOutputRecord& output) {
+// Audit JSON keeps its original descriptions. Use the stable stage ID to
+// localize the application view while preserving recorded audit artifacts.
+void localizeAuditStage(QVariantMap& layer) {
+    struct StageText {
+        const char* id;
+        const char* name;
+        const char* purpose;
+        const char* expected;
+    };
+    static constexpr StageText text[] = {
+        {"input_slices",
+         QT_TR_NOOP("1. Input model slices"),
+         QT_TR_NOOP("Show the oriented slice contours used by the support algorithm."),
+         QT_TR_NOOP("The contours should align with the model. The plane normal must follow the belt manufacturing direction N.")},
+        {"overhang_regions",
+         QT_TR_NOOP("2. Overhang regions"),
+         QT_TR_NOOP("Show the raw overhangs and the geometric union on each layer."),
+         QT_TR_NOOP("Retain the raw measurements. Merge duplicate regions on each layer before sampling contacts.")},
+        {"raw_contacts",
+         QT_TR_NOOP("3. Raw contact sampling"),
+         QT_TR_NOOP("Sample the union of overhang regions on each layer at the configured spacing. Overlay the inset safety core for inspection."),
+         QT_TR_NOOP("Samples must lie inside the merged overhang. Retain thin regions even if no complete inset core can be formed.")},
+        {"consolidated_contacts",
+         QT_TR_NOOP("4. Effective contacts"),
+         QT_TR_NOOP("Join continuous overhangs on adjacent slices into surface components and select effective contacts at the configured spacing."),
+         QT_TR_NOOP("Retain all raw samples and map them to effective contacts. Each mapping must stay on a connected surface and within the configured spacing radius.")},
+        {"root_projection",
+         QT_TR_NOOP("5. Root projection"),
+         QT_TR_NOOP("Project each effective contact onto the belt plane at world Z=0 along world −Z."),
+         QT_TR_NOOP("Each line starts at a contact point and ends at Z=0 with the same world X and Y coordinates.")},
+        {"reachable_corridors",
+         QT_TR_NOOP("6. Reachable corridors by layer"),
+         QT_TR_NOOP("Show the U intervals and U/V regions reachable at each layer given the branch angle and model clearance constraints."),
+         QT_TR_NOOP("Expand the previous layer by the allowable branch angle and subtract actual obstructions from the current layer. Preserve the full boundary and avoid enumerating fixed roots.")},
+        {"route_classification",
+         QT_TR_NOOP("7. Route reachability"),
+         QT_TR_NOOP("Show model obstructions and the backtracked route for each contact."),
+         QT_TR_NOOP("Prefer vertical trunks. A branch's angle to world Z must stay within the configured limit. Record the failure layer for every unreachable route.")},
+        {"tree_topology",
+         QT_TR_NOOP("8. Merged tree topology"),
+         QT_TR_NOOP("Show simplified branches within the corridors, stable joins, and trunks that reach the belt."),
+         QT_TR_NOOP("Each rooted trunk starts at world Z=0 and grows toward world +Z. Adjacent branches merge only after their sections overlap on three consecutive layers. Merged children stop generating separate roots.")},
+        {"tapered_primitives",
+         QT_TR_NOOP("9. Tapered support skeleton"),
+         QT_TR_NOOP("Show the centerlines and end sections of the rectangular tapered supports used in the next stage."),
+         QT_TR_NOOP("Sections grow monotonically from contact to root. Rooted trunks prefer world Z. Upper branches shift only as needed for clearance and merging.")},
+        {"layer_sections",
+         QT_TR_NOOP("10. Sections by layer"),
+         QT_TR_NOOP("Intersect the analytic tapered supports with each actual 45° layer plane."),
+         QT_TR_NOOP("Center each section on its skeleton and clip it to world Z ≥ 0. Actual supports must cover reachable witness points. In build-plate-only mode, record each enclosed point that cannot reach the belt and keep its support outside the model.")},
+        {"path_inputs",
+         QT_TR_NOOP("11. Toolpath inputs"),
+         QT_TR_NOOP("Show the root line, regular regions, contact regions, and fill paths generated from those contact regions."),
+         QT_TR_NOOP("The first nonempty input must be a single open root line. Interface fill paths must cover their regions. Retain the audit data.")},
+        {"final_support",
+         QT_TR_NOOP("12. Final support toolpaths"),
+         QT_TR_NOOP("Show the root line, trunk, and interface extrusion paths written to SupportLayer."),
+         QT_TR_NOOP("The first layer must consist of one open path at world Z=0. Each later extrusion footprint must connect to the previous physical layer, an anchored path on the same layer, or the belt. Verify connectivity using actual paths.")},
+    };
+    const auto id = layer.value(QStringLiteral("stageId")).toString();
+    for (const auto& stage : text) {
+        if (id != QLatin1StringView(stage.id))
+            continue;
+        layer.insert(QStringLiteral("stageName"), SlicingPreviewBridge::tr(stage.name));
+        layer.insert(QStringLiteral("purpose"), SlicingPreviewBridge::tr(stage.purpose));
+        layer.insert(QStringLiteral("expected"), SlicingPreviewBridge::tr(stage.expected));
+        return;
+    }
+}
+
+bool outputPrintBedAvailable(const GeoPlatform::SliceOutputRecord& output) {
     return !output.printBedId.isValid() || DocumentManager::instance()->getDB<PrintBedDB>(output.printBedId);
 }
 
-std::shared_ptr<GPlatform::SlicingConfigDB> slicingConfig() {
+std::shared_ptr<GeoPlatform::SlicingConfigDB> slicingConfig() {
     const auto configs = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
-    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
 }
 
-bool sliceInputsCurrent(const GPlatform::SliceOutputRecord& output) {
+bool sliceInputsCurrent(const GeoPlatform::SliceOutputRecord& output) {
     if (!outputPrintBedAvailable(output) || !output.matchesSourceTransforms()) return false;
     if (!output.profileRevision) return true;
     const auto config = slicingConfig();
     return config && output.profileRevision == config->getActiveRevision();
 }
 
-bool plateSourceSetCurrent(const GPlatform::SliceOutputRecord& output) {
+bool plateSourceSetCurrent(const GeoPlatform::SliceOutputRecord& output) {
     if (!output.isModelSlice()) return true;
     auto* document = DocumentManager::instance();
     if (!ToolpathPreviewRelations::sourceModelsAvailable(output.sourceModelIds, output.printBedId)) return false;
@@ -74,7 +144,7 @@ bool plateSourceSetCurrent(const GPlatform::SliceOutputRecord& output) {
         const auto model = document->getDB<ModelInstanceDB>(id);
         if (!model || !model->getPrintable()) return false;
     }
-    if (output.sourceScope != GPlatform::ToolpathPreviewSourceScope::Plate) return true;
+    if (output.sourceScope != GeoPlatform::ToolpathPreviewSourceScope::Plate) return true;
     for (const auto& entry : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
         if (model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == output.printBedId &&
@@ -137,9 +207,9 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
         const bool deletion = change.changeType == ChangeType::OBJECT_DELETED &&
             (change.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB || change.dbType == AppDBTypes::MODEL_INSTANCE_DB ||
              change.dbType == AppDBTypes::PRINT_BED_DB);
-        std::shared_ptr<GPlatform::ToolpathPreviewDB> replayed;
+        std::shared_ptr<GeoPlatform::ToolpathPreviewDB> replayed;
         if (change.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB && change.changeType == ChangeType::OBJECT_CREATED)
-            replayed = DocumentManager::instance()->getDB<GPlatform::ToolpathPreviewDB>(change.id);
+            replayed = DocumentManager::instance()->getDB<GeoPlatform::ToolpathPreviewDB>(change.id);
         if (!thumbnailChanged && !deletion && !replayed && !settings && !activeBed) return;
         const auto collect = [self, change, modelChanged, bedTransform, deletion, replayed,
                               sourceSettings, bedSettings, thumbnailChanged, activeBed] {
@@ -192,19 +262,19 @@ SlicingPreviewBridge* SlicingPreviewBridge::create(QQmlEngine* qmlEngine, QJSEng
     return bridge;
 }
 
-std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPreview() const {
+std::shared_ptr<GeoPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrentPreview() const {
     if (!m_currentOutput || (!m_currentOutput->profileRevision && !m_currentOutput->sourceBedOffset))
         return m_activePreview;
     return sliceInputsCurrent(*m_currentOutput) ? m_activePreview : nullptr;
 }
 
-std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
+std::shared_ptr<const GeoPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
     if (!m_currentOutput || !outputPrintBedAvailable(*m_currentOutput)) return nullptr;
     if (!m_currentOutput->profileRevision && !m_currentOutput->sourceBedOffset) return m_currentOutput;
     return sliceInputsCurrent(*m_currentOutput) ? m_currentOutput : nullptr;
 }
 
-std::shared_ptr<GPlatform::TemporaryPrintOutput> SlicingPreviewBridge::findOutputLease(const QString& path) const {
+std::shared_ptr<GeoPlatform::TemporaryPrintOutput> SlicingPreviewBridge::findOutputLease(const QString& path) const {
     Q_ASSERT(QThread::currentThread() == thread());
     if (m_currentOutput)
         if (auto lease = m_currentOutput->leaseFor(path)) return lease;
@@ -256,7 +326,7 @@ void SlicingPreviewBridge::beginShutdown() {
     advancePublicationEpoch();
 }
 void SlicingPreviewBridge::notifyCalibrationOutputInvalidated() {
-    if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration)
+    if (m_currentOutput && m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration)
         emit printOutputPathChanged();
 }
 void SlicingPreviewBridge::notifyCurrentOutput() {
@@ -271,8 +341,8 @@ void SlicingPreviewBridge::notifyCurrentOutput() {
     emit plateResultsChanged();
 }
 SlicingPreviewBridge::PreparedOutputPublication SlicingPreviewBridge::makeOutputPublication(
-    std::shared_ptr<GPlatform::SliceOutputRecord> output,
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) const {
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> output,
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) const {
     PreparedOutputPublication prepared;
     prepared.modelName = output->name;
     prepared.displayModelId = output->displayModelId;
@@ -282,8 +352,8 @@ SlicingPreviewBridge::PreparedOutputPublication SlicingPreviewBridge::makeOutput
     return prepared;
 }
 std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBridge::prepareOutputPublication(
-    std::shared_ptr<GPlatform::SliceOutputRecord> output,
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> preview, std::uint64_t epoch, QString* error) const {
+    std::shared_ptr<GeoPlatform::SliceOutputRecord> output,
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview, std::uint64_t epoch, QString* error) const {
     if (!output || (preview && preview->isRetired()) || !acceptsPublication(epoch)) {
         if (error) *error = QStringLiteral("Task cancelled or superseded");
         return std::nullopt;
@@ -293,12 +363,12 @@ std::optional<SlicingPreviewBridge::PreparedOutputPublication> SlicingPreviewBri
         if (error) *error = QStringLiteral("The output print bed is unavailable");
         return std::nullopt;
     }
-    if (output->sourceScope == GPlatform::ToolpathPreviewSourceScope::ImportedGCode && !preview) {
+    if (output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode && !preview) {
         if (error) *error = QStringLiteral("G-code has no compatible preview");
         return std::nullopt;
     }
-    if ((output->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel ||
-         output->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate) &&
+    if ((output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel ||
+         output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Plate) &&
         !ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId)) {
         if (error) *error = QStringLiteral("Slice source models are missing or no longer belong to the print bed");
         return std::nullopt;
@@ -340,7 +410,7 @@ void SlicingPreviewBridge::activateOutput(PreparedOutputPublication prepared, bo
     if (publication && m_activePreview && m_currentOutput->sourceTransforms) {
         // History can restore the preview Actor after this output's file lease
         // has ended. Keep the source predicate without retaining the files.
-        GPlatform::SliceOutputRecord source;
+        GeoPlatform::SliceOutputRecord source;
         source.sourceScope = m_currentOutput->sourceScope;
         source.printBedId = m_currentOutput->printBedId;
         source.sourceModelIds = m_currentOutput->sourceModelIds;
@@ -396,7 +466,7 @@ QVariantMap SlicingPreviewBridge::plateResults() const {
         results.insert(id.toQString(), state == PlateState::Expired ? QStringLiteral("expired") : QStringLiteral("failed"));
     }
     for (const auto& [id, result] : m_plateOutputs) {
-        const auto state = !sliceInputsCurrent(*result.output) || !GPlatform::SliceOutputRecord::readable(result.output->gcode.path)
+        const auto state = !sliceInputsCurrent(*result.output) || !GeoPlatform::SliceOutputRecord::readable(result.output->gcode.path)
             ? QStringLiteral("expired") : result.preview ? QStringLiteral("sliced") : QStringLiteral("file");
         results.insert(id.toQString(), state);
     }
@@ -405,14 +475,14 @@ QVariantMap SlicingPreviewBridge::plateResults() const {
     return results;
 }
 
-std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::outputOnPrintBed(DBInstanceID id) const {
+std::shared_ptr<const GeoPlatform::SliceOutputRecord> SlicingPreviewBridge::outputOnPrintBed(DBInstanceID id) const {
     const auto cached = m_plateOutputs.find(id);
     if (cached != m_plateOutputs.end()) return cached->second.output;
     return m_currentOutput && m_currentOutput->printBedId == id ? m_currentOutput : nullptr;
 }
 
-std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::previewToReplace(
-    const GPlatform::SliceOutputRecord& output) const {
+std::shared_ptr<GeoPlatform::ToolpathPreviewDB> SlicingPreviewBridge::previewToReplace(
+    const GeoPlatform::SliceOutputRecord& output) const {
     if (output.isModelSlice()) {
         const auto cached = m_plateOutputs.find(output.printBedId);
         if (cached != m_plateOutputs.end() && cached->second.preview) return cached->second.preview;
@@ -433,7 +503,7 @@ void SlicingPreviewBridge::selectPrintBed(DBInstanceID id) {
         return;
     }
     if (cached != m_plateOutputs.end() &&
-        (!sliceInputsCurrent(*cached->second.output) || !GPlatform::SliceOutputRecord::readable(cached->second.output->gcode.path))) {
+        (!sliceInputsCurrent(*cached->second.output) || !GeoPlatform::SliceOutputRecord::readable(cached->second.output->gcode.path))) {
         m_plateStates[id] = PlateState::Expired;
         retirePlateOutput(id);
         activateOutput({}, false);
@@ -452,7 +522,7 @@ void SlicingPreviewBridge::updatePlateView(qulonglong viewId, bool allPlates, bo
                            preview ? preview->getDBInstanceID() : DBInstanceID{}});
 }
 
-std::shared_ptr<const GPlatform::SliceOutputRecord> SlicingPreviewBridge::displayedOrCachedPlateOutput(DBInstanceID id) const {
+std::shared_ptr<const GeoPlatform::SliceOutputRecord> SlicingPreviewBridge::displayedOrCachedPlateOutput(DBInstanceID id) const {
     if (m_currentOutput && m_currentOutput->printBedId == id) return m_currentOutput;
     return outputOnPrintBed(id);
 }
@@ -461,7 +531,7 @@ int SlicingPreviewBridge::plateLayerCount(const QString& plateId) const {
     const DBInstanceID id(plateId.toLongLong());
     const auto output = displayedOrCachedPlateOutput(id);
     if (!output || !output->geometryAvailable || !sliceInputsCurrent(*output) ||
-        !GPlatform::SliceOutputRecord::readable(output->gcode.path)) return 0;
+        !GeoPlatform::SliceOutputRecord::readable(output->gcode.path)) return 0;
     const auto preview = output == m_currentOutput ? m_activePreview : m_plateOutputs.at(id).preview;
     return preview && !preview->isRetired() ? preview->getTotalLayers() : 0;
 }
@@ -478,7 +548,7 @@ QString SlicingPreviewBridge::plateThumbnail(const QString& plateId) {
     auto output = displayedOrCachedPlateOutput(id);
     if (output && (!output->geometryAvailable || output->package.path.isEmpty() ||
                    !QFileInfo(output->package.path).isFile() || !sliceInputsCurrent(*output) ||
-                   !GPlatform::SliceOutputRecord::readable(output->gcode.path)))
+                   !GeoPlatform::SliceOutputRecord::readable(output->gcode.path)))
         output.reset();
 
     auto& thumbnail = m_plateThumbnails[id];
@@ -581,7 +651,7 @@ void SlicingPreviewBridge::fitPlateView(qulonglong viewId, double availableWidth
     for (const auto type : {AppDBTypes::PRINT_BED_DB, AppDBTypes::MODEL_INSTANCE_DB}) {
         for (const auto& entry : document->getDBInstancesByType(type)) {
             const auto actor = std::dynamic_pointer_cast<ActorDB>(entry);
-            if (!actor || !actor->getVisible() || !GPlatform::Rendering::includesPlatePreviewObject(scope, *actor)) continue;
+            if (!actor || !actor->getVisible() || !GeoPlatform::Rendering::includesPlatePreviewObject(scope, *actor)) continue;
             const auto bounds = actor->worldBounds();
             if (!bounds.valid) continue;
             for (const float x : {bounds.min.x, bounds.max.x})
@@ -633,9 +703,9 @@ QString SlicingPreviewBridge::printPackagePath() const {
 }
 
 bool SlicingPreviewBridge::printOutputReady() const {
-    if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration &&
+    if (m_currentOutput && m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration &&
         (!m_currentOutput->calibrationValidity || !m_currentOutput->calibrationValidity->load())) return false;
-    return GPlatform::SliceOutputRecord::readable(printOutputPath()) || GPlatform::SliceOutputRecord::readable(printPackagePath());
+    return GeoPlatform::SliceOutputRecord::readable(printOutputPath()) || GeoPlatform::SliceOutputRecord::readable(printPackagePath());
 }
 
 bool SlicingPreviewBridge::printPackageExportAvailable() const {
@@ -647,12 +717,12 @@ bool SlicingPreviewBridge::resliceAvailable() const {
 }
 
 bool SlicingPreviewBridge::isValidPreviewPanelViewType(const QString& viewType) const {
-    return GPlatform::slicingPreviewViewDescriptorForId(viewType) != nullptr;
+    return GeoPlatform::slicingPreviewViewDescriptorForId(viewType) != nullptr;
 }
 
-std::optional<GPlatform::ToolpathPreviewColorMode>
+std::optional<GeoPlatform::ToolpathPreviewColorMode>
 SlicingPreviewBridge::previewPanelColorModeForViewType(const QString& viewType) {
-    return GPlatform::slicingPreviewColorModeForViewType(viewType);
+    return GeoPlatform::slicingPreviewColorModeForViewType(viewType);
 }
 
 static QString colorToHex(const Vector4& color) {
@@ -681,7 +751,7 @@ static QString percentOf(double value, double total) {
 }
 
 static QString filamentUsageText(double volumeMm3,
-                                 const GPlatform::ToolpathPreviewFilament& filament) {
+                                 const GeoPlatform::ToolpathPreviewFilament& filament) {
     constexpr double pi = 3.14159265358979323846;
     const double areaMm2 = pi * filament.diameterMm * filament.diameterMm / 4.0;
     const double lengthM = areaMm2 > 0.0 ? volumeMm3 / areaMm2 / 1000.0 : 0.0;
@@ -707,7 +777,7 @@ struct RangeDescription {
 
 static std::optional<RangeDescription> rangeDescription(
     const QString& viewType,
-    const GPlatform::ToolpathPreviewStats& stats) {
+    const GeoPlatform::ToolpathPreviewStats& stats) {
     if (viewType == QStringLiteral("speed"))
         return RangeDescription{QStringLiteral("Speed (mm/s)"), stats.minSpeedMmS, stats.maxSpeedMmS, 0, false, true};
     if (viewType == QStringLiteral("actualSpeed"))
@@ -737,12 +807,12 @@ static std::optional<RangeDescription> rangeDescription(
     return std::nullopt;
 }
 
-static QVariantMap legendItemToVariant(const GPlatform::ToolpathPreviewLegendItem& item) {
+static QVariantMap legendItemToVariant(const GeoPlatform::ToolpathPreviewLegendItem& item) {
     QVariantMap map;
     map.insert(QStringLiteral("id"), QString::fromStdString(item.id));
     map.insert(QStringLiteral("label"), QString::fromStdString(item.label));
     map.insert(QStringLiteral("color"), colorToHex(item.colorRgba));
-    map.insert(QStringLiteral("group"), QString::fromUtf8(GPlatform::ToolpathPreviewUtils::legendGroupName(item.group)));
+    map.insert(QStringLiteral("group"), QString::fromUtf8(GeoPlatform::ToolpathPreviewUtils::legendGroupName(item.group)));
     map.insert(QStringLiteral("rawId"), static_cast<int>(item.rawId));
     map.insert(QStringLiteral("count"), item.segmentCount);
     map.insert(QStringLiteral("visible"), item.visible);
@@ -756,39 +826,39 @@ static QString formatPreviewRange(float value, const QString& unit) {
     return QStringLiteral("%1 %2").arg(value, 0, 'f', value >= 100.0f ? 0 : 1).arg(unit);
 }
 
-static std::vector<GPlatform::ToolpathPreviewLegendItem> buildLegendItemsForViewType(
-    const GPlatform::ToolpathPreviewDB& preview,
+static std::vector<GeoPlatform::ToolpathPreviewLegendItem> buildLegendItemsForViewType(
+    const GeoPlatform::ToolpathPreviewDB& preview,
     const QString& viewType) {
-    std::vector<GPlatform::ToolpathPreviewLegendItem> items;
+    std::vector<GeoPlatform::ToolpathPreviewLegendItem> items;
     if (viewType == QStringLiteral("filament")) {
-        return GPlatform::ToolpathPreviewUtils::buildLegendItems(
+        return GeoPlatform::ToolpathPreviewUtils::buildLegendItems(
             preview,
-            GPlatform::ToolpathPreviewLegendGroupKind::Filament);
+            GeoPlatform::ToolpathPreviewLegendGroupKind::Filament);
     }
     if (viewType == QStringLiteral("lineType")) {
-        items = GPlatform::ToolpathPreviewUtils::buildLegendItems(
+        items = GeoPlatform::ToolpathPreviewUtils::buildLegendItems(
             preview,
-            GPlatform::ToolpathPreviewLegendGroupKind::FeatureType);
-        auto moveItems = GPlatform::ToolpathPreviewUtils::buildLegendItems(
+            GeoPlatform::ToolpathPreviewLegendGroupKind::FeatureType);
+        auto moveItems = GeoPlatform::ToolpathPreviewUtils::buildLegendItems(
             preview,
-            GPlatform::ToolpathPreviewLegendGroupKind::MoveType);
+            GeoPlatform::ToolpathPreviewLegendGroupKind::MoveType);
         items.insert(items.end(), moveItems.begin(), moveItems.end());
         // Z-seam markers (OrcaSlicer "options"): a non-drawable move, so it is not a role — add it as
         // its own legend row (colour #E6E6E6) when the model has any.
         std::size_t seamCount = 0;
         for (const auto& opt : preview.getOptions()) {
-            if (opt.kind == GPlatform::ToolpathEventKind::Seam) {
+            if (opt.kind == GeoPlatform::ToolpathEventKind::Seam) {
                 ++seamCount;
             }
         }
         if (seamCount > 0) {
-            GPlatform::ToolpathPreviewLegendItem seam;
+            GeoPlatform::ToolpathPreviewLegendItem seam;
             seam.id = "move.seam";
             seam.label = "Seam";
-            seam.colorRgba = Vector4(GPlatform::kSeamMarkerGrey, GPlatform::kSeamMarkerGrey,
-                                     GPlatform::kSeamMarkerGrey, 1.0f);
-            seam.group = GPlatform::ToolpathPreviewLegendGroupKind::MoveType;
-            seam.rawId = static_cast<std::uint32_t>(GPlatform::ToolpathEventKind::Seam);
+            seam.colorRgba = Vector4(GeoPlatform::kSeamMarkerGrey, GeoPlatform::kSeamMarkerGrey,
+                                     GeoPlatform::kSeamMarkerGrey, 1.0f);
+            seam.group = GeoPlatform::ToolpathPreviewLegendGroupKind::MoveType;
+            seam.rawId = static_cast<std::uint32_t>(GeoPlatform::ToolpathEventKind::Seam);
             seam.segmentCount = static_cast<int>(seamCount);
             seam.visible = preview.getShowSeam();
             items.push_back(seam);
@@ -796,9 +866,9 @@ static std::vector<GPlatform::ToolpathPreviewLegendItem> buildLegendItemsForView
         return items;
     }
     if (viewType == QStringLiteral("tool")) {
-        return GPlatform::ToolpathPreviewUtils::buildLegendItems(
+        return GeoPlatform::ToolpathPreviewUtils::buildLegendItems(
             preview,
-            GPlatform::ToolpathPreviewLegendGroupKind::Tool);
+            GeoPlatform::ToolpathPreviewLegendGroupKind::Tool);
     }
     return items;
 }
@@ -832,7 +902,7 @@ bool SlicingPreviewBridge::applyPreviewPanelRenderStateForViewType(
 
     bool visibilityChanged = false;
     if (restoreFeatureVisibility &&
-        *colorMode == GPlatform::ToolpathPreviewColorMode::FeatureType) {
+        *colorMode == GeoPlatform::ToolpathPreviewColorMode::FeatureType) {
         std::vector<std::uint8_t> roles;
         roles.reserve(preview->getStats().features.size());
         for (const auto& feature : preview->getStats().features) {
@@ -942,7 +1012,7 @@ void SlicingPreviewBridge::setPreviewDetailsVisible(bool visible) {
 
 QVariantList SlicingPreviewBridge::previewPanelViewTypes() const {
     QVariantList result;
-    const auto append = [&result](const GPlatform::SlicingPreviewViewDescriptor& descriptor) {
+    const auto append = [&result](const GeoPlatform::SlicingPreviewViewDescriptor& descriptor) {
         QVariantMap item;
         item.insert(QStringLiteral("id"), QString::fromLatin1(descriptor.id));
         item.insert(QStringLiteral("label"), QString::fromLatin1(descriptor.label));
@@ -954,7 +1024,7 @@ QVariantList SlicingPreviewBridge::previewPanelViewTypes() const {
         return result;
     }
     for (const auto type : preview->getSupportedViewTypes()) {
-        if (const auto* descriptor = GPlatform::slicingPreviewViewDescriptorForType(type)) {
+        if (const auto* descriptor = GeoPlatform::slicingPreviewViewDescriptorForType(type)) {
             append(*descriptor);
         }
     }
@@ -963,7 +1033,7 @@ QVariantList SlicingPreviewBridge::previewPanelViewTypes() const {
 
 QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) const {
     QVariantMap result;
-    const auto* descriptor = GPlatform::slicingPreviewViewDescriptorForId(viewType);
+    const auto* descriptor = GeoPlatform::slicingPreviewViewDescriptorForId(viewType);
     result.insert(QStringLiteral("viewType"), viewType);
     result.insert(QStringLiteral("layoutKind"),
                   descriptor ? QString::fromLatin1(descriptor->layoutKind) : QString());
@@ -983,10 +1053,10 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
     std::size_t cuts = 0, finishBlocks = 0;
     double tailLength = 0, finishLength = 0;
     for (const auto& event : preview->getOptions()) {
-        if (event.kind != GPlatform::ToolpathEventKind::FiberCut) continue;
+        if (event.kind != GeoPlatform::ToolpathEventKind::FiberCut) continue;
         ++cuts;
         if (event.fiberRoute) {
-            const auto lengths = GPlatform::ToolpathPreviewUtils::fiberRouteLengths(*preview, *event.fiberRoute);
+            const auto lengths = GeoPlatform::ToolpathPreviewUtils::fiberRouteLengths(*preview, *event.fiberRoute);
             tailLength += lengths.first;
             finishLength += lengths.second;
             finishBlocks += !event.fiberRoute->finishRanges.empty();
@@ -1007,21 +1077,21 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
         optionRows.append(row);
     };
     if (cuts) {
-        optionRow(QStringLiteral("move.fiberCuts"), tr("切丝点"), QStringLiteral("#ff8c28"),
-                  preview->getShowFiberCutPoints(), tr("%1 次").arg(cuts));
-        optionRow(QStringLiteral("move.fiberTail"), tr("切丝后余丝高亮"), QStringLiteral("#b450e6"),
+        optionRow(QStringLiteral("move.fiberCuts"), tr("Fiber cut points"), QStringLiteral("#ff8c28"),
+                  preview->getShowFiberCutPoints(), tr("%1 cuts").arg(cuts));
+        optionRow(QStringLiteral("move.fiberTail"), tr("Highlight fiber remaining after cut"), QStringLiteral("#b450e6"),
                   preview->getHighlightFiberTail(), QStringLiteral("%1 mm").arg(tailLength, 0, 'f', 2));
-        optionRow(QStringLiteral("move.fiberProcess"), tr("额外空走"), QStringLiteral("#469bff"),
-                  preview->getShowFiberProcess(), tr("%1 mm\n%2 段").arg(finishLength, 0, 'f', 2).arg(finishBlocks));
+        optionRow(QStringLiteral("move.fiberProcess"), tr("Additional travel"), QStringLiteral("#469bff"),
+                  preview->getShowFiberProcess(), tr("%1 mm\n%2 segments").arg(finishLength, 0, 'f', 2).arg(finishBlocks));
     } else {
         // SDK phases remain useful when source capture or local annotations are
         // unavailable. Keep their display controls without inventing route data.
         const auto& segments = preview->getSegments();
-        if (std::any_of(segments.begin(), segments.end(), GPlatform::ToolpathPreviewUtils::isFiberTail))
-            optionRow(QStringLiteral("move.fiberTail"), tr("切丝后余丝高亮"), QStringLiteral("#b450e6"),
+        if (std::any_of(segments.begin(), segments.end(), GeoPlatform::ToolpathPreviewUtils::isFiberTail))
+            optionRow(QStringLiteral("move.fiberTail"), tr("Highlight fiber remaining after cut"), QStringLiteral("#b450e6"),
                       preview->getHighlightFiberTail(), {});
-        if (std::any_of(segments.begin(), segments.end(), GPlatform::ToolpathPreviewUtils::isFiberFinish))
-            optionRow(QStringLiteral("move.fiberProcess"), tr("额外空走"), QStringLiteral("#469bff"),
+        if (std::any_of(segments.begin(), segments.end(), GeoPlatform::ToolpathPreviewUtils::isFiberFinish))
+            optionRow(QStringLiteral("move.fiberProcess"), tr("Additional travel"), QStringLiteral("#469bff"),
                       preview->getShowFiberProcess(), {});
     }
     result.insert(QStringLiteral("optionRows"), optionRows);
@@ -1042,8 +1112,8 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
 
     if (viewType == QStringLiteral("lineType")) {
         QVariantList rows;
-        const auto legendItems = GPlatform::ToolpathPreviewUtils::buildLegendItems(
-            *preview, GPlatform::ToolpathPreviewLegendGroupKind::FeatureType);
+        const auto legendItems = GeoPlatform::ToolpathPreviewUtils::buildLegendItems(
+            *preview, GeoPlatform::ToolpathPreviewLegendGroupKind::FeatureType);
         for (const auto& feature : stats.features) {
             const auto legend = std::find_if(legendItems.begin(), legendItems.end(),
                                              [&feature](const auto& item) {
@@ -1067,26 +1137,26 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             rows.append(row);
         }
 
-        for (const auto kind : {GPlatform::ToolpathPreviewOptionKind::Travel,
-                                GPlatform::ToolpathPreviewOptionKind::Wipe,
-                                GPlatform::ToolpathPreviewOptionKind::Seam}) {
+        for (const auto kind : {GeoPlatform::ToolpathPreviewOptionKind::Travel,
+                                GeoPlatform::ToolpathPreviewOptionKind::Wipe,
+                                GeoPlatform::ToolpathPreviewOptionKind::Seam}) {
             const auto option = std::find_if(stats.options.begin(), stats.options.end(),
                                              [kind](const auto& value) { return value.kind == kind; });
             if (option == stats.options.end() ||
                 (option->occurrenceCount == 0 && option->durationS <= 0.0 && option->distanceMm <= 0.0)) {
                 continue;
             }
-            const bool seam = kind == GPlatform::ToolpathPreviewOptionKind::Seam;
-            const bool wipe = kind == GPlatform::ToolpathPreviewOptionKind::Wipe;
+            const bool seam = kind == GeoPlatform::ToolpathPreviewOptionKind::Seam;
+            const bool wipe = kind == GeoPlatform::ToolpathPreviewOptionKind::Wipe;
             QVariantMap row;
             row.insert(QStringLiteral("id"), seam ? QStringLiteral("move.seam")
                                                    : wipe ? QStringLiteral("move.wipe")
                                                           : QStringLiteral("move.travel"));
             row.insert(QStringLiteral("color"), seam
                 ? QStringLiteral("#e6e6e6")
-                : colorToHex(GPlatform::ToolpathPreviewUtils::featureTypeColorRgba(
-                      0, wipe ? GPlatform::ToolpathMotionKind::Wipe
-                              : GPlatform::ToolpathMotionKind::Travel)));
+                : colorToHex(GeoPlatform::ToolpathPreviewUtils::featureTypeColorRgba(
+                      0, wipe ? GeoPlatform::ToolpathMotionKind::Wipe
+                              : GeoPlatform::ToolpathMotionKind::Travel)));
             row.insert(QStringLiteral("label"), seam ? QStringLiteral("Seam")
                                                        : wipe ? QStringLiteral("Wipe")
                                                               : QStringLiteral("Travel"));
@@ -1101,7 +1171,7 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             row.insert(QStringLiteral("displayEnabled"), !wipe);
             rows.append(row);
         }
-        using DiagnosticKind = GPlatform::FiberDiagnosticKind;
+        using DiagnosticKind = GeoPlatform::FiberDiagnosticKind;
         const auto diagnostic_row = [&](DiagnosticKind kind, const QString& id,
                                         const QString& label, const QString& color, const QString& description) {
             const auto count = std::count_if(preview->getFiberFillDiagnostics().begin(),
@@ -1121,15 +1191,15 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             rows.append(row);
         };
         diagnostic_row(DiagnosticKind::RejectedPath, QStringLiteral("diagnostic.fiberRejected"),
-                       tr("被拒绝的纤维路径（调试）"), QStringLiteral("#ff8000"), tr("%1 条候选路径"));
+                       tr("Rejected fiber paths (debug)"), QStringLiteral("#ff8000"), tr("%1 candidate paths"));
         diagnostic_row(DiagnosticKind::OriginalContourRegion, QStringLiteral("diagnostic.fiberOriginalRegion"),
-                       tr("原始轮廓区域（调试）"), QStringLiteral("#00c8e6"), tr("%1 个区域（包含孔洞）"));
+                       tr("Original contour regions (debug)"), QStringLiteral("#00c8e6"), tr("%1 regions (including holes)"));
         diagnostic_row(DiagnosticKind::ContourCandidate, QStringLiteral("diagnostic.fiberCandidate"),
-                       tr("原始轮廓候选（调试）"), QStringLiteral("#b480ff"), tr("%1 条路径"));
+                       tr("Original contour candidates (debug)"), QStringLiteral("#b480ff"), tr("%1 paths"));
         diagnostic_row(DiagnosticKind::RoundedContourCandidate, QStringLiteral("diagnostic.fiberRoundedCandidate"),
-                       tr("圆角后轮廓候选（调试）"), QStringLiteral("#60df80"), tr("%1 条路径"));
+                       tr("Rounded contour candidates (debug)"), QStringLiteral("#60df80"), tr("%1 paths"));
         diagnostic_row(DiagnosticKind::MissingContourRegion, QStringLiteral("diagnostic.fiberMissingRegion"),
-                       tr("候选轮廓未生成区域（调试）"), QStringLiteral("#ff3030"), tr("%1 个未铺设区域（按原因记录）"));
+                       tr("Regions without contour candidates (debug)"), QStringLiteral("#ff3030"), tr("%1 unlaid regions (recorded by reason)"));
         rows.append(optionRows);
         result.insert(QStringLiteral("optionRows"), QVariantList{});
         result.insert(QStringLiteral("featureRows"), rows);
@@ -1224,7 +1294,7 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             }
             QVariantMap row;
             row.insert(QStringLiteral("color"), colorToHex(
-                GPlatform::ToolpathPreviewUtils::rangeColorRgba(static_cast<float>(normalized))));
+                GeoPlatform::ToolpathPreviewUtils::rangeColorRgba(static_cast<float>(normalized))));
             row.insert(QStringLiteral("label"), QString::number(value, 'f', range->decimals));
             rows.append(row);
         }
@@ -1232,8 +1302,8 @@ QVariantMap SlicingPreviewBridge::previewPanelData(const QString& viewType) cons
             QVariantMap option;
             option.insert(QStringLiteral("id"), QStringLiteral("move.travel"));
             option.insert(QStringLiteral("color"), colorToHex(
-                GPlatform::ToolpathPreviewUtils::featureTypeColorRgba(
-                    0, GPlatform::ToolpathMotionKind::Travel)));
+                GeoPlatform::ToolpathPreviewUtils::featureTypeColorRgba(
+                    0, GeoPlatform::ToolpathMotionKind::Travel)));
             option.insert(QStringLiteral("label"), QStringLiteral("Travel"));
             option.insert(QStringLiteral("visible"), preview->getShowTravel());
             option.insert(QStringLiteral("displayEnabled"), true);
@@ -1254,7 +1324,7 @@ bool SlicingPreviewBridge::setPreviewPanelRowVisible(const QString& viewType,
                                                      const QString& rowId,
                                                      bool visible) {
     const auto preview = getCurrentPreview();
-    if (!preview || !GPlatform::slicingPreviewViewDescriptorForId(viewType)) {
+    if (!preview || !GeoPlatform::slicingPreviewViewDescriptorForId(viewType)) {
         return false;
     }
 
@@ -1265,16 +1335,16 @@ bool SlicingPreviewBridge::setPreviewPanelRowVisible(const QString& viewType,
         rowId == QStringLiteral("diagnostic.fiberCandidate") ||
         rowId == QStringLiteral("diagnostic.fiberRoundedCandidate")) {
         const auto kind = rowId == QStringLiteral("diagnostic.fiberCandidate")
-            ? GPlatform::FiberDiagnosticKind::ContourCandidate
+            ? GeoPlatform::FiberDiagnosticKind::ContourCandidate
             : rowId == QStringLiteral("diagnostic.fiberRoundedCandidate")
-                ? GPlatform::FiberDiagnosticKind::RoundedContourCandidate
+                ? GeoPlatform::FiberDiagnosticKind::RoundedContourCandidate
             : rowId == QStringLiteral("diagnostic.fiberOriginalRegion")
-            ? GPlatform::FiberDiagnosticKind::OriginalContourRegion
+            ? GeoPlatform::FiberDiagnosticKind::OriginalContourRegion
             : rowId == QStringLiteral("diagnostic.fiberMissingRegion")
-                ? GPlatform::FiberDiagnosticKind::MissingContourRegion : GPlatform::FiberDiagnosticKind::RejectedPath;
+                ? GeoPlatform::FiberDiagnosticKind::MissingContourRegion : GeoPlatform::FiberDiagnosticKind::RejectedPath;
         const unsigned int bit = 1u << unsigned(kind);
         const auto previous = preview->getHiddenFiberDiagnosticKinds();
-        const unsigned int allKinds = (1u << (unsigned(GPlatform::FiberDiagnosticKind::RoundedContourCandidate) + 1u)) - 1u;
+        const unsigned int allKinds = (1u << (unsigned(GeoPlatform::FiberDiagnosticKind::RoundedContourCandidate) + 1u)) - 1u;
         const auto hidden = visible
             ? (preview->getShowFiberDiagnostics() ? previous : allKinds) & ~bit
             : previous | bit;
@@ -1422,16 +1492,16 @@ bool SlicingPreviewBridge::setPreviewLegendItemVisible(const QString& viewType,
 
     bool changed = false;
     switch (itemIt->group) {
-    case GPlatform::ToolpathPreviewLegendGroupKind::Filament:
+    case GeoPlatform::ToolpathPreviewLegendGroupKind::Filament:
         changed = preview->setPreviewColorIdVisible(static_cast<std::uint16_t>(itemIt->rawId), visible);
         break;
-    case GPlatform::ToolpathPreviewLegendGroupKind::FeatureType:
+    case GeoPlatform::ToolpathPreviewLegendGroupKind::FeatureType:
         changed = preview->setExtrusionRoleVisible(static_cast<std::uint8_t>(itemIt->rawId), visible);
         break;
-    case GPlatform::ToolpathPreviewLegendGroupKind::Tool:
+    case GeoPlatform::ToolpathPreviewLegendGroupKind::Tool:
         changed = preview->setToolIdVisible(static_cast<std::uint16_t>(itemIt->rawId), visible);
         break;
-    case GPlatform::ToolpathPreviewLegendGroupKind::MoveType:
+    case GeoPlatform::ToolpathPreviewLegendGroupKind::MoveType:
         if (itemIt->id == "move.seam") {
             if (preview->getShowSeam() != visible) {
                 preview->setShowSeam(visible);
@@ -1485,16 +1555,16 @@ bool SlicingPreviewBridge::setPreviewLegendGroupVisible(const QString& viewType,
     bool hasSeamItem = false;
     for (const auto& item : items) {
         switch (item.group) {
-        case GPlatform::ToolpathPreviewLegendGroupKind::Filament:
+        case GeoPlatform::ToolpathPreviewLegendGroupKind::Filament:
             colorIds.push_back(static_cast<std::uint16_t>(item.rawId));
             break;
-        case GPlatform::ToolpathPreviewLegendGroupKind::FeatureType:
+        case GeoPlatform::ToolpathPreviewLegendGroupKind::FeatureType:
             roles.push_back(static_cast<std::uint8_t>(item.rawId));
             break;
-        case GPlatform::ToolpathPreviewLegendGroupKind::Tool:
+        case GeoPlatform::ToolpathPreviewLegendGroupKind::Tool:
             toolIds.push_back(static_cast<std::uint16_t>(item.rawId));
             break;
-        case GPlatform::ToolpathPreviewLegendGroupKind::MoveType:
+        case GeoPlatform::ToolpathPreviewLegendGroupKind::MoveType:
             if (item.id == "move.seam") {
                 hasSeamItem = true;
             } else {
@@ -1607,7 +1677,7 @@ int SlicingPreviewBridge::totalSteps() const {
 }
 
 void SlicingPreviewBridge::refreshAlgorithmAuditCache(
-    const std::shared_ptr<GPlatform::ToolpathPreviewDB>& preview) const {
+    const std::shared_ptr<GeoPlatform::ToolpathPreviewDB>& preview) const {
     const auto cachedPreview = m_cachedAuditPreview.lock();
     const std::uint64_t generation = preview
         ? preview->getPreviewDataGeneration() : 0;
@@ -1692,6 +1762,7 @@ QVariantMap SlicingPreviewBridge::layerInfo(int layer) const {
         for (auto it = audit.cbegin(); it != audit.cend(); ++it) {
             result.insert(it.key(), it.value());
         }
+        localizeAuditStage(result);
     }
     return result;
 }
@@ -1803,7 +1874,7 @@ void SlicingPreviewBridge::updatePlaybackLooping(bool looping) {
 }
 
 void SlicingPreviewBridge::addToolpathPreview(int modelId, const QString& modelName,
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) {
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) {
     if (!preview) return;
     QString error;
     const auto artifact = QString::fromStdString(preview->getPreviewArtifactPath());
@@ -1812,7 +1883,7 @@ void SlicingPreviewBridge::addToolpathPreview(int modelId, const QString& modelN
         LOG_WARN("Failed to replace legacy toolpath preview: {}", error.toStdString());
 }
 bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QString& modelName,
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> preview,
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview,
     const QString& artifactPath, const QString& printOutputPath, QString* error) {
     const auto epoch = publicationEpoch();
     if (!preview || preview->isRetired() || !acceptsPublication(epoch)) {
@@ -1822,14 +1893,14 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
     auto* document = DocumentManager::instance();
     const auto previousOutput = m_currentOutput;
     const auto candidateMaterial = preview->getMaterial();
-    auto output = std::make_shared<GPlatform::SliceOutputRecord>();
+    auto output = std::make_shared<GeoPlatform::SliceOutputRecord>();
     output->setArtifacts(printOutputPath, false,
         QString::fromStdString(preview->getPrintGCode3mfPath()), false, {},
         [this](const QString& path) { return findOutputLease(path); });
     output->sourceScope = preview->getSourceScope();
     output->name = modelName.trimmed();
     // This compatibility entry receives a raw model name, unlike published slice titles.
-    if (output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
+    if (output->sourceScope != GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
         for (const auto* suffix : {".stl", ".obj", ".3mf", ".amf", ".ply", ".off", ".step", ".stp", ".glb", ".gltf"}) {
             const auto extension = QString::fromLatin1(suffix);
             if (output->name.endsWith(extension, Qt::CaseInsensitive)) { output->name.chop(extension.size()); break; }
@@ -1837,12 +1908,12 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
     }
     output->sourceModelId = preview->getSourceModelDBId();
     output->sourceModelIds = preview->getSourceModelDBIds();
-    const bool modelSlice = output->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel ||
-        output->sourceScope == GPlatform::ToolpathPreviewSourceScope::Plate;
-    if (output->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel &&
+    const bool modelSlice = output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel ||
+        output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Plate;
+    if (output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel &&
         output->sourceModelIds.empty() && output->sourceModelId.isValid())
         output->sourceModelIds.push_back(output->sourceModelId);
-    output->sourceModelId = output->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel &&
+    output->sourceModelId = output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel &&
         output->sourceModelIds.size() == 1 ? output->sourceModelIds.front() : DBInstanceID{};
     output->printBedId = document->getOwner(preview->getDBInstanceID());
     output->displayModelId = modelId;
@@ -1855,7 +1926,7 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
         if (error) *error = QStringLiteral("Legacy slice preview has no valid source models");
         return false;
     }
-    const bool readable = GPlatform::SliceOutputRecord::readable(output->gcode.path);
+    const bool readable = GeoPlatform::SliceOutputRecord::readable(output->gcode.path);
     auto prepared = readable ? prepareOutputPublication(output, preview, epoch, error)
                              : std::optional<PreparedOutputPublication>(makeOutputPublication(output, preview));
     if (!prepared) return false;
@@ -2071,7 +2142,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
     const auto changedBedSettings = std::exchange(m_changedBedSettings, {});
     const auto changedFiles = std::exchange(m_changedOutputFiles, {});
     auto* document = DocumentManager::instance();
-    std::vector<std::pair<DBInstanceID, std::shared_ptr<GPlatform::SliceOutputRecord>>> expired;
+    std::vector<std::pair<DBInstanceID, std::shared_ptr<GeoPlatform::SliceOutputRecord>>> expired;
     for (const auto& [id, result] : m_plateOutputs) {
         const auto& sourceIds = result.output->sourceModelIds;
         const bool changedSourceSettings = !changedObjects.empty() &&
@@ -2083,7 +2154,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
         const bool current = sliceInputsCurrent(*result.output) &&
             (!result.output->profileRevision || (!changedSourceSettings && !changedBedSettings.count(id) &&
              !changedFiles.count(result.output->gcode.path) && plateSourceSetCurrent(*result.output) &&
-             GPlatform::SliceOutputRecord::readable(result.output->gcode.path)));
+             GeoPlatform::SliceOutputRecord::readable(result.output->gcode.path)));
         const bool previewExists = !result.preview || (!result.preview->isRetired() &&
             document->getDBInstance(result.preview->getDBInstanceID()) == result.preview);
         if (!current || !previewExists) expired.emplace_back(id, result.output);
@@ -2165,11 +2236,11 @@ void SlicingPreviewBridge::checkDocumentChanges() {
                 m_changedBeds.insert(bedId);
                 break;
             }
-            const auto child = document->getDB<GPlatform::ToolpathPreviewDB>(id);
+            const auto child = document->getDB<GeoPlatform::ToolpathPreviewDB>(id);
             if (!child || child->isRetired() || document->getOwner(id) != bedId) continue;
             const auto scope = child->getSourceScope();
-            if (scope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
-                scope != GPlatform::ToolpathPreviewSourceScope::Calibration) continue;
+            if (scope != GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode &&
+                scope != GeoPlatform::ToolpathPreviewSourceScope::Calibration) continue;
             Transform anchor;
             try {
                 anchor.setPosition(PrintBedPlacementUtil::sceneOffset(*bed));
@@ -2189,7 +2260,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
                 if (id != m_selectedPlate) selectPrintBed(id);
             }
         }
-        static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+        static const bool timing = qEnvironmentVariableIsSet("GEOPLATFORM_AUTO_ORIENT_TIMING");
         if (timing && !transforms.empty())
             LOG_INFO("[ORIENT TIMING] source check ns={} models={} retired={}",
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -2223,7 +2294,7 @@ void SlicingPreviewBridge::clearAllToolpathPreviewsInternal(int preservedModelId
     if (m_clearingPreview) return;
     const QScopedValueRollback<bool> clearing(m_clearingPreview, true);
     const bool preserve = preservedModelId >= 0 && m_currentOutput &&
-        m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel &&
+        m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel &&
         m_currentOutput->sourceModelId == DBInstanceID(std::uint64_t(preservedModelId));
     const auto invalidateTask = [&] {
         advancePublicationEpoch();
@@ -2268,7 +2339,7 @@ bool SlicingPreviewBridge::showFiberFillDiagnostics(const QString& previewToken)
     // Focus the first affected layer, even if the previous slider range excluded it.
     const auto& diagnostics = preview->getFiberFillDiagnostics();
     const auto missing = std::find_if(diagnostics.begin(), diagnostics.end(), [](const auto& value) {
-        return value.kind == GPlatform::FiberDiagnosticKind::MissingContourRegion;
+        return value.kind == GeoPlatform::FiberDiagnosticKind::MissingContourRegion;
     });
     const auto layerId = (missing == diagnostics.end() ? diagnostics.front() : *missing).layerId;
     for (size_t i = 0; i < preview->getLayers().size(); ++i)
@@ -2298,7 +2369,7 @@ void SlicingPreviewBridge::setCurrentModelId(int modelId) {
     emit previewLegendItemsChanged();
 }
 
-std::shared_ptr<GPlatform::ToolpathPreviewDB> SlicingPreviewBridge::currentToolpathPreview() const {
+std::shared_ptr<GeoPlatform::ToolpathPreviewDB> SlicingPreviewBridge::currentToolpathPreview() const {
     return getCurrentPreview();
 }
 
@@ -2330,7 +2401,7 @@ void SlicingPreviewBridge::completePreviewLoad(const QString& artifactPath,
                                                const QString& printOutputPath,
                                                int modelId,
                                                const QString& modelName,
-                                               std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) {
+                                               std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) {
     if (!preview) {
         failPreviewLoad(artifactPath, tr("Failed to create toolpath preview object"));
         return;
@@ -2377,16 +2448,16 @@ void SlicingPreviewBridge::clearPreviewPreservingModel(int modelId) {
 }
 
 bool SlicingPreviewBridge::canExportPrintOutput(const QString& formatId) const {
-    if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration &&
+    if (m_currentOutput && m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration &&
         (!m_currentOutput->calibrationValidity || !m_currentOutput->calibrationValidity->load())) return false;
     const QString sourcePath = resolveCurrentPrintOutputPath(formatId);
-    return GPlatform::SliceOutputRecord::readable(sourcePath);
+    return GeoPlatform::SliceOutputRecord::readable(sourcePath);
 }
 
 bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const QString& path,
         const QString& deviceId, const QString& destinationName, bool printNow, bool leveling) {
     const auto output = currentOutput();
-    auto* printer = GPlatform::Printer::PrinterQtFacade::instance();
+    auto* printer = GeoPlatform::Printer::PrinterQtFacade::instance();
     if (!output || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
         path != resolveCurrentPrintOutputPath(formatId)) return false;
     printer->submitJobWithSource(path, destinationName, formatId, printNow, leveling,
@@ -2395,7 +2466,7 @@ bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const Q
 }
 
 bool SlicingPreviewBridge::exportCurrentPrintOutputAs(const QString& formatId, const QString& savePath) {
-    if (m_currentOutput && m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration && !canExportPrintOutput(formatId)) {
+    if (m_currentOutput && m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration && !canExportPrintOutput(formatId)) {
         emit previewLoadError(tr("Calibration settings changed. Prepare and slice the calibration again before exporting."));
         return false;
     }
@@ -2458,7 +2529,7 @@ QString SlicingPreviewBridge::defaultPrintOutputFileName(const QString& formatId
         baseName = m_currentOutput->name.trimmed();
         // Imported records retain their original filename. Slice records already
         // contain the title captured at the model boundary: never strip it again.
-        if (m_currentOutput->sourceScope == GPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
+        if (m_currentOutput->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
             for (const auto* suffix : {".gcode.3mf", ".gcode", ".gco", ".g"}) {
                 const auto extension = QString::fromLatin1(suffix);
                 if (baseName.endsWith(extension, Qt::CaseInsensitive)) { baseName.chop(extension.size()); break; }
@@ -2487,7 +2558,7 @@ QString SlicingPreviewBridge::defaultPrintOutputFileName(const QString& formatId
 
 QString SlicingPreviewBridge::defaultExportPrintOutputFileUrl(const QString& formatId) const {
     const QString suggestedName = defaultPrintOutputFileName(formatId);
-    QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GPlatform/Gcode";
+    QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/GeoPlatform/Gcode";
     QDir().mkpath(defaultDir);
     return QUrl::fromLocalFile(QDir(defaultDir).absoluteFilePath(suggestedName)).toString();
 }
@@ -2505,9 +2576,9 @@ QStringList SlicingPreviewBridge::printOutputNameFilters(const QString& formatId
 bool SlicingPreviewBridge::canResliceCurrentModel() const {
     const auto output = m_currentOutput;
     auto* document = DocumentManager::instance();
-    if (!output || !document || output->sourceScope == GPlatform::ToolpathPreviewSourceScope::ImportedGCode ||
-        output->sourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration) return false;
-    if (output->sourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel) {
+    if (!output || !document || output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode ||
+        output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration) return false;
+    if (output->sourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel) {
         const auto instance = document->getDB<ModelInstanceDB>(output->sourceModelId);
         return instance && instance->isValid() && instance->getPrintable();
     }
@@ -2539,12 +2610,12 @@ float SlicingPreviewBridge::totalTravelDistance() const {
 int SlicingPreviewBridge::colorMode() const {
     return getCurrentPreview()
         ? static_cast<int>(getCurrentPreview()->getColorMode())
-        : static_cast<int>(GPlatform::ToolpathPreviewColorMode::PreviewColor);
+        : static_cast<int>(GeoPlatform::ToolpathPreviewColorMode::PreviewColor);
 }
 
 void SlicingPreviewBridge::setColorMode(int mode) {
     if (auto preview = getCurrentPreview()) {
-        const auto colorMode = static_cast<GPlatform::ToolpathPreviewColorMode>(mode);
+        const auto colorMode = static_cast<GeoPlatform::ToolpathPreviewColorMode>(mode);
         if (preview->getColorMode() == colorMode) {
             return;
         }

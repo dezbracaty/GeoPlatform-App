@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the Journal workbench on the computer that runs GPlatform."""
+"""Serve the Journal workbench on the computer that runs GeoPlatform."""
 import argparse
 from collections import OrderedDict
 import hashlib
@@ -245,13 +245,13 @@ def _journal_passed(summary, assets, *, expected_cases=None, full=True):
                     for name, row in zip(planned, cases)))
 
 def run_regression(workbench):
-    selected = os.environ.get('GPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
+    selected = os.environ.get('GEOPLATFORM_REGRESSION_CASES', '') if sys.platform == 'darwin' else ''
     request = {'compactEvidence': True}
     if selected:
         request['cases'] = selected.split(',')
     expected_cases = request['cases'] if selected else [case['id'] for case in workbench.cases]
     try:
-        if not selected and not workbench.cases:
+        if not workbench.cases:
             output = skip_empty_regression(workbench)
             code = REGRESSION_SKIP_RETURN_CODE
         else:
@@ -267,14 +267,14 @@ def run_regression(workbench):
                 summary, workbench.assets, expected_cases=expected_cases, full=not bool(selected))) else 1
     finally:
         workbench.close()
-    if receipt := os.environ.get('GPLATFORM_CI_JOURNAL_RECEIPT'):
+    if receipt := os.environ.get('GEOPLATFORM_CI_JOURNAL_RECEIPT'):
         path = Path(receipt)
         temporary = path.with_suffix('.json.tmp')
         session = output.resolve(strict=True)
         summary_bytes = (session / 'summary.json').read_bytes()
         full_passed = (code == 0 and not selected and _journal_passed(
             json.loads(summary_bytes), workbench.assets, expected_cases=expected_cases))
-        data = {'task_key': os.environ.get('GPLATFORM_CI_TASK_KEY'), 'session': session.as_posix(),
+        data = {'task_key': os.environ.get('GEOPLATFORM_CI_TASK_KEY'), 'session': session.as_posix(),
                 'full_passed': full_passed,
                 'summary_sha256': hashlib.sha256(summary_bytes).hexdigest()}
         temporary.write_text(json.dumps(data) + '\n', encoding='utf-8')
@@ -285,14 +285,14 @@ def run_regression(workbench):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--application', type=Path, help='A 电脑上的 GPlatform 可执行文件')
+    parser.add_argument('--application', type=Path, help='A 电脑上的 GeoPlatform 可执行文件')
     parser.add_argument('--app-root', type=Path, help='包含 tests/TestAssets 的 App 源码目录')
     parser.add_argument('--assets', type=Path, help='显式测试资产目录，默认使用 App 的 tests/TestAssets')
     parser.add_argument('--exports', type=Path, help='可选导出目录；默认在执行电脑的系统临时目录中为每次回放创建独立目录')
     parser.add_argument('--output-root', type=Path, help='回放结果保存目录')
     parser.add_argument('--parallelism', type=int, default=DEFAULT_PARALLELISM, help='默认同时回放的场景数（正整数，默认3）')
     parser.add_argument('--listen', default='127.0.0.1', help='本机默认127.0.0.1；局域网访问指定受信任网卡的 IPv4 地址')
-    parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GPlatform 的 Journal 端口')
+    parser.add_argument('--port', type=int, default=8765, help='网页服务端口；不同于 GeoPlatform 的 Journal 端口')
     parser.add_argument('--token', help=argparse.SUPPRESS)  # Legacy launch scripts.
     parser.add_argument('--no-browser', action='store_true')
     parser.add_argument('--regression', action='store_true', help=argparse.SUPPRESS)

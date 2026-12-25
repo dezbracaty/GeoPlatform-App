@@ -18,6 +18,9 @@ enum class HandlerType {
     Exclusive   // 独占Handler，激活时其他Handler暂停
 };
 
+// The outcome of this invocation is independent of the handler's input routing.
+enum class ActionState { FinishedAndExit, FinishedAndKeepActive, Pending };
+
 // Handler基础接口
 class IActionHandlerBase : public QObject {
     Q_OBJECT
@@ -34,12 +37,23 @@ public:
     virtual HandlerType getHandlerType() const = 0;
 
     // 生命周期方法
-    virtual void onEnter(std::shared_ptr<ActionContext> context) = 0;
-    virtual void onEnterForAI(std::shared_ptr<ActionContext> context) {
+    virtual ActionState onEnter(std::shared_ptr<ActionContext> context) = 0;
+    virtual ActionState onEnterForAI(std::shared_ptr<ActionContext> context) {
         // Default AI entry reuses the existing onEnter flow.
-        onEnter(context);
+        return onEnter(context);
     }
     virtual void onExit() = 0;
+
+    // Controls that operate on an existing activation may reuse it.
+    virtual bool reuseActivation(const QString& actionCode) const {
+        Q_UNUSED(actionCode);
+        return false;
+    }
+    // A handler with independently owned task contexts can admit control actions.
+    virtual bool acceptsWhilePending(const QString& actionCode) const {
+        Q_UNUSED(actionCode);
+        return false;
+    }
 
     // Allow an active editor to finish its draft before a competing action starts.
     virtual bool prepareForAction(const QString& actionCode, HandlerType incomingType) {
@@ -177,9 +191,10 @@ protected:
     }
 
     void completeInvocation(const std::shared_ptr<ActionContext>& context,
-                            const QVariant& result = QVariant()) {
-        if (!context || !context->finishInvocation()) return;
+                            CompletionDisposition disposition, const QVariant& result = QVariant()) {
+        if (!context || !context->finishInvocation(disposition)) return;
 
+        if (result.isValid()) context->setResult(result);
         const QString invocationId = context->getInvocationId().trimmed();
         if (invocationId.isEmpty()) {
             const auto completion = (result.isValid() ? result : context->getResult()).toMap();
@@ -187,10 +202,6 @@ protected:
                 (!completion.contains("success") || completion.value("success").toBool()),
                 completion.value("cancelled").toBool());
             return;
-        }
-
-        if (result.isValid()) {
-            context->setResult(result);
         }
 
         const auto completion = context->getResult().toMap();
@@ -208,6 +219,7 @@ protected:
         outcome.insert("error_code", QString::fromLatin1(errorMeta.code));
         outcome.insert("error_category", QString::fromLatin1(errorMeta.category));
         outcome.insert("result", context->getResult());
+        outcome.insert("exit", disposition == CompletionDisposition::Exit);
         emit invocationCompleted(invocationId, outcome);
     }
 

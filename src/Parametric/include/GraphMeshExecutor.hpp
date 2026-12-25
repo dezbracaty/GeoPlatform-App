@@ -3,7 +3,7 @@
 #include "ParametricModelTypes.hpp"
 #include <QStringList>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 struct GraphExecutionResult {
     bool success{false};
@@ -23,4 +23,4 @@ public:
                                  const QVariantList& constraints) const;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

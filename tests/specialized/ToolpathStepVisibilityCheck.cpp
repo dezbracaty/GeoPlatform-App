@@ -5,13 +5,13 @@
 
 int main()
 {
-    GPlatform::ToolpathPreviewDB preview;
-    GPlatform::ToolpathPreviewData data;
-    GPlatform::ToolpathPreviewLayer firstLayer;
+    GeoPlatform::ToolpathPreviewDB preview;
+    GeoPlatform::ToolpathPreviewData data;
+    GeoPlatform::ToolpathPreviewLayer firstLayer;
     firstLayer.id = 0;
     firstLayer.segmentBegin = 0;
     firstLayer.segmentCount = 3;
-    GPlatform::ToolpathPreviewLayer secondLayer;
+    GeoPlatform::ToolpathPreviewLayer secondLayer;
     secondLayer.id = 1;
     secondLayer.segmentBegin = 3;
     secondLayer.segmentCount = 5;
@@ -28,7 +28,7 @@ int main()
     }
 
     const auto firstStepSpans =
-        GPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
+        GeoPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
     if (firstStepSpans.size() != 2 ||
         firstStepSpans[0].begin != 0 || firstStepSpans[0].end != 1 ||
         firstStepSpans[1].begin != 3 || firstStepSpans[1].end != 4) {
@@ -36,31 +36,31 @@ int main()
         return 2;
     }
 
-    GPlatform::ToolpathPreviewOption reachedSeam;
+    GeoPlatform::ToolpathPreviewOption reachedSeam;
     reachedSeam.layerId = 1;
     reachedSeam.afterSegment = 4;
-    if (!GPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, reachedSeam)) {
+    if (!GeoPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, reachedSeam)) {
         std::cerr << "seam at the shared Step boundary should be visible\n";
         return 3;
     }
 
-    GPlatform::ToolpathPreviewOption futureSeam = reachedSeam;
+    GeoPlatform::ToolpathPreviewOption futureSeam = reachedSeam;
     futureSeam.afterSegment = 5;
-    if (GPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, futureSeam)) {
+    if (GeoPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, futureSeam)) {
         std::cerr << "future seam became visible before its layer reached that Step\n";
         return 4;
     }
 
-    GPlatform::ToolpathPreviewOption hiddenLayerSeam = reachedSeam;
+    GeoPlatform::ToolpathPreviewOption hiddenLayerSeam = reachedSeam;
     hiddenLayerSeam.layerId = 2;
-    if (GPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, hiddenLayerSeam)) {
+    if (GeoPlatform::ToolpathPreviewUtils::isEventVisibleAtSharedStep(preview, hiddenLayerSeam)) {
         std::cerr << "seam from a hidden layer should not be visible\n";
         return 5;
     }
 
     preview.setCurrentStep(2);
     const auto thirdStepSpans =
-        GPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
+        GeoPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
     if (thirdStepSpans.size() != 2 ||
         thirdStepSpans[0].begin != 0 || thirdStepSpans[0].end != 3 ||
         thirdStepSpans[1].begin != 3 || thirdStepSpans[1].end != 6) {
@@ -70,7 +70,7 @@ int main()
 
     preview.setCurrentStep(-1);
     const auto fullSpans =
-        GPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
+        GeoPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
     if (fullSpans.size() != 2 || fullSpans[0].end != 3 || fullSpans[1].end != 8) {
         std::cerr << "uncapped state did not restore every visible layer\n";
         return 7;
@@ -80,7 +80,7 @@ int main()
     preview.setShowLayerRangeEnd(1);
     preview.setCurrentStep(0);
     const auto selectedLayerSpan =
-        GPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
+        GeoPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(preview);
     if (selectedLayerSpan.size() != 1 ||
         selectedLayerSpan[0].begin != 3 || selectedLayerSpan[0].end != 4) {
         std::cerr << "single selected layer did not retain shared-Step semantics\n";

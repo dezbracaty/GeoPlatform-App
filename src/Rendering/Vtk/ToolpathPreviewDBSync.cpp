@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 
 namespace {
 
@@ -40,7 +40,7 @@ using RgbaColor = std::array<unsigned char, 4>;
 
 bool buildBaseCellColors(const ToolpathPreviewDB& preview,
                          ToolpathPreviewColorMode colorMode,
-                         const GPlatform::ToolpathPreviewUtils::PreviewColorMap& previewColorById,
+                         const GeoPlatform::ToolpathPreviewUtils::PreviewColorMap& previewColorById,
                          const ToolpathPreviewStats& stats,
                          std::vector<RgbaColor>& colors) {
     const auto& segments = preview.getSegments();
@@ -48,7 +48,7 @@ bool buildBaseCellColors(const ToolpathPreviewDB& preview,
     colors.reserve(segments.size());
 
     for (const auto& segment : segments) {
-        const auto color = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+        const auto color = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
             segment,
             colorMode,
             previewColorById,
@@ -384,7 +384,7 @@ const std::vector<ToolpathPreviewDBSync::RgbaColor>* ToolpathPreviewDBSync::ensu
     if (it != m_baseCellColorsByMode.end() && it->second.size() == db.getSegments().size()) {
         return &it->second;
     }
-    const auto previewColorById = GPlatform::ToolpathPreviewUtils::buildPreviewColorMap(db.getColors());
+    const auto previewColorById = GeoPlatform::ToolpathPreviewUtils::buildPreviewColorMap(db.getColors());
     std::vector<RgbaColor> baseColors;
     if (!buildBaseCellColors(db, mode, previewColorById, db.getStats(), baseColors)) {
         return nullptr;
@@ -394,7 +394,7 @@ const std::vector<ToolpathPreviewDBSync::RgbaColor>* ToolpathPreviewDBSync::ensu
 }
 
 void ToolpathPreviewDBSync::recomputeFilterAlpha(const ToolpathPreviewDB& db) {
-    m_filterAlpha = GPlatform::ToolpathPreviewUtils::collectFilterPassAlpha(db);
+    m_filterAlpha = GeoPlatform::ToolpathPreviewUtils::collectFilterPassAlpha(db);
     m_hasFilterAlpha = true;
 }
 
@@ -402,7 +402,7 @@ bool ToolpathPreviewDBSync::combineVisibleAlpha(const ToolpathPreviewDB& db) {
     const std::size_t n = m_filterAlpha.size();
     std::vector<unsigned char> next(n, 0);
     if (n > 0) {
-        const auto spans = GPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(db);
+        const auto spans = GeoPlatform::ToolpathPreviewUtils::computeVisibleSegmentSpans(db);
         for (const auto& span : spans) {
             const std::size_t begin = std::min<std::size_t>(span.begin, n);
             const std::size_t end = std::min<std::size_t>(span.end, n);
@@ -810,4 +810,4 @@ ToolpathPreviewDBSync::VisibleSegmentLists ToolpathPreviewDBSync::buildVisibleSe
 }
 
 REGISTER_VTK_DBSYNC(AppDBTypes::TOOLPATH_PREVIEW_DB, ToolpathPreviewDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Preview)
+                        GeoPlatform::Rendering::RendererRoleSets::Preview)

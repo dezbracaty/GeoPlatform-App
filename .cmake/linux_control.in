@@ -1,4 +1,4 @@
-Package: ${PROJECT_APP_NAME}
+Package: ${PROJECT_PACKAGE_NAME}
 Version: ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}
 Section: utils
 Priority: optional

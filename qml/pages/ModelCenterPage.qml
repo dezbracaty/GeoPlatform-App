@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 import "../pages"
 
 Item {

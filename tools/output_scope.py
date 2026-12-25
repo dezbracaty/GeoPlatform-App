@@ -26,7 +26,7 @@ def absolute_directory(path):
 
 
 def output_root(project):
-    return absolute_directory(os.environ.get('GPLATFORM_OUTPUT_ROOT') or
+    return absolute_directory(os.environ.get('GEOPLATFORM_OUTPUT_ROOT') or
                               Path(project) / 'output')
 
 

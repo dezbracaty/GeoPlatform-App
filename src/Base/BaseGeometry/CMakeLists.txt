@@ -37,5 +37,5 @@ if(COMMAND link_embree_to_target)
 elseif(TARGET embree)
     # The binary SDK exports Embree without the source dependency helper.
     target_link_libraries(BaseGeometry PRIVATE embree)
-    target_compile_definitions(BaseGeometry PRIVATE GPLATFORM_HAS_EMBREE=1)
+    target_compile_definitions(BaseGeometry PRIVATE GEOPLATFORM_HAS_EMBREE=1)
 endif()

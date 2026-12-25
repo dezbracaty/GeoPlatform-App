@@ -40,10 +40,8 @@ REGISTER_INTERACTION_ACTION(
 #include <QJsonDocument>
 #include <QMetaObject>
 #include <QPointer>
-#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
-#include <QtConcurrent>
 
 #include <vtkCellArray.h>
 #include <vtkCleanPolyData.h>
@@ -262,22 +260,18 @@ std::optional<QVariantMap> UnifiedModelImportHandler::getAIDescriptor(const QStr
 void UnifiedModelImportHandler::onBackgroundStarted() {
     LOG_INFO("Background import started for: {}", m_filePath.toStdString());
 
-    // 更新进度：开始加载
-    updateTaskProgress(0.05f);
-    updateTaskDescription(QString("正在加载 %1...").arg(m_name));
-
-    // 延迟 300ms 后开始加载，让进度条有时间显示
-    QTimer::singleShot(300, this, [this]() {
-        loadModelInBackground();
-    });
+    updateTaskDescription(tr("Reading %1...").arg(m_name));
+    // Let the action finish suspending before reading or requesting resume.
+    const std::weak_ptr<ActionContext> invocation = m_context;
+    QMetaObject::invokeMethod(this, [this, invocation]() {
+        if (const auto context = invocation.lock();
+            context && context == m_context && getState() == State::Background) {
+            loadModelInBackground();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void UnifiedModelImportHandler::loadModelInBackground() {
-    // 更新进度：正在读取文件
-    updateTaskProgress(0.15f);
-    updateTaskDescription(QString("正在读取 %1...").arg(m_name));
-    emit importProgress(15, "Loading file...");
-
     if (m_isGlbImport) {
         m_glbLoadResult = GlbDBImporter{}.importFile(
             m_filePath.toStdString(), m_scale);
@@ -308,42 +302,15 @@ void UnifiedModelImportHandler::loadModelInBackground() {
     }
 
     if (m_loadResult.success) {
-        // 更新进度：模型加载完成（延迟让进度可见）
-        QTimer::singleShot(400, this, [this]() {
-            updateTaskProgress(0.5f);
-            updateTaskDescription(QString("已加载 %1 顶点, %2 面")
-                                       .arg(m_loadResult.vertexCount)
-                                       .arg(m_loadResult.faceCount));
-            emit importProgress(50, QString("Loaded %1 vertices, %2 faces")
-                                       .arg(m_loadResult.vertexCount)
-                                       .arg(m_loadResult.faceCount));
-            LOG_INFO("Model loaded successfully: {} vertices, {} faces",
-                     m_loadResult.vertexCount, m_loadResult.faceCount);
-
-            // 再延迟后更新进度
-            QTimer::singleShot(400, this, [this]() {
-                updateTaskProgress(0.7f);
-                updateTaskDescription(QString("正在创建模型..."));
-                emit importProgress(70, "Creating model...");
-
-                // 最后延迟后请求返回前台
-                QTimer::singleShot(300, this, [this]() {
-                    updateTaskProgress(0.85f);
-                    updateTaskDescription(QString("正在创建模型对象..."));
-                    requestResumeFromBackground();
-                });
-            });
-        });
+        LOG_INFO("Model loaded successfully: {} vertices, {} faces",
+                 m_loadResult.vertexCount, m_loadResult.faceCount);
     } else {
         LOG_ERROR("Failed to load model: {}", m_loadResult.errorMessage.toStdString());
-        // 即使失败也要请求返回前台
-        QTimer::singleShot(100, this, [this]() {
-            requestResumeFromBackground();
-        });
     }
+    requestResumeFromBackground();
 }
 
-void UnifiedModelImportHandler::onBackgroundCompleted() {
+ActionState UnifiedModelImportHandler::onBackgroundCompleted() {
     LOG_INFO("Model import background task completed");
 
     if (m_loadResult.success &&
@@ -359,19 +326,14 @@ void UnifiedModelImportHandler::onBackgroundCompleted() {
                         {"needsUnitConfirmation", true}, {"suggestedScale", m_suggestedUnitScale}});
                     emit importCompleted({}, false, m_loadResult.errorMessage);
                 }
-                return;
+                return m_unitDialog ? ActionState::Pending : ActionState::FinishedAndExit;
             }
         }
-        // 更新进度：正在创建对象
-        updateTaskProgress(0.95f);
-        updateTaskDescription(QString("正在创建模型对象..."));
+        updateTaskDescription(tr("Creating model objects..."));
 
         createModelFromResult();
 
         if (!m_createdObjectId.isEmpty()) {
-            // 更新进度：完成
-            updateTaskProgress(1.0f);
-            updateTaskDescription(QString("导入完成"));
             emit importProgress(100, "Import completed successfully");
             emit importCompleted(m_createdObjectId, true);
             LOG_INFO("Model imported successfully with ID: {}",
@@ -390,6 +352,7 @@ void UnifiedModelImportHandler::onBackgroundCompleted() {
         emit importCompleted("", false, m_loadResult.errorMessage);
         LOG_ERROR("Model import failed: {}", m_loadResult.errorMessage.toStdString());
     }
+    return ActionState::FinishedAndExit;
 }
 
 void UnifiedModelImportHandler::createModelFromResult() {
@@ -420,12 +383,12 @@ bool UnifiedModelImportHandler::showUnitDialog() {
         return false;
     }
     QQuickWindow* window = qobject_cast<QQuickWindow*>(QGuiApplication::focusWindow());
-    if (!window || window->property("gplatformReplayControlWindow").toBool() ||
+    if (!window || window->property("geoPlatformReplayControlWindow").toBool() ||
         !window->isVisible() || !qmlEngine(window)) {
         window = nullptr;
         for (auto* candidate : QGuiApplication::allWindows()) {
             auto* quick = qobject_cast<QQuickWindow*>(candidate);
-            if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+            if (quick && !quick->property("geoPlatformReplayControlWindow").toBool() &&
                 quick->isVisible() && qmlEngine(quick)) { window = quick; break; }
         }
     }
@@ -442,7 +405,7 @@ bool UnifiedModelImportHandler::showUnitDialog() {
             locale.toString(value.y, 'g', 6), locale.toString(value.z, 'g', 6));
     };
     QQmlComponent component(qmlEngine(window),
-        QUrl(QStringLiteral("qrc:/qt/qml/GPlatform/qml/dialogs/ImportUnitDialog.qml")));
+        QUrl(QStringLiteral("qrc:/qt/qml/GeoPlatform/qml/dialogs/ImportUnitDialog.qml")));
     auto* dialog = component.createWithInitialProperties({
         {"hostItem", QVariant::fromValue(window->contentItem())},
         {"fileName", QFileInfo(m_filePath).fileName()},
@@ -499,9 +462,8 @@ void UnifiedModelImportHandler::resolveUnitChoice(int choice) {
         onBackgroundCompleted();
         m_context->setResult(getCompletionResult());
     }
-    completeInvocation(m_context);
+    completeInvocation(m_context, CompletionDisposition::Exit);
     m_loadResult.triangles.clear();
-    setActive(false);
 }
 
 void UnifiedModelImportHandler::onCleanup() {

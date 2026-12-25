@@ -5,11 +5,11 @@
 #include <VtkDBSyncFactory.hpp>
 #include "VtkAntialiasingController.hpp"
 #include <QtQml/qqml.h>
-#ifdef GPLATFORM_ENABLE_FILAMENT
-namespace GPlatform::Rendering { void registerAppFilamentSyncs(); }
+#ifdef GEOPLATFORM_ENABLE_FILAMENT
+namespace GeoPlatform::Rendering { void registerAppFilamentSyncs(); }
 #endif
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 void registerVtkPreviewPolicy() {
     VtkDBSyncFactory::getInstance().setViewPolicy({
@@ -55,7 +55,7 @@ AppPickEligibility appPickEligibility() {
 std::unique_ptr<QObject> createAppVtkAntialiasingPreferences() {
     auto settings = std::make_unique<VtkAntialiasingSettings>();
     static const int registration = qmlRegisterType<VtkAntialiasingController>(
-        "GPlatform", 1, 0, "VtkAntialiasingController");
+        "GeoPlatform", 1, 0, "VtkAntialiasingController");
     Q_UNUSED(registration);
     return settings;
 }
@@ -63,7 +63,7 @@ std::unique_ptr<QObject> createAppVtkAntialiasingPreferences() {
 void registerAppRendering() {
     if (!registerAppRendererFactories().isEmpty()) return;
     registerVtkBackendModule();
-#ifdef GPLATFORM_ENABLE_FILAMENT
+#ifdef GEOPLATFORM_ENABLE_FILAMENT
     registerAppFilamentSyncs();
 #endif
 }

@@ -6,7 +6,7 @@
 #include <utility>
 
 namespace {
-using GPlatform::Rendering::RendererRole;
+using GeoPlatform::Rendering::RendererRole;
 
 std::mutex ownerMutex;
 VtkAntialiasingSettings* guiOwner = nullptr;
@@ -26,7 +26,7 @@ VtkAntialiasingSettings::VtkAntialiasingSettings() {
     if (!onGuiThread() || guiOwner) {
         qFatal("VTK antialiasing preferences require a single owner on the GUI thread");
     }
-    auto settings = GPlatform::Rendering::openRenderPreferences();
+    auto settings = GeoPlatform::Rendering::openRenderPreferences();
     settings.beginGroup("Quality");
     m_access->m_preference.enabled = settings.value("Antialiasing", true).toBool();
     m_access->m_preference.type = settings.value("AntialiasingType").toString() == QStringLiteral("MSAA")
@@ -88,7 +88,7 @@ void VtkAntialiasingSettings::WorkerAccess::report(RendererRole role, quint64 re
 }
 
 void VtkAntialiasingSettings::saveSettings() {
-    auto settings = GPlatform::Rendering::openRenderPreferences();
+    auto settings = GeoPlatform::Rendering::openRenderPreferences();
     settings.beginGroup("Quality");
     const auto preference = antialiasingPreference();
     settings.setValue("Antialiasing", preference.enabled);

@@ -27,20 +27,22 @@ void EnvironmentSwitchHandler::switchEnvironment(const QString& environment) {
     }
 }
 
-void EnvironmentSwitchHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState EnvironmentSwitchHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     auto params = getParams();
     QString targetEnv = params.value("environment").toString();
 
     if (targetEnv.isEmpty()) {
+        context->setError(ActionErrorCode::InvalidParams, "environment is required");
         LOG_ERROR("EnvironmentSwitchHandler: 'environment' parameter is missing");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     // 调用统一的环境切换接口
     switchEnvironment(targetEnv);
+    if (ActionManager::getInstance()->currentEnvironment() != targetEnv)
+        context->setError(ActionErrorCode::InvalidParams, "Unable to switch environment");
 
-    // 立即退出，不占用 active slot
-    onExit();
+    return ActionState::FinishedAndExit;
 }

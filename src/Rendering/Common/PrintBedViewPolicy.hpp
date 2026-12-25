@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 // Per-view presentation state. Never persisted to the document or material.
 class PrintBedViewPolicy {
@@ -42,4 +42,4 @@ private:
     bool m_bottom{false};
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

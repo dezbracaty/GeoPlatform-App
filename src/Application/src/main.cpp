@@ -25,20 +25,24 @@
 #include <SystemTypes.hpp>
 #include <TransDBSerialization.hpp>
 #include <QGuiApplication>
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include <QApplication>
 using Application = QApplication;
 #else
 using Application = QGuiApplication;
 #endif
 #include "NotificationManager.h"
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include "QtTrayNotificationBackend.hpp"
-#include <QPainter>
 #endif
+#include <atomic>
 #include <chrono>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <utility>
 #include <QCoreApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmldebug.h>
 #include <InteractionRuntime.hpp>
@@ -53,6 +57,8 @@ using Application = QGuiApplication;
 #include "ActionManager.hpp"
 #include "ActionContext.hpp"
 #include "MenuData.hpp"
+#include "MenuGroup.hpp"
+#include "MenuItem.hpp"
 #include "CalibrationBridge.hpp"
 
 #include <exception>
@@ -62,6 +68,7 @@ using Application = QGuiApplication;
 
 #ifdef JOURNALSYSTEM_ENABLED
 #include "JournalSystem.h"
+#include "JournalTutorialPresenter.hpp"
 #include "SmoothUI.h"
 #endif
 
@@ -79,6 +86,149 @@ public:
     LogShutdownGuard(const LogShutdownGuard&) = delete;
     LogShutdownGuard& operator=(const LogShutdownGuard&) = delete;
 };
+
+#ifdef JOURNALSYSTEM_ENABLED
+void installJournalEventSources(JournalSystem& journal, QGuiApplication& app,
+                                StartupCoordinator& startup)
+{
+    journal.setMainWindowHandlers(
+        [&startup] { return startup.mainWindow(); },
+        [&startup](QSize size, QString& error) {
+            return startup.applyJournalWindowSize(size, error);
+        });
+    journal.setRenderFrameRequester([](QObject* lifetime,
+                                      std::function<void(const QString&)> completion,
+                                      QString& error) {
+        auto* document = DocumentManager::instance();
+        if (!document || !lifetime || !completion) {
+            error = QStringLiteral("No active document render view");
+            return false;
+        }
+        const auto windowId = document->getActiveWindowId();
+        const auto viewId = RenderViewBindingService::getInstance()->renderViewIdForWindow(windowId);
+        if (!viewId) {
+            error = QStringLiteral("No active document render view");
+            return false;
+        }
+        const auto switched = std::make_shared<std::atomic_bool>(false);
+        const auto listener = document->addActiveWindowListener(
+            [switched, windowId](const DBInstanceID&, const DBInstanceID& next) {
+                if (next != windowId) switched->store(true, std::memory_order_release);
+            });
+        if (!GeoPlatform::Rendering::requestViewFrame(
+                viewId, lifetime, [switched, windowId, completion = std::move(completion)](const QString& failure) {
+                    const bool changed = switched->load(std::memory_order_acquire) ||
+                        DocumentManager::instance()->getActiveWindowId() != windowId;
+                    completion(failure.isEmpty() && changed
+                        ? QStringLiteral("Active document view changed before synchronized output")
+                        : failure);
+                }, error)) {
+            document->removeActiveWindowListener(listener);
+            return false;
+        }
+        QObject::connect(lifetime, &QObject::destroyed, [listener] {
+            DocumentManager::instance()->removeActiveWindowListener(listener);
+        });
+        return true;
+    });
+    const auto reportComponent = [journal = QPointer<JournalSystem>(&journal)](
+        const QString& source, const QString& event) {
+        // The control tool is not part of the business signal stream.
+        if (journal && source != QStringLiteral("geoplatform.journal.control.pause") &&
+            source != QStringLiteral("geoplatform.journal.control.step") &&
+            source != QStringLiteral("geoplatform.journal.control.stop"))
+            journal->reportEvent(source, event);
+    };
+    GeoPlatform::Rendering::configureRenderDbRefreshReporter([reportComponent, &app] {
+        QMetaObject::invokeMethod(&app, [reportComponent] {
+            reportComponent(QStringLiteral("render.db"), QStringLiteral("refreshed"));
+        }, Qt::QueuedConnection);
+    });
+    SmoothUI::setComponentEventReporter(reportComponent);
+
+    ActionManager::getInstance()->setActionEventFactory(
+        [journal = QPointer<JournalSystem>(&journal)](const QString& source) -> ActionContext::EventReporter {
+            return [journal, source](const QString& event) {
+                if (journal) journal->reportEvent(source, event);
+            };
+        });
+}
+
+void clearJournalEventSources()
+{
+    GeoPlatform::Rendering::configureRenderDbRefreshReporter({});
+    SmoothUI::setComponentEventReporter({});
+    ActionManager::getInstance()->setActionEventFactory({});
+}
+
+void installJournalProviders(JournalSystem& journal)
+{
+    // AI TESTING POLICY: AI agents MUST NOT directly call
+    // journal.entry.execute / JournalSystem.execute_entry to test the app.
+    // Author complete events/Journal.gpjournal files and use the shared
+    // journal_runner.py --run .gpjournal interface instead.
+    // Test replay submits complete files to the native script service.
+    // Single-entry dispatch is retained for recording and non-replay diagnostics.
+    journal.setActionInvoker(
+        [](const QString& actionCode, const QVariantMap& params,
+           const QString& sourceDirectory, QString& error) {
+            const auto receipt = ActionManager::getInstance()->invokeActionWithReceipt(
+                actionCode, params, {{u"sourceDirectory"_s, sourceDirectory}});
+            if (receipt.value("accepted").toBool() && receipt.value("success").toBool())
+                return true;
+            error = QStringLiteral("Action failed: %1 [%2]: %3")
+                .arg(actionCode, receipt.value("error_code").toString(),
+                     receipt.value("error").toString());
+            return false;
+        });
+    journal.setDbStateProvider(
+        QString::fromLatin1(trans::SerializedStateFormat),
+        [](const QString& dbInstanceId,
+           QByteArray& serialized,
+           QString& error) {
+            const QString normalizedId = dbInstanceId.trimmed();
+            bool parsed = false;
+            const qlonglong rawId = normalizedId.toLongLong(&parsed);
+            if (!parsed || rawId == 0 || QString::number(rawId) != normalizedId) {
+                error = QStringLiteral("Invalid DBInstanceID: %1")
+                            .arg(dbInstanceId);
+                return false;
+            }
+
+            auto* document = DocumentManager::instance();
+            if (!document) {
+                error = QStringLiteral("DocumentManager is unavailable");
+                return false;
+            }
+            const auto object = document->getDBInstance(DBInstanceID(rawId));
+            if (!object) {
+                error = QStringLiteral("DBInstanceID does not exist: %1")
+                            .arg(normalizedId);
+                return false;
+            }
+            if (object->getTypeID() == AppDBTypes::THEME_DB) {
+                error = QStringLiteral("ThemeDB is runtime-only and cannot be snapshotted");
+                return false;
+            }
+
+            try {
+                const trans::SerializedState state = trans::serializeState(*object);
+                serialized = QByteArray(
+                    reinterpret_cast<const char*>(state.data()),
+                    static_cast<qsizetype>(state.size()));
+                return true;
+            } catch (const std::exception& exception) {
+                error = QStringLiteral("Cannot serialize DB %1: %2")
+                            .arg(normalizedId,
+                                 QString::fromUtf8(exception.what()));
+                return false;
+            }
+        });
+    journal.setScreenshotProvider([] {
+        return ScreenshotHandler::captureApplicationWindow();
+    });
+}
+#endif
 }
 
 #ifdef SMOOTHUI_BUILD_STATIC_LIB
@@ -104,7 +254,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     };
     // ========== 启动性能追踪结束 ==========
 
-    GPlatform::Rendering::configureGraphicsBeforeApplication();
+    GeoPlatform::Rendering::configureGraphicsBeforeApplication();
 
 #ifdef SMOOTHUI_BUILD_STATIC_LIB
     // Initialize static Qt resources for SmoothUI modules
@@ -112,9 +262,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #endif
 
     qputenv("QT_QUICK_CONTROLS_STYLE", "SmoothUI");
-    QGuiApplication::setOrganizationName(PROJECT_COMPANY);
+    QGuiApplication::setOrganizationName(PROJECT_DATA_NAME);
     QGuiApplication::setOrganizationDomain(PROJECT_DOMAIN);
-    QGuiApplication::setApplicationName(PROJECT_APP_NAME);
+    QGuiApplication::setApplicationName(PROJECT_DATA_NAME);
     QGuiApplication::setApplicationDisplayName(PROJECT_APP_NAME);
     QGuiApplication::setApplicationVersion(PROJECT_VERSION);
 
@@ -127,6 +277,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 
     // 2. Create Qt application
     Application app(argc, argv);
+#if defined(Q_OS_WIN)
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.ico")));
+#elif !defined(Q_OS_MACOS)
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/favicon.png")));
+#endif
     const auto startupInputs = parseStartupInputs(app.arguments(), QDir::currentPath());
     if (!startupInputs.windowSizeError.isEmpty()) {
         LOG_ERROR("{}", startupInputs.windowSizeError.toStdString());
@@ -135,13 +290,14 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     }
     const bool nativeDesktopReplay = !startupInputs.desktopJournal.localPath.isEmpty();
     if (nativeDesktopReplay) {
-        qputenv("GPLATFORM_JOURNAL_SESSION", "1");
-        qputenv("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
+        qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
+        qputenv("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", "1");
     }
     LocalInstanceEndpoint desktopEndpoint;
     ExternalOpenCoordinator externalOpen(startupInputs.dedicatedJournal, startupInputs.desktopJournal);
     QString externalStartupError = startupInputs.errors.join('\n');
-    if (startupInputs.dedicatedJournal && !externalStartupError.isEmpty()) {
+    externalOpen.setTutorial(startupInputs.journalTutorial);
+    if ((startupInputs.dedicatedJournal || startupInputs.journalTutorial) && !externalStartupError.isEmpty()) {
         LOG_ERROR("Invalid dedicated Journal inputs: {}", externalStartupError.toStdString());
         return 1;
     }
@@ -168,7 +324,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     logElapsed("QGuiApplication created");
 
 #if QT_CONFIG(qml_debug)
-    if (qEnvironmentVariableIntValue("GP_STARTUP_PROFILE") == 1) {
+    if (qEnvironmentVariableIntValue("GEOPLATFORM_STARTUP_PROFILE") == 1) {
         // Configure the connector after Qt has the real application arguments,
         // and before either QML engine is constructed. Keep only profiling
         // services; a listener requires an explicit -qmljsdebugger argument.
@@ -228,38 +384,25 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     JournalSystem* journal = nullptr;
 #endif
 
-    GPlatform::Rendering::configureGraphicsAfterApplication();
-    const auto vtkAntialiasing = GPlatform::Rendering::createAppVtkAntialiasingPreferences();
+    GeoPlatform::Rendering::configureGraphicsAfterApplication();
+    const auto vtkAntialiasing = GeoPlatform::Rendering::createAppVtkAntialiasingPreferences();
     logElapsed("Graphics and interaction configured");
 
     // Load the saved locale and gettext catalogs before the splash engine.
-    SettingsHelper::getInstance()->init(argv);
+    SettingsHelper::getInstance()->init();
     logElapsed("Settings and locale initialized");
 
     NotificationManager::initialize(app);
     auto* notificationManager = NotificationManager::instance();
-#ifdef GPLATFORM_DESKTOP_USES_WIDGETS
-    QIcon trayIcon;
+#ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #ifdef Q_OS_MACOS
-    // The product supplies a template icon; the reusable backend owns no resources.
-    QPixmap pixmap(44, 44);
-    pixmap.fill(Qt::transparent);
-    {
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Qt::black, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawRoundedRect(QRectF(9, 6, 26, 29), 6, 6);
-        painter.drawLine(QPointF(17, 40), QPointF(27, 40));
-    }
-    trayIcon = QIcon(pixmap);
+    QIcon trayIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/LoftTemplate.png"));
     trayIcon.setIsMask(true);
-#elif defined(Q_OS_WIN)
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GPlatform/res/icons/favicon/favicon.ico"));
 #else
-    trayIcon = QIcon(QStringLiteral(":/qt/qml/GPlatform/res/icons/favicon/favicon.png"));
+    const QIcon trayIcon = QGuiApplication::windowIcon();
 #endif
     notificationManager->configureDesktopNotifications(
-        std::make_unique<GPlatform::Notifications::QtTrayNotificationBackend>(trayIcon), [] {
+        std::make_unique<GeoPlatform::Notifications::QtTrayNotificationBackend>(trayIcon), [] {
             if (QGuiApplication::applicationState() != Qt::ApplicationActive) return false;
             // macOS can remain active with every window minimized.
             for (auto* window : QGuiApplication::topLevelWindows()) {
@@ -287,39 +430,15 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     AppInfo::getInstance()->initializeTranslations();
     logElapsed("App translations initialized");
 
-    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize);
+    StartupCoordinator startup(nativeDesktopReplay || !startupReplayId.isEmpty(), startupInputs.windowSize,
+                               externalOpen.tutorialCompletionScreenEnabled());
 #ifdef JOURNALSYSTEM_ENABLED
-    journal->setMainWindowHandlers(
-        [&startup] { return startup.mainWindow(); },
-        [&startup](QSize size, QString& error) {
-            return startup.applyJournalWindowSize(size, error);
-        });
-    const auto reportComponent = [journal = QPointer<JournalSystem>(journal)](
-        const QString& source, const QString& event) {
-        // The control tool is not part of the business signal stream.
-        if (journal && source != QStringLiteral("gplatform.journal.control.pause") &&
-            source != QStringLiteral("gplatform.journal.control.step") &&
-            source != QStringLiteral("gplatform.journal.control.stop"))
-            journal->reportEvent(source, event);
+    const auto destroyJournal = [journal] {
+        clearJournalEventSources();
+        delete journal;
     };
-    GPlatform::Rendering::configureRenderDbRefreshReporter([reportComponent, &app] {
-        QMetaObject::invokeMethod(&app, [reportComponent] {
-            reportComponent(QStringLiteral("render.db"), QStringLiteral("refreshed"));
-        }, Qt::QueuedConnection);
-    });
-    const auto clearRenderReporter = qScopeGuard([] {
-        GPlatform::Rendering::configureRenderDbRefreshReporter({});
-    });
-    SmoothUI::setComponentEventReporter(reportComponent);
-    const auto clearComponentReporter = qScopeGuard([] { SmoothUI::setComponentEventReporter({}); });
-
-    ActionManager::getInstance()->setActionEventFactory(
-        [journal = QPointer<JournalSystem>(journal)](const QString& source) -> ActionContext::EventReporter {
-            return [journal, source](const QString& event) {
-                if (journal) journal->reportEvent(source, event);
-            };
-        });
-    const auto clearActionEventFactory = qScopeGuard([] { ActionManager::getInstance()->setActionEventFactory({}); });
+    auto cleanupEarlyJournal = qScopeGuard(destroyJournal);
+    installJournalEventSources(*journal, app, startup);
 #endif
     app.setQuitOnLastWindowClosed(false);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &startup,
@@ -336,7 +455,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     startup.startPresetPreparation();
     QQmlApplicationEngine splashEngine;
     splashEngine.rootContext()->setContextProperty("StartupState", &startup);
-    splashEngine.load(QUrl("qrc:/gplatform/startup/StartupWindow.qml"));
+    splashEngine.load(QUrl("qrc:/geoplatform/startup/StartupWindow.qml"));
     if (splashEngine.rootObjects().isEmpty()) return 1;
     startup.setSplash(qobject_cast<QQuickWindow*>(splashEngine.rootObjects().first()));
     logElapsed("Splash QML created");
@@ -361,8 +480,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
     QQmlApplicationEngine engine;
     RenderViewBindingService* renderViewBindings = nullptr;
-    externalOpen.initialize(&startup, &engine,
-                            startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint, journal);
     std::optional<bool> qmlDrainResult;
     const auto drainQmlWindows = [&] {
         if (qmlDrainResult.has_value()) return *qmlDrainResult;
@@ -372,12 +489,41 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         return *qmlDrainResult;
     };
     const auto cleanupQmlWindows = qScopeGuard([&] { drainQmlWindows(); });
-    engine.addImportPath(":/qt/qml");
-    engine.rootContext()->setContextProperty("StartupState", &startup);
 #ifdef JOURNALSYSTEM_ENABLED
+    JournalTutorialPresenter tutorialPresenter(engine);
     QPointer<QQuickWindow> replayControlWindow;
     QPointer<ReplayControlPlacement> replayControlPlacement;
-    QObject::connect(journal, &JournalSystem::replayControlActivationRequested, &startup, [&] {
+    QMetaObject::Connection journalActivate;
+    QMetaObject::Connection journalListen;
+#endif
+    // Stop request producers and release Journal callbacks while Qt windows still exist.
+    const auto cleanupExternalServices = qScopeGuard([&] {
+        startup.beginShutdown();
+        externalOpen.stop();
+#ifdef JOURNALSYSTEM_ENABLED
+        QObject::disconnect(journalListen);
+        QObject::disconnect(journalActivate);
+        destroyJournal();
+        delete replayControlWindow.data();
+        tutorialPresenter.clear();
+#endif
+    });
+#ifdef JOURNALSYSTEM_ENABLED
+    // The engine scope now tears down the service before releasing its UI dependencies.
+    cleanupEarlyJournal.dismiss();
+#endif
+    externalOpen.initialize(&startup, &engine,
+                            startupInputs.dedicatedJournal ? nullptr : &desktopEndpoint, journal);
+    engine.addImportPath(":/qt/qml");
+    engine.rootContext()->setContextProperty("StartupState", &startup);
+    engine.rootContext()->setContextProperty("ExternalOpenService", &externalOpen);
+    engine.rootContext()->setContextProperty("TutorialPlayback", startupInputs.journalTutorial);
+#ifdef JOURNALSYSTEM_ENABLED
+    if (startupInputs.journalTutorial)
+        journal->setTutorialPresentation(
+            [&tutorialPresenter](const JournalSystem::ReplayCue& cue) { return tutorialPresenter.show(cue); },
+            [&tutorialPresenter] { tutorialPresenter.clear(); });
+    journalActivate = QObject::connect(journal, &JournalSystem::replayControlActivationRequested, &startup, [&] {
         startup.activateMainWindowFromReplayControl();
         if (replayControlWindow && replayControlWindow->isVisible()) replayControlWindow->raise();
     });
@@ -388,7 +534,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             return true;
         }
         QQmlComponent component(&engine,
-            QUrl("qrc:/qt/qml/GPlatform/qml/window/JournalReplayControl.qml"), QQmlComponent::PreferSynchronous);
+            QUrl("qrc:/qt/qml/GeoPlatform/qml/window/JournalReplayControl.qml"), QQmlComponent::PreferSynchronous);
         auto* object = component.isReady() ? component.createWithInitialProperties(
             {{"journalControlService", QVariant::fromValue(journal)}}) : nullptr;
         auto* control = qobject_cast<QQuickWindow*>(object);
@@ -422,9 +568,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     });
 #endif
     ActionManager::getInstance()->setAdmissionPolicy(
-        [&startup, &runtimeServicesReady](const QString& code, bool ai) -> QString {
+        [&startup, &externalOpen, &runtimeServicesReady](const QString& code, bool ai) -> QString {
             const auto startupError = startup.admissionError(code, ai);
             if (!startupError.isEmpty()) return startupError;
+            if (externalOpen.tutorialPlaybackInProgress())
+                return QCoreApplication::translate("ExternalOpenCoordinator", "Tutorial playing");
             if (runtimeServicesReady && SliceSettingsBridge::instance()->machinePreparationPending() &&
                 code != "screenshot.capture" && code != "camera.panRotate")
                 return QCoreApplication::translate("SliceSettingsBridge", "Printer presets are being prepared. Please wait.");
@@ -437,7 +585,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.preparePresets([&] {
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
-                if (const auto& error = GPlatform::Rendering::registerAppRendererFactories(); !error.isEmpty()) {
+                if (const auto& error = GeoPlatform::Rendering::registerAppRendererFactories(); !error.isEmpty()) {
                     startup.fail(error);
                     return;
                 }
@@ -469,7 +617,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         AppInfo::getInstance()->init(&engine);
                         logElapsed("AppInfo initialized");
 
-                        const QUrl url(u"qrc:/qt/qml/GPlatform/qml/global/App.qml"_s);
+                        const QUrl url(u"qrc:/qt/qml/GeoPlatform/qml/global/App.qml"_s);
                         QObject::connect(
                             &engine, &QQmlApplicationEngine::objectCreated, &app,
                             [url, &startup](QObject* obj, const QUrl& objUrl) {
@@ -481,7 +629,21 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                             Qt::QueuedConnection);
                         // Load application menus before QML captures groups from MenuData.
                         LOG_INFO("Loading application menu configuration...");
-                        MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GPlatform/config/app_menus.json");
+                        MenuData::getInstance()->loadMenusFromFile(":/qt/qml/GeoPlatform/config/app_menus.json");
+                        if (const auto* menu = MenuData::getInstance()->getGroup("Menu", "normal")) {
+                            for (auto* group : menu->items())
+                                for (auto* item : group->getItems())
+                                    if (item->actionCode() == "ui.guide.start") {
+                                        item->text(QCoreApplication::translate("TutorialCatalog", "User Guide"));
+                                    } else if (item->actionCode() == "ui.journal.tutorial") {
+                                        item->text(QCoreApplication::translate("ExternalOpenCoordinator", "Journal Tutorial…"));
+#ifdef JOURNALSYSTEM_ENABLED
+                                        item->enabled(!startupInputs.dedicatedJournal);
+#else
+                                        item->enabled(false);
+#endif
+                                    }
+                        }
                         CalibrationBridge::installMenu();
                         LOG_INFO("Application menu configuration loaded successfully");
                         logElapsed("Menu configuration loaded");
@@ -490,72 +652,8 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                         logElapsed("QML engine load completed");
 
 #ifdef JOURNALSYSTEM_ENABLED
-                        // Bind the early-created service to the ready application.
                         AppInfo::getInstance()->setJournalService(journal);
-                        // AI TESTING POLICY: AI agents MUST NOT directly call
-                        // journal.entry.execute / JournalSystem.execute_entry to test the app.
-                        // Author complete events/Journal.gpjournal files and use the shared
-                        // journal_runner.py --run .gpjournal interface instead.
-                        // Test replay submits complete files to the native script service.
-                        // Single-entry dispatch is retained for recording and non-replay diagnostics.
-                        journal->setActionInvoker(
-                            [](const QString& actionCode, const QVariantMap& params,
-                               const QString& sourceDirectory, QString& error) {
-                                const auto receipt = ActionManager::getInstance()->invokeActionWithReceipt(
-                                    actionCode, params, {{u"sourceDirectory"_s, sourceDirectory}});
-                                if (receipt.value("accepted").toBool() && receipt.value("success").toBool())
-                                    return true;
-                                error = QStringLiteral("Action failed: %1 [%2]: %3")
-                                    .arg(actionCode, receipt.value("error_code").toString(),
-                                         receipt.value("error").toString());
-                                return false;
-                            });
-                        journal->setDbStateProvider(
-                            QString::fromLatin1(trans::SerializedStateFormat),
-                            [](const QString& dbInstanceId,
-                               QByteArray& serialized,
-                               QString& error) {
-                                const QString normalizedId = dbInstanceId.trimmed();
-                                bool parsed = false;
-                                const qlonglong rawId = normalizedId.toLongLong(&parsed);
-                                if (!parsed || rawId == 0 || QString::number(rawId) != normalizedId) {
-                                    error = QStringLiteral("Invalid DBInstanceID: %1")
-                                                .arg(dbInstanceId);
-                                    return false;
-                                }
-
-                                auto* document = DocumentManager::instance();
-                                if (!document) {
-                                    error = QStringLiteral("DocumentManager is unavailable");
-                                    return false;
-                                }
-                                const auto object = document->getDBInstance(DBInstanceID(rawId));
-                                if (!object) {
-                                    error = QStringLiteral("DBInstanceID does not exist: %1")
-                                                .arg(normalizedId);
-                                    return false;
-                                }
-                                if (object->getTypeID() == AppDBTypes::THEME_DB) {
-                                    error = QStringLiteral("ThemeDB is runtime-only and cannot be snapshotted");
-                                    return false;
-                                }
-
-                                try {
-                                    const trans::SerializedState state = trans::serializeState(*object);
-                                    serialized = QByteArray(
-                                        reinterpret_cast<const char*>(state.data()),
-                                        static_cast<qsizetype>(state.size()));
-                                    return true;
-                                } catch (const std::exception& exception) {
-                                    error = QStringLiteral("Cannot serialize DB %1: %2")
-                                                .arg(normalizedId,
-                                                     QString::fromUtf8(exception.what()));
-                                    return false;
-                                }
-                            });
-                        journal->setScreenshotProvider([] {
-                            return ScreenshotHandler::captureApplicationWindow();
-                        });
+                        installJournalProviders(*journal);
 
                         int ghostPort = 9999;
                         const bool explicitGhostPort = args.contains(QStringLiteral("--ghost-port"));
@@ -598,10 +696,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
                             }
                         };
                         if (!nativeDesktopReplay)
-                            QObject::connect(&startup, &StartupCoordinator::startupReady, journal, startJournal, Qt::SingleShotConnection);
+                            journalListen = QObject::connect(&startup, &StartupCoordinator::startupReady,
+                                                             journal, startJournal, Qt::SingleShotConnection);
 #endif
-
-
                     });
                 });
             });
@@ -616,11 +713,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     int exec = QGuiApplication::exec();
     const bool drained = drainQmlWindows();
     if (!drained && exec == 0) exec = 1;
-
-#ifdef JOURNALSYSTEM_ENABLED
-    delete replayControlWindow.data();
-    delete journal;
-#endif
 
     LOG_INFO("Application event loop exited with code {}", exec);
 

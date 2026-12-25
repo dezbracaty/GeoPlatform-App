@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 // Immutable App geometry snapshot. Only printable model parts belong here;
 // each part's local transform is baked into its object-space vertices.
 struct FlattenRequest {

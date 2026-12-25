@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 AppPopup {
     id: control
@@ -506,7 +506,7 @@ AppPopup {
             Label { Layout.fillWidth: true; text: qsTr("Connection: %1").arg(PrinterService.backendName); wrapMode: Text.Wrap }
             Label { Layout.fillWidth: true; text: PrinterService.agentAvailable ? qsTr("Connection component available") : qsTr("Connection component unavailable"); wrapMode: Text.Wrap }
             Label { Layout.fillWidth: true; text: [PrinterService.agentError, PrinterService.discoveryError, PrinterService.connectionError, PrinterService.deviceControlError].filter(v => v.length > 0).join("\n"); wrapMode: Text.Wrap; font: Typography.caption }
-            Label { Layout.fillWidth: true; visible: !PrinterService.agentAvailable; text: qsTr("Install the Flashforge connection component matching this application, then restart GPlatform. Other connection types remain available."); wrapMode: Text.Wrap }
+            Label { Layout.fillWidth: true; visible: !PrinterService.agentAvailable; text: qsTr("Install the Flashforge connection component matching this application, then restart GeoPlatform. Other connection types remain available."); wrapMode: Text.Wrap }
         }
         footer: DialogButtonBox { Button { objectName: "printerDiagnosticsCloseButton"; text: qsTr("Close"); onClicked: diagnostics.close() } }
     }

@@ -2,12 +2,12 @@
 # factories already registered through Core or the paired SDK metadata come first.
 add_library(AppRendererBackend INTERFACE)
 target_include_directories(AppRendererBackend INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Backends")
-target_link_libraries(AppRendererBackend INTERFACE GPlatform::RendererBackendSDK BaseDB)
+target_link_libraries(AppRendererBackend INTERFACE GeoPlatform::RendererBackendSDK BaseDB)
 target_compile_features(AppRendererBackend INTERFACE cxx_std_20)
 
-if(GPlatformSDK_FOUND)
-    get_property(sdk_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
-    get_property(sdk_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+if(GeoPlatformSDK_FOUND)
+    get_property(sdk_targets GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_TARGETS)
+    get_property(sdk_factories GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
     list(LENGTH sdk_targets sdk_target_count)
     list(LENGTH sdk_factories sdk_factory_count)
     if(NOT sdk_target_count EQUAL sdk_factory_count)
@@ -17,18 +17,18 @@ if(GPlatformSDK_FOUND)
         if(NOT TARGET "${sdk_target}")
             message(FATAL_ERROR "SDK renderer provider target is missing: ${sdk_target}")
         endif()
-        set_property(GLOBAL APPEND PROPERTY GPLATFORM_RENDERER_BACKEND_CATEGORIES NEUTRAL)
+        set_property(GLOBAL APPEND PROPERTY GEOPLATFORM_RENDERER_BACKEND_CATEGORIES NEUTRAL)
     endforeach()
 endif()
 
 set(app_provider_sources "")
-if(DEFINED GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS)
-    set(app_provider_sources ${GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS})
+if(DEFINED GEOPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS)
+    set(app_provider_sources ${GEOPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS})
 else()
-    set(app_provider_sources "${GPLATFORM_APP_VTK_SOURCE_DIR}" "${GPLATFORM_APP_FILAMENT_SOURCE_DIR}")
+    set(app_provider_sources "${GEOPLATFORM_APP_VTK_SOURCE_DIR}" "${GEOPLATFORM_APP_FILAMENT_SOURCE_DIR}")
 endif()
 
-set(provider_paths ${GPLATFORM_SDK_RENDERER_SOURCE_DIRS})
+set(provider_paths ${GEOPLATFORM_SDK_RENDERER_SOURCE_DIRS})
 set(provider_index 0)
 foreach(source_dir IN LISTS app_provider_sources)
     file(REAL_PATH "${source_dir}" source_dir BASE_DIRECTORY "${PROJECT_SOURCE_DIR}")
@@ -36,7 +36,7 @@ foreach(source_dir IN LISTS app_provider_sources)
         message(FATAL_ERROR "Duplicate renderer provider directory: ${source_dir}")
     endif()
     list(APPEND provider_paths "${source_dir}")
-    if(source_dir STREQUAL GPLATFORM_APP_FILAMENT_SOURCE_DIR AND NOT GPLATFORM_ENABLE_FILAMENT)
+    if(source_dir STREQUAL GEOPLATFORM_APP_FILAMENT_SOURCE_DIR AND NOT GEOPLATFORM_ENABLE_FILAMENT)
         continue()
     endif()
     if(NOT EXISTS "${source_dir}/CMakeLists.txt")
@@ -46,36 +46,36 @@ foreach(source_dir IN LISTS app_provider_sources)
     add_subdirectory("${source_dir}" "${CMAKE_CURRENT_BINARY_DIR}/Backends/${provider_index}")
 endforeach()
 
-get_property(renderer_targets GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_TARGETS)
-get_property(renderer_factories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
-get_property(renderer_categories GLOBAL PROPERTY GPLATFORM_RENDERER_BACKEND_CATEGORIES)
+get_property(renderer_targets GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_TARGETS)
+get_property(renderer_factories GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+get_property(renderer_categories GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_CATEGORIES)
 list(LENGTH renderer_targets renderer_target_count)
 list(LENGTH renderer_factories renderer_factory_count)
 list(LENGTH renderer_categories renderer_category_count)
 if(renderer_target_count EQUAL 0 OR NOT renderer_target_count EQUAL renderer_factory_count OR
    NOT renderer_target_count EQUAL renderer_category_count)
-    message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GPlatform SDK.")
+    message(FATAL_ERROR "App renderer provider metadata is incomplete. Use a matching GeoPlatform SDK.")
 endif()
 
 list(FIND renderer_targets RendererBackendVtk vtk_provider_index)
 if(vtk_provider_index LESS 0)
     message(FATAL_ERROR
-        "App requires its built-in VTK provider. Include ${GPLATFORM_APP_VTK_SOURCE_DIR} "
-        "in GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS, or use the default list.")
+        "App requires its built-in VTK provider. Include ${GEOPLATFORM_APP_VTK_SOURCE_DIR} "
+        "in GEOPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS, or use the default list.")
 endif()
 list(GET renderer_factories ${vtk_provider_index} vtk_provider_factory)
 get_target_property(vtk_provider_source RendererBackendVtk SOURCE_DIR)
 get_target_property(vtk_provider_imported RendererBackendVtk IMPORTED)
 file(REAL_PATH "${vtk_provider_source}" vtk_provider_source)
-if(vtk_provider_imported OR NOT vtk_provider_source STREQUAL GPLATFORM_APP_VTK_SOURCE_DIR OR
+if(vtk_provider_imported OR NOT vtk_provider_source STREQUAL GEOPLATFORM_APP_VTK_SOURCE_DIR OR
    NOT vtk_provider_factory STREQUAL "registerVtkRendererBackend")
-    message(FATAL_ERROR "App requires the paired local VTK target and factory from ${GPLATFORM_APP_VTK_SOURCE_DIR}.")
+    message(FATAL_ERROR "App requires the paired local VTK target and factory from ${GEOPLATFORM_APP_VTK_SOURCE_DIR}.")
 endif()
 
 foreach(target IN LISTS renderer_targets)
     get_target_property(imported ${target} IMPORTED)
     if(NOT imported)
-        gplatform_assert_renderer_library_boundaries(Render "${target}")
+        geoplatform_assert_renderer_library_boundaries(Render "${target}")
     endif()
 endforeach()
 
@@ -133,9 +133,9 @@ target_include_directories(AppRendering
     PRIVATE Common Vtk ${VTK_INCLUDE_DIRS})
 target_link_libraries(AppRendering PUBLIC AppRendererBackend PRIVATE
     BaseTypes BaseRender AppDB Document Foundation Utils FacetPaintingCore ModelSlicingPolicy
-    GPlatform::RendererBackendSDK Qt6::Qml Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
-gplatform_link_self_registering_modules(AppRendering ${renderer_targets})
-gplatform_has_app_filament(has_filament)
+    GeoPlatform::RendererBackendSDK Qt6::Qml Qt6::OpenGL Qt6::Concurrent Qt6::Svg ${VTK_LIBRARIES})
+geoplatform_link_self_registering_modules(AppRendering ${renderer_targets})
+geoplatform_has_app_filament(has_filament)
 if(has_filament)
     target_sources(AppRendering PRIVATE
         Filament/FilamentActorPresentation.cpp
@@ -151,7 +151,7 @@ if(has_filament)
         Filament/FilamentSyncRegistration.cpp
     )
     target_include_directories(AppRendering PRIVATE Filament)
-    target_compile_definitions(AppRendering PRIVATE GPLATFORM_ENABLE_FILAMENT)
+    target_compile_definitions(AppRendering PRIVATE GEOPLATFORM_ENABLE_FILAMENT)
     target_link_libraries(AppRendering PRIVATE
         Filament::Filament Filament::gltfio_core
         Filament::uberarchive Filament::ktxreader)
@@ -159,9 +159,9 @@ endif()
 if(COMMAND vtk_module_autoinit)
     vtk_module_autoinit(TARGETS AppRendering MODULES ${VTK_LIBRARIES})
 endif()
-gplatform_register_module(
+geoplatform_register_module(
     TARGET AppRendering
     HEADER AppRenderingRegistration.hpp
-    FUNCTION GPlatform::Rendering::registerAppRendering)
+    FUNCTION GeoPlatform::Rendering::registerAppRendering)
 # Preserve the same read-only Document boundary for source-owned adapters.
-_gplatform_assert_backend_uses_document_read_view(AppRendering)
+_geoplatform_assert_backend_uses_document_read_view(AppRendering)

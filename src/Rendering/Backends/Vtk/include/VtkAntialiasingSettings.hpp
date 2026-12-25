@@ -35,7 +35,7 @@ public:
     public:
         AntialiasingPreference preference() const;
         void subscribe(QObject* context, std::function<void()> callback);
-        void report(GPlatform::Rendering::RendererRole role, quint64 revision,
+        void report(GeoPlatform::Rendering::RendererRole role, quint64 revision,
                     AntialiasingResult result);
 
     private:
@@ -54,7 +54,7 @@ public:
     void setAntialiasingEnabled(bool enabled);
     void setAntialiasingType(AntialiasingType type);
     void setAntialiasingSamples(int samples);
-    std::optional<AntialiasingResult> antialiasingResult(GPlatform::Rendering::RendererRole role) const;
+    std::optional<AntialiasingResult> antialiasingResult(GeoPlatform::Rendering::RendererRole role) const;
 
 signals:
     void antialiasingChanged();
@@ -63,7 +63,7 @@ signals:
 private:
     void saveSettings();
     void setAntialiasingPreference(AntialiasingPreference preference);
-    void applyResult(GPlatform::Rendering::RendererRole role, quint64 revision,
+    void applyResult(GeoPlatform::Rendering::RendererRole role, quint64 revision,
                      AntialiasingResult result);
 
     const std::shared_ptr<WorkerAccess> m_access = std::make_shared<WorkerAccess>();

@@ -9,7 +9,7 @@
 #include <vtkCellArray.h>
 #include <vtkTriangle.h>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 bool MeshExporter::exportToSTL(vtkPolyData* polyData, const std::string& filePath, bool binary) {
     if (!polyData) {
@@ -37,4 +37,4 @@ bool MeshExporter::exportToSTL(vtkPolyData* polyData, const std::string& filePat
     }
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

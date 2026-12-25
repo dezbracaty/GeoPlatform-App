@@ -5,7 +5,7 @@
 class AutoRegisterDB;
 class IDocumentReadView;
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 // Evaluated on the backend worker using the live object held by the read view.
 // The callback must not throw or access GUI state.
@@ -18,4 +18,4 @@ using RegisterAppRendererBackend =
 void registerVtkRendererBackend(const RegisterAppRendererBackend& registerBackend);
 void registerFilamentRendererBackend(const RegisterAppRendererBackend& registerBackend);
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

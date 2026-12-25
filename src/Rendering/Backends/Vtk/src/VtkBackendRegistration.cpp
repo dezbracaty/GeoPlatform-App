@@ -1,6 +1,6 @@
 #include "VtkBackendRegistration.hpp"
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 ModuleRegistrationList& vtkBackendModuleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerVtkBackendModule() {
     vtkBackendModuleRegistrations().execute();
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

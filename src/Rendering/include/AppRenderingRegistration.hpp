@@ -6,7 +6,7 @@
 #include <QString>
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 const QString& registerAppRendererFactories();
 void registerAppRendering();
 std::unique_ptr<QObject> createAppVtkAntialiasingPreferences();

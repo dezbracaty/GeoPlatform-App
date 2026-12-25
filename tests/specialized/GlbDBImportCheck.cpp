@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
 
     const QByteArray source = triangleGlb();
     QTemporaryFile file;
-    file.setFileTemplate(QDir::temp().filePath(QStringLiteral("gplatform-glb-db-XXXXXX.glb")));
+    file.setFileTemplate(QDir::temp().filePath(QStringLiteral("geoplatform-glb-db-XXXXXX.glb")));
     if (!file.open() || file.write(source) != source.size() || !file.flush()) {
         return fail("Unable to create GLB test fixture");
     }

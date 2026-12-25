@@ -1,6 +1,6 @@
 # GeoPlatform-App
 
-GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译的 [GeoPlatform-SDK](https://github.com/dezbracaty/GeoPlatform-SDK)。
+GeoPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译的 [GeoPlatform-SDK](https://github.com/dezbracaty/GeoPlatform-SDK)。
 开发应用只需本仓库、所选平台 SDK 和 Orca 子模块，无需完整源码主仓库。
 
 ## 可开发的源码
@@ -13,10 +13,10 @@ GPlatform 应用开发仓库，使用 CMake 编译上层源码并链接预编译
 | `src/` 中其他模块 | 应用组合、交互、切片、打印机、服务等业务功能 |
 | `qml/`、`resources/` | 页面、组件及应用资源 |
 | `ThirdParty/OrcaSlicer/` | 保留源码交付的切片依赖 |
-| `cmake/GPlatformThirdParty.cmake`、`cmake/thirdparty/` | 共用的第三方依赖入口与原有 fetch 规则 |
+| `cmake/GeoPlatformThirdParty.cmake`、`cmake/thirdparty/` | 共用的第三方依赖入口与原有 fetch 规则 |
 
 底层事务实现、通用渲染基类、线程、Session、帧交换和原生资源管理由 SDK 提供。
-`src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则。宿主和独立 App 均从 `src/Rendering/Backends/` 编译 VTK 与 Filament provider 及原生扩展。VTK 是 App 的必需依赖，Filament 可通过 `GPLATFORM_ENABLE_FILAMENT` 选择。SDK 提供通用渲染接口、帧调度、Qt 呈现与公共资源。
+`src/Rendering/` 提供 VTK/Filament 的具体 DBSync、业务注册和模型材质规则。宿主和独立 App 均从 `src/Rendering/Backends/` 编译 VTK 与 Filament provider 及原生扩展。VTK 是 App 的必需依赖，Filament 可通过 `GEOPLATFORM_ENABLE_FILAMENT` 选择。SDK 提供通用渲染接口、帧调度、Qt 呈现与公共资源。
 新增业务 DB 的绘制支持或修改具体 DBSync，只需修改并编译 App；SDK 通过公开的基类及工厂声明支持继承和注册。
 修改 SDK 基类布局、虚函数表或运行机制时，仍需重新生产配套 SDK。BaseRender 与界面继续使用后端无关的 Session/帧/拾取契约。
 
@@ -33,9 +33,9 @@ git -C ../GeoPlatform-SDK lfs pull
 ```
 
 上例 Windows 使用默认 SDK 分支 `windows`，Mac 默认使用 `macos`。正式候选应先检出所选平台的完整 SDK SHA，再执行 LFS pull；不要在同一轮构建中重新解析前进中的分支。
-SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。配置时必须显式提供 `GPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
+SDK checkout 内按 `<架构>/<构建类型>/` 分槽，文件包则按 `SDK/<架构>/<构建类型>/` 分槽。App 不再维护 SDK gitlink，也不自动回退旧 SDK。配置时必须显式提供 `GEOPLATFORM_SDK_ROOT`；该路径指向 checkout 根或导出包的 SDK 目录。
 SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、SmoothUIDock 及其 KD 依赖不需要私有源码 checkout。
-Git App 根据真实 Git 受管文件及 HEAD 校验 SDK 绑定的内容摘要，无需导出清单；没有 Git 元数据的文件包必须提供 `ThirdParty/source-inputs.json` 并通过同一摘要校验。
+独立 App 消费时校验 SDK 的完整文件清单、摘要和 UI 包合同。当前 App 与 Orca 源码可独立选择，无需与 SDK 的生产提交或内容摘要相同。
 
 ## CMake 编译
 
@@ -45,16 +45,16 @@ Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
 将 Ninja 等构建工具加入 PATH。普通编译使用原生 `release/debug`，从本仓库根目录执行：
 
 ```bash
-export GPLATFORM_SDK_ROOT=/absolute/path/to/GeoPlatform-SDK
+export GEOPLATFORM_SDK_ROOT=/absolute/path/to/GeoPlatform-SDK
 cmake --workflow --preset release
 ```
 
-也可传入固定完整 `SDK_REF`、可选 `APP_REF`，由 App 通过 Git/LFS 初始化实际选定源码和 SDK。未设置 `GPLATFORM_CI_SOURCE_ROOT` 时，选定检出放在控制 App 的 `build-selected/{App,SDK}`，同一候选的 Release 和 Installer 可复用实际编译树。
+也可传入固定完整 `SDK_REF`、可选 `APP_REF`，由 App 通过 Git/LFS 初始化实际选定源码和 SDK。未设置 `GEOPLATFORM_CI_SOURCE_ROOT` 时，选定检出放在控制 App 的 `build-selected/{App,SDK}`，同一候选的 Release 和 Installer 可复用实际编译树。
 
 VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整个目录复制为本仓库的 `.vscode`，安装推荐的 CMake Tools、C++ 扩展，在 `settings.json` 中填写：
 
 - `cmake.cmakePath`：本机 CMake 可执行文件路径；已在 VS Code 的 PATH 中时可保留 `cmake`。Windows 使用 VS 自带 `cmake.exe`。
-- `cmake.configureSettings.GPLATFORM_SDK_ROOT`：所选平台 SDK checkout 或导出包 SDK 目录的绝对路径。
+- `cmake.configureSettings.GEOPLATFORM_SDK_ROOT`：所选平台 SDK checkout 或导出包 SDK 目录的绝对路径。
 - `cmake.configureEnvironment.Qt6_DIR`：包含本机所选 `Qt6Config.cmake` 的目录。
 
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
@@ -76,16 +76,16 @@ cmake --workflow --preset installer-arm64
 cmake --workflow --preset installer-x86_64
 ```
 
-Installer 在实际架构的 Release 树中先构建 `GPlatform`，然后部署、签验并创建 DMG。同机架构复用 `build-Release`，另一架构使用 `build-<架构>-Release`。Universal 各构建一次薄目标并合并，在 `build-installer/GPlatform.dmg` 输出成品。薄 DMG 在相应实际 Release 树下的 `installer-stage/GPlatform.dmg`。Universal 要求同一 SDK 的两架构 Release 槽。签名为本地 ad-hoc。
+Installer 在实际架构的 Release 树中先构建 `GeoPlatform`，然后部署、签验并创建 DMG。同机架构复用 `build-Release`，另一架构使用 `build-<架构>-Release`。Universal 各构建一次薄目标并合并，在 `build-installer/GeoPlatform.dmg` 输出成品。薄 DMG 在相应实际 Release 树下的 `installer-stage/GeoPlatform.dmg`。Universal 要求同一 SDK 的两架构 Release 槽。签名为本地 ad-hoc。
 
-Installer 配置优先解析 `SDK_REF`。使用文件包时，显式 `-DGPLATFORM_SDK_ROOT=...` 优先于本次环境路径，本次环境路径优先于 Installer 缓存。没有新输入时沿用该任务保存的文件路径。通过 `SDK_REF` 选中的 checkout 不写入文件路径缓存。
+Installer 配置优先解析 `SDK_REF`。使用文件包时，显式 `-DGEOPLATFORM_SDK_ROOT=...` 优先于本次环境路径，本次环境路径优先于 Installer 缓存。没有新输入时沿用该任务保存的文件路径。通过 `SDK_REF` 选中的 checkout 不写入文件路径缓存。
 
 命令行用户在已配置 MSVC 开发环境的 PowerShell 中显式选择本机安装路径和 Qt：
 
 ```powershell
 $CMakePath = 'C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 $env:Qt6_DIR = 'C:/path/to/Qt/msvc2022_64/lib/cmake/Qt6'
-$env:GPLATFORM_SDK_ROOT = 'C:/path/to/GeoPlatform-SDK'
+$env:GEOPLATFORM_SDK_ROOT = 'C:/path/to/GeoPlatform-SDK'
 & $CMakePath --workflow --preset release
 ```
 
@@ -98,7 +98,7 @@ App 检查 SDK 的平台、格式、编译器及 MSVC 工具链和运行库，�
 本分支需要渲染 ABI 2。App 在 GUI 线程向 `RenderView::bindSource(context, factory)` 传入已选择的 `ViewportFactory`，具体后端在 App 内接收文档只读视图和拾取策略。
 VTK、OCCT、RTTR、Embree、spdlog 等从原有机器级缓存使用配套安装的库和头文件；兼容缓存可复用，缺失时由原有规则下载或构建。Eigen/cereal 是头文件库。App 通过既有规则获取 VTK 的库和头文件，以及启用 Filament 时所需的工具与引擎归档。独立 App 使用配套的 SDK 槽。
 
-外部 provider 可通过 `GPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS` 以分号分隔声明 App 源码目录。显式列表必须包含 `src/Rendering/Backends/Vtk` 的实际路径，可加入已启用的 Filament 和其他 App provider。App 先调用 SDK 导出的工厂，再按 App 列表顺序调用工厂。宿主的 `GPLATFORM_RENDERER_BACKEND_SOURCE_DIRS` 用于引擎无关的 SDK provider。旧自定义列表中的内置 VTK 或 Filament 改用 App 路径，原来排在这些内置项后面的 provider 一并迁到 App 列表以保留顺序。
+外部 provider 可通过 `GEOPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS` 以分号分隔声明 App 源码目录。显式列表必须包含 `src/Rendering/Backends/Vtk` 的实际路径，可加入已启用的 Filament 和其他 App provider。App 先调用 SDK 导出的工厂，再按 App 列表顺序调用工厂。宿主的 `GEOPLATFORM_RENDERER_BACKEND_SOURCE_DIRS` 用于引擎无关的 SDK provider。旧自定义列表中的内置 VTK 或 Filament 改用 App 路径，原来排在这些内置项后面的 provider 一并迁到 App 列表以保留顺序。
 只使用 SDK 通用接口的 provider 使用默认 `NEUTRAL` 类别和 `RendererBackendCatalog&` 注册签名。使用 App 文档的 provider 在 App 列表中声明 `CATEGORY APP_DOCUMENT`，通过 `AppRendererBackend.hpp` 的 `RegisterAppRendererBackend` 注册。
 SmoothUI、SmoothUIDock/KDDockWidgets 由 SDK 提供；miniz 仍从 Orca 子模块源码编译，libslicer 使用原有独立构建缓存。其缓存键含源码绝对路径，因此不同 checkout 首次可能重新编译 libslicer，不迁移缓存或复用含其他源码路径的构建树。
 不混用旧完整 SDK 格式或不同平台/配置的头文件；没有配套格式 3 的平台槽会明确报缺失，需要根项目在相应平台生产。
@@ -119,12 +119,12 @@ libslicer 运行库和预设资源由现有部署任务跟踪；增量更新运�
 macOS OpenGL 主窗口默认使用 Qt DisplayLink 调度，原生交换间隔为 0（Qt/原生为 1/0）。
 在「设置 → 渲染」开启「兼容显示同步」，重启应用后恢复原生垂直同步（1/1）。关闭此项并重启可回到 1/0。
 
-显式 `GP_MACOS_GL_SWAP_INTERVAL_ZERO=0` 使用 1/1，`=1` 使用 1/0，两者都优先于保存的偏好。
-显式 `GP_DISABLE_VSYNC=1` 优先使用全局 0/0。退出已有实例后可用下列命令启动。
+显式 `GEOPLATFORM_MACOS_GL_SWAP_INTERVAL_ZERO=0` 使用 1/1，`=1` 使用 1/0，两者都优先于保存的偏好。
+显式 `GEOPLATFORM_DISABLE_VSYNC=1` 优先使用全局 0/0。退出已有实例后可用下列命令启动。
 
 ```sh
-open -n /path/to/GPlatform.app
-open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
+open -n /path/to/GeoPlatform.app
+open -n --env GEOPLATFORM_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GeoPlatform.app
 ```
 
 ## Windows 安装包
@@ -136,7 +136,7 @@ open -n --env GP_MACOS_GL_SWAP_INTERVAL_ZERO=0 /path/to/GPlatform.app
 ```
 
 该入口先复用实际 x64 Release 编译，再在该构建树重新生成 `installer-stage/dist/`，部署 Qt、依赖 DLL 和切片资源，再编译 `installer-stage/package/InstallerScript.iss`。
-安装包位于 `build-Release/installer-stage/package/GPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
+安装包位于 `build-Release/installer-stage/package/GeoPlatform-<版本号>-<YYYYMMDD>.exe`，日期取打包当天。安装时按需安装内置的 VC++ x64 运行时。
 CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 非标准位置可先在 `cmake --preset installer` 时指定 `-DISCC_EXECUTABLE="<安装目录>/ISCC.exe"`。
 缺少 ISCC 只会让安装包目标报错，普通 configure 和编译仍可使用；安装工具后重新 configure。
@@ -144,13 +144,13 @@ CMake 从 PATH 和 Inno Setup 7 的标准用户/系统安装位置查找 ISCC。
 
 安装向导提供两种互斥的安装方式：
 
-- **全新安装（重置全部设置）**：更新程序，用包内 `GPlatform.defaults.ini` 替换启动安装器用户的 `%LOCALAPPDATA%\GPlatform\GPlatform.ini`，并清除切片选择记忆。默认中文、最小化导航窗格，用户另存的预设、模型和项目文件保留。
-- **覆盖安装（保留全部设置）**：只更新程序，用户 INI 原文件保持不变。
+- **重置 GeoPlatform 默认选项和切片选择**：更新程序，用包内 `GeoPlatform.defaults.ini` 替换启动安装器用户的 `%LOCALAPPDATA%\GeoPlatform\GeoPlatform.ini`，并清除切片选择记忆。默认中文、最小化导航窗格，用户另存的预设、模型和项目文件保留。
+- **保留现有 GeoPlatform 设置**：只更新程序，用户 INI 原文件保持不变。
 
 检测到用户 INI 或切片选择记忆时默认选择覆盖安装，否则默认选择全新安装；不会记住上次的重置选择。需要静默安装时，可用 Inno Setup 标准参数 `/TASKS="settingskeep"` 或 `/TASKS="settingsreset"` 明确选择，未指定则使用相同的自动选择规则。
-默认 INI 由仓库 `config/GPlatform.defaults.ini` 维护，路径项留空后由程序采用当前用户的默认目录，不复制打包机器的个人配置。
+默认 INI 由仓库 `config/GeoPlatform.defaults.ini` 维护，路径项留空后由程序采用当前用户的默认目录，不复制打包机器的个人配置。
 配置检测和替换在安装器原始启动用户身份下执行，UAC 使用另一个管理员账户授权时也不会改写该管理员的配置。请正常双击安装器，再按 UAC 提示授权；预先以其他账户启动安装器时，该账户本身就是安装器的启动用户。
-安装期间通过现有应用关闭流程退出旧程序，完成后由最后一页的启动选项决定是否打开新程序。配置操作仅发生在安装阶段，日常启动不执行版本重置。
+安装目录和关联由 GeoPlatform 安装器独立管理。后续升级通过现有应用关闭流程退出运行中的 GeoPlatform，完成后可从最后一页启动。配置操作仅发生在安装阶段。
 
 ## 系统文件关联与网页打开
 
@@ -162,12 +162,13 @@ Windows、macOS 和 Linux 的主窗口默认以 1440×960 Qt 逻辑像素启动�
 命令行尺寸可以与文件参数一起提供。已有单实例接收文件和激活请求，尺寸留给新启动的主窗口。
 内建重启保留尺寸参数，重新打开文件仍需提供文件路径。通过桌面打开 Journal 的常规路径使用默认主窗口尺寸。
 
-应用支持从系统打开 STL、3MF、G-code 和 `.gpjournal`。STL 沿现有单位确认导入，3MF 保留项目/模型选择及替换确认，G-code 打开预览。冷启动以 `.gpjournal` 为首个打开请求时，应用就绪后在同一窗口回放。已有实例接收文件时沿用独立回放窗口。回放完成后保留结果窗口，报告保存在当前用户的 GPlatform 应用数据目录下的 `Journal/playbacks/`。
-桌面 `.gpjournal` 由 GPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发用的 Journal 工具由 Python 启动，测试实例在未指定配置根时使用隔离预设。
+应用支持从系统打开 STL、3MF、G-code 和 `.gpjournal`。STL 沿现有单位确认导入，3MF 保留项目/模型选择及替换确认，G-code 打开预览。冷启动以 `.gpjournal` 为首个打开请求时，应用就绪后在同一窗口回放。已有实例接收文件时沿用独立回放窗口。回放完成后保留结果窗口，报告保存在当前用户的 GeoPlatform 应用数据目录下的 `Journal/playbacks/`。
+桌面 `.gpjournal` 由 GeoPlatform 内置的 C++ Journal 执行器回放。回放读取当前配置根中的切片配置，热打开的专用窗口使用配置副本，该窗口内的切片预设修改随会话结束清除。开发用的 Journal 工具由 Python 启动，测试实例在未指定配置根时使用隔离预设。
 
-`GPLATFORM_CONFIG_ROOT` 指定应用的配置根，其中包含 `GPlatform.ini`、`render.ini`、`keyboard_shortcuts.json` 和 `slicing/`。macOS 默认使用 `~/Library/Application Support/GPlatform/`，Windows 默认使用 `%LOCALAPPDATA%\GPlatform\`，Linux 默认使用 `$XDG_CONFIG_HOME/GPlatform/`（或 `~/.config/GPlatform/`）。设定独立配置根时应用从该根读取和保存设置。
+`GEOPLATFORM_CONFIG_ROOT` 指定应用的配置根，其中包含 `GeoPlatform.ini`、`render.ini`、`keyboard_shortcuts.json` 和 `slicing/`。macOS 默认使用 `~/Library/Application Support/GeoPlatform/`，Windows 默认使用 `%LOCALAPPDATA%\GeoPlatform\`，Linux 默认使用 `$XDG_CONFIG_HOME/GeoPlatform/`（或 `~/.config/GeoPlatform/`）。设定独立配置根时应用从该根读取和保存设置。
+GeoPlatform 首次启动采用自身默认设置。旧版 INI、快捷键和用户预设留在原目录。
 Windows 安装器、macOS App 的文档声明及 Linux 包的 desktop/MIME 配置提供打开方式；不覆盖用户已有的文件默认应用。
-需要默认双击打开时，在系统的“打开方式/默认应用”中选择 GPlatform。macOS 使用完整部署的 App，先正常打开一次使系统识别其处理能力。
+需要默认双击打开时，在系统的“打开方式/默认应用”中选择 GeoPlatform。macOS 使用完整部署的 App，先正常打开一次使系统识别其处理能力。
 
 在 Journal 网页工作台的“录制”中打开已有录制，选择“导出 .gpjournal”。导出保留原录制的 JSON、格式版本和相对路径。包含相对引用时，将导出的文件与原 `events/Journal.gpjournal` 放在同一目录，或在目标位置保留同样的资源布局。
 
@@ -179,7 +180,7 @@ Windows 安装器、macOS App 的文档声明及 Linux 包的 desktop/MIME 配�
 网页可以通过自有协议唤起浏览器所在电脑的应用：
 
 ```javascript
-const link = 'gplatform://open?file=' + encodeURIComponent(httpsDownloadUrl);
+const link = 'geoplatform://open?file=' + encodeURIComponent(httpsDownloadUrl);
 ```
 
 仅接受 HTTPS 模型地址；下载地址没有文件扩展名时，追加 `&name=` 与经过 `encodeURIComponent` 编码的纯文件名，例如 `model.stl`。
@@ -191,17 +192,18 @@ const link = 'gplatform://open?file=' + encodeURIComponent(httpsDownloadUrl);
 ## 更新代码
 
 Mac CI 的 SDK Update、Installer 和 Regression 共用 Runner 服务配置的
-`GPLATFORM_CI_SOURCE_ROOT=S` 与 `GPLATFORM_MACHINE_BUILD_LOCK`。
+`GEOPLATFORM_CI_SOURCE_ROOT=S` 与 `GEOPLATFORM_MACHINE_BUILD_LOCK`。
 唯一产品源码为 `S`（宿主）和 `S/App`，SDK 消费检出固定为 `S/SDK`；
 宿主通过本地 `.git/info/exclude` 的 `/SDK/` 精确排除此生成目录。
 workflow 控制代码检出到 Runner `_work` 内专用子目录，与 `S` 分离，
 不能把 checkout 放在可清空共享源码的工作根。SDK 开始前只允许干净 App 的提交切换，
 先恢复宿主 App gitlink，再校验全部来源；真实修改与未跟踪源码均拒绝。
 
-Mac 回归继续执行 `cmake --workflow --preset regression`，默认全量。
-Run Regression 的可选 `macos_cases` 参数接受逗号分隔的已有 Journal ID，
-经现有工作台场景校验和回放执行；选定范围、原生测试和 Journal 计数写入摘要。
-Windows 的来源配置、构建、部署和回归范围保持既有行为。
+Build Installer 和 Run Regression 的手动派发默认使用 `platform=windows`、`runner=auto`。
+`auto` 按平台选择 Windows 115 或共享 Mac，也可以显式选择 `windows-115` 或 `macos-shared`。
+平台与机器不匹配时，工作流报错。两平台的 Run Regression 都通过
+`cmake --workflow --preset regression` 执行全量 Journal，并按所选 TestAssets 核对场景计划和结果。
+定点回放可通过 Journal 网页工作台和 `tools/run_acceptance.py` 发起。
 
 以下终端示例为 Windows/Linux；macOS 将 `release` 替换为对应架构的预设。
 在 VS Code 中也可通过 Git 界面更新，再对当前预设执行 Configure/Build。
@@ -212,7 +214,7 @@ git submodule update --init --recursive
 git -C ../GeoPlatform-SDK fetch origin
 # 先在独立 SDK checkout 检出本次选定的完整 SHA，再执行：
 git -C ../GeoPlatform-SDK lfs pull
-cmake --preset release -DGPLATFORM_SDK_ROOT=../GeoPlatform-SDK
+cmake --preset release -DGEOPLATFORM_SDK_ROOT=../GeoPlatform-SDK
 cmake --build --preset release
 ```
 
@@ -223,7 +225,7 @@ Orca 使用 App 记录的子模块指针。SDK 独立选择准确提交，不使
 下面以 Windows/Linux 为例；macOS 的预设和构建目录按上面的矩阵替换。
 
 ```bash
-cmake --preset release -DGPLATFORM_SDK_ROOT=../GeoPlatform-SDK -DGPLATFORM_BUILD_SDK_CHECKS=ON
+cmake --preset release -DGEOPLATFORM_SDK_ROOT=../GeoPlatform-SDK -DGEOPLATFORM_BUILD_SDK_CHECKS=ON
 cmake --build --preset release --target SDKConsumerExtensionCheck
 ctest --test-dir build-Release -R '^SDKConsumerExtensionCheck$' --output-on-failure
 ```
@@ -235,36 +237,36 @@ ctest --test-dir build-Release -R '^SDKConsumerExtensionCheck$' --output-on-fail
 `CMakePresets.json` 定义构建预设，`scripts/` 包含 CMake 使用的部署实现和独立的诊断工具。
 从仓库根目录运行 `cmake --preset <preset>` 和 `cmake --build --preset <preset>`。SDK 的原生导出由完整宿主负责。
 macOS 双架构实现为 `scripts/build_macos_universal.py`，默认目录与 preset 一致；
-普通 `GPlatform_dist` 调用 `scripts/deploy_macos.py`，两者共用 `scripts/macos_bundle.py` 的部署清理和依赖审计。
-Release 薄架构配置完成后，可在所选构建目录构建 `GPlatform_dist`，输出位于本仓库 `dist/`。
+普通 `GeoPlatform_dist` 调用 `scripts/deploy_macos.py`，两者共用 `scripts/macos_bundle.py` 的部署清理和依赖审计。
+Release 薄架构配置完成后，可在所选构建目录构建 `GeoPlatform_dist`，输出位于本仓库 `dist/`。
 该目标先构建应用，再部署、临时签名、检查依赖并生成 DMG；正式发布还需要签名和公证。
 
-截图必须通过 `scripts/auto_screenshot.sh --app /path/to/GPlatform.app` 指定本次构建的产物。
+截图必须通过 `scripts/auto_screenshot.sh --app /path/to/GeoPlatform.app` 指定本次构建的产物。
 崩溃分析使用 `scripts/analyze_crash.sh`，通过 PATH、`MINIDUMP_STACKWALK` 或 `--stackwalk` 选择工具，
 可用 `--symbols` 指定符号目录；工具失败会原样返回失败码。
 
 在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-regression/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
 
 ```powershell
-$env:GPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
+$env:GEOPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
 cmake --workflow --preset regression
 ```
 
-回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
+回归预设构建 Release App 和原生测试，运行 CTest，再启动本机 Journal Server 并回放全部场景。单个用例失败后继续，最后汇总两个阶段的结果。终端输出 Server 地址和连接码，场景报告位于 `output/regression/`。CTest 在执行相关测试前只读检查已就绪的 `tests/TestAssets` 并显示路径和 SHA，缺失时明确失败。设置环境变量 `GEOPLATFORM_TEST_ASSETS_SHA` 仅校验已有目录的完整提交，不授权下载。普通构建和安装包不要求该目录。
 
 在完整宿主根目录可单独运行基础 CTest。Windows 在匹配的 x64 MSVC 开发终端使用 Visual Studio 自带的 CMake 和 CTest，`Qt6_DIR` 指向配套 Qt。Journal 使用 `tools/requirements.txt` 中的 Python 依赖，真实窗口与渲染检查需要可用的桌面和 OpenGL。
 
 ```powershell
-cmake --preset release -DQt6_DIR="$env:Qt6_DIR" -DGPLATFORM_BUILD_TESTS=ON
-cmake --build --preset release --target gplatform_build gplatform_basic_checks
-ctest --test-dir build-Release -L '^gplatform-basic$' --output-on-failure --no-tests=error
+cmake --preset release -DQt6_DIR="$env:Qt6_DIR" -DGEOPLATFORM_BUILD_TESTS=ON
+cmake --build --preset release --target geoplatform_build geoplatform_basic_checks
+ctest --test-dir build-Release -L '^geoplatform-basic$' --output-on-failure --no-tests=error
 ```
 
 macOS 和 Linux 也在原生 `release` 的 `build-Release` 中运行相应宿主 CTest。可用后端决定注册哪些渲染检查。
 
 宿主的 `Core/tests/CoreCheck.cpp` 覆盖通用几何、事务和后端帧契约。App 的 `AppCheck.cpp` 覆盖启动、文件入口、模型关系与历史、预设、切片和导出。`DesktopCheck.cpp` 覆盖共享 UI、产品主题和盘面渲染。Journal 测试从 CTest 的原生测试及正式场景入口执行。所需测试数据由测试生成，预设由正式构建部署。
 
-App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `gplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
+App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `geoplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
 
 同一实际编译树中的普通构建和安装包顺序执行。回归单独配置 `build-regression`。
 
@@ -274,7 +276,7 @@ App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正�
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_assets.cmake
 ```
 
-只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GPLATFORM_TEST_ASSETS_SHA` 传入回归。当前 `main` 可用于基础模型检查，尚无可运行的 Journal 场景。TestAssets 预检通过且默认全量实际发现零个活动场景时，Journal 记录 `skipped`，计划和执行均为 0，正式回归返回失败。资产缺失或无效时回归失败，显式选例用于诊断，正式全量回归仍返回失败。
+只有明确传入 `TEST_ASSETS_REF` 才准备或更新资产。未传 ref 时只读预检。CMake 使用本机 Git 凭据，拒绝更新脏工作区或未知目录，并输出实际路径和 SHA。回归工作流的 `test_assets_ref` 默认为 `main`，可指定其他分支或完整 SHA，固定结果沿 `GEOPLATFORM_TEST_ASSETS_SHA` 传入回归。验收使用包含当前 Journal 对象名和场景基准的资产提交。TestAssets 预检通过且默认全量实际发现零个活动场景时，Journal 记录 `skipped`，计划和执行均为 0，正式回归返回失败。资产缺失或无效时回归失败，显式选例用于诊断，正式全量回归仍返回失败。
 共享执行业务验收的是 `tools/run_acceptance.py`。从 App 根目录运行 `bash tools/journal/run_gui.sh` 启动网页工作台，即使场景库为空也可录制和查看已有结果。执行与文件保留在服务电脑。
 `--journal-tools` 保留为显式开发覆盖；正常测试无需配置外部目录。
 目录、输入契约、统一报告和通过规则见 [应用验收架构](docs/acceptance.md)；
@@ -297,5 +299,5 @@ Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build �
 ## Orca 原生探针
 
 探针适配器及原生 CMake 目标位于 `tests/orca/`。使用完整宿主的正式 preset 并设置
-`GPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON` 可构建原生候选探针，并从 CTest 执行已有检查。
+`GEOPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON` 可构建原生候选探针，并从 CTest 执行已有检查。
 原版探针的历史导入记录保存在 `tools/orca/first_orca_import.json`。

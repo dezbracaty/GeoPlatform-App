@@ -5,7 +5,7 @@
 #include <QReadWriteLock>
 #include <optional>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class ParametricModelRepository {
 public:
@@ -78,4 +78,4 @@ private:
     QMap<QString, QString> m_modelIdByDbInstanceId;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

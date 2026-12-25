@@ -39,11 +39,10 @@ const QHash<QString, QVariantMap>& ModelLibraryActionHandler::aiDescriptorTable(
     return table;
 }
 
-void ModelLibraryActionHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(std::move(context));
+ActionState ModelLibraryActionHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(std::move(context));
     if (!m_context) {
-        setActive(false);
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     auto* service = LocalModelLibraryService::instance();
@@ -93,7 +92,7 @@ void ModelLibraryActionHandler::onEnter(std::shared_ptr<ActionContext> context) 
         m_context->setResult(result);
         LOG_INFO("Model library action '{}' completed", actionCode.toStdString());
     }
-    setActive(false);
+    return ActionState::FinishedAndExit;
 }
 
 void ModelLibraryActionHandler::onExit() {

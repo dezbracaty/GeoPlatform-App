@@ -10,11 +10,11 @@
 #include <utility>
 
 // Uses the same context transfer and session API available to SDK consumers.
-inline std::shared_ptr<GPlatform::Rendering::IRendererSession> createOffscreenRenderer(
+inline std::shared_ptr<GeoPlatform::Rendering::IRendererSession> createOffscreenRenderer(
     QOpenGLContext& root, QStringView backend, QSize size,
-    GPlatform::Rendering::RendererInstanceContext context,
-    GPlatform::Rendering::AppPickEligibility pickEligibility = {}) {
-    using namespace GPlatform::Rendering;
+    GeoPlatform::Rendering::RendererInstanceContext context,
+    GeoPlatform::Rendering::AppPickEligibility pickEligibility = {}) {
+    using namespace GeoPlatform::Rendering;
     const auto factory = makeAppViewportFactory(backend.toString(),
         std::make_shared<DocumentManagerReadView>(*DocumentManager::instance()), std::move(pickEligibility));
     const auto device = reinterpret_cast<DeviceIdentity>(root.shareGroup());

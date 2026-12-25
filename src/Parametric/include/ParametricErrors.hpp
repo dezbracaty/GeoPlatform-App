@@ -2,7 +2,7 @@
 
 #include <QString>
 
-namespace GPlatform::Parametric::ParametricErrors {
+namespace GeoPlatform::Parametric::ParametricErrors {
 
 inline const QString kUnknownCommand = "E1000";
 inline const QString kExpectedVersionMismatch = "E1100";
@@ -20,4 +20,4 @@ inline const QString kVersionCommitFailed = "E2500";
 inline const QString kFilletDeferredWarning = "W3100";
 inline const QString kOccDeferredWarning = "W3200";
 
-} // namespace GPlatform::Parametric::ParametricErrors
+} // namespace GeoPlatform::Parametric::ParametricErrors

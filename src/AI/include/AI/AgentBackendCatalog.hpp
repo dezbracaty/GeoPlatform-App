@@ -3,7 +3,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 
 class IAgentBackend;
 
@@ -21,4 +21,4 @@ private:
     std::unordered_map<std::string, IAgentBackend*> m_backends;
 };
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

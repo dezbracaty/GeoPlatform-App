@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 filament::math::float3 toFilamentSpace(const Vector3& value) {
     return {value.x, value.z, -value.y};
@@ -44,4 +44,4 @@ filament::math::mat4f toFilamentTransform(
     return appToFilament * source * filamentToApp;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

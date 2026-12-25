@@ -16,11 +16,11 @@
 #include <algorithm>
 #include <array>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 constexpr auto kPillarsEnvironmentUri =
-    "builtin://gplatform/showcase/pillars-2k";
+    "builtin://geoplatform/showcase/pillars-2k";
 bool sameBackground(const FilamentEnvironmentSettings& lhs,
                     const FilamentEnvironmentSettings& rhs) {
     if (lhs.backgroundPath != rhs.backgroundPath) return false;
@@ -202,4 +202,4 @@ void FilamentEnvironmentController::shutdown() noexcept {
     m_failedBackgroundPaths.clear();
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

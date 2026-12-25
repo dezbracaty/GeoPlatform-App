@@ -48,8 +48,8 @@ public:
     virtual ~AlignmentHandler();
 
     // 重写StandardActionHandler方法
-    void onEnter(std::shared_ptr<ActionContext> context) override;
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
 
 protected:
     // AI 描述符表

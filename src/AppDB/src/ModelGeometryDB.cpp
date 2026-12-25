@@ -1,16 +1,22 @@
 #include "../include/ModelGeometryDB.hpp"
 
 #include <MeshRayQuery.hpp>
+#include "Foundation/Log.h"
 #include <TransactionManager.hpp>
 
 #include <QVector3D>
+#include <Eigen/Geometry>
 #include <vtkCell.h>
 #include <vtkCellArray.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 
+#include <algorithm>
 #include <array>
+#include <map>
+#include <set>
 #include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <mutex>
@@ -98,6 +104,68 @@ bool validatePrintablePolyData(vtkPolyData& data, std::string* error) {
         return false;
     }
     return true;
+}
+
+ModelGeometryDB::SnapIndices extractSnapIndices(vtkPoints& points,
+                                               const std::vector<std::array<int, 3>>& triangles) {
+    using Id = ModelGeometryDB::VertexId;
+    using Edge = std::array<Id, 2>;
+    // Use the published coordinates for exact welding and retain the first source ID.
+    std::map<std::array<double, 3>, Id> representatives;
+    std::vector<Id> welded(points.GetNumberOfPoints());
+    for (Id id = 0; id < welded.size(); ++id) {
+        std::array<double, 3> p;
+        points.GetPoint(id, p.data());
+        welded[id] = representatives.try_emplace(p, id).first->second;
+    }
+    struct Incident {
+        Eigen::Vector3d normal{Eigen::Vector3d::Zero()};
+        unsigned count{0};
+        double cosine{1};
+    };
+    std::map<Edge, Incident> edges;
+    std::set<std::array<Id, 3>> seen;
+    for (const auto& tri : triangles) {
+        const std::array<Id, 3> ids{welded[tri[0]], welded[tri[1]], welded[tri[2]]};
+        auto face = ids;
+        std::sort(face.begin(), face.end());
+        if (face[0] == face[1] || face[1] == face[2] || !seen.insert(face).second)
+            continue;
+        Eigen::Vector3d a, b, c;
+        points.GetPoint(ids[0], a.data());
+        points.GetPoint(ids[1], b.data());
+        points.GetPoint(ids[2], c.data());
+        Eigen::Vector3d normal = (b - a).cross(c - a);
+        if (normal.squaredNorm() <= kMinimumCrossLengthSquared)
+            continue;
+        normal.normalize();
+        for (int i = 0; i < 3; ++i) {
+            const Id first = ids[i], second = ids[(i + 1) % 3];
+            const Edge edge{std::min(first, second), std::max(first, second)};
+            auto& incident = edges[edge];
+            // For consistently wound faces these normals have opposite edge signs.
+            const Eigen::Vector3d signedNormal = first < second ? normal : -normal;
+            if (incident.count == 0)
+                incident.normal = signedNormal;
+            else if (incident.count == 1)
+                incident.cosine = -incident.normal.dot(signedNormal);
+            ++incident.count;
+        }
+    }
+
+    ModelGeometryDB::SnapIndices result;
+    std::vector<bool> endpoint(welded.size());
+    // First-release cutoff approved in the fiber mask Alt snap code plan (25 degrees).
+    constexpr double foldCosine = 0.9063077870366499;
+    for (const auto& [edge, incident] : edges) {
+        if (incident.count == 1 || (incident.count == 2 && incident.cosine <= foldCosine)) {
+            result.edges.push_back(edge);
+            endpoint[edge[0]] = endpoint[edge[1]] = true;
+        }
+    }
+    for (Id id = 0; id < endpoint.size(); ++id)
+        if (endpoint[id]) result.points.push_back(id);
+    return result;
 }
 
 class PointSupportTree final {
@@ -211,6 +279,7 @@ private:
 
 struct ModelGeometryDB::Version {
     vtkSmartPointer<vtkPolyData> polyData;
+    SnapIndices snapIndices;
     std::unique_ptr<MeshRayQuery> bvh;
     std::unique_ptr<PointSupportTree> supportTree;
     ActorDB::BoundingBox bounds;
@@ -240,6 +309,16 @@ const trans::Prop& ModelGeometryDB::PROP_GeometryVersion() {
 }
 
 void ModelGeometryDB::initializeProperties() {
+}
+
+const ModelGeometryDB::SnapIndices& ModelGeometryDB::ReadHandle::snapIndices() const noexcept {
+    return m_version->snapIndices;
+}
+
+Vector3 ModelGeometryDB::ReadHandle::vertex(VertexId id) const {
+    double p[3];
+    m_version->polyData->GetPoints()->GetPoint(id, p);
+    return {float(p[0]), float(p[1]), float(p[2])};
 }
 
 ModelGeometryDB::ReadHandle ModelGeometryDB::read() const {
@@ -327,6 +406,15 @@ bool ModelGeometryDB::replacePolyData(
             static_cast<int>(cell->GetPointId(1)),
             static_cast<int>(cell->GetPointId(2))});
     }
+    const auto logger = spdlog::default_logger();
+    const bool timing = Log::g_initialized && logger && logger->should_log(spdlog::level::debug);
+    const auto start = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    next->snapIndices = extractSnapIndices(*next->polyData->GetPoints(), triangles);
+    if (timing)
+        logger->debug("Model snap indices vertices={} triangles={} points={} edges={} elapsed_ms={}",
+                      next->vertexCount, next->triangleCount, next->snapIndices.points.size(),
+                      next->snapIndices.edges.size(), std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - start).count());
     next->bvh = std::make_unique<MeshRayQuery>();
     if (!next->bvh->build(vertices, triangles)) {
         setError(error, "Unable to construct the geometry BVH");

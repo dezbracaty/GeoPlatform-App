@@ -4,26 +4,26 @@
 下述命令从 App 仓库根目录执行，完整宿主可以先进入 `App/`。
 SDK 提供应用端 C++ Journal 服务。从 App 根目录运行 `cmake -DTEST_ASSETS_REF=main -P cmake/thirdparty/fetch_test_assets.cmake`，将共享场景和模型准备到 `tests/TestAssets`。需要固定候选时，把 `main` 换成完整提交 SHA。省略 `TEST_ASSETS_REF` 时，脚本仅检查已有检出。工作台默认使用该目录，也可通过 `--assets` 指定已准备的检出。
 
-Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GPlatform，电脑 B 使用浏览器访问；录制、回放、比较、输入与结果文件均保留在 A。浏览器刷新或断开不会停止任务。
+Journal 的交互入口是网页工作台。电脑 A 运行 Python 服务和 GeoPlatform，电脑 B 使用浏览器访问；录制、回放、比较、输入与结果文件均保留在 A。浏览器刷新或断开不会停止任务。
 
 ## 启动工作台
 
 ```bash
 python3 -m pip install -r tools/requirements.txt
-bash tools/journal/run_gui.sh --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GeoPlatform
 ```
 
 启动后显示本机地址并打开浏览器。Python 无需 Tk。局域网访问时指定受信任网络中的本机 IPv4 地址：
 
 ```bash
-bash tools/journal/run_gui.sh --application /path/to/GPlatform --listen 192.168.1.10
+bash tools/journal/run_gui.sh --application /path/to/GeoPlatform --listen 192.168.1.10
 ```
 
 B 直接打开 A 的局域网地址即可进入工作台。`--port` 设置工作台的 HTTP 端口（默认 8765），与应用的 Journal RPC 端口（默认 9999）独立。具备该地址访问权限的设备可以查看证据并控制本机回放，请只在本机或受信任的局域网内提供服务。旧脚本的 `--token` 参数和 `/api/login` 请求仍可使用，参数值已无实际作用。
 
 工作台提供“场景库”“回放记录”“录制”。设置中的程序与导出目录均为 A 上的路径。场景默认来源为服务启动指定的 App `tests/TestAssets`；需要使用独立平台资产时，通过 `--assets <目录>` 显式指定，实际目录显示在服务状态并写入正式报告的 `assetsRoot`。网页不编辑标准。勾选决定本次批次，搜索只筛选显示，启动后队列固定。
 
-导出目录默认无需配置：工作台使用执行电脑 A 的 Python `tempfile` 系统临时目录（macOS 通常为 `$TMPDIR`，Windows 为 `%TEMP%`，Linux 通常为 `/tmp`），为每次需要导出的回放创建独立的 `gplatform-journal-exports-*` 目录，具体路径记录在本次任务日志中。批次内的同名文件继续由正式执行器按场景隔离。可用 `--exports` 或网页设置显式指定 A 上已有的目录；清空设置即恢复默认临时目录。正式报告照常归档声明产物；原始临时导出文件保留供诊断，也可能被系统临时文件清理机制清除。
+导出目录默认无需配置：工作台使用执行电脑 A 的 Python `tempfile` 系统临时目录（macOS 通常为 `$TMPDIR`，Windows 为 `%TEMP%`，Linux 通常为 `/tmp`），为每次需要导出的回放创建独立的 `geoplatform-journal-exports-*` 目录，具体路径记录在本次任务日志中。批次内的同名文件继续由正式执行器按场景隔离。可用 `--exports` 或网页设置显式指定 A 上已有的目录；清空设置即恢复默认临时目录。正式报告照常归档声明产物；原始临时导出文件保留供诊断，也可能被系统临时文件清理机制清除。
 
 服务通过 `tools/run_acceptance.py` 复用独立实例启动、业务验收、后台整图比较和进程清理。每个批次先用候选程序回放一次初始化 Journal，核对落盘配置并确认应用退出，然后为每个场景和每次复测复制独立配置根。主题写入本次副本，应用退出并收集证据后清理该副本。初始化失败时结果保留诊断和未运行清单，队列不会启动。
 
@@ -38,7 +38,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 关闭网页不影响 A 的任务。停止服务前先停止并保存录制；终端 Ctrl+C 会请求取消回放并等待清理，未保存录制会阻止正常关闭。此能力不包含服务崩溃或机器断电后的录制内存恢复。
 
-`run_gui.sh` 可用 `GPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
+`run_gui.sh` 可用 `GEOPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
 Windows 本地全量回归使用 `cmake --workflow --preset regression`，使用所选源码根目录下的 `build-regression/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
@@ -51,7 +51,7 @@ Windows 本地全量回归使用 `cmake --workflow --preset regression`，使用
 
 ```bash
 python3 tools/run_acceptance.py \
-  --application /path/to/GPlatform.app/Contents/MacOS/GPlatform \
+  --application /path/to/GeoPlatform.app/Contents/MacOS/GeoPlatform \
   --cases gcode_layer_slider \
   --output /tmp/gcode-acceptance-result
 ```
@@ -64,7 +64,7 @@ python3 tools/run_acceptance.py \
 
 ```bash
 python3 tools/journal/journal_runner.py \
-  --app /path/to/GPlatform.app/Contents/MacOS/GPlatform \
+  --app /path/to/GeoPlatform.app/Contents/MacOS/GeoPlatform \
   --run /path/to/recording/events/Journal.gpjournal \
   --output /tmp/gcode-journal-result
 ```
@@ -81,7 +81,7 @@ macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServ
 `session_<时间>_<唯一标识>/`，不依赖运行脚本时的工作目录，也不写入源码目录。
 `journal.paths` 的目录规则：录制使用系统应用数据目录；回放不分 Debug/Release，统一使用
 可执行文件同级的 `Journal/playbacks/`（`QCoreApplication::applicationDirPath()`），不是 Python 的工作目录。
-例如本项目 Release 回放默认位于 `build-Release/GPlatform/GPlatform.app/Contents/MacOS/Journal/playbacks/`。
+例如本项目 Release 回放默认位于 `build-Release/GeoPlatform/GeoPlatform.app/Contents/MacOS/Journal/playbacks/`。
 显式 `--output` 可覆盖本次结果目录；默认目录不可写时明确失败，不静默切换到系统数据目录。
 `application.log`、`execution_result.json`、
 `verification_report.html`、`reports/` 和 `screenshots/` 均位于同一个会话目录。
@@ -104,7 +104,7 @@ HTML 的内部证据链接也使用相对路径，并进行 URL 编码；整个�
 
 ### 录制与回放的窗口尺寸
 
-普通录制在 `.gpjournal` 文件内保存开始时 `gplatform.main` 的实际 Qt 逻辑客户区尺寸（含自绘 AppBar）。
+普通录制在 `.gpjournal` 文件内保存开始时 `geoplatform.main` 的实际 Qt 逻辑客户区尺寸（含自绘 AppBar）。
 录制期间窗口尺寸或状态改变时，不保存成可按固定尺寸严格回放的脚本。
 CLI、工作台和桌面打开文件使用同一 C++ 脚本执行器：App 在首步前同步恢复并核对文件记录的客户区尺寸。
 文件未记录尺寸时使用 App 的默认设置（目标 1440×960，普通启动按工作区适配）。
@@ -121,7 +121,7 @@ CLI、工作台和桌面打开文件使用同一 C++ 脚本执行器：App 在�
 具体变量由 App `tools/run_acceptance.py` 维护，网页场景测试复用同一入口。
 
 macOS 正式场景批次将渲染设置保存在本次配置根的 `render.ini`。用独立回放验证持久化时，
-可在 `environment_overrides` 中对连续几次启动显式指定同一个临时 `GPLATFORM_CONFIG_ROOT`。
+可在 `environment_overrides` 中对连续几次启动显式指定同一个临时 `GEOPLATFORM_CONFIG_ROOT`。
 
 录制检查点保存系统原生 DPR 的原始 PNG，例如主窗实际为 1440×960 逻辑像素且 DPR 为 2 时，整窗图为 **2880×1920** 像素。
 旧场景 metadata 中的 DPR/imageSize 仍作为基线说明，正式场景的逻辑窗口尺寸须符合公共约定。
@@ -133,7 +133,7 @@ macOS 正式场景批次将渲染设置保存在本次配置根的 `render.ini`�
 启动工作台服务：
 
 ```bash
-bash tools/journal/run_gui.sh --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GeoPlatform
 ```
 
 截图验证依赖 Pillow：
@@ -180,28 +180,30 @@ CLI 和工作台回放均启动独立实例。桌面可直接打开 `.gpjournal`
 文件顶层有 `entries` 和可选的 `mainWindowLogicalSize`。操作对象有 `atMs`、`kind`、`payload`。
 名称和描述只写场景/录制目录的 `metadata.json`，不在 Journal 内重复保存。
 `atMs` 必须非递减；同一毫秒按数组顺序执行，文件不再包含 `sequence`。
-录制在保存时按应用顺序号合并事件与检查点并移除顺序号。事件标记是直接放在数组中的 JSON 字符串，例如 `"#gplatform.startup.closed"`。标记不含时间，操作仍按自身 `atMs` 执行。
+录制在保存时按应用顺序号合并事件与检查点并移除顺序号。事件标记是直接放在数组中的 JSON 字符串，例如 `"#geoplatform.startup.closed"`。标记不含时间，`atMs` 保留操作的原始时刻。
 C++ 把首操作前、各操作之间与末操作后的标记分组。业务、窗口等非动画事件继续按名称和次数严格匹配。同名事件按到达顺序消费，剩余事件可以留给后面的组。
 
 录制保留实际收到的 `.animation.start` 和 `.animation.stop`。严格回放允许动画次数变化。当前组里的 `.animation.stop` 标记指定要等待的动画。若回放已观察到对应动画开始且仍在运行，等实际运行次数归零后再继续。同名动画同时运行多次时，要等这些动画全部结束。当前组无对应停止标记，或回放未观察到对应动画在运行时，该动画不阻塞这一步。
 
-达到脚本规定的时间、所需事件到齐且相关动画结束后，才派发下一步。后续间隔从实际派发时刻计算。`journal.script.status` 的 `waitingSignalGroup` 用 `missing` 列出缺少的非动画事件，用 `waitingAnimations` 列出仍在等待的动画及其当前运行次数。取消回放时，报告保留当时的等待组。
+严格自动回放逐步骤选择一种等待方式。组内存在非动画事件或 `.animation.stop` 标记时，所需事件到齐且相关实际运行的动画结束后立即派发；只有 `.animation.start` 标记或空组时，按原始 `atMs` 间隔派发。后续时间间隔从实际派发时刻计算。手动、教程及翻录沿用各自原有调度方式；普通诊断回放遵循相同的自动回放等待规则，录制和翻录保留原始 `atMs`。每步的 `dispatchElapsedMs` 记录实际派发时间。`journal.script.status` 的 `waitingSignalGroup` 用 `missing` 列出缺少的非动画事件，用 `waitingAnimations` 列出仍在等待的动画及其当前运行次数。取消回放时，报告保留当时的等待组。
+
+`#render.frame.presented` 是按需的呈现边界标记，同一组最多一次。其他必需事件与动画停止依赖满足后，Journal 请求当前活动文档视图的一帧；只有同步批次开始时间晚于请求、且该帧已经进入 Qt 场景图实际呈现时才上报匹配事件。VTK 延期的 DB 更新必须处理完毕，Filament 使用本帧同步批次。请求随组推进、取消、超时或会话清理释放；视图失效或切换时失败。录制和信号翻录依旧采集实际业务事件，按需标记由场景作者显式配置。
 
 `signalGroups` 的 `observed` 保留各组实际收到的事件，包括动画事件。`consumed` 记录本组匹配的事件、到达组和经过时间，`pendingCounts` 列出仍未匹配的非动画事件次数。尾组使用同样的等待规则，并保留 100 毫秒的收尾观察。最终剩余的非动画事件按名称和次数列入待复查报告。
 
-自动和手动回放都先一次提交完整文档，再读取原生进度。手动单步的继续请求只授权执行下一项。
+自动和手动回放都先一次提交完整文档，再读取原生进度。`journal.script.start` 接受 `document`、`manual`、`captureSignals` 和 `sourceDirectory`；旧客户端额外发送的未知字段不改变回放规则。手动单步的继续请求只授权执行下一项。
 独立截图或 DB 的比较仍由 Python 工具完成，原生回放收到该检查的判定后才推进。
 `journal.entry.execute`、`app.db.serialize` 和 `app.screenshot.capture` 继续供录制和非回放诊断使用。
 
 主动编写的场景统一放在 `tests/TestAssets/scenarios/`，不再给每个场景配专用 Python 脚本。
 `capture.db`（dbInstanceId）只保存原始完整序列化字节，不作为验证 Action 发给 C++。
 UI 操作不使用业务属性断言或查询接口；默认命名目标找不到或输入派发失败，该条目直接失败并停止执行。
-严格回放在全部操作通过且无待复查项时，即使没有截图或 DB 比较也判为 `passed`，比较数量仍为零。翻录和仅采集 DB 的运行保持 `not_verified`。正式场景继续按声明的验证方法验收。
+严格回放在全部操作通过且无待复查项时，即使没有截图或 DB 比较也判为 `passed`，比较数量仍为零。翻录和仅采集 DB 或无基准截图的运行保持 `not_verified`。候选采集把旧校验条目转换为采集操作，使用普通回放等待规则。正式场景继续按声明的验证方法验收。
 
 窗口、弹窗和异步界面从真实生命周期上报事件。将录制得到的标记放在触发操作与依赖它的下一步之间，例如 `#smoothui.fileBrowser.ready`。窗口实际可交互时上报打开完成，关闭或淡出完成时上报 `closed`。每次生命周期各上报一次。App 的业务完成事件由对应的 Action 或页面上报。
 路径预览在首帧已经显示、加载遮罩实际退出后上报 `#print.workspace.loading.preview.ready`。需要检查预览画面的场景使用该次加载的实际完成事件。
-切片通知层由 SmoothUI 记录 `#gplatform.notificationOverlay.opened` 和 `#gplatform.notificationOverlay.closed`。退出事件以通知淡出后的实际可见状态为准。
-顶部成功提示通过 `#gplatform.infoBarOverlay.success.opened` 和 `#gplatform.infoBarOverlay.success.closed` 记录，关闭事件在退出动画完成、提示移除时上报。
+切片通知层由 SmoothUI 记录 `#geoplatform.notificationOverlay.opened` 和 `#geoplatform.notificationOverlay.closed`。退出事件以通知淡出后的实际可见状态为准。
+顶部成功提示通过 `#geoplatform.infoBarOverlay.success.opened` 和 `#geoplatform.infoBarOverlay.success.closed` 记录，关闭事件在退出动画完成、提示移除时上报。
 
 生命周期和业务事件使用同一套信号组。场景应把同一组依赖的异步事件标记连续放在依赖它们的输入、截图或 DB 比较之前。
 
@@ -240,7 +242,7 @@ Journal 的 `input.mouse / input.key / input.wheel`
 拖动使用正常 press → move → release 序列，不直接修改 value 或调用 onMoved。
 RangeSlider 的手柄 Rectangle 只负责显示：应向 RangeSlider 发送事件，按下位置取所选手柄中心在 Slider 内的坐标。
 
-GPlatform 首批命名对象：主窗口 `gplatform.main`；层面板 `slicing.preview.layerPanel`；
+GeoPlatform 首批命名对象：主窗口 `geoplatform.main`；层面板 `slicing.preview.layerPanel`；
 滑块 `.slider`、手柄 `.firstHandle`/`.secondHandle`、范围文字 `.rangeText`（均以前述面板名称为前缀）。
 其他控件需要显式设置稳定 objectName；此改动没有给整个应用所有控件批量命名。
 
@@ -256,7 +258,7 @@ image = client.capture_screenshot()
 ```
 
 这两项只是取数。没有预期或可信基线时，不自动判业务通过，也不把本次实际数据当作历史预期。
-数据验证仍由调用端负责；此改动没有修改已有截图/DB 取数实现或增加渲染完成等待。
+直接截图和 DB 取数的数据验证仍由调用端负责。按需呈现标记由回放信号组调度。
 
 ## Session 目录
 

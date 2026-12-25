@@ -21,7 +21,7 @@
 #include <string_view>
 #include <utility>
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 namespace {
 constexpr trans::TypeID kConsumerType = trans::TypeID{0x7f000003};

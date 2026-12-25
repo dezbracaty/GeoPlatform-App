@@ -5,9 +5,9 @@ constexpr float kPreviewModelOpacity = 0.25f;
 }
 
 RenderingContext RenderingContext::withRendererRole(
-    GPlatform::Rendering::RendererRole role) const {
+    GeoPlatform::Rendering::RendererRole role) const {
     RenderingContext result = clone();
-    if (role == GPlatform::Rendering::RendererRole::Preview) {
+    if (role == GeoPlatform::Rendering::RendererRole::Preview) {
         result.getMaterialOverride().opacity = kPreviewModelOpacity;
     }
     return result;

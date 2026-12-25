@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 namespace {
 
 std::string normalizedBackendId(std::string value) {
@@ -57,4 +57,4 @@ bool AgentBackendCatalog::registerBackend(IAgentBackend& backend) {
     return true;
 }
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

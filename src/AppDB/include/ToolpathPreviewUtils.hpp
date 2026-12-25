@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::ToolpathPreviewUtils {
+namespace GeoPlatform::ToolpathPreviewUtils {
 
 using PreviewColorMap = std::unordered_map<std::uint16_t, Vector4>;
 using RgbColor = std::array<unsigned char, 3>;
@@ -65,4 +65,4 @@ bool isEventVisibleAtSharedStep(const ToolpathPreviewDB& preview,
 
 const char* colorModeName(ToolpathPreviewColorMode mode);
 
-} // namespace GPlatform::ToolpathPreviewUtils
+} // namespace GeoPlatform::ToolpathPreviewUtils

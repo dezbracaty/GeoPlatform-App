@@ -24,7 +24,7 @@ public:
     }
 
     Q_INVOKABLE QVariantMap buttonAt(qulonglong view, const QPointF& position) const {
-        static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+        static const bool timing = qEnvironmentVariableIsSet("GEOPLATFORM_AUTO_ORIENT_TIMING");
         const auto started = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         const auto target = targetAt(DBInstanceID(view), position);
         if (!target) return {{"hit", false}};

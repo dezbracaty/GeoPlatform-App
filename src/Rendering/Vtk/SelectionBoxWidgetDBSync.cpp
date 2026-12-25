@@ -114,4 +114,4 @@ void SelectionBoxWidgetDBSync::onVisibilityChanged(bool) {
 }
 
 REGISTER_VTK_DBSYNC(AppDBTypes::SELECTION_BOX_WIDGET_DB, SelectionBoxWidgetDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+                        GeoPlatform::Rendering::RendererRoleSets::Prepare)

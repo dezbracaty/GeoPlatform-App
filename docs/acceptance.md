@@ -4,7 +4,7 @@
 
 测试资产唯一来源为 [GeoPlatform-TestAssets](https://github.com/dezbracaty/GeoPlatform-TestAssets)。
 App 使用独立 Git/LFS 检出 `tests/TestAssets`，在完整宿主中对应 `App/tests/TestAssets`。通过同一个 CMake 模块显式传入 `TEST_ASSETS_REF` 准备资产，原生测试和 Journal 使用就绪的检出。
-普通构建和仅启用 `GPLATFORM_BUILD_SDK_CHECKS` 的构建无需获取测试资产。
+普通构建和仅启用 `GEOPLATFORM_BUILD_SDK_CHECKS` 的构建无需获取测试资产。
 资产仓库只拥有模型、Journal、metadata、预期、基线、格式和确定性生成器。
 
 App `tools/acceptance.py` 拥有业务验收编排与最终结论；`tools/acceptance_checks.py` 拥有产物检查。
@@ -83,7 +83,7 @@ Journal 网页工作台发起回放时，通过 `/api/run` 的 `compactEvidence:
 ## 统一入口与处理顺序
 
 正式 `--application`／GUI 新进程回放由 `JournalExecutionSession` 统一设置
-`GPLATFORM_JOURNAL_SESSION=1`。`SliceSettingsBridge` 因此不读取或保存用户记忆的
+`GEOPLATFORM_JOURNAL_SESSION=1`。`SliceSettingsBridge` 因此不读取或保存用户记忆的
 机型、喷嘴、打印机／工艺／耗材选择；启动选择为空时从 `Flashforge AD5X / 0.4`
 默认配置开始，切机时也不读取用户记忆的该机型配置。用户日常保留A500不会成为此入口的起始机型。
 场景中的P3、A500或项目自带机型由原有真实操作／工程导入建立，不能把最终目标机型统一提前到所有场景开头。
@@ -170,16 +170,16 @@ Journal `acceptance` 原样保留。只有对应的正式 DB 或截图检查完�
 cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P App/cmake/thirdparty/fetch_test_assets.cmake
 python App/tools/run_acceptance.py --list
 python App/tools/run_acceptance.py --list-methods
-python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatform.exe --cases <scenario-id> --exports "$env:USERPROFILE/Downloads/GPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
+python App/tools/run_acceptance.py --application build-Release/GeoPlatform/GeoPlatform.exe --cases <scenario-id> --exports "$env:USERPROFILE/Downloads/GeoPlatform/Gcode" --output build-Release/Testing/AppAcceptance/new-run
 ```
 
 网页默认场景目录也指向资产仓库。勾选回放通过上述共享入口执行指定场景；
 录制页的诊断回放显示 Journal 原始验收，不能替代正式场景的 `case_result.json`。
 
-已有旧子模块检出可以直接复用。若 `tests/TestAssets/.git` 是指向 App Git 元数据目录下 `modules/tests/TestAssets` 的文件，请连同宿主的 Git 元数据一起保留。脚本模式同样接受 `-DGPLATFORM_TEST_ASSETS_SHA=<full-sha>`，参数放在 `-P` 前。已有检出版本不符时，先保存改动，再用 Git 手动切换版本。
+已有旧子模块检出可以直接复用。若 `tests/TestAssets/.git` 是指向 App Git 元数据目录下 `modules/tests/TestAssets` 的文件，请连同宿主的 Git 元数据一起保留。脚本模式同样接受 `-DGEOPLATFORM_TEST_ASSETS_SHA=<full-sha>`，参数放在 `-P` 前。已有检出版本不符时，先保存改动，再用 Git 手动切换版本。
 
 工作台默认将结果保存在所选可执行文件旁的 `Journal/playbacks/session_…/`；macOS 即
-`GPlatform.app/Contents/MacOS/Journal/playbacks/`。CLI 的 `--output` 覆盖本次保存位置。
+`GeoPlatform.app/Contents/MacOS/Journal/playbacks/`。CLI 的 `--output` 覆盖本次保存位置。
 批量结果在批次目录下按场景 ID 分目录。迁移后的标准图片按检查点的基准标识从资产仓库解析，
 路径规则见 [共用 Journal 的基准解析](verification-methods.md#共用-journal-的基准解析)。
 未迁移的场景仍按 `payload.baseline` 相对源 Journal 读取。历史回放目录用于查看已冻结的证据。
@@ -194,7 +194,7 @@ python App/tools/run_acceptance.py --application build-Release/GPlatform/GPlatfo
 
 ```sh
 python3 -m pip install -r tools/requirements.txt
-bash tools/journal/run_gui.sh --application /path/to/GPlatform
+bash tools/journal/run_gui.sh --application /path/to/GeoPlatform
 ```
 
 服务电脑负责执行与保存结果，其他电脑通过浏览器访问。默认只监听本机。可信局域网访问可通过 `--listen` 指定服务电脑的局域网 IPv4 地址，浏览器直接进入工作台。无需 Tk。详见 [工作台说明](../tools/journal/README.md)。
@@ -204,8 +204,10 @@ CLI 的自定义输出目录通过默认回放目录下的 `latest-result.json` 
 增加场景先确定数据验收还是画面验收，再补对应标准 DB 或标准截图，复用现有比较代码。
 截图基线需要独立审批与平台/DPR/主题来源。实机结果不属于本轮场景验收。
 
-回归时间轴应移除录制时的停顿，分别核对键鼠输入、动画、后台导入和切片所需的短间隔。
-慢检查造成回放落后时，执行器顺延时间轴，保留后续输入间隔，不通过突发派发追赶原时刻。
+严格自动回放按每步信号组选择等待方式。含必需非动画事件或动画停止依赖的步骤在依赖满足时立即派发；空组和只有动画开始标记的步骤按原始 `atMs` 间隔派发。
+
+截图确实依赖已提交的 DB 更新呈现时，可在对应操作的信号与截图之间显式加入一次 `#render.frame.presented`。当前组的其他事件和动画停止依赖满足后，回放请求当前活动的文档视图渲染，等待该请求之后完成 DB 同步、并由 Qt 实际呈现的帧。视图失效、切换、无可用视图或等待超时会导致该组失败。此标记仅在需要该同步边界的组使用。
+慢检查完成判定后才继续回放，后续需要保留的间隔从实际派发时刻计算。录制和翻录保留原始操作及时间点。
 同一状态已有 `verify.screenshot` 时，复用其原始实际图作为诊断证据，不再额外安排 `screenshot.capture`。
 同一状态、同一基准的重复截图可合并为一次采集；正式比较不读取场景的区域或容差来缩小门禁。
 不同状态或重复观察同一区域的时序检查保持独立。
@@ -239,18 +241,18 @@ python App/tools/run_acceptance.py --cases <comma-separated-ids> --application <
 文件选择和拖放通过正式 Qt 输入回放。`${inputDirectory:MODEL_ID}` 和 `${inputUri:MODEL_ID}`
 仅绑定已声明且哈希正确的仓库样本；`${exports}` 绑定保存窗口的位置字段。中断时分别报告计划、完成和未运行项。
 正式回归、工作台、CLI 和桌面文件回放统一由 App 从 `.gpjournal` 读取起始窗口尺寸，
-即 `gplatform.main` 含自绘 AppBar 的 Qt 逻辑客户区。App 不接受工具额外指定的回放尺寸。
+即 `geoplatform.main` 含自绘 AppBar 的 Qt 逻辑客户区。App 不接受工具额外指定的回放尺寸。
 文件未记录尺寸时用 App 默认设置（目标 1440×960，普通启动按工作区适配）。
 文件指定尺寸时还须为原生边框预留工作区。App 在首步前同步设置并核对实际客户区尺寸；尺寸不符则失败，不等待渲染帧。
 默认不强制 DPR=1，也不通过缩放补偿重启程序。既有基线的 DPR 不作为启动时强制设置。
 `tools/run_acceptance.py` 为串行和并行场景、串行复测的被测进程统一设置
-`GPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。
+`GEOPLATFORM_BACKGROUND_RENDERING=1`，允许应用失去焦点时继续渲染当前可见视口。
 该覆盖不写入渲染设置，也不改变真实首帧要求。macOS 正式回归各阶段统一使用非激活窗口，
 不按并行度切换焦点策略；手动回放和重录不受此策略影响。
 每个场景及每次串行复测均使用独立的临时配置根和临时工作目录。由候选 App 正常生成配置，
 资产 `catalog.json` 的 `initializationJournal` 指向 `initialization/<id>/events/Journal.gpjournal`。
 每批普通场景开始前，用当前候选 App 从空配置后台严格回放一次。确认退出并核对 A500 和向导状态已落盘后，
-仅将 `GPlatform.ini` 和 `slicing/selection.conf` 复制到每个场景和每次重试的独立目录。
+仅将 `GeoPlatform.ini` 和 `slicing/selection.conf` 复制到每个场景和每次重试的独立目录。
 初始化 Journal 的截图检查点走同一套基准解析和整图逐像素比较，按初始化 ID 先查平台基准，再查 `common/`。
 初始化未通过时不启动场景队列，保留 `.initialization/` 的诊断和未运行清单。配置模板不入库，也不跨批次或平台复用。
 场景明确声明 `preconditions.theme`（`light`／`dark`）时，执行器只改本次副本的主题项。

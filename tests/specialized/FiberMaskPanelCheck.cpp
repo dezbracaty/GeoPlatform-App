@@ -1,7 +1,12 @@
+#include <AppInfo.h>
 #include <FiberMaskBridge.hpp>
+#include <SliceSettingsBridge.hpp>
+#include <SlicingPreviewBridge.hpp>
+#include <TaskStateNotifier.hpp>
 #include <FiberMaskDB.hpp>
 #include <AppDBRegistration.hpp>
 #include <DBRelationsRegistration.hpp>
+#include "IsolatedSettingsFixture.hpp"
 #include "TestModelGraphFixture.hpp"
 #include <QGuiApplication>
 #include <QFile>
@@ -11,7 +16,6 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include <QQmlExpression>
-#include <QStandardPaths>
 #include <QTest>
 #include <QFont>
 #include <QtQml/QQmlExtensionPlugin>
@@ -47,14 +51,23 @@ QObject* named(QObject* root, const char* name) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    QStandardPaths::setTestModeEnabled(true);
+    IsolatedSettingsFixture settingsFixture;
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
+    settingsFixture.initialize("FiberMaskPanel");
     try {
-        qmlRegisterSingletonType<FiberMaskBridge>("GPlatform", 1, 0, "FiberMaskBridge",
+        settingsFixture.reopen();
+        qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<SliceSettingsBridge>("GeoPlatform", 1, 0, "SliceSettingsBridge",
+                                                     &SliceSettingsBridge::create);
+        qmlRegisterSingletonType<TaskStateNotifier>("GeoPlatform", 1, 0, "TaskStateNotifier",
+                                                   &TaskStateNotifier::create);
+        qmlRegisterSingletonInstance("GeoPlatform", 1, 0, "SlicingPreviewBridge",
+                                     SlicingPreviewBridge::instance());
+        qmlRegisterSingletonType<FiberMaskBridge>("GeoPlatform", 1, 0, "FiberMaskBridge",
                                                   &FiberMaskBridge::create);
         qmlRegisterSingletonType(
-            QUrl::fromLocalFile(FIBER_QML_ROOT "/global/PrintWorkspaceStyle.qml"), "GPlatform", 1,
+            QUrl::fromLocalFile(FIBER_QML_ROOT "/global/PrintWorkspaceStyle.qml"), "GeoPlatform", 1,
             0, "PrintWorkspaceStyle");
         QQmlEngine engine;
         engine.addImportPath(FIBER_TEST_IMPORTS);
@@ -93,6 +106,89 @@ int main(int argc, char** argv) {
                              operation = op;
                              values = v;
                          });
+        QQmlComponent guideComponent(
+            &engine, QUrl::fromLocalFile(FIBER_QML_ROOT "/components/FiberMaskCreationGuide.qml"));
+        std::unique_ptr<QObject> guide(guideComponent.create());
+        require(bool(guide), guideComponent.errorString());
+        auto* guideItem = qobject_cast<QQuickItem*>(guide.get());
+        require(guideItem, "Creation guide is not an Item");
+        guideItem->setParentItem(window.contentItem());
+        auto* newButton = named(panel.get(), "fiberMaskNewButton");
+        auto* instruction = named(guide.get(), "fiberMaskCreationInstruction");
+        require(!guideItem->isVisible() && newButton->property("text").toString() == "New mask" &&
+                    QMetaObject::invokeMethod(newButton, "clicked") && operation == "new",
+                "New mask action or idle creation guide is incorrect");
+        require(newButton->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskTabs")->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskEditorScroll")->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskActions")->property("visible").toBool(),
+                "Opening the panel without a mask expanded the lower editor");
+        state["creating"] = true;
+        bridge->project(state);
+        require(guideItem->isVisible() && instruction->property("text").toString() ==
+                    "Click the first corner of the rectangle" &&
+                    !newButton->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskParametersTab")->property("visible").toBool() &&
+                    QMetaObject::invokeMethod(named(panel.get(), "fiberMaskDraftCancel"), "clicked") &&
+                    operation == "cancelNew",
+                "Armed creation did not show guidance or the cancellation action");
+        auto* cylinder = named(panel.get(), "fiberMaskShape_cylinder");
+        auto* box = named(panel.get(), "fiberMaskShape_box");
+        require(box->property("highlighted").toBool() && !cylinder->property("highlighted").toBool() &&
+                    QMetaObject::invokeMethod(cylinder, "clicked") && operation == "shape" &&
+                    values.value("value").toInt() == 1,
+                "Draft shape buttons did not default to box or request the cylinder");
+        state["shape"] = 1;
+        bridge->project(state);
+        require(cylinder->property("highlighted").toBool() &&
+                    !named(panel.get(), "fiberMaskDraftSave")->property("enabled").toBool() &&
+                    instruction->property("text").toString().contains("drag from the center"),
+                "Choosing cylinder did not update selection, guidance or save availability");
+        state["drawingEnabled"] = true;
+        bridge->project(state);
+        require(instruction->property("text").toString() == "Drag from the center to set the diameter",
+                "Holding the cylinder drawing modifier did not update the instruction");
+        state["creationDragging"] = true;
+        state["stage"] = 1;
+        bridge->project(state);
+        require(!box->property("visible").toBool() &&
+                    instruction->property("text").toString() == "Release to set the cylinder height",
+                "Dragging did not update the cylinder instruction");
+        state["drawingEnabled"] = false;
+        bridge->project(state);
+        require(instruction->property("text").toString().contains("continue, or release"),
+                "Releasing the modifier during drawing did not show the paused instruction");
+        state["shape"] = 0;
+        state.remove("creationDragging");
+        bridge->project(state);
+        auto* draftHeight = named(panel.get(), "fiberMaskDraft_height");
+        auto* draftSave = named(panel.get(), "fiberMaskDraftSave");
+        require(box->property("visible").toBool() && !cylinder->property("enabled").toBool() &&
+                    !draftHeight->property("enabled").toBool() && !draftSave->property("visible").toBool() &&
+                    instruction->property("text").toString() == "Click the opposite corner of the rectangle",
+                "Rectangle footprint did not keep the draft controls and guide in step");
+        state["stage"] = 2;
+        bridge->project(state);
+        require(draftHeight->property("enabled").toBool() && !draftSave->property("visible").toBool() &&
+                    instruction->property("text").toString() == "Click to set the height, or enter a height",
+                "Rectangle depth did not expose the height input");
+        state["stage"] = 3;
+        state["canConfirm"] = true;
+        bridge->project(state);
+        require(draftSave->property("visible").toBool() && draftSave->property("enabled").toBool() &&
+                    instruction->property("text").toString() == "Review the dimensions and save the mask",
+                "Rectangle review did not expose the explicit save action");
+        state["canConfirm"] = false;
+        state.remove("creating");
+        state.remove("creationDragging");
+        state.remove("drawingEnabled");
+        state["stage"] = 0;
+        bridge->project(state);
+        bridge->creationCompleted();
+        require(!guideItem->isVisible() &&
+                    named(panel.get(), "fiberMaskTabs")->property("currentIndex").toInt() == 0,
+                "Creation completion left the guide open or did not return to geometry");
+        requests = 0;
         state["stage"] = 1;
         state["width"] = 3;
         state["length"] = 4;
@@ -150,8 +246,8 @@ int main(int argc, char** argv) {
         require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskDoneButton"), "clicked"),
                 "Done action missing");
         require(operation == "finish", "Done invokes cancel instead of saving and finishing");
-        GPlatform::AppDB::registerModule();
-        GPlatform::DBRelations::registerModule();
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::DBRelations::registerModule();
         const auto graph = createTestModelGraph(testModelTriangle(), "list owner");
         auto mask = trans::TransDB::create<FiberMaskDB>();
         mask->setDisplayName("Saved mask");
@@ -159,29 +255,104 @@ int main(int argc, char** argv) {
                     mask->getDBInstanceID(), FiberMaskDB::kOwnerRelation), "List fixture attachment failed");
         state["modelId"] = QVariant::fromValue<qulonglong>(graph.instance->getDBInstanceID().getValue());
         state["selectedMaskId"] = QVariant::fromValue<qulonglong>(mask->getDBInstanceID().getValue());
+        state["name"] = QStringLiteral("Saved mask");
         bridge->project(state);
         QTest::qWait(20);
         const std::string buttonName = "fiberMaskList.model.0.mask.0";
         auto* maskButton = named(panel.get(), buttonName.c_str());
-        require(maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() && maskButton->property("text").toString() == "1. Saved mask",
+        require(maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() && maskButton->property("text").toString() == QStringLiteral("1 · Saved mask"),
                 "Right-side list did not show and highlight the selected mask");
+        auto* maskContent = maskButton->property("contentItem").value<QQuickItem*>();
+        require(maskContent, "Mask selection button has no content");
+        QStringList rowLabels;
+        for (auto* child : maskContent->childItems()) {
+            const auto text = child->property("text").toString();
+            if (child->isVisible() && !text.isEmpty())
+                rowLabels.append(text);
+        }
+        require(rowLabels == QStringList{QStringLiteral("1 · Saved mask")},
+                "Mask row has a redundant state label beside its name");
+        auto* foldButton = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListFoldButton"));
+        auto* editorViewport = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskEditorScroll"));
+        auto* listPanel = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskListPanel"));
+        const auto expandedEditorTop = editorViewport->mapToItem(item, QPointF(0, 0)).y();
+        const auto expandedEditorHeight = editorViewport->height();
+        const auto beforeFold = requests;
+        require(!foldButton->property("folded").toBool() && listPanel->isVisible(),
+                "Mask list did not default to expanded");
+        const auto clickFold = [&] {
+            const auto center = foldButton->mapToScene(QPointF(foldButton->width() / 2, foldButton->height() / 2));
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center.toPoint());
+            QTest::qWait(30);
+            window.grabWindow();
+        };
+        clickFold();
+        require(foldButton->property("folded").toBool() && !listPanel->isVisible() &&
+                    !named(panel.get(), "fiberMaskOrderHint")->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskListActions")->property("visible").toBool(),
+                "Collapsing did not hide mask rows, order hint, and list operations");
+        require(named(panel.get(), "fiberMaskNewButton")->property("visible").toBool() &&
+                    named(panel.get(), "fiberMaskDoneButton")->property("visible").toBool() &&
+                    editorViewport->mapToItem(item, QPointF(0, 0)).y() < expandedEditorTop &&
+                    editorViewport->height() > expandedEditorHeight,
+                "Collapsing did not preserve header actions and free editor space");
+        require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskParametersTab"), "clicked") &&
+                    foldButton->property("folded").toBool() && !listPanel->isVisible() &&
+                    QMetaObject::invokeMethod(named(panel.get(), "fiberMaskGeometryTab"), "clicked") &&
+                    foldButton->property("folded").toBool(),
+                "Changing editor tabs lost the mask-list fold state");
+        clickFold();
+        require(!foldButton->property("folded").toBool() && listPanel->isVisible() &&
+                    maskButton->property("checked").toBool() && maskButton->property("highlighted").toBool() &&
+                    named(panel.get(), "fiberMaskListActions")->property("visible").toBool() &&
+                    requests == beforeFold,
+                "Reopening did not restore selection and operations without a business edit");
         require(QMetaObject::invokeMethod(maskButton, "clicked"), "List mask click missing");
         require(operation == "select" && values.value("id").toULongLong() == mask->getDBInstanceID().getValue(),
                 "List click did not select the corresponding mask");
         state["selectedMaskId"] = 0;
+        state["editing"] = false;
         bridge->project(state);
         QTest::qWait(10);
-        require(!maskButton->property("checked").toBool(), "List retained stale selection highlight");
-        bridge->setMaskVisible(mask->getDBInstanceID().getValue(), false);
-        require(!mask->getVisible(), "List visibility edit failed");
-        QVariantMap parameter{{"key", "reinforced_infill_pattern"}, {"label", "Continuous fiber infill pattern"},
-                              {"value", "rectilinear"}, {"visible", true},
-                              {"enabled", true}, {"boolean", false}, {"unit", ""},
-                              {"choices", QVariantList{
-                                  QVariantMap{{"value", "rectilinear"}, {"label", "Rectilinear"}},
-                                  QVariantMap{{"value", "concentric"}, {"label", "Concentric"}}}}};
+        require(!maskButton->property("checked").toBool() &&
+                    !named(panel.get(), "fiberMaskTabs")->property("visible").toBool() &&
+                    !named(panel.get(), "fiberMaskListActions")->property("visible").toBool(),
+                "The mask list retained selection or editing controls after deselection");
+        const auto visibilityName = buttonName + ".visible";
+        const auto clickVisibility = [&] {
+            auto* button = qobject_cast<QQuickItem*>(named(panel.get(), visibilityName.c_str()));
+            const auto center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center.toPoint());
+            QTest::qWait(20);
+        };
+        clickVisibility();
+        require(!mask->getVisible() && !named(panel.get(), visibilityName.c_str())->property("checked").toBool() &&
+                    operation == "refresh" && bridge->state().value("selectedMaskId").toULongLong() == 0,
+                "Eye button did not hide the mask independently of its selection");
+        clickVisibility();
+        require(mask->getVisible() && named(panel.get(), visibilityName.c_str())->property("checked").toBool() &&
+                    operation == "refresh" && bridge->state().value("selectedMaskId").toULongLong() == 0,
+                "Eye button did not restore mask visibility independently of its selection");
+        const auto parameterRow = [](const QString& key, const QString& title,
+                                     const QString& type, const QString& control,
+                                     const QVariant& value) -> QVariantMap {
+            return {{"tab", "process"}, {"page", "continuous-fiber"}, {"pageTitle", "Continuous Fiber"},
+                    {"section", "reinforcement"}, {"sectionTitle", "Reinforcement"},
+                    {"mode", "basic"}, {"key", key}, {"label", title}, {"type", type},
+                    {"control", control}, {"value", value}, {"visible", true}, {"enabled", true}};
+        };
+        auto parameter = parameterRow("reinforced_infill_pattern", "Continuous fiber infill pattern",
+                                      "enum", "combo", "rectilinear");
+        parameter["options"] = QVariantList{
+            QVariantMap{{"value", "rectilinear"}, {"label", "Rectilinear"}},
+            QVariantMap{{"value", "concentric"}, {"label", "Concentric"}}};
+        state["editing"] = true;
+        state["selectedMaskId"] = QVariant::fromValue<qulonglong>(mask->getDBInstanceID().getValue());
         state["enabled"] = true;
         bridge->project(state, {parameter});
+        require(named(panel.get(), "fiberMaskTabs")->property("visible").toBool() &&
+                    named(panel.get(), "fiberMaskActions")->property("visible").toBool(),
+                "Selecting a mask did not expand the editor");
         require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskParametersTab"), "clicked"),
                 "Parameter tab cannot be opened");
         QTest::qWait(20);
@@ -190,7 +361,7 @@ int main(int argc, char** argv) {
                     named(panel.get(), "fiberMaskParametersTab")->property("checked").toBool() &&
                     !named(panel.get(), "fiberMaskGeometryTab")->property("checked").toBool(),
                 "Tab bar did not select the parameter page exclusively");
-        auto* choices = named(panel.get(), "fiberMaskChoices_reinforced_infill_pattern");
+        auto* choices = named(panel.get(), "fiberMask.parameters.editor.reinforced_infill_pattern");
         require(choices->property("count").toInt() == 2 && choices->property("enabled").toBool() &&
                     choices->property("currentIndex").toInt() == 0,
                 "A mask parameter requires an override checkbox before editing");
@@ -203,7 +374,7 @@ int main(int argc, char** argv) {
         parameter["overridden"] = true;
         bridge->project(state, {parameter});
         QTest::qWait(10);
-        auto* inherit = named(panel.get(), "fiberMaskInherit_reinforced_infill_pattern");
+        auto* inherit = named(panel.get(), "fiberMask.parameters.inheritance.reinforced_infill_pattern");
         require(inherit->property("visible").toBool() && QMetaObject::invokeMethod(inherit, "clicked"),
                 "An explicitly edited parameter has no restore-inheritance action");
         require(operation == "parameter" && values.value("inherit").toBool() &&
@@ -212,18 +383,18 @@ int main(int argc, char** argv) {
         parameter["visible"] = false;
         bridge->project(state, {parameter});
         QTest::qWait(10);
-        require(!named(panel.get(), "fiberMaskParameter_reinforced_infill_pattern")->property("visible").toBool(),
+        require(!panel->findChild<QObject*>("fiberMask.parameters.editor.reinforced_infill_pattern"),
                 "Panel ignored the SDK parameter visibility");
-        QVariantMap invalidParameter{{"key", "fiber_width"}, {"label", "Fiber width"},
-                                    {"value", "0"}, {"enabled", true},
-                                    {"boolean", false}, {"unit", "mm"}, {"choices", QVariantList{}},
-                                    {"error", "Fiber width must be positive"}};
+        auto invalidParameter = parameterRow("fiber_width", "Fiber width", "float", "number", "0");
+        invalidParameter["unit"] = "mm";
+        invalidParameter["decimals"] = 3;
+        invalidParameter["error"] = "Fiber width must be positive";
         bridge->project(state, {invalidParameter});
         QTest::qWait(10);
-        require(named(panel.get(), "fiberMaskText_fiber_width")->property("text").toString() == "0" &&
-                    named(panel.get(), "fiberMaskParameterError_fiber_width")->property("visible").toBool(),
+        require(named(panel.get(), "fiberMask.parameters.editor.fiber_width")->property("text").toString() == "0" &&
+                    named(panel.get(), "fiberMask.parameters.error.fiber_width")->property("visible").toBool(),
                 "Panel hid the rejected input or its field error");
-        auto* textInput = named(panel.get(), "fiberMaskText_fiber_width");
+        auto* textInput = named(panel.get(), "fiberMask.parameters.editor.fiber_width");
         const auto beforeInput = requests;
         require(QMetaObject::invokeMethod(textInput, "editingFinished"), "Text field finish signal missing");
         require(requests == beforeInput, "Finishing an unedited field created an override");
@@ -246,7 +417,7 @@ int main(int argc, char** argv) {
         invalidParameter["value"] = "0.6";
         bridge->project(state, {invalidParameter});
         QTest::qWait(10);
-        require(named(panel.get(), "fiberMaskText_fiber_width") == textInput &&
+        require(named(panel.get(), "fiberMask.parameters.editor.fiber_width") == textInput &&
                     textInput->property("activeFocus").toBool() &&
                     textInput->property("text").toString() == "0.72",
                 "Refreshing parameters replaced the focused editor or discarded its draft");
@@ -325,34 +496,56 @@ int main(int argc, char** argv) {
                     "Action buttons overflow a short panel");
             auto* sectionToggle = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskSectionToggle"));
             const auto toggleOrigin = sectionToggle->mapToItem(item, QPointF(0, 0));
-            require(toggleOrigin.y() >= 0 &&
-                        toggleOrigin.y() + sectionToggle->height() <= origin.y(),
-                    "Section toggle is clipped or covered by the action buttons");
+            const bool inlineSection = item->property("sectionInFooter").toBool();
+            if (inlineSection) {
+                auto* cancel = qobject_cast<QQuickItem*>(named(panel.get(), "fiberMaskCancelButton"));
+                const auto cancelOrigin = cancel->mapToItem(item, QPointF(0, 0));
+                require(toggleOrigin.y() >= origin.y() &&
+                            toggleOrigin.y() + sectionToggle->height() <= origin.y() + actions->height() &&
+                            toggleOrigin.x() + sectionToggle->width() <= cancelOrigin.x(),
+                        QString("Geometry section toggle does not fit to the left of the action buttons: panel=%1x%2, toggle=(%3,%4,%5,%6), actions=(%7,%8,%9,%10), cancel x=%11")
+                            .arg(item->width()).arg(item->height())
+                            .arg(toggleOrigin.x()).arg(toggleOrigin.y()).arg(sectionToggle->width()).arg(sectionToggle->height())
+                            .arg(origin.x()).arg(origin.y()).arg(actions->width()).arg(actions->height())
+                            .arg(cancelOrigin.x()));
+            } else {
+                require(toggleOrigin.y() >= 0 &&
+                            toggleOrigin.y() + sectionToggle->height() <= origin.y(),
+                        "Parameter section toggle is clipped or covered by the action buttons");
+            }
             auto* scroll = named(panel.get(), "fiberMaskEditorScroll");
+            if (!scroll->property("visible").toBool()) {
+                require(named(panel.get(), "fiberMaskParameterPanel")->property("height").toDouble() > 0,
+                        "The shared parameter viewport collapsed");
+                return;
+            }
             require(scroll->property("height").toDouble() > 0 &&
                         scroll->property("contentWidth").toDouble() <= scroll->property("availableWidth").toDouble() + 1,
                     "Editor viewport collapsed or requires horizontal scrolling");
             auto* scrollItem = qobject_cast<QQuickItem*>(scroll);
             const auto scrollOrigin = scrollItem->mapToItem(item, QPointF(0, 0));
-            require(scrollOrigin.y() + scrollItem->height() <= toggleOrigin.y(),
-                    "Section toggle overlaps the scrolling parameter editor");
+            require(scrollOrigin.y() + scrollItem->height() <= (inlineSection ? origin.y() : toggleOrigin.y()),
+                    "Section toggle overlaps the scrolling editor");
         };
         invalidParameter["label"] = "纤维轮廓转角稳定长度 / Continuous fiber contour corner stabilization length";
-        QVariantMap booleanParameter{{"key", "generate_reinforced_perimeters"},
-                                    {"label", "生成纤维轮廓 / Generate continuous fiber reinforced perimeters"},
-                                    {"value", "1"}, {"enabled", true}, {"boolean", true},
-                                    {"unit", ""}, {"choices", QVariantList{}}};
-        parameter["choices"] = QVariantList{
+        auto booleanParameter = parameterRow("generate_reinforced_perimeters",
+            "生成纤维轮廓 / Generate continuous fiber reinforced perimeters", "bool", "switch", true);
+        parameter["visible"] = true;
+        parameter["options"] = QVariantList{
             QVariantMap{{"value", "rectilinear"}, {"label", "Rectilinear with a very long translated option name"}},
             QVariantMap{{"value", "concentric"}, {"label", "Concentric"}}};
         bridge->project(state, {booleanParameter, parameter, invalidParameter});
+        require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskParametersTab"), "clicked"),
+                "Parameter tab cannot be reopened after geometry editing");
         QTest::qWait(20);
-        auto* booleanControl = named(panel.get(), "fiberMaskValue_generate_reinforced_perimeters");
-        require(booleanControl->property("text").toString() == booleanParameter.value("label").toString(),
-                "Boolean setting has a redundant generic Enabled label");
+        auto* booleanControl = named(panel.get(), "fiberMask.parameters.editor.generate_reinforced_perimeters");
+        auto* booleanLabel = named(panel.get(), "fiberMask.parameters.editor.generate_reinforced_perimeters.label");
+        require(booleanControl->property("text").toString().isEmpty() &&
+                    booleanLabel->property("text").toString() == booleanParameter.value("label").toString(),
+                "Boolean setting does not show its schema label exactly once in the parameter row");
         booleanControl->setProperty("checked", false);
-        require(QMetaObject::invokeMethod(booleanControl, "clicked"), "Boolean parameter cannot be edited");
-        require(operation == "parameter" && values.value("value").toString() == "0" && !values.contains("inherit"),
+        require(QMetaObject::invokeMethod(booleanControl, "toggled"), "Boolean parameter cannot be edited");
+        require(operation == "parameter" && !values.value("value").toBool() && !values.value("inherit").toBool(),
                 "Editing a boolean parameter still requests override selection");
         mask->setDisplayName("A saved fiber mask with a name much longer than the panel width");
         bridge->refreshModelGroups();
@@ -431,8 +624,12 @@ int main(int argc, char** argv) {
                     tabs->property("currentIndex").toInt() == 0 &&
                     named(panel.get(), "fiberMaskGeometryTab")->property("checked").toBool(),
                 "Tab bar cannot return to the geometry page");
-        require(named(panel.get(), "fiberMaskText_field_0")->property("text").toString() == "0",
-                "Tab switching discarded the parameter input");
+        require(QMetaObject::invokeMethod(named(panel.get(), "fiberMaskParametersTab"), "clicked"),
+                "Parameter tab cannot be reopened");
+        QTest::qWait(20);
+        require(named(panel.get(), "fiberMask.parameters.editor.field_0")->property("text").toString().toDouble() == 0,
+                "Tab switching discarded the parameter value");
+        QMetaObject::invokeMethod(named(panel.get(), "fiberMaskGeometryTab"), "clicked");
         state["active"] = false;
         bridge->project(state);
         QTest::qWait(10);
@@ -455,7 +652,7 @@ int main(int argc, char** argv) {
 import QtQuick
 import SmoothUI
 import SmoothUI.Controls
-import GPlatform 1.0
+import GeoPlatform 1.0
 import "../../../components"
 Item {
     id: centralFragment
@@ -490,11 +687,10 @@ Item {
             QTest::qWait(40);
             auto* sidebar = qobject_cast<QQuickItem*>(named(host.get(), "fiberMaskSidebar"));
             auto* bar = qobject_cast<QQuickItem*>(named(host.get(), "hostCommandBar"));
-            const auto sidebarBottom = sidebar->mapToScene(QPointF(0, sidebar->height()));
-            const auto barTop = bar->mapToScene(QPointF(0, 0));
-            require(sidebarBottom.y() < barTop.y(),
-                    "Production sidebar extends under the global print command bar");
             if (size.width() == 1382) {
+                const auto geometryHeight = sidebar->height();
+                state["showSection"] = false;
+                bridge->project(state, allParameters);
                 auto* parameterTab = qobject_cast<QQuickItem*>(named(host.get(), "fiberMaskParametersTab"));
                 const auto tabCenter = parameterTab->mapToScene(
                     QPointF(parameterTab->width() / 2, parameterTab->height() / 2));
@@ -502,7 +698,15 @@ Item {
                 QTest::qWait(10);
                 require(named(host.get(), "fiberMaskTabs")->property("currentIndex").toInt() == 1,
                         "Host pointer click did not open the fiber parameter tab");
+                require(sidebar->height() > geometryHeight &&
+                            named(host.get(), "fiberMask.parameters.parameters")->property("height").toDouble() >= 140,
+                        "The parameter tab did not grow to show several parameter rows");
             }
+            const auto sidebarBottom = sidebar->mapToScene(QPointF(0, sidebar->height()));
+            const auto barTop = bar->mapToScene(QPointF(0, 0));
+            require(sidebarBottom.y() < barTop.y() &&
+                        qAbs(sidebar->height() - sidebar->property("availableHeight").toDouble()) < 1,
+                    "The parameter sidebar did not fill the space above the command bar");
             auto* toggle = qobject_cast<QQuickItem*>(named(host.get(), "fiberMaskSectionToggle"));
             const auto center = toggle->mapToScene(QPointF(toggle->width() / 2, toggle->height() / 2));
             state["showSection"] = false;

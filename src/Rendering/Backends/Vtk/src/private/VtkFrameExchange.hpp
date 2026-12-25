@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 // CPU ownership only. Native FBOs/fences belong exclusively to RenderThread.
 class VtkFrameExchange {
@@ -70,10 +70,11 @@ public:
         std::lock_guard lock(m_mutex);
         if (auto* slot = find(id); slot && slot->state == State::Rendering) free(*slot);
     }
-    bool markSubmitted(FrameId id, bool dbUpdated = false) {
+    bool markSubmitted(FrameId id, bool dbUpdated = false, qint64 sceneSyncStartedNs = 0) {
         std::lock_guard lock(m_mutex);
         auto* s = find(id);
         if (!s || s->state != State::Rendering) return false;
+        s->frame.sceneSyncStartedNs = sceneSyncStartedNs;
         // Inherit the last submitted refresh even if its slot was discarded.
         if (dbUpdated) m_latestDbRefreshFrameId = id;
         s->dbRefreshFrameId = m_latestDbRefreshFrameId;
@@ -195,6 +196,7 @@ private:
     static void free(Slot& s) {
         s.state = State::Free;
         s.frame.frameId = 0;
+        s.frame.sceneSyncStartedNs = 0;
         s.installed = false;
         s.consumer.reset();
     }
@@ -206,4 +208,4 @@ private:
     bool m_suspended{}, m_stopping{}, m_faulted{};
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

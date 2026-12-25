@@ -289,7 +289,7 @@ void ModelInstanceDBSync::rebuildParts() {
     const auto object = objectForInstance(*instance);
     if (object) {
         if (const auto sourceAppearance =
-                GPlatform::Rendering::resolveModelSourceAppearance(
+                GeoPlatform::Rendering::resolveModelSourceAppearance(
                     *object, modelParts)) {
             if (buildNativeGlb(*instance, sourceAppearance)) return;
         }
@@ -312,7 +312,7 @@ void ModelInstanceDBSync::rebuildParts() {
             instance->getTransform().getMatrix() *
             part->getLocalTransform().getMatrix()));
         const Vector3 displayColor =
-            GPlatform::Rendering::resolveModelDisplayColor(
+            GeoPlatform::Rendering::resolveModelDisplayColor(
             *part, material.get(), slicingConfig.get());
         applyMaterial(actor, material.get(), displayColor);
         m_vtkRenderer->AddActor(actor);
@@ -532,7 +532,7 @@ void ModelInstanceDBSync::updatePartMaterial(DBInstanceID partId) {
     const auto material = materialForPart(partId);
     if (part && found != m_parts.end()) {
         const Vector3 displayColor =
-            GPlatform::Rendering::resolveModelDisplayColor(
+            GeoPlatform::Rendering::resolveModelDisplayColor(
             *part, material.get(), activeSlicingConfig().get());
         applyMaterial(found->actor, material.get(), displayColor);
         if (const auto instance = documentDB<ModelInstanceDB>(m_id)) {
@@ -560,7 +560,7 @@ void ModelInstanceDBSync::updateInstanceStyle(bool updateVisibility) {
         const auto material = materialForPart(part.partId);
         if (partDb) {
             const Vector3 displayColor =
-                GPlatform::Rendering::resolveModelDisplayColor(
+                GeoPlatform::Rendering::resolveModelDisplayColor(
                 *partDb, material.get(), slicingConfig.get());
             applyMaterial(part.actor, material.get(), displayColor);
         }
@@ -652,11 +652,11 @@ std::vector<Color> ModelInstanceDBSync::activeFilamentPalette() const {
     return {};
 }
 
-std::shared_ptr<const GPlatform::SlicingConfigDB>
+std::shared_ptr<const GeoPlatform::SlicingConfigDB>
 ModelInstanceDBSync::activeSlicingConfig() const {
     const auto instance = documentDB<ModelInstanceDB>(m_id);
     return instance
-        ? documentDB<GPlatform::SlicingConfigDB>(
+        ? documentDB<GeoPlatform::SlicingConfigDB>(
               instance->getSlicingConfigDBId())
         : nullptr;
 }
@@ -867,7 +867,7 @@ void ModelInstanceDBSync::applySurfaceColorPalette(
     const auto part = documentDB<ModelPartDB>(partId);
     const auto material = materialForPart(partId);
     if (part) {
-        baseColor = GPlatform::Rendering::resolveModelDisplayColor(
+        baseColor = GeoPlatform::Rendering::resolveModelDisplayColor(
             *part, material.get(), activeSlicingConfig().get());
     }
     presentation->surfaceColorLookupTable->SetTableValue(
@@ -922,6 +922,6 @@ void registerModelInstanceDBSync() {
     VtkDBSyncFactory::getInstance().registerDBSync(
         AppDBTypes::MODEL_INSTANCE_DB,
         [] { return std::make_shared<ModelInstanceDBSync>(); },
-        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview);
+        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview);
 }
 REGISTER_VTK_BACKEND_ENTRY(registerModelInstanceDBSync())

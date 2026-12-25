@@ -7,7 +7,7 @@
 #include <libslicer/Toolpath.hpp>
 #include <libslicer/Library.hpp>
 
-namespace GPlatform {
+namespace GeoPlatform {
 using PreviewCancelCheck = std::function<bool()>;
 enum class FiberSourceMarkerKind { Begin, Cut, TailBegin, Depleted, FinishBegin, Finish, End, Role };
 struct FiberSourceMarker {

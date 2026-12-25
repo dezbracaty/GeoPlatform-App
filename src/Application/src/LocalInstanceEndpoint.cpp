@@ -63,9 +63,9 @@ LocalInstanceEndpoint::StartResult LocalInstanceEndpoint::startOrForward(
         (executable + '\n' + dataRoot).toUtf8(), QCryptographicHash::Sha256).toHex());
     const auto lockRoot = dataRoot + "/desktop-open";
     if (!QDir().mkpath(lockRoot)) { error = "Cannot create the desktop lock directory"; return StartResult::Failed; }
-    m_endpoint = "gplatform-" + key;
+    m_endpoint = "geoplatform-" + key;
 #ifdef Q_OS_UNIX
-    const auto socketRoot = QString("/tmp/gplatform-%1").arg(getuid());
+    const auto socketRoot = QString("/tmp/geoplatform-%1").arg(getuid());
     const auto rootBytes = QFile::encodeName(socketRoot);
     if (::mkdir(rootBytes.constData(), 0700) != 0 && errno != EEXIST) {
         error = "Cannot create the private desktop socket directory"; return StartResult::Failed;
@@ -180,13 +180,13 @@ QJsonObject LocalInstanceEndpoint::receive(const QJsonObject& message) {
         if (object.value("invalid").toBool()) {
             const auto input = object.value("invalidInput").toString();
             if (input.toUtf8().size() > 16384) return reject("External input is too long");
-            const bool valid = input.startsWith("gplatform:", Qt::CaseInsensitive)
+            const bool valid = input.startsWith("geoplatform:", Qt::CaseInsensitive)
                 ? parseExternalUrl(QUrl(input, QUrl::StrictMode), parsed, error)
                 : parseExternalFile(input, {}, parsed, error);
             if (valid) return reject("Conflicting external input representation");
             parsed.rejectedInput = input; parsed.inputError = error;
         } else if (!object.value("url").toString().isEmpty()) {
-            QUrl link("gplatform://open"); QUrlQuery query;
+            QUrl link("geoplatform://open"); QUrlQuery query;
             query.addQueryItem("file", QString::fromLatin1(QUrl::toPercentEncoding(object.value("url").toString())));
             query.addQueryItem("name", QString::fromLatin1(QUrl::toPercentEncoding(object.value("name").toString()))); link.setQuery(query);
             if (!parseExternalUrl(link, parsed, error)) return reject(error);

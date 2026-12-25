@@ -39,7 +39,8 @@ auto create(const QString& shape, QVariantMap params = {}) {
     context->setActionCode("geometry.create." + shape);
     context->setParams(params);
     CreateGeometryHandler handler;
-    handler.onEnter(context);
+    require(handler.onEnter(context) == ActionState::FinishedAndExit, "Geometry action did not finish synchronously");
+    handler.onExit();
     return context;
 }
 }
@@ -49,7 +50,7 @@ int main(int argc, char** argv) {
     Log::setup(argv, "ModelCreationCheck");
     try {
         ModelGraphRelations::registerRelations();
-        GPlatform::DBRelations::PrintBedRelations::registerRelations();
+        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
         auto* document = DocumentManager::instance();
         auto& history = TransactionManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
@@ -58,7 +59,7 @@ int main(int argc, char** argv) {
         definition->setOrigin({0, 0, 7});
         auto bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
-        auto config = trans::TransDB::create<GPlatform::SlicingConfigDB>();
+        auto config = trans::TransDB::create<GeoPlatform::SlicingConfigDB>();
         history.clear();
 
         for (const QString shape : {"cube", "sphere", "cylinder", "cone"}) {
@@ -119,7 +120,8 @@ int main(int argc, char** argv) {
             query->setActionCode("query.objects");
             query->setParams({{"type", shape}});
             SceneQueryHandler queryHandler;
-            queryHandler.onEnter(query);
+            require(queryHandler.onEnter(query) == ActionState::FinishedAndExit, "Scene query did not finish synchronously");
+            queryHandler.onExit();
             const auto matches = query->getResult().toMap().value("objects").toList();
             require(!query->hasError() && matches.size() == 1 &&
                         matches.front().toMap().value("modelId").toLongLong() == id.getValue(),

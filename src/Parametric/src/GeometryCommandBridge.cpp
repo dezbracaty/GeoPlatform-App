@@ -6,7 +6,7 @@
 
 #include <QUuid>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 GeometryCommandBridge& GeometryCommandBridge::instance() {
     static GeometryCommandBridge bridge;
@@ -110,4 +110,4 @@ QueryEnvelope GeometryCommandBridge::toQueryEnvelope(const QString& queryType,
     return query;
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

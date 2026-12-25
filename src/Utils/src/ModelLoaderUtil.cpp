@@ -149,7 +149,7 @@ bool createCompatibleGltf(const QString& sourcePath,
 
     const QString sourceDirectory = QFileInfo(sourcePath).absolutePath();
     temporaryFile.setFileTemplate(
-        sourceDirectory + QStringLiteral("/.gplatform-gltf-XXXXXX.gltf"));
+        sourceDirectory + QStringLiteral("/.geoplatform-gltf-XXXXXX.gltf"));
     if (!temporaryFile.open()) {
         errorMessage = QStringLiteral(
             "Unable to create a compatible glTF beside its external resources");

@@ -10,8 +10,8 @@ Window {
     property bool registered: false
     property bool mainAvailable: false
     property var snapshot: ({})
-    objectName: "gplatform.journal.control"
-    title: qsTr("Journal Replay")
+    objectName: "geoplatform.journal.control"
+    title: TutorialPlayback ? qsTr("Operation Guide") : qsTr("Journal Replay")
     readonly property int panelWidth: 336
     readonly property int panelHeight: Math.ceil(content.implicitHeight + 28)
     width: panelWidth
@@ -114,7 +114,7 @@ Window {
                     Layout.fillWidth: true
                     color: Theme.res.textFillColorSecondary
                     font: Typography.caption
-                    text: root.snapshot.stopping ? qsTr("Current status")
+                    text: TutorialPlayback ? qsTr("Demonstration") : root.snapshot.stopping ? qsTr("Current status")
                           : root.snapshot.capturingSignals ? qsTr("Signal capture")
                           : root.snapshot.externalManual ? qsTr("Remote step control")
                           : root.snapshot.verifying ? qsTr("Verifying checkpoint")
@@ -126,7 +126,7 @@ Window {
                     color: Theme.res.textFillColorPrimary
                     font: Typography.body
                     elide: Text.ElideRight
-                    text: root.snapshot.stopping ? qsTr("Stopping this replay instance safely…")
+                    text: TutorialPlayback ? (root.snapshot.paused ? qsTr("Ready to continue") : qsTr("Watch the workspace")) : root.snapshot.stopping ? qsTr("Stopping this replay instance safely…")
                           : root.snapshot.waitingSignals || (root.snapshot.tail ? qsTr("End of Journal") : root.snapshot.detail || "")
                 }
             }
@@ -135,7 +135,7 @@ Window {
             Layout.fillWidth: true
             spacing: 6
             StandardButton {
-                objectName: "gplatform.journal.control.pause"
+                objectName: "geoplatform.journal.control.pause"
                 Layout.fillWidth: true
                 focusPolicy: Qt.NoFocus
                 highlighted: true
@@ -146,7 +146,7 @@ Window {
                 onClicked: root.journalControlService.toggleReplayPause()
             }
             StandardButton {
-                objectName: "gplatform.journal.control.step"
+                objectName: "geoplatform.journal.control.step"
                 Layout.fillWidth: true
                 focusPolicy: Qt.NoFocus
                 icon.name: FluentIcons.graph_Next
@@ -156,7 +156,7 @@ Window {
                 onClicked: root.journalControlService.stepReplay()
             }
             StandardButton {
-                objectName: "gplatform.journal.control.stop"
+                objectName: "geoplatform.journal.control.stop"
                 Layout.fillWidth: true
                 focusPolicy: Qt.NoFocus
                 icon.name: FluentIcons.graph_Stop

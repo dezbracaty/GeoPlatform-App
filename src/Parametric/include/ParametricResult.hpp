@@ -2,7 +2,7 @@
 
 #include "ParametricModelTypes.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 inline CommandResult makeSuccessResult(const QString& modelId,
                                        qint64 prevVersion,
@@ -37,4 +37,4 @@ inline void appendDiagnostic(CommandResult& result,
     result.diagnostics.push_back(CommandDiagnostics{severity, code, message});
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

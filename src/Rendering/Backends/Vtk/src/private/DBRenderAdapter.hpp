@@ -35,7 +35,7 @@ class IDBSync;
 // Pick类前向声明
 class PickExecutor;
 struct VtkPickResult;
-namespace GPlatform::Rendering { enum class PickDetail : std::uint8_t; }
+namespace GeoPlatform::Rendering { enum class PickDetail : std::uint8_t; }
 
 // 系统类型
 #include <BaseID.hpp>
@@ -62,7 +62,7 @@ public:
      */
     explicit DBRenderAdapter(
         std::shared_ptr<RenderThread> renderThread,
-        GPlatform::Rendering::RendererInstanceContext rendererContext,
+        GeoPlatform::Rendering::RendererInstanceContext rendererContext,
         std::shared_ptr<IDocumentReadView> document,
         QObject* parent = nullptr);
 
@@ -130,7 +130,7 @@ public:
     VtkPickResult executePick(
         const QPoint& mousePos,
         const QSize& viewportSize,
-        GPlatform::Rendering::PickDetail detail);
+        GeoPlatform::Rendering::PickDetail detail);
 
     /**
      * @brief 处理批量更新（由renderNext调用）
@@ -214,7 +214,7 @@ private:
 
     // Stable for the lifetime of this adapter. It determines which registered
     // DBSync types may be instantiated in this renderer.
-    const GPlatform::Rendering::RendererInstanceContext m_rendererContext;
+    const GeoPlatform::Rendering::RendererInstanceContext m_rendererContext;
     const VtkDBSyncFactory::ViewPolicy m_viewPolicy;
     
     // 渲染上下文

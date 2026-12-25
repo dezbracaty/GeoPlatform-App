@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 Item {
     id: root
@@ -13,6 +13,20 @@ Item {
     property alias icon: mainButton.icon
     property alias checked: mainButton.checked
     property string tooltip: ""
+    property string groupLabel: ""
+    property bool compactPresentation: false
+    property bool showGroupLabel: !compactPresentation
+    readonly property bool menuVisible: expandPopup.visible
+    property bool emphasizeExpanded: false
+    property var disclosureGroup: null
+    readonly property bool connectedMenu: disclosureGroup !== null && expandDirection === 0
+    readonly property color expandedBackgroundColor: SmoothUI.dark
+        ? SmoothUI.theme.res.controlFillColorSecondary : SmoothUI.theme.res.controlFillColorTertiary
+
+    // While exiting, the popup remains visible but its actions are no longer available.
+    property bool popupRequested: false
+    property bool hoverClosing: false
+    property real revealProgress: 0
 
     // 展开窗口的配置
     property var expandItems: []  // 展开项列表: [{icon, text, action, enabled, shortcut}]
@@ -20,30 +34,75 @@ Item {
     property int hoverDelay: 300     // hover延迟毫秒
     property int hideDelay: 500      // 隐藏延迟毫秒
     function guideState() {
-        return { opened: expandPopup.visible }
+        return { opened: connectedMenu ? popupRequested : expandPopup.visible }
     }
     function restoreGuideState(state) {
         if (state.opened)
-            expandPopup.open()
+            openMenu(false)
         else
-            expandPopup.close()
+            closeMenu()
     }
 
-    implicitWidth: PrintWorkspaceStyle.toolbarButtonSize
+    function openMenu(takeFocus) {
+        if (!enabled || !visible || expandItems.length === 0
+                || (connectedMenu && disclosureGroup.densityChanging))
+            return
+        if (connectedMenu) {
+            disclosureGroup.activateDisclosure(root)
+            hoverClosing = false
+            popupRequested = true
+            hideTimer.stop()
+            showTimer.stop()
+        }
+        expandPopup.open()
+        if (takeFocus)
+            expandPopup.forceActiveFocus()
+    }
+
+    function closeMenu(fromHover) {
+        if (connectedMenu) {
+            showTimer.stop()
+            hideTimer.stop()
+            hoverClosing = fromHover === true
+        }
+        expandPopup.close()
+    }
+
+    onVisibleChanged: {
+        if (connectedMenu && !visible && expandPopup)
+            closeMenu()
+    }
+
+    implicitWidth: groupLabel.length > 0
+        ? Math.ceil(groupLabelMetrics.advanceWidth) + mainButton.icon.width
+          + mainButton.spacing + Theme.space8 * 2 + indicator.width + Theme.space4
+        : PrintWorkspaceStyle.toolbarButtonSize
     implicitHeight: PrintWorkspaceStyle.toolbarButtonSize
+
+    TextMetrics {
+        id: groupLabelMetrics
+        text: root.groupLabel
+        font: Typography.bodyLarge
+    }
 
     // 主按钮
     IconButton {
         id: mainButton
         objectName: root.objectName.length > 0 ? root.objectName + ".button" : ""
         anchors.fill: parent
+        implicitWidth: root.groupLabel.length > 0 ? root.implicitWidth
+            : Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                       implicitContentWidth + leftPadding + rightPadding)
         hoverEnabled: true
         // An open tool group is a disclosure, not a selected tool.
         highlighted: enabled && checked
         backgroundColor: {
             if (highlighted)
                 return Theme.checkedInputColor(mainButton, accentColor, SmoothUI.dark)
-            return enabled && (hovered || expandPopup.visible)
+            if (enabled && root.emphasizeExpanded
+                    && (root.connectedMenu ? root.popupRequested : expandPopup.visible))
+                return root.expandedBackgroundColor
+            return enabled && (root.isButtonHovered || (!root.connectedMenu && expandPopup.visible))
                     ? SmoothUI.theme.res.subtleFillColorSecondary
                     : SmoothUI.theme.res.subtleFillColorTransparent
         }
@@ -53,23 +112,56 @@ Item {
         Accessible.name: root.tooltip
         icon.width: 20
         icon.height: 20
+        text: root.showGroupLabel ? root.groupLabel : ""
+        font: root.groupLabel.length > 0 ? Typography.bodyLarge : Typography.body
+        spacing: root.groupLabel.length > 0 ? Theme.space8 : Theme.contentSpacing
+        leftPadding: root.groupLabel.length > 0 ? Theme.space8 : horizontalPadding
+        rightPadding: root.groupLabel.length > 0 ? indicator.anchors.rightMargin + indicator.width + Theme.space4
+                                                  : horizontalPadding
+
+        contentItem: IconLabel {
+            spacing: mainButton.spacing
+            mirrored: mainButton.iconMirrored
+            alignment: Qt.AlignVCenter | (root.groupLabel.length > 0 ? Qt.AlignLeft : Qt.AlignHCenter)
+            display: mainButton.display
+            icon: mainButton.icon
+            text: mainButton.text
+            font: mainButton.font
+            color: mainButton.SmoothUI.textColor
+            iconFamily: mainButton.SmoothUI.iconFamily
+            elideWidth: root.groupLabel.length > 0
+                ? Math.max(1, width - mainButton.icon.width - spacing) : 0
+        }
+
+        Rectangle {
+            parent: mainButton.background
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 2
+            height: 20
+            radius: 1
+            color: mainButton.highlighted ? mainButton.SmoothUI.textColor
+                                          : mainButton.SmoothUI.theme.res.textFillColorSecondary
+            visible: root.compactPresentation && root.popupRequested
+            z: 2
+        }
 
         // Keep explicit activation available for keyboard and touch input.
         onClicked: {
-            if (root.expandItems.length > 0) {
-                expandPopup.open()
-                expandPopup.forceActiveFocus()
-            }
+            root.openMenu(true)
         }
 
         Icon {
+            id: indicator
             objectName: root.objectName.length > 0 ? root.objectName + ".indicator" : ""
             anchors.right: parent.right
-            anchors.rightMargin: 3
+            anchors.rightMargin: root.groupLabel.length > 0
+                ? Math.min(Theme.space8, Math.max(3, mainButton.width - 41)) : 3
             anchors.verticalCenter: parent.verticalCenter
             width: 8
             height: 8
             visible: root.expandItems.length > 0
+            // Keep the disclosure glyph stationary while the popup animates.
             source: {
                 switch (root.expandDirection) {
                     case 1: return FluentIcons.graph_ChevronDownSmall
@@ -78,35 +170,78 @@ Item {
                     default: return FluentIcons.graph_ChevronRightSmall
                 }
             }
-            color: !mainButton.enabled ? mainButton.SmoothUI.theme.res.textFillColorDisabled
-                   : mainButton.highlighted ? mainButton.SmoothUI.textColor
-                   : mainButton.SmoothUI.theme.res.textFillColorSecondary
+            color: !mainButton.enabled
+                ? mainButton.SmoothUI.theme.res.textFillColorDisabled
+                : mainButton.highlighted ? mainButton.SmoothUI.textColor
+                : mainButton.SmoothUI.theme.res.textFillColorSecondary
         }
 
-        onHoveredChanged: {
-            root.isButtonHovered = hovered && root.enabled
-            if (!root.enabled)
-                return
-            if (hovered) {
-                showTimer.start()
-                hideTimer.stop()
-            } else {
-                showTimer.stop()
-                // 延迟检查是否真的需要隐藏
-                hideTimer.start()
-            }
+        HoverHandler {
+            id: buttonHover
+            enabled: root.connectedMenu && root.enabled
+            blocking: false
         }
 
         // 工具提示
         ToolTip {
-            visible: parent.hovered && root.tooltip !== "" && !expandPopup.visible
+            visible: root.isButtonHovered && root.tooltip !== ""
+                     && (root.compactPresentation || !expandPopup.visible)
             text: root.tooltip
-            delay: 1000
+            x: root.compactPresentation ? mainButton.width + 6 : (mainButton.width - implicitWidth) / 2
+            delay: root.compactPresentation ? 130 : 1000
         }
     }
 
     // 状态标记
-    property bool isButtonHovered: false
+    function containsPointer(item) {
+        const position = disclosureGroup ? disclosureGroup.disclosurePointer : null
+        if (!position || !item || !item.visible)
+            return false
+        const local = item.mapFromItem(null, position.x, position.y)
+        return local.x >= 0 && local.y >= 0 && local.x < item.width && local.y < item.height
+    }
+
+    readonly property bool isButtonHovered: enabled && (connectedMenu
+        ? !disclosureGroup.densityChanging && buttonHover.hovered && containsPointer(mainButton)
+        : mainButton.hovered)
+    readonly property bool isPanelHovered: connectedMenu && expandPopup.visible
+        && containsPointer(expandPopup.contentItem ? expandPopup.contentItem.parent : null)
+
+    // Reversing a popup transition changes the popup item itself. Defer the
+    // reversal until the current hover binding has finished evaluating.
+    function reopenAfterHoverExit() {
+        if (connectedMenu && hoverClosing && !disclosureGroup.activeDisclosure
+                && (isButtonHovered || isPanelHovered))
+            openMenu(false)
+    }
+
+    onIsButtonHoveredChanged: {
+        if (!enabled)
+            return
+        if (isButtonHovered) {
+            hideTimer.stop()
+            if (connectedMenu && hoverClosing && !disclosureGroup.activeDisclosure)
+                Qt.callLater(root.reopenAfterHoverExit)
+            else if (!connectedMenu || !popupRequested)
+                showTimer.restart()
+        } else {
+            showTimer.stop()
+            if (!connectedMenu || (popupRequested && !isPanelHovered))
+                hideTimer.restart()
+        }
+    }
+
+    onIsPanelHoveredChanged: {
+        if (isPanelHovered) {
+            if (popupRequested)
+                hideTimer.stop()
+            else if (hoverClosing && !disclosureGroup.activeDisclosure)
+                Qt.callLater(root.reopenAfterHoverExit)
+        } else if (popupRequested && !isButtonHovered) {
+            hideTimer.restart()
+        }
+    }
+
     property bool isPopupHovered: false
     property int hoverCount: 0  // 记录有多少个按钮正在被 hover
 
@@ -114,10 +249,9 @@ Item {
         if (!enabled) {
             if (showTimer) showTimer.stop()
             if (hideTimer) hideTimer.stop()
-            isButtonHovered = false
             isPopupHovered = false
             hoverCount = 0
-            if (expandPopup) expandPopup.close()
+            if (expandPopup) root.closeMenu()
         }
     }
 
@@ -126,9 +260,8 @@ Item {
         id: showTimer
         interval: root.hoverDelay
         onTriggered: {
-            if (root.enabled && mainButton.hovered && root.expandItems.length > 0) {
-                expandPopup.open()
-            }
+            if (root.isButtonHovered)
+                root.openMenu(false)
         }
     }
 
@@ -138,9 +271,9 @@ Item {
         interval: root.hideDelay
         onTriggered: {
             // 只有在两个区域都不悬停时才关闭
-            if (!root.isButtonHovered && !root.isPopupHovered) {
-                expandPopup.close()
-            }
+            if (!root.isButtonHovered
+                    && !(root.connectedMenu ? root.isPanelHovered : root.isPopupHovered))
+                root.closeMenu(true)
         }
     }
 
@@ -153,20 +286,35 @@ Item {
         SmoothUI.dark: root.SmoothUI.dark
         SmoothUI.primaryColor: root.SmoothUI.primaryColor
         padding: PrintWorkspaceStyle.space4
+        // Keep the six-pixel gap transparent but inside the popup hit area.
+        // The button and panel retain their own rounded backgrounds.
+        leftPadding: padding + (root.connectedMenu ? 6 : 0)
+        leftInset: root.connectedMenu ? 6 : 0
         modal: false
         focus: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-        // 监听弹窗关闭
+        onAboutToHide: {
+            if (root.connectedMenu) {
+                root.popupRequested = false
+                showTimer.stop()
+                hideTimer.stop()
+                if (!root.hoverClosing && root.disclosureGroup.activeDisclosure === root)
+                    root.disclosureGroup.disclosurePointer = null
+                root.disclosureGroup.releaseDisclosure(root)
+            }
+        }
+
         onClosed: {
             root.isPopupHovered = false
-            hoverCount = 0
+            root.hoverCount = 0
+            root.hoverClosing = false
         }
 
         // 根据方向计算位置
         x: {
             switch (root.expandDirection) {
-                case 0: return root.width + 6
+                case 0: return root.width + (root.connectedMenu ? 0 : 6)
                 case 2: return -width - 6
                 default: return 0                // 上下
             }
@@ -180,13 +328,17 @@ Item {
             }
         }
 
-        // 背景和样式
         background: PopoverSurface {
+            opacity: root.connectedMenu ? root.revealProgress : 1
+            transform: Translate {
+                x: root.connectedMenu ? -8 * (1 - root.revealProgress) : 0
+            }
 
-            // 捕获背景板的 hover 事件
+            // Legacy callers retain their original hover behaviour.
             MouseArea {
                 anchors.fill: parent
-                hoverEnabled: true
+                enabled: !root.connectedMenu
+                hoverEnabled: enabled
                 onEntered: {
                     if (!root.enabled) return
                     root.isPopupHovered = true
@@ -208,6 +360,11 @@ Item {
             objectName: root.objectName.length > 0 ? root.objectName + ".menu" : ""
             implicitWidth: column.implicitWidth
             implicitHeight: column.implicitHeight
+            enabled: !root.connectedMenu || root.popupRequested
+            opacity: root.connectedMenu ? root.revealProgress : 1
+            transform: Translate {
+                x: root.connectedMenu ? -8 * (1 - root.revealProgress) : 0
+            }
 
             ColumnLayout {
                 id: column
@@ -233,7 +390,7 @@ Item {
 
                         // 使用计数器来跟踪 hover 状态
                         onHoveredChanged: {
-                            if (!root.enabled) return
+                            if (!root.enabled || root.connectedMenu) return
                             if (hovered) {
                                 root.hoverCount++
                                 root.isPopupHovered = true
@@ -283,7 +440,7 @@ Item {
                         }
 
                         onClicked: {
-                            expandPopup.close()
+                            root.closeMenu()
                             if (itemData.action && typeof itemData.action === "function") {
                                 itemData.action()
                             }
@@ -302,22 +459,40 @@ Item {
 
         // 进入/退出动画
         enter: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 0
-                to: 1
-                duration: 120
-                easing.type: Easing.OutQuart
+            ParallelAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    from: root.connectedMenu ? 1 : 0
+                    to: 1
+                    duration: root.connectedMenu ? 0 : 120
+                    easing.type: Easing.OutQuart
+                }
+                NumberAnimation {
+                    target: root
+                    property: "revealProgress"
+                    to: 1
+                    duration: root.connectedMenu ? 160 : 0
+                    easing.type: Easing.OutCubic
+                }
             }
         }
 
         exit: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 1
-                to: 0
-                duration: 100
-                easing.type: Easing.InQuart
+            ParallelAnimation {
+                NumberAnimation {
+                    property: "opacity"
+                    from: 1
+                    to: root.connectedMenu ? 1 : 0
+                    duration: root.connectedMenu ? 0 : 100
+                    easing.type: Easing.InQuart
+                }
+                NumberAnimation {
+                    target: root
+                    property: "revealProgress"
+                    to: 0
+                    duration: root.connectedMenu ? 120 : 0
+                    easing.type: Easing.InCubic
+                }
             }
         }
 

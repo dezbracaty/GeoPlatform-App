@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import GPlatform 1.0
+import GeoPlatform 1.0
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
@@ -19,6 +19,7 @@ Item {
     // still renders its own title bar by default.
     property bool embedded: false
     property bool compactPanel: false
+    property bool singleColumnDetail: false
     property bool scopedWorkspace: false
     property int focusedFilamentSlot: -1
     property var focusedFilament: null
@@ -102,7 +103,22 @@ Item {
     property int localRevision: 0
     property string localEditError: ""
     property var localRows: []
+    property var localDraftRows: null
+    property string localDraftId: ""
+    signal localDraftEdited(string key, var value, bool inherit)
+    signal flushLocalDraftInputs()
+    signal resetLocalDraftInputs()
+    readonly property bool editingLocalDraft: localDraftRows !== null
+    readonly property var effectiveLocalRows: editingLocalDraft ? localDraftRows : localRows
+    readonly property var draftRowsByKey: {
+        const rows = new Map()
+        if (editingLocalDraft)
+            for (const row of localDraftRows) rows.set(row.key, row)
+        return rows
+    }
     function refreshLocalRows() {
+        if (editingLocalDraft)
+            return
         if (!localMode) {
             localRows = []
             return
@@ -118,9 +134,14 @@ Item {
     onLocalPartIdChanged: refreshLocalRows()
     onLocalRevisionChanged: refreshLocalRows()
 
-    function writeLocalSetting(modelId, partId, key, value, inherit) {
-        if (!localMode || !settingsEditingEnabled || !modelId
-                || modelId !== localModelId || partId !== localPartId) return
+    function writeLocalSetting(modelId, partId, key, value, inherit, draftId) {
+        if (!localMode || !settingsEditingEnabled) return
+        if (editingLocalDraft) {
+            if (draftId && draftId === localDraftId)
+                localDraftEdited(key, value, inherit)
+            return
+        }
+        if (!modelId || modelId !== localModelId || partId !== localPartId) return
         localEditError = SliceSettingsBridge.editLocalProcessSetting(
             modelId, partId, key, value, inherit)
     }
@@ -142,7 +163,7 @@ Item {
         if (!compactPanel || !localMode) return pages
         let page = null
         let section = null
-        for (const row of localRows) {
+        for (const row of effectiveLocalRows) {
             if (!row.visible || (!showAdvancedMode && row.mode !== "basic") || !compactPageApplies(row.page))
                 continue
             if (!page || page.id !== row.page) {
@@ -170,22 +191,39 @@ Item {
         if (!compactPanel) return []
         if (!localMode)
             return currentCompactPageId ? schemaSections("process", currentCompactPageId) : []
-        if (globalSearchMode) {
-            const query = searchText.trim().toLowerCase()
-            const rows = localRows.filter(function(row) {
-                return row.visible && compactPageApplies(row.page)
-                    && (row.key.toLowerCase().includes(query)
-                        || localizedSchemaText(row.label, row.key).toLowerCase().includes(query))
-            })
-            return rows.length ? [{title: qsTr("Search Results"), rows: rows}] : []
-        }
         return compactLocalPages.find(page => page.id === currentCompactPageId)?.sections || []
+    }
+    // Keep delegate identities stable while the SDK refreshes values in a draft.
+    property var draftSectionLayout: []
+    onCompactSectionsChanged: updateDraftSectionLayout()
+    function updateDraftSectionLayout() {
+        if (!editingLocalDraft)
+            return
+        const next = compactSections.map(section => ({
+            id: section.id, title: section.title, rows: section.rows.map(row => row.key)
+        }))
+        if (JSON.stringify(next) !== JSON.stringify(draftSectionLayout))
+            draftSectionLayout = next
     }
 
     property bool showParamKeys: true
     property int workspaceIndex: 0
     property bool showAdvancedMode: false
     property string searchText: ""
+    property string appliedSearchText: ""
+    onSearchTextChanged: {
+        if (searchText.trim().length > 0) {
+            searchDelay.restart()
+        } else {
+            searchDelay.stop()
+            appliedSearchText = ""
+        }
+    }
+    Timer {
+        id: searchDelay
+        interval: 100
+        onTriggered: root.appliedSearchText = root.searchText.trim()
+    }
     property string focusedSettingKey: ""
     property string selectedProcessPage: "quality"
     property string selectedFilamentPage: "filament"
@@ -268,16 +306,52 @@ Item {
 
     readonly property bool useSchemaDriven: SliceSettingsBridge.schemaLoaded
     readonly property int schemaRevisionToken: SliceSettingsBridge.schemaRevision
-    readonly property bool globalSearchMode: searchText.trim().length > 0
+    readonly property bool globalSearchMode: appliedSearchText.length > 0
+    readonly property string excludedSearchPage: compactPanel && !compactPageApplies("continuous-fiber")
+                                                  ? "continuous-fiber" : ""
+    readonly property var localSearchIndex: localMode && localeTranslationToken.length >= 0
+                                            ? SliceSettingsBridge.indexLocalProcessSettings(
+                                                editingLocalDraft ? localDraftRows.filter(row => row.visible) : localRows) : null
     readonly property bool sidebarVisible: !globalSearchMode
                                             && !(workspaceIndex === 1
                                                  && currentSidebarModel.length <= 1)
-    readonly property var globalSearchResults: (schemaRevisionToken >= 0 && localeTranslationToken.length >= 0
-                                                 && useSchemaDriven && globalSearchMode)
-                                              ? SliceSettingsBridge.getGlobalSearchResults(searchText, compactPanel || showAdvancedMode)
-                                                  .filter(row => (!scopedWorkspace || row.tab === currentSchemaTab) && filamentSettingApplies(row))
-                                              : []
+    readonly property var globalSearchResults: {
+        if (schemaRevisionToken < 0 || localeTranslationToken.length < 0
+                || !useSchemaDriven || !appliedSearchText.length || localMode)
+            return []
+        if (compactPanel && scopedWorkspace && currentSchemaTab !== "process")
+            return []
+        const tab = compactPanel ? "process" : (scopedWorkspace ? currentSchemaTab : "")
+        const keys = inspectFilament ? Object.keys(filamentParameters) : []
+        if (inspectFilament && keys.length === 0)
+            return []
+        return SliceSettingsBridge.getGlobalSearchResults(appliedSearchText, showAdvancedMode,
+                                                         tab, excludedSearchPage, keys)
+    }
     readonly property int globalSearchResultCount: globalSearchResults.length
+    readonly property var searchItems: {
+        if (!globalSearchMode) return []
+        const groups = new Map()
+        if (localMode) {
+            const matches = SliceSettingsBridge.searchLocalProcessSettings(localSearchIndex,
+                appliedSearchText, showAdvancedMode, excludedSearchPage)
+            if (matches.length) groups.set("", matches)
+        }
+        // The bridge orders rows by relevance. The first row determines each
+        // group's position, and appending preserves relevance within the group.
+        for (const row of globalSearchResults) {
+            const path = JSON.stringify([row.tab, row.page, row.section])
+            if (!groups.has(path)) groups.set(path, [])
+            groups.get(path).push(row)
+        }
+        const items = []
+        for (const rows of groups.values()) {
+            items.push({heading: true, row: rows[0]})
+            for (let index = 0; index < rows.length; ++index)
+                items.push({heading: false, row: rows[index], last: index === rows.length - 1})
+        }
+        return items
+    }
     readonly property string currentSchemaTab: workspaceIndex === 0 ? "process" : (workspaceIndex === 1 ? "filament" : "printer")
     readonly property string currentSchemaPageId: currentSidebarModel[currentSidebarIndex]?.id || ""
     onCurrentSchemaPageIdChanged: {
@@ -313,6 +387,8 @@ Item {
         showAdvancedMode = true
         focusedSettingKey = key
         searchText = key
+        searchDelay.stop()
+        appliedSearchText = key
         return true
     }
 
@@ -778,17 +854,17 @@ Item {
                     text: root.searchText
                     selectByMouse: true
 
-                    onTextChanged: {
-                        root.searchText = text
-                    }
+                    onTextEdited: root.searchText = text
                 }
 
                 Switch {
+                    id: advancedSettingsSwitch
                     objectName: root.automationName("advancedSettingsSwitch")
                     checked: root.showAdvancedMode
                     text: checked ? qsTr("Advanced") : qsTr("Normal")
                     onClicked: {
                         root.showAdvancedMode = !root.showAdvancedMode
+                        advancedSettingsSwitch.SmoothUI.reportComponentEvent("clicked")
                     }
                 }
 
@@ -1155,18 +1231,26 @@ Item {
 
                 ScrollView {
                     id: schemaScrollView
+                    visible: !root.globalSearchMode
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+                    ScrollBar.horizontal.policy: root.singleColumnDetail ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
                     ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
+                    Binding on contentWidth {
+                        when: root.singleColumnDetail
+                        value: schemaScrollView.availableWidth
+                    }
+
                     ColumnLayout {
-                        width: schemaScrollView.availableWidth
+                        // Keep the gutter inside the Flickable's wheel target.
+                        width: Math.max(0, schemaScrollView.availableWidth
+                                        - (root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0))
                         spacing: 10
 
                         Repeater {
-                            model: root.compactPanel || root.globalSearchMode ? [] : root.currentSchemaSections
+                            model: root.compactPanel ? [] : root.currentSchemaSections
 
                             delegate: SectionCard {
                                 required property var modelData
@@ -1175,14 +1259,18 @@ Item {
                                 title: root.localizedSchemaText(modelData.title, sectionId)
 
                                 Repeater {
+                                    id: modelDataRepeater
                                     model: modelData.rows || []
 
                                     delegate: SettingRow {
                                         id: settingRowDelegate
+                                        required property int index
                                         required property var modelData
 
                                         title: root.localizedSchemaText(modelData.label, modelData.key || "")
                                         paramKey: modelData.key || ""
+                                        unit: modelData.unit || ""
+                                        showRowDivider: root.singleColumnDetail && index + 1 < modelDataRepeater.count
                                         autoInit: modelData.autoInit === undefined ? true : !!modelData.autoInit
                                         schemaEnabled: modelData.enabled === undefined ? true : !!modelData.enabled
                                         configRevision: root.schemaRevisionToken
@@ -1199,22 +1287,11 @@ Item {
                             }
                         }
 
-                        Repeater {
-                            model: !root.compactPanel && root.globalSearchMode ? root.globalSearchResults : []
-
-                            delegate: SearchResultCard {}
-                        }
-
                         Label {
-                            visible: root.globalSearchMode
-                                     ? (root.globalSearchResultCount === 0)
-                                     : (root.currentSchemaSections.length === 0)
+                            visible: root.currentSchemaSections.length === 0
                             Layout.fillWidth: true
-                            text: root.globalSearchMode
-                                  ? qsTr("No matching parameters found")
-                                  : (root.useSchemaDriven
-                                     ? qsTr("No parameters on this page")
-                                     : qsTr("Parameter schema not loaded"))
+                            text: root.useSchemaDriven ? qsTr("No parameters on this page")
+                                                       : qsTr("Parameter schema not loaded")
                             horizontalAlignment: Text.AlignHCenter
                             color: root.SmoothUI.theme.res.textFillColorSecondary
                             padding: 12
@@ -1222,6 +1299,9 @@ Item {
 
                         Item { Layout.preferredHeight: 8 }
                     }
+                }
+                SearchResultsView {
+                    visible: !root.compactPanel && root.globalSearchMode
                 }
             }
         }
@@ -1302,6 +1382,7 @@ Item {
     }
 
     Component.onCompleted: {
+        updateDraftSectionLayout()
         refreshLocalRows()
         refreshContext()
         syncPresetComboSelection()
@@ -1370,6 +1451,7 @@ Item {
             }
         }
         Flow {
+            visible: !root.editingLocalDraft || root.compactPages.length > 1
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
@@ -1424,7 +1506,8 @@ Item {
         }
         ScrollView {
             id: compactScroll
-            objectName: root.compactPanel ? root.automationName("parameters") : ""
+            objectName: root.compactPanel && !root.globalSearchMode ? root.automationName("parameters") : ""
+            visible: !root.globalSearchMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -1436,154 +1519,252 @@ Item {
                 width: compactScroll.availableWidth
                 spacing: 0
                 Repeater {
-                    model: root.compactPanel && (root.localMode || !root.globalSearchMode) ? root.compactSections : []
-                    delegate: ColumnLayout {
+                    model: root.compactPanel
+                        ? (root.editingLocalDraft
+                            ? (root.globalSearchMode ? [] : root.draftSectionLayout)
+                            : root.compactSections)
+                        : []
+                    delegate: SectionCard {
                         required property var modelData
-                        Layout.fillWidth: true
-                        Layout.topMargin: 12
-                        spacing: 0
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.bottomMargin: 6
-                            text: root.localizedSchemaText(modelData.title, "")
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            color: root.SmoothUI.theme.res.textFillColorSecondary
-                        }
+                        title: root.localizedSchemaText(modelData.title, "")
+
                         Repeater {
                             model: modelData.rows || []
                             delegate: SettingRow {
+                                id: compactSettingRow
                                 required property var modelData
-                                title: root.localizedSchemaText(modelData.label, modelData.key)
-                                paramKey: modelData.key
-                                localSetting: root.localMode ? modelData : null
-                                schemaEnabled: modelData.enabled === undefined || !!modelData.enabled
+                                readonly property var definition: root.editingLocalDraft
+                                    ? (root.draftRowsByKey.get(modelData) || ({})) : modelData
+                                title: root.localizedSchemaText(definition.label, paramKey)
+                                paramKey: definition.key || ""
+                                localSetting: root.localMode ? definition : null
+                                schemaEnabled: definition.enabled === undefined || !!definition.enabled
                                 autoInit: false
                                 configRevision: root.schemaRevisionToken
                                 editorObjectNamePrefix: root.automationName("editor.")
                                 providedControl: compactInput.editorControl
                                 providedControlKind: compactInput.editorKind
-                                SchemaSettingInput { id: compactInput; definition: modelData }
+                                SchemaSettingInput { id: compactInput; definition: compactSettingRow.definition }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SearchResultsView {
+            visible: root.compactPanel && root.globalSearchMode
+        }
+    }
+
+    component SearchResultsView: ScrollView {
+        id: searchView
+        objectName: visible && root.compactPanel ? root.automationName("parameters") : ""
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        leftPadding: root.compactPanel ? 16 : 0
+        rightPadding: root.singleColumnDetail ? 0 : leftPadding
+        clip: root.singleColumnDetail
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+        ListView {
+            id: resultsList
+            readonly property real rowWidth: Math.max(0, width
+                                                      - (root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0))
+            model: searchView.visible ? root.searchItems : []
+            currentIndex: -1
+            cacheBuffer: 64
+            header: searchView.visible && root.searchItems.length === 0 && !root.localMode
+                    ? emptySearchLabel : null
+
+            Component {
+                id: emptySearchLabel
+                Label {
+                    width: resultsList.rowWidth
+                    padding: 12
+                    text: qsTr("No matching parameters found")
+                    font: Typography.caption
+                    horizontalAlignment: root.compactPanel ? Text.AlignLeft : Text.AlignHCenter
+                    color: root.SmoothUI.theme.res.textFillColorSecondary
+                    wrapMode: Text.Wrap
+                }
+            }
+            delegate: Loader {
+                id: resultItem
+                required property var modelData
+                readonly property var row: modelData.row
+                width: resultsList.rowWidth
+                // Reserve space while the visible editors incubate across frames.
+                height: item ? item.implicitHeight : (root.compactPanel ? 35 : 44)
+                asynchronous: true
+                sourceComponent: modelData.heading ? resultHeading : resultEditor
+
+                Component {
+                    id: resultHeading
+                    SectionCard {
+                        headerOnly: true
+                        searchGroup: !root.localMode
+                        title: root.localMode ? qsTr("Search Results")
+                                              : root.localizedSchemaText(resultItem.row.sectionTitle, resultItem.row.section)
+                        titleObjectName: root.localMode ? "" : root.automationName("searchGroup."
+                            + resultItem.row.tab + "." + resultItem.row.page + "." + resultItem.row.section)
+                        contextTitle: root.localMode ? "" : (root.scopedWorkspace || root.compactPanel
+                            ? "" : root.displayTabTitle(resultItem.row.tab) + " / ")
+                            + root.localizedSchemaText(resultItem.row.pageTitle, resultItem.row.page)
+                    }
+                }
+                Component {
+                    id: resultEditor
+                    Item {
+                        implicitHeight: searchSettingRow.implicitHeight + (root.compactPanel
+                            ? (resultItem.modelData.last ? 11 : 0) : (resultItem.modelData.last ? 14 : 2))
+
+                        SettingRow {
+                            id: searchSettingRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: root.compactPanel ? 0 : 10
+                            anchors.rightMargin: anchors.leftMargin
+                            height: implicitHeight
+                            localSetting: root.localMode ? resultItem.row : null
+                            searchResult: !root.localMode
+                            editorObjectNamePrefix: root.automationName(root.localMode
+                                ? "editor." : "sliceSettingSearchEditor_")
+                            title: root.localizedSchemaText(resultItem.row.label, resultItem.row.key)
+                            paramKey: resultItem.row.key
+                            unit: resultItem.row.unit || ""
+                            presetTab: resultItem.row.tab
+                            autoInit: false
+                            schemaEnabled: resultItem.row.enabled === undefined || !!resultItem.row.enabled
+                            configRevision: root.schemaRevisionToken
+                            providedControl: searchSettingInput.editorControl
+                            providedControlKind: searchSettingInput.editorKind
+
+                            SchemaSettingInput {
+                                id: searchSettingInput
+                                visible: !root.inspectFilament || !!searchSettingRow.filamentParameter?.editable
+                                definition: root.filamentDefinition(resultItem.row)
                             }
                         }
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 10
+                            visible: root.compactPanel && resultItem.modelData.last
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
                             height: 1
                             color: root.SmoothUI.theme.res.dividerStrokeColorDefault
                         }
                     }
-                }
-                Repeater {
-                    model: root.compactPanel && !root.localMode && root.globalSearchMode
-                           ? root.globalSearchResults.filter(function(row) {
-                               return row.tab === "process" && root.compactPageApplies(row.page)
-                           }) : []
-                    delegate: SearchResultCard {}
-                }
-            }
-        }
-    }
-
-    component SearchResultCard: Rectangle {
-        required property var modelData
-
-        Layout.fillWidth: true
-        Layout.preferredHeight: implicitHeight
-        readonly property bool focused: String(modelData.key || "")
-                                        === root.focusedSettingKey
-        color: focused
-               ? Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
-               : Qt.rgba(0, 0, 0, 0.06)
-        radius: root.SmoothUI.radius
-        border.color: focused
-                      ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-                      : root.SmoothUI.theme.res.cardStrokeColorDefault
-        border.width: focused ? 2 : 1
-        implicitHeight: searchCardLayout.implicitHeight + 12
-
-        ColumnLayout {
-            id: searchCardLayout
-            anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 4
-
-            Label {
-                Layout.fillWidth: true
-                text: root.displayTabTitle(modelData.tab)
-                      + " / "
-                      + root.localizedSchemaText(modelData.pageTitle, modelData.page || "")
-                      + " / "
-                      + root.localizedSchemaText(modelData.sectionTitle, modelData.section || "")
-                color: root.SmoothUI.theme.res.textFillColorSecondary
-                font.pixelSize: Theme.captionFontSize
-                elide: Text.ElideRight
-            }
-
-            SettingRow {
-                id: searchSettingRow
-                Layout.fillWidth: true
-                editorObjectNamePrefix: root.automationName("sliceSettingSearchEditor_")
-                title: root.localizedSchemaText(modelData.label, modelData.key || "")
-                paramKey: modelData.key || ""
-                presetTab: modelData.tab || root.currentSchemaTab
-                autoInit: modelData.autoInit === undefined ? true : !!modelData.autoInit
-                schemaEnabled: modelData.enabled === undefined ? true : !!modelData.enabled
-                configRevision: root.schemaRevisionToken
-                providedControl: searchSettingInput.editorControl
-                providedControlKind: searchSettingInput.editorKind
-
-                SchemaSettingInput {
-                    id: searchSettingInput
-                    visible: !root.inspectFilament || !!searchSettingRow.filamentParameter?.editable
-                    definition: root.filamentDefinition(modelData)
                 }
             }
         }
     }
 
     component SectionCard: Rectangle {
+        id: sectionCard
         property string title: ""
         property string sectionId: ""
+        property string titleObjectName: ""
+        property string contextTitle: ""
+        property bool searchGroup: false
+        property bool headerOnly: false
         default property alias content: bodyColumn.data
 
         Layout.fillWidth: true
+        Layout.topMargin: (root.compactPanel ? 12 : 0) + (searchGroup ? 4 : 0)
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
-        color: "transparent"
-        radius: 0
-        border.width: 0
-        implicitHeight: sectionLayout.implicitHeight + 12
+        color: root.singleColumnDetail ? PrintWorkspaceStyle.surface(root.SmoothUI.dark) : "transparent"
+        radius: root.singleColumnDetail ? PrintWorkspaceStyle.controlRadius : 0
+        border.width: root.singleColumnDetail ? 1 : 0
+        border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
+        implicitHeight: sectionLayout.implicitHeight + (headerOnly
+            ? (root.compactPanel ? (searchGroup ? 16 : 12) : root.singleColumnDetail ? 12 : 16)
+            : (root.compactPanel ? 0 : root.singleColumnDetail ? 14 : 12))
+
+        Rectangle {
+            visible: root.singleColumnDetail
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: sectionCard.border.width
+            height: sectionDivider.y + sectionLayout.y - y
+            topLeftRadius: sectionCard.radius
+            topRightRadius: sectionCard.radius
+            color: PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
+        }
 
         ColumnLayout {
             id: sectionLayout
             anchors.fill: parent
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 6
+            anchors.leftMargin: root.compactPanel ? 0 : 10
+            anchors.rightMargin: root.compactPanel ? 0 : 10
+            anchors.topMargin: root.compactPanel ? (sectionCard.headerOnly
+                ? (sectionCard.searchGroup ? 16 : 12) : 0) : 8
+            anchors.bottomMargin: root.compactPanel || sectionCard.headerOnly ? 0 : root.singleColumnDetail ? 6 : 8
+            spacing: root.compactPanel ? 0 : root.singleColumnDetail ? 5 : 6
 
-            Label {
+            RowLayout {
                 Layout.fillWidth: true
-                text: title
-                font: Typography.bodyStrong
-                color: root.SmoothUI.theme.res.textFillColorPrimary
+                Layout.bottomMargin: (root.compactPanel ? 6 : 0) + (sectionCard.searchGroup ? 2 : 0)
+                spacing: 8
+
+                Label {
+                    objectName: sectionCard.titleObjectName
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: sectionCard.title
+                    font: root.compactPanel
+                          ? Qt.font({family: root.compactCaptionFont.family,
+                                     pixelSize: sectionCard.searchGroup ? Theme.captionFontSize : root.compactCaptionFont.pixelSize,
+                                     weight: Font.DemiBold})
+                          : root.singleColumnDetail
+                              ? Qt.font({family: Typography.caption.family, pixelSize: Theme.captionFontSize, weight: Font.DemiBold})
+                              : Typography.bodyStrong
+                    color: root.compactPanel && !sectionCard.searchGroup
+                           ? root.SmoothUI.theme.res.textFillColorSecondary
+                           : root.SmoothUI.theme.res.textFillColorPrimary
+                    wrapMode: root.singleColumnDetail || sectionCard.contextTitle.length > 0 ? Text.Wrap : Text.NoWrap
+                }
+
+                Label {
+                    visible: sectionCard.contextTitle.length > 0
+                    Layout.maximumWidth: sectionLayout.width * 0.4
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    text: sectionCard.contextTitle
+                    font: root.compactPanel ? root.compactCaptionFont : Typography.caption
+                    color: root.SmoothUI.theme.res.textFillColorTertiary
+                    elide: Text.ElideRight
+                    HoverHandler { id: contextHover }
+                    ToolTip.visible: contextHover.hovered && truncated
+                    ToolTip.text: text
+                }
             }
 
             Rectangle {
+                id: sectionDivider
+                visible: !root.compactPanel
                 Layout.fillWidth: true
+                Layout.leftMargin: root.singleColumnDetail ? 1 - sectionLayout.anchors.leftMargin : 0
+                Layout.rightMargin: root.singleColumnDetail ? 1 - sectionLayout.anchors.rightMargin : 0
                 Layout.preferredHeight: 1
                 color: root.SmoothUI.theme.res.dividerStrokeColorDefault
             }
 
             ColumnLayout {
                 id: bodyColumn
+                visible: !sectionCard.headerOnly
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: root.compactPanel ? 0 : 2
+            }
+
+            Rectangle {
+                visible: root.compactPanel && !sectionCard.headerOnly
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                Layout.preferredHeight: 1
+                color: root.SmoothUI.theme.res.dividerStrokeColorDefault
             }
         }
     }
@@ -1592,7 +1773,10 @@ Item {
         id: settingRow
 
         property string title: ""
+        property string unit: ""
+        property bool showRowDivider: false
         property var localSetting: null
+        property bool searchResult: false
         property string presetTab: root.currentSchemaTab
         readonly property bool modified: root.localMode ? !!(localSetting && localSetting.overridden)
             : presetTab === "printer" ? SliceSettingsBridge.modifiedPrinterSettingKeys.includes(paramKey)
@@ -1620,7 +1804,8 @@ Item {
         Layout.fillWidth: true
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
-        implicitHeight: visible ? Math.max(root.compactPanel ? 35 : 44, settingLayout.implicitHeight) : 0
+        implicitHeight: visible ? Math.max(root.compactPanel || root.singleColumnDetail ? 35 : 44,
+                                            settingLayout.implicitHeight + (root.singleColumnDetail ? 6 : 0)) : 0
         opacity: schemaEnabled ? 1.0 : 0.55
 
         function comboModelValue(combo, index) {
@@ -1731,9 +1916,16 @@ Item {
             }
 
             if (primaryControlKind === "slider" || primaryControlKind === "number") {
+                if (root.editingLocalDraft && primaryControlKind === "number" && localSetting?.error) {
+                    control.text = String(value)
+                    syncingBridge = false
+                    return
+                }
                 var numberValue = Number(value)
                 if (!isNaN(numberValue)) {
                     control.value = numberValue
+                    if (root.editingLocalDraft && primaryControlKind === "number")
+                        control.text = control.formattedValue()
                 }
                 syncingBridge = false
                 return
@@ -1766,10 +1958,19 @@ Item {
             }
 
             if (root.localMode) {
+                if (root.editingLocalDraft && (textEditedByUser ||
+                    (primaryControlKind === "number" && primaryControl.textEditedByUser)))
+                    return
                 if (localSetting) applyControlValue(primaryControl, localSetting.value)
                 return
             }
             var currentValue = extractControlValue(primaryControl)
+            if (searchResult) {
+                const settingValue = SliceSettingsBridge.getSetting(paramKey, currentValue)
+                if (settingValue !== currentValue)
+                    applyControlValue(primaryControl, settingValue)
+                return
+            }
             if (!SliceSettingsBridge.hasSetting(paramKey)) {
                 if (autoInit && currentValue !== undefined) {
                     SliceSettingsBridge.ensureSetting(paramKey, currentValue)
@@ -1814,20 +2015,25 @@ Item {
             if (root.localMode) {
                 const modelId = root.localModelId
                 const partId = root.localPartId
-                const commitLocal = function() {
+                const editingDraft = root.editingLocalDraft
+                const submitLocal = function(value) {
                     if (syncingBridge || !schemaEnabled) return
-                    const value = extractControlValue(primaryControl)
                     if (value !== undefined) {
-                        root.writeLocalSetting(modelId, partId, paramKey, value, false)
-                        if (root.localEditError.length) syncFromBridge()
+                        root.writeLocalSetting(modelId, partId, paramKey, value, false, root.localDraftId)
+                        if (!editingDraft && root.localEditError.length) syncFromBridge()
                     }
                 }
+                const commitLocal = function() { submitLocal(extractControlValue(primaryControl)) }
                 if (primaryControlKind === "switch")
                     primaryControl.toggled.connect(commitLocal)
                 else if (primaryControlKind === "combo")
                     primaryControl.activated.connect(commitLocal)
-                else if (primaryControlKind === "number")
-                    primaryControl.valueCommitted.connect(commitLocal)
+                else if (primaryControlKind === "number") {
+                    if (editingDraft)
+                        primaryControl.rawValueCommitted.connect(submitLocal)
+                    else
+                        primaryControl.valueCommitted.connect(commitLocal)
+                }
                 else if (primaryControlKind === "slider")
                     primaryControl.moved.connect(commitLocal)
                 else if (primaryControlKind === "text") {
@@ -1839,6 +2045,29 @@ Item {
                         }
                     })
                 }
+                controlConnected = true
+                return
+            }
+
+            if (searchResult) {
+                if (primaryControlKind === "switch")
+                    primaryControl.toggled.connect(commitToBridge)
+                else if (primaryControlKind === "combo")
+                    primaryControl.activated.connect(commitToBridge)
+                else if (primaryControlKind === "slider")
+                    primaryControl.moved.connect(commitToBridge)
+                else if (primaryControlKind === "number")
+                    primaryControl.valueCommitted.connect(commitToBridge)
+                else if (primaryControlKind === "text") {
+                    primaryControl.textEdited.connect(function() { textEditedByUser = true })
+                    primaryControl.editingFinished.connect(function() {
+                        if (textEditedByUser) {
+                            textEditedByUser = false
+                            commitToBridge()
+                        }
+                    })
+                } else if (primaryControlKind === "multiline")
+                    primaryControl.textChanged.connect(commitToBridge)
                 controlConnected = true
                 return
             }
@@ -1886,7 +2115,7 @@ Item {
                 if (invalid !== undefined && primaryControlKind === "number")
                     primaryControl.text = invalid
             }
-            if (paramKey)
+            if (paramKey && !controlConnected)
                 resolvedControl.objectName = editorObjectNamePrefix + paramKey
             connectControlSignal()
             syncFromBridge()
@@ -1900,16 +2129,23 @@ Item {
         }
 
         Component.onCompleted: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (!searchResult && !root.editingLocalDraft)
+                bindLoadedEditor(providedControl, providedControlKind)
             controlSyncTimer.restart()
         }
 
         onProvidedControlChanged: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (searchResult || root.editingLocalDraft)
+                controlSyncTimer.restart()
+            else
+                bindLoadedEditor(providedControl, providedControlKind)
         }
 
         onProvidedControlKindChanged: {
-            bindLoadedEditor(providedControl, providedControlKind)
+            if (searchResult || root.editingLocalDraft)
+                controlSyncTimer.restart()
+            else
+                bindLoadedEditor(providedControl, providedControlKind)
         }
 
         onParamKeyChanged: {
@@ -1919,6 +2155,7 @@ Item {
         onConfigRevisionChanged: {
             controlSyncTimer.restart()
         }
+        onLocalSettingChanged: if (root.editingLocalDraft) controlSyncTimer.restart()
 
         Connections {
             target: SliceSettingsBridge
@@ -1927,28 +2164,70 @@ Item {
                 controlSyncTimer.restart()
             }
         }
+        Connections {
+            target: root
+            enabled: root.editingLocalDraft
+            function onFlushLocalDraftInputs() {
+                if (!settingRow.primaryControl)
+                    return
+                if (settingRow.primaryControlKind === "number")
+                    settingRow.primaryControl.submit()
+                else if (settingRow.primaryControlKind === "text" && settingRow.textEditedByUser)
+                    settingRow.primaryControl.editingFinished()
+            }
+            function onResetLocalDraftInputs() {
+                settingRow.textEditedByUser = false
+                if (settingRow.primaryControlKind === "number" && settingRow.primaryControl)
+                    settingRow.primaryControl.textEditedByUser = false
+                controlSyncTimer.restart()
+            }
+        }
 
         Timer {
             id: controlSyncTimer
             interval: 0
             repeat: false
-            onTriggered: settingRow.bindCurrentControlAndSync()
+            onTriggered: {
+                if (settingRow.searchResult || root.editingLocalDraft)
+                    settingRow.bindLoadedEditor(settingRow.providedControl, settingRow.providedControlKind)
+                else
+                    settingRow.bindCurrentControlAndSync()
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: settingRow.searchResult && settingRow.paramKey === root.focusedSettingKey
+            radius: root.SmoothUI.radius
+            color: Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
+        }
+
+        Rectangle {
+            visible: settingRow.showRowDivider
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: root.SmoothUI.theme.res.dividerStrokeColorDefault
         }
 
         GridLayout {
             id: settingLayout
             anchors.fill: parent
+            anchors.topMargin: root.singleColumnDetail ? 3 : 0
+            anchors.bottomMargin: anchors.topMargin
             columns: settingRow.multilineControl ? 1 : (root.localMode && settingRow.localSetting ? 3 : 2)
             columnSpacing: 8
             rowSpacing: settingRow.multilineControl ? 6 : 0
 
             ColumnLayout {
                 Layout.minimumWidth: 0
-                Layout.fillWidth: root.compactPanel || settingRow.multilineControl
-                Layout.preferredWidth: root.compactPanel || settingRow.multilineControl
+                Layout.fillWidth: root.compactPanel || root.singleColumnDetail || settingRow.multilineControl
+                Layout.preferredWidth: Layout.fillWidth
                                        ? -1
                                        : Math.max(140, Math.min(180, root.width * 0.24))
-                Layout.alignment: root.compactPanel && !settingRow.multilineControl ? Qt.AlignVCenter : Qt.AlignTop
+                Layout.alignment: (root.compactPanel || root.singleColumnDetail) && !settingRow.multilineControl
+                                  ? Qt.AlignVCenter : Qt.AlignTop
                 spacing: 1
 
                 Label {
@@ -1958,24 +2237,38 @@ Item {
                     text: settingRow.modified ? "• " + title : title
                     color: root.compactPanel ? root.SmoothUI.theme.res.textFillColorSecondary : root.SmoothUI.theme.res.textFillColorPrimary
                     font: root.compactPanel ? root.compactCaptionFont : Typography.caption
-                    elide: Text.ElideRight
+                    wrapMode: root.singleColumnDetail || settingRow.searchResult ? Text.Wrap : Text.NoWrap
+                    elide: root.singleColumnDetail || settingRow.searchResult ? Text.ElideNone : Text.ElideRight
                 }
 
                 Label {
                     visible: root.showParamKeys
+                    Layout.fillWidth: root.singleColumnDetail
                     text: paramKey
                     color: root.SmoothUI.theme.res.textFillColorTertiary
                     font.pixelSize: Theme.captionFontSize
-                    elide: Text.ElideRight
+                    wrapMode: root.singleColumnDetail ? Text.WrapAnywhere : Text.NoWrap
+                    elide: root.singleColumnDetail ? Text.ElideNone : Text.ElideRight
                 }
                 Label {
-                    visible: root.inspectFilament
+                    visible: root.inspectFilament && (!root.singleColumnDetail ||
+                             (text.length > 0 && text !== qsTr("Project slot value")))
                     Layout.fillWidth: true
                     text: root.invalidFilamentFields[paramKey] !== undefined
                           ? qsTr("Invalid value") : (settingRow.filamentParameter?.status || "")
                     wrapMode: Text.Wrap
                     font: Typography.caption
                     color: root.SmoothUI.theme.res.textFillColorSecondary
+                }
+                Label {
+                    objectName: root.automationName("error." + settingRow.paramKey)
+                    visible: root.editingLocalDraft && text.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: settingRow.localSetting?.error || ""
+                    wrapMode: Text.Wrap
+                    font: Typography.caption
+                    color: root.SmoothUI.theme.res.systemFillColorCritical
                 }
             }
 
@@ -1999,7 +2292,7 @@ Item {
                         const setting = settingRow.localSetting
                         if (setting)
                             root.writeLocalSetting(root.localModelId, root.localPartId,
-                                settingRow.paramKey, setting.value, !!setting.overridden)
+                                settingRow.paramKey, setting.value, !!setting.overridden, root.localDraftId)
                     }
                     ToolTip.visible: hovered
                     ToolTip.text: settingRow.localSetting && settingRow.localSetting.overridden
@@ -2010,18 +2303,22 @@ Item {
                 Item {
                     id: controlHost
                     Layout.fillWidth: settingRow.multilineControl
-                    Layout.preferredWidth: settingRow.multilineControl ? -1 : (root.compactPanel ? 117 : 280)
+                    Layout.preferredWidth: settingRow.multilineControl ? -1 : implicitWidth
+                    Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                     Layout.preferredHeight: implicitHeight
                     Layout.alignment: settingRow.multilineControl
                                       ? Qt.AlignLeft | Qt.AlignTop
                                       : Qt.AlignRight | Qt.AlignVCenter
                     enabled: root.settingsEditingEnabled && settingRow.schemaEnabled
-                    implicitWidth: root.compactPanel ? 117 : 280
-                    implicitHeight: controlRow.implicitHeight
+                    implicitWidth: root.compactPanel ? 117 : root.singleColumnDetail
+                                   ? Math.min(215, Math.max(136, settingRow.width * 0.29), settingRow.width * 0.55)
+                                   : 280
+                    implicitHeight: Math.max(controlRow.implicitHeight, detailUnit.visible ? detailUnit.implicitHeight : 0)
 
                     RowLayout {
                         id: controlRow
                         anchors.fill: parent
+                        anchors.rightMargin: detailUnit.visible ? detailUnit.width + 6 : 0
                         spacing: 0
 
                         Label {
@@ -2035,10 +2332,22 @@ Item {
                             font: Typography.caption
                         }
                         Item {
-                            visible: !settingRow.multilineControl &&
+                            visible: !root.singleColumnDetail && !settingRow.multilineControl &&
                                      (!root.inspectFilament || !!settingRow.filamentParameter?.editable)
                             Layout.fillWidth: true
                         }
+
+                    }
+
+                    UnitLabel {
+                        id: detailUnit
+                        visible: root.singleColumnDetail && !settingRow.multilineControl
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(54, controlHost.width / 3)
+                        text: root.translateSchemaBaseText(settingRow.unit)
+                        font.pixelSize: 10
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -2067,7 +2376,8 @@ Item {
                                              ? fieldLoader.item.editorControl
                                              : null
 
-        Layout.fillWidth: editorKind === "multiline"
+        Layout.fillWidth: root.singleColumnDetail || editorKind === "multiline"
+        Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
         implicitWidth: root.compactPanel ? (editorKind === "multiline" ? root.width - 32 : 117) : (editorKind === "multiline" ? 280 : fieldLoader.implicitWidth)
         implicitHeight: fieldLoader.implicitHeight
 
@@ -2102,7 +2412,10 @@ Item {
         Loader {
             id: fieldLoader
             active: !root.inspectFilament || schemaSettingInput.visible
-            width: schemaSettingInput.editorKind === "multiline"
+            x: root.singleColumnDetail && schemaSettingInput.editorKind === "switch"
+               ? schemaSettingInput.width - width : 0
+            width: schemaSettingInput.editorKind === "multiline" ||
+                   (root.singleColumnDetail && schemaSettingInput.editorKind !== "switch")
                    ? schemaSettingInput.width
                    : (root.compactPanel ? 117 : implicitWidth)
 
@@ -2146,7 +2459,7 @@ Item {
                 id: schemaSwitchControl
                 readonly property var editorControl: schemaSwitchControl
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 checked: !!resolveInitialValue(false)
             }
         }
@@ -2160,7 +2473,7 @@ Item {
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
                 property var optionModel: root.localizedEnumOptions(definition.options || [])
                 width: root.compactPanel ? 117 : 170
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
                 model: optionModel
                 textRole: "label"
@@ -2186,6 +2499,8 @@ Item {
                     value: Number(resolveInitialValue(from))
                     stepSize: definition.step !== undefined ? Number(definition.step) : 1
                     Layout.preferredWidth: root.compactPanel ? 60 : 170
+                    Layout.fillWidth: root.singleColumnDetail
+                    Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                 }
 
                 ValueTag {
@@ -2194,7 +2509,7 @@ Item {
                 }
 
                 UnitLabel {
-                    visible: !!definition.unit
+                    visible: !root.singleColumnDetail && !!definition.unit
                     text: root.translateSchemaBaseText(definition.unit || "")
                 }
             }
@@ -2223,7 +2538,8 @@ Item {
                     NumberInput {
                         id: numberEditorInput
                         objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
-                        Layout.fillWidth: root.compactPanel
+                        Layout.fillWidth: root.compactPanel || root.singleColumnDetail
+                        Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                         background.opacity: root.compactPanel ? 0 : 1
                         value: Number(resolveInitialValue(0))
                         minValue: definition.min !== undefined ? Number(definition.min) : -99999
@@ -2232,7 +2548,7 @@ Item {
                             : (String(definition.type || "").toLowerCase() === "int" ? 0 : 2)
                     }
                     UnitLabel {
-                        visible: !!definition.unit
+                        visible: !root.singleColumnDetail && !!definition.unit
                         Layout.rightMargin: root.compactPanel ? 7 : 0
                         text: root.translateSchemaBaseText(definition.unit || "")
                     }
@@ -2248,7 +2564,7 @@ Item {
                 readonly property var editorControl: schemaTextControl
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
                 width: root.compactPanel ? 117 : 190
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
                 text: String(resolveInitialValue(""))
                 selectByMouse: true
@@ -2277,9 +2593,10 @@ Item {
         property int decimals: 2
         property bool textEditedByUser: false
         signal valueCommitted()
+        signal rawValueCommitted(string input)
 
         implicitWidth: 84
-        implicitHeight: root.compactPanel ? 28 : 30
+        implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 30
         font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
         horizontalAlignment: Text.AlignRight
         selectByMouse: true
@@ -2292,7 +2609,9 @@ Item {
             return full.slice(0, end)
         }
 
-        validator: DoubleValidator {
+        validator: root.editingLocalDraft ? null : numberValidator
+        DoubleValidator {
+            id: numberValidator
             locale: root.inspectFilament ? "C" : Qt.locale().name
             bottom: numberInput.minValue
             top: numberInput.maxValue
@@ -2300,8 +2619,16 @@ Item {
         }
 
         onTextEdited: textEditedByUser = true
-        onEditingFinished: {
+        onEditingFinished: submit()
+        function submit() {
             if (root.inspectFilament) return
+            if (root.editingLocalDraft) {
+                if (textEditedByUser) {
+                    textEditedByUser = false
+                    rawValueCommitted(text)
+                }
+                return
+            }
             var parsed = parseFloat(text)
             if (!isNaN(parsed)) {
                 parsed = Math.max(minValue, Math.min(maxValue, parsed))

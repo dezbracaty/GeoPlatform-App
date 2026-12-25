@@ -17,13 +17,13 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 
 int main(int argc, char** argv) {
     // Do not read or change the user's persisted printer selection.
-    qputenv("GPLATFORM_JOURNAL_SESSION", "1");
+    qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
     const auto fail = [](const char* message) { std::cerr << message << '\n'; return EXIT_FAILURE; };
     QTemporaryDir preferences;
     if (!preferences.isValid()) return fail("Could not create isolated fiber settings");
-    qputenv("GPLATFORM_CONFIG_ROOT", preferences.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", preferences.path().toUtf8());
     registerApplicationModules();
     QQmlEngine engine;
     engine.addImportPath(QStringLiteral(PRINTER_TEST_IMPORTS));
@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
         return fail("Fiber width is not the sole basic-mode fiber width control");
     settings->markCurrentAsSliced();
     settings->setSetting("fiber_width", 1.2);
-    const auto widthSnapshot = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto widthSnapshot = GeoPlatform::SlicingBackend::instance().configSnapshot();
     if (!settings->hasPendingReslice() || !widthSnapshot || widthSnapshot->value("fiber_width") != "1.2")
         return fail("Fiber width did not reach the slicer or invalidate the previous slice");
     settings->setSetting("fiber_width", 0.0);
@@ -69,11 +69,11 @@ int main(int argc, char** argv) {
     settings->setSetting("generate_reinforced_infills", true);
     settings->markCurrentAsSliced();
     settings->setSetting(key, true);
-    auto captured = GPlatform::SlicingBackend::instance().configSnapshot();
+    auto captured = GeoPlatform::SlicingBackend::instance().configSnapshot();
     if (!settings->hasPendingReslice() || !captured || captured->value("fiber_fill_debug") != "1")
         return fail("Process switch did not reach the slicer configuration and invalidate the slice");
     settings->setSetting(key, false);
-    const auto disabled = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto disabled = GeoPlatform::SlicingBackend::instance().configSnapshot();
     if (!disabled || disabled->value("fiber_fill_debug") != "0" || captured->value("fiber_fill_debug") != "1")
         return fail("Process switch failed to reset or mutated the captured slice configuration");
     std::cout << "Fiber debug process schema, configuration capture and reslice checks passed\n";

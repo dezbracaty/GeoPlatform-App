@@ -3,7 +3,7 @@
 
 #include <mutex>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -18,4 +18,4 @@ void registerModule() {
     });
 }
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

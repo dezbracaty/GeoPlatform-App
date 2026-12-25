@@ -15,7 +15,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 alignas(8) constexpr std::uint8_t kPbrRefractionMaterial[] = {
@@ -289,4 +289,4 @@ filament::Texture* FilamentMaterialLibrary::createTexture(
     return texture;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

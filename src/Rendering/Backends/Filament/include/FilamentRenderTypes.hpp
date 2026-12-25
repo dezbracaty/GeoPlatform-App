@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 enum class FilamentPrimitiveTopology : std::uint8_t {
     Triangles,
@@ -60,4 +60,4 @@ struct FilamentMaterialDescriptor {
     float dispersion{0.0f};
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -41,7 +41,7 @@ struct CandidateBuildResult {
     DBInstanceID modelId{INVALID_DB_ID};
     std::uint64_t meshRevision{0};
     Transform::Matrix4 transform{Transform::Matrix4::Identity()};
-    std::vector<GPlatform::Interaction::FlattenPlane> planes;
+    std::vector<GeoPlatform::Interaction::FlattenPlane> planes;
     std::vector<GeomTriangle> triangles;
     std::vector<int> triangleToPlane;
     QString error;
@@ -99,7 +99,7 @@ ViewportProjectionSnapshot viewportProjection(DBInstanceID viewId) {
 }
 
 std::vector<GeomTriangle> previewTriangles(
-    const std::vector<GPlatform::Interaction::FlattenPlane>& planes, int onlyGroup,
+    const std::vector<GeoPlatform::Interaction::FlattenPlane>& planes, int onlyGroup,
     std::vector<int>* triangleToPlane = nullptr) {
     std::vector<GeomTriangle> output;
     const auto vertex = [](const std::array<double, 3>& point) {
@@ -202,11 +202,10 @@ DBInstanceID FlattenHandler::requestedModelId(const QVariantMap& params) {
     return SelectionBridge::instance()->selectedId();
 }
 
-void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     if (getActionCode() == QStringLiteral("model.remove_flatten")) {
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const DBInstanceID modelId = requestedModelId(getParams());
@@ -218,12 +217,11 @@ void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!instance || !instance->isValid() || instance->isTempDB()) {
         if (context) {
             context->setError(ActionErrorCode::TargetRequired,
-                              QStringLiteral("请选择一个有效模型后再使用手动贴面"));
+                              tr("Select a valid model before using manual lay on face"));
         }
         LOG_ERROR("FlattenHandler: model {} is not a valid printable mesh",
                   modelId.getValue());
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     auto* actionManager = ActionManager::getInstance();
@@ -233,15 +231,15 @@ void FlattenHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (context) {
             context->setError(
                 ActionErrorCode::SystemUnavailable,
-                QStringLiteral("无法暂停模型拖动，手动贴面未启动"));
+                tr("Could not pause model dragging to start manual lay on face"));
         }
         LOG_ERROR("FlattenHandler: failed to suspend model interaction");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     m_pendingGroup = getParams().value(QStringLiteral("groupIndex"), -1).toInt();
     startCandidateBuild(instance);
+    return ActionState::FinishedAndKeepActive;
 }
 
 void FlattenHandler::onExit() {
@@ -285,7 +283,7 @@ void FlattenHandler::startCandidateBuild(
     m_candidateTransform = instance->getTransformMatrix();
     const std::uint64_t generation = ++m_buildGeneration;
 
-    GPlatform::Interaction::FlattenRequest request;
+    GeoPlatform::Interaction::FlattenRequest request;
     for (int row = 0; row < 4; ++row)
         for (int column = 0; column < 4; ++column)
             request.model_to_world[row * 4 + column] = m_candidateTransform(row, column);
@@ -296,7 +294,7 @@ void FlattenHandler::startCandidateBuild(
         const auto readHandle = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
         auto* polyData = readHandle ? const_cast<vtkPolyData*>(&readHandle.polyData()) : nullptr;
         if (!polyData || !polyData->GetPoints()) continue;
-        GPlatform::Geometry::TriangleMesh volume;
+        GeoPlatform::Geometry::TriangleMesh volume;
         const Transform::Matrix4 local = part->getLocalTransform().getMatrix();
         volume.vertices.reserve(polyData->GetNumberOfPoints());
         for (vtkIdType pointId = 0; pointId < polyData->GetNumberOfPoints(); ++pointId) {
@@ -393,11 +391,11 @@ void FlattenHandler::startCandidateBuild(
             result.modelId = modelId;
             result.meshRevision = meshRevision;
             result.transform = transform;
-            auto built = GPlatform::Interaction::buildFlattenPlanes(request);
+            auto built = GeoPlatform::Interaction::buildFlattenPlanes(request);
             if (!built.success) {
                 result.error = QString::fromStdString(built.error);
             } else if (built.planes.empty()) {
-                result.error = QStringLiteral("没有面积足够的可贴合平面");
+                result.error = tr("No flat face is large enough");
             } else {
                 result.planes = std::move(built.planes);
                 result.triangles = previewTriangles(result.planes, -1, &result.triangleToPlane);

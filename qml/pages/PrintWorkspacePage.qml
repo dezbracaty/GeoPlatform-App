@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 import Render 1.0
 import "../components"
 import "../workspaces/normal/components"
@@ -215,6 +215,9 @@ Item {
                     HoverHandler {
                         id: plateHover
                         enabled: plateButtons.canHover
+                        // Share the viewport's hover delivery so toolbar observation
+                        // does not mask unpressed mouse movement in ControlMouseArea.
+                        parent: mouseControl
                         cursorShape: plateButtons.hoveredViewId ? Qt.PointingHandCursor : undefined
 
                         onPointChanged: if (enabled && hovered) plateButtons.updateButtonHover(point.position)
@@ -275,7 +278,7 @@ Item {
                 id: centralFragmentLoader
                 anchors.fill: parent
                 z: 50
-                source: "qrc:/qt/qml/GPlatform/qml/workspaces/" + root.workspaceName + "/centralPart.qml"
+                source: "qrc:/qt/qml/GeoPlatform/qml/workspaces/" + root.workspaceName + "/centralPart.qml"
             }
 
             AppSurface {

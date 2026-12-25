@@ -9,7 +9,7 @@
 #include <functional>
 #include <optional>
 
-namespace GPlatform {
+namespace GeoPlatform {
 // Only this lease deletes an App-generated file. Records and in-flight imports
 // share it; preview DBs borrow their paths and never acquire a second deleter.
 class TemporaryPrintOutput {

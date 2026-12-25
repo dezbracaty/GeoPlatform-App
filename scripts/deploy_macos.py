@@ -37,13 +37,13 @@ def main():
     values = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     config = re.search(r"^CMAKE_BUILD_TYPE:[^=]*=(.*)$", values, re.MULTILINE)
     source_dir = re.search(r"^CMAKE_HOME_DIRECTORY:[^=]*=(.*)$", values, re.MULTILINE)
-    sdk = re.search(r"^GPLATFORM_SDK_ROOT:[^=]*=(.*)$", values, re.MULTILINE)
+    sdk = re.search(r"^GEOPLATFORM_SDK_ROOT:[^=]*=(.*)$", values, re.MULTILINE)
     if not config or not source_dir:
         raise BuildError(f"Missing configured source or build type: {build}")
     provenance = sdk_provenance(Path(sdk[1]).resolve(), config[1], args.architectures) if sdk and sdk[1] else {}
     git_head = subprocess.run(["git", "-C", source_dir[1], "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=False)
-    task_key = os.environ.get("GPLATFORM_CI_TASK_KEY", "")
+    task_key = os.environ.get("GEOPLATFORM_CI_TASK_KEY", "")
     prefix = f"deploy-{task_key}-" if task_key else "deploy-"
     with tempfile.TemporaryDirectory(prefix=prefix, dir=output.parent) as temporary:
         stage = Path(temporary) / 'dist'

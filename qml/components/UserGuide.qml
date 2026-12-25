@@ -1,6 +1,7 @@
 import QtQuick
 import SmoothUI.Controls
-import GPlatform
+import SmoothUI.impl
+import GeoPlatform
 
 Item {
     id: control
@@ -221,12 +222,18 @@ Item {
     }
     function recordStep() {
         if (phase !== "showing" || !tour.targetValid || recordedStep === currentStep.id
-                || tour.cardRect.width <= 0 || tour.cardRect.height <= 0) return
+                || tour.cardRect.width <= 0 || tour.cardRect.height <= 0
+                || tour.busy || !tour.popupItem || !tour.popupItem.visible
+                || !tour.popupItem.enabled || !tour.popupItem.activeFocus) return
         const geometry = JSON.stringify([tour.targetRect, tour.highlightRect, tour.cardRect])
         if (pendingGeometry !== geometry) { pendingGeometry = geometry; return }
         const target = currentStep.target()
+        if (!target || targetUnavailable) return
         recordedStep = currentStep.id
-        hasShownStep = true
+        if (!hasShownStep) {
+            hasShownStep = true
+            control.SmoothUI.reportComponentEvent("ready")
+        }
         console.info("[UserGuide] step " + JSON.stringify({ step: currentStep.id, title: currentStep.title,
             target: target.objectName, window: overlay.Window.window.objectName,
             targetRect: tour.targetRect, highlightRect: tour.highlightRect, cardRect: tour.cardRect,

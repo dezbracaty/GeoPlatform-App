@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 FilamentMaterialDescriptor filamentMaterialDescriptor(
     const MaterialDB& material,
@@ -21,4 +21,4 @@ std::vector<FilamentMaterialDescriptor> filamentMaterialDescriptors(
     const ActorDB& actor,
     const FilamentGeometry& geometry);
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

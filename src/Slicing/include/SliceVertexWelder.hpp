@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 // Builds the indexed vertex array required by libslicer's in-memory mesh API.
 // Positions are welded by exact float identity; callers retain control of face
@@ -39,4 +39,4 @@ private:
     std::unordered_map<Key, std::uint32_t, KeyHash> m_indices;
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

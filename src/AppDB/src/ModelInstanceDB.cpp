@@ -193,7 +193,8 @@ ActorDB::BoundingBox ModelInstanceDB::boundsAt(
 
 std::optional<ModelInstanceDB::RayHit> ModelInstanceDB::intersectWorldRay(
     const Vector3& worldOrigin, const Vector3& worldDirection,
-    float maxWorldDistance) const {
+    float maxWorldDistance, bool modelPartsOnly) const {
+    if (maxWorldDistance <= 0) return std::nullopt;
     const float worldDirectionLength = std::sqrt(
         worldDirection.x * worldDirection.x +
         worldDirection.y * worldDirection.y +
@@ -204,7 +205,9 @@ std::optional<ModelInstanceDB::RayHit> ModelInstanceDB::intersectWorldRay(
     std::optional<RayHit> nearest;
     float nearestDistance = maxWorldDistance;
     for (const auto& part : parts()) {
-        if (!part || !part->hasValidMesh()) continue;
+        if (!part || !part->hasValidMesh() ||
+            (modelPartsOnly && part->getRole() != static_cast<int>(ModelPartRole::Model)))
+            continue;
         const Transform::Matrix4 worldFromPart =
             getTransform().getMatrix() * part->getLocalTransform().getMatrix();
         const float determinant = worldFromPart.block<3, 3>(0, 0).determinant();

@@ -10,14 +10,14 @@
 #include <spdlog/sinks/ostream_sink.h>
 #include <utility>
 
-std::any previewModeFromRendererModule(GPlatform::ToolpathPreviewColorMode mode);
+std::any previewModeFromRendererModule(GeoPlatform::ToolpathPreviewColorMode mode);
 std::any previewScopeFromRendererModule();
 bool previewModeMatchesInRendererModule(const std::any& value,
-                                     GPlatform::ToolpathPreviewColorMode expected);
+                                     GeoPlatform::ToolpathPreviewColorMode expected);
 
 int main()
 {
-    using GPlatform::ToolpathPreviewColorMode;
+    using GeoPlatform::ToolpathPreviewColorMode;
 
     // App code and renderer code must agree on std::any's type identity.
     for (const auto mode : {ToolpathPreviewColorMode::PreviewColor,
@@ -35,9 +35,9 @@ int main()
 
     // A second, unannotated domain enum protects the policy beyond ColorMode.
     const auto scopeValue = previewScopeFromRendererModule();
-    const auto* scope = std::any_cast<GPlatform::ToolpathPreviewSourceScope>(&scopeValue);
-    if (scopeValue.type() != typeid(GPlatform::ToolpathPreviewSourceScope) ||
-        !scope || *scope != GPlatform::ToolpathPreviewSourceScope::SingleModel) {
+    const auto* scope = std::any_cast<GeoPlatform::ToolpathPreviewSourceScope>(&scopeValue);
+    if (scopeValue.type() != typeid(GeoPlatform::ToolpathPreviewSourceScope) ||
+        !scope || *scope != GeoPlatform::ToolpathPreviewSourceScope::SingleModel) {
         std::cerr << "preview source scope lost its type identity across renderer boundary\n";
         return 25;
     }
@@ -82,20 +82,20 @@ int main()
         std::pair{"pressureAdvance", ToolpathPreviewColorMode::PressureAdvance},
     };
     for (const auto& [viewId, expectedMode] : expectedViewModes) {
-        const auto actualMode = GPlatform::slicingPreviewColorModeForViewType(
+        const auto actualMode = GeoPlatform::slicingPreviewColorModeForViewType(
             QString::fromLatin1(viewId));
         if (!actualMode || *actualMode != expectedMode) {
             std::cerr << "incorrect renderer mapping for " << viewId << '\n';
             return 1;
         }
     }
-    if (GPlatform::slicingPreviewColorModeForViewType(
+    if (GeoPlatform::slicingPreviewColorModeForViewType(
             QStringLiteral("unsupported"))) {
         std::cerr << "unsupported view unexpectedly has a renderer mapping\n";
         return 2;
     }
 
-    GPlatform::ToolpathPreviewSegment low;
+    GeoPlatform::ToolpathPreviewSegment low;
     low.feedrateMmS = 10.0f;
     low.actualFeedrateMmS = 10.0f;
     low.accelerationMmS2 = 100.0f;
@@ -107,13 +107,13 @@ int main()
     low.fanSpeedPercent = 1.0f;
     low.temperatureC = 180.0f;
     low.pressureAdvance = 0.01f;
-    low.motion = GPlatform::ToolpathMotionKind::Extrusion;
-    low.deposition = GPlatform::ToolpathDepositionKind::Thermoplastic;
+    low.motion = GeoPlatform::ToolpathMotionKind::Extrusion;
+    low.deposition = GeoPlatform::ToolpathDepositionKind::Thermoplastic;
     low.extrusionRole = 1;
     low.cpColorId = 0;
 
     {
-        using namespace GPlatform;
+        using namespace GeoPlatform;
         ToolpathPreviewData data;
         auto landing = low;
         landing.motion = ToolpathMotionKind::Travel;
@@ -143,7 +143,7 @@ int main()
             return 22;
     }
 
-    GPlatform::ToolpathPreviewSegment high = low;
+    GeoPlatform::ToolpathPreviewSegment high = low;
     high.feedrateMmS = 100.0f;
     high.actualFeedrateMmS = 100.0f;
     high.accelerationMmS2 = 1000.0f;
@@ -158,7 +158,7 @@ int main()
     high.extrusionRole = 4;
     high.cpColorId = 1;
 
-    GPlatform::ToolpathPreviewStats stats;
+    GeoPlatform::ToolpathPreviewStats stats;
     stats.minSpeedMmS = 10.0f;
     stats.maxSpeedMmS = 100.0f;
     stats.minActualSpeedMmS = 10.0f;
@@ -200,32 +200,32 @@ int main()
         ToolpathPreviewColorMode::PressureAdvance,
     };
 
-    GPlatform::ToolpathPreviewUtils::PreviewColorMap colors{
+    GeoPlatform::ToolpathPreviewUtils::PreviewColorMap colors{
         {0, Vector4(1.0f, 0.0f, 0.0f, 1.0f)},
         {1, Vector4(0.0f, 0.0f, 1.0f, 1.0f)},
     };
     for (const auto mode : scalarModes) {
-        const auto lowColor = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+        const auto lowColor = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
             low, mode, colors, stats);
-        const auto highColor = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+        const auto highColor = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
             high, mode, colors, stats);
         if (!lowColor || !highColor) {
             std::cerr << "missing scalar color for "
-                      << GPlatform::ToolpathPreviewUtils::colorModeName(mode) << '\n';
+                      << GeoPlatform::ToolpathPreviewUtils::colorModeName(mode) << '\n';
             return 3;
         }
         if (*lowColor == *highColor) {
             std::cerr << "heterogeneous scalar values produced identical colors for "
-                      << GPlatform::ToolpathPreviewUtils::colorModeName(mode) << '\n';
+                      << GeoPlatform::ToolpathPreviewUtils::colorModeName(mode) << '\n';
             return 4;
         }
     }
 
     for (const auto mode : {ToolpathPreviewColorMode::PreviewColor,
                             ToolpathPreviewColorMode::FeatureType}) {
-        const auto lowColor = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+        const auto lowColor = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
             low, mode, colors, stats);
-        const auto highColor = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+        const auto highColor = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
             high, mode, colors, stats);
         if (!lowColor || !highColor || *lowColor == *highColor) {
             std::cerr << "categorical mode did not distinguish heterogeneous segments\n";
@@ -235,9 +235,9 @@ int main()
 
     auto middle = low;
     middle.layerDurationS = 10.0f;
-    const auto linear = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+    const auto linear = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
         middle, ToolpathPreviewColorMode::LayerTime, colors, stats);
-    const auto logarithmic = GPlatform::ToolpathPreviewUtils::resolveSegmentColor(
+    const auto logarithmic = GeoPlatform::ToolpathPreviewUtils::resolveSegmentColor(
         middle, ToolpathPreviewColorMode::LayerTimeLogarithmic, colors, stats);
     if (!linear || !logarithmic || *linear == *logarithmic) {
         std::cerr << "logarithmic Layer Time did not use logarithmic normalization\n";

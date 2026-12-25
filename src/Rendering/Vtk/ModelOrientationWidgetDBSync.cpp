@@ -22,7 +22,7 @@ constexpr int kLongTickEvery = 2;
 constexpr int kSnapSteps = 8;
 constexpr double kGrabberOffset = 0.15;
 constexpr double kLongTickLength = 0.1;
-namespace Sizing = GPlatform::Rendering::OrcaGizmoSizing;
+namespace Sizing = GeoPlatform::Rendering::OrcaGizmoSizing;
 
 Color axisColor(const ModelOrientationWidgetDB& widget, int axis) {
     switch (axis) {
@@ -652,4 +652,4 @@ void ModelOrientationWidgetDBSync::cleanup(const DBInstanceID& id) {
 
 // 静态注册
 REGISTER_VTK_DBSYNC(AppDBTypes::MODEL_ORIENTATION_WIDGET_DB, ModelOrientationWidgetDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+                        GeoPlatform::Rendering::RendererRoleSets::Prepare)

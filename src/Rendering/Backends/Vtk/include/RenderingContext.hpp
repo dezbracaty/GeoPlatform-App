@@ -128,7 +128,7 @@ public:
     // 将页面角色的展示策略合成到当前视觉模式中。该覆盖只存在于
     // 当前渲染会话，不会写回共享 DB。
     RenderingContext withRendererRole(
-        GPlatform::Rendering::RendererRole role) const;
+        GeoPlatform::Rendering::RendererRole role) const;
     
     // === 比较操作符 ===
     bool operator==(const RenderingContext& other) const {

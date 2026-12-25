@@ -57,7 +57,7 @@ def fork_directory(third_party, fork, roots=None):
     return Path(roots[fork])
 
 
-def consumer_inputs(metadata):
+def verify_sdk_metadata(metadata):
     if (metadata.get("SDK_FORMAT") != 3 or metadata.get("UI_BINARY_PACKAGE_VERSION") != 1
             or metadata.get("CONSUMER_SOURCE_FORKS") != ["OrcaSlicer"]):
         raise RuntimeError("App requires SDK format 3 with UI package 1 and Orca-only source inputs")
@@ -68,12 +68,11 @@ def consumer_inputs(metadata):
         raise RuntimeError('SDK producer provenance must contain exactly its four source forks')
     if any(inputs[fork].get('revision') != revisions[fork] for fork in producer_forks):
         raise RuntimeError('SDK producer revisions and input summaries differ')
-    return {"OrcaSlicer": inputs["OrcaSlicer"]}
 
 
 def verify_sdk_package(slot, metadata):
     slot = Path(slot).resolve()
-    consumer_inputs(metadata)
+    verify_sdk_metadata(metadata)
     manifest = json.loads((slot / 'sdk-manifest.json').read_text(encoding='utf-8'))
     actual = {path.relative_to(slot).as_posix() for path in slot.rglob('*')
               if path.is_file() and path != slot / 'sdk-manifest.json'}
@@ -129,8 +128,8 @@ def verify(third_party, manifest, expected, *, check_revisions=True, roots=None)
             if content_digest(declared['files']) != declared['content_sha256']:
                 raise RuntimeError(f'{fork} managed manifest does not match its declared content digest')
     # Git checkouts are shared across platforms; the exported manifest can
-    # describe another platform's checkout bytes. Verify actual inputs against
-    # the selected SDK without rewriting tracked files.
+    # describe another platform's checkout bytes. Verify the actual producer
+    # inputs without rewriting tracked files.
     if expected and check_revisions and all((fork_directory(third_party, fork, roots) / '.git').exists() for fork in expected):
         inventory = {fork: managed_files(fork_directory(third_party, fork, roots)) for fork in expected}
         if manifest is not None and summary(manifest) == expected:
@@ -176,8 +175,8 @@ def verify(third_party, manifest, expected, *, check_revisions=True, roots=None)
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('operation', choices=['record', 'verify'])
-    parser.add_argument('--third-party', type=Path, required=True)
-    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--third-party', type=Path)
+    parser.add_argument('--manifest', type=Path)
     parser.add_argument('--inventory', type=Path)
     parser.add_argument('--summary', type=Path)
     parser.add_argument('--metadata', type=Path)
@@ -185,6 +184,14 @@ def main():
     parser.add_argument('--sdk-root', type=Path)
     parser.add_argument('--mode', choices=['producer', 'consumer'], default='producer')
     args = parser.parse_args()
+    if args.operation == 'verify' and args.mode == 'consumer':
+        if args.metadata is None or args.sdk_root is None:
+            parser.error('Consumer verification requires --metadata and --sdk-root')
+        metadata = json.loads(args.metadata.read_text(encoding='utf-8'))
+        verify_sdk_package(args.sdk_root, metadata)
+        return
+    if args.third_party is None or args.manifest is None:
+        parser.error('Source provenance operations require --third-party and --manifest')
     roots = json.loads(args.roots.read_text(encoding="utf-8")) if args.roots else None
     if args.operation == 'record':
         manifest = record(args.third_party, json.loads(args.inventory.read_text(encoding='utf-8')), roots)
@@ -193,14 +200,7 @@ def main():
     else:
         manifest = json.loads(args.manifest.read_text(encoding='utf-8')) if args.manifest.exists() else None
         metadata = json.loads(args.metadata.read_text(encoding='utf-8'))
-        if args.mode == 'consumer':
-            if args.sdk_root is None:
-                raise RuntimeError('Consumer verification requires an explicit SDK root')
-            verify_sdk_package(args.sdk_root, metadata)
-        expected = consumer_inputs(metadata) if args.mode == 'consumer' else metadata.get('SOURCE_INPUTS')
-        if args.mode == 'consumer' and manifest is not None and set(manifest) != {'OrcaSlicer'}:
-            raise RuntimeError('App source manifest must contain exactly OrcaSlicer')
-        verify(args.third_party, manifest, expected, roots=roots)
+        verify(args.third_party, manifest, metadata.get('SOURCE_INPUTS'), roots=roots)
 
 
 if __name__ == '__main__':

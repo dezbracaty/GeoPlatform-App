@@ -21,11 +21,11 @@ REGISTER_INTERACTION_ACTION(
 ModelFilamentAssignmentHandler::ModelFilamentAssignmentHandler(QObject* parent)
     : StandardActionHandler(parent) {}
 
-void ModelFilamentAssignmentHandler::onEnter(
+ActionState ModelFilamentAssignmentHandler::onEnter(
     std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     apply(context);
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 bool ModelFilamentAssignmentHandler::apply(
@@ -54,7 +54,7 @@ bool ModelFilamentAssignmentHandler::apply(
     const int slot = useDefault
         ? 1
         : context->getParam(QStringLiteral("slot")).toInt(&slotOk);
-    const auto config = document->getDB<GPlatform::SlicingConfigDB>(
+    const auto config = document->getDB<GeoPlatform::SlicingConfigDB>(
         instance->getSlicingConfigDBId());
     const std::size_t slotCount = config
         ? config->getFilaments().size()

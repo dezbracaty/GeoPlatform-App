@@ -88,7 +88,7 @@ void PickExecutor::pruneLocatorCache(const std::vector<RendererPickContext>& con
 VtkPickResult PickExecutor::execute(const std::vector<RendererPickContext>& contexts,
                                  const QSize& windowSize,
                                  const QPoint& screenPosition,
-                                 GPlatform::Rendering::PickDetail detail,
+                                 GeoPlatform::Rendering::PickDetail detail,
                                  DBRenderAdapter* adapter) {
     VtkPickResult result;
     result.valid = false;
@@ -99,7 +99,7 @@ VtkPickResult PickExecutor::execute(const std::vector<RendererPickContext>& cont
         return result;
     }
 
-    if (detail != GPlatform::Rendering::PickDetail::Object) {
+    if (detail != GeoPlatform::Rendering::PickDetail::Object) {
         pruneLocatorCache(contexts);
     }
 
@@ -155,7 +155,7 @@ VtkPickResult PickExecutor::execute(const std::vector<RendererPickContext>& cont
 VtkPickResult PickExecutor::executePickOnRenderer(vtkRenderer* renderer,
                                                const QSize& size,
                                                const QPoint& screenPosition,
-                                               GPlatform::Rendering::PickDetail detail,
+                                               GeoPlatform::Rendering::PickDetail detail,
                                                DBRenderAdapter* adapter) {
     VtkPickResult result;
     result.valid = false;
@@ -178,11 +178,11 @@ VtkPickResult PickExecutor::executePickOnRenderer(vtkRenderer* renderer,
     LOG_DEBUG("executePickOnRenderer: pick at ({}, {}) with detail {}",
               x, y, static_cast<int>(detail));
 
-    if (detail == GPlatform::Rendering::PickDetail::Object) {
+    if (detail == GeoPlatform::Rendering::PickDetail::Object) {
         return callHardwarePicker(renderer, size, screenPosition, adapter);
     }
     result = callCellPicker(renderer, x, y, screenPosition, adapter);
-    if (detail == GPlatform::Rendering::PickDetail::Primitive) {
+    if (detail == GeoPlatform::Rendering::PickDetail::Primitive) {
         populateCellTriangle(result);
     }
     return result;

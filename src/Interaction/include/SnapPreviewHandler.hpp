@@ -9,7 +9,7 @@
 class SnapPreviewDB;
 class QWindow;
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 
 // Presents a caller-supplied result. Input policy, scheduling and queries belong
 // to the operation handler; this class never calls SnapService.
@@ -23,7 +23,8 @@ public:
     // the native window whose cursor may be replaced while this preview is shown.
     void show(DBInstanceID viewId, const SnapPointerQuery& query,
               const std::vector<SnapTarget>& targets, const std::optional<SnapResult>& result,
-              QWindow* cursorWindow = nullptr);
+              QWindow* cursorWindow = nullptr,
+              std::optional<Vector3> landing = std::nullopt);
     void clear();
 
 private:
@@ -35,4 +36,4 @@ private:
     std::shared_ptr<SnapPreviewDB> m_display;
 };
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

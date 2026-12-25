@@ -3,7 +3,7 @@
 #include "ParametricModelTypes.hpp"
 #include <functional>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class TransactionAdapter {
 public:
@@ -13,4 +13,4 @@ public:
                                          const CommandExecutor& executor) const;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

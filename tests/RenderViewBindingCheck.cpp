@@ -35,14 +35,14 @@
 
 Q_IMPORT_QML_PLUGIN(RenderPlugin)
 
-using GPlatform::Rendering::RenderView;
-using GPlatform::Rendering::RenderViewState;
+using GeoPlatform::Rendering::RenderView;
+using GeoPlatform::Rendering::RenderViewState;
 
 namespace {
 
 constexpr auto viewport = R"qml(
 import QtQuick
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 Window {
     id: root
@@ -84,9 +84,9 @@ void pointCamera(WindowDB& window, float x) {
     window.updateActiveCamera();
 }
 
-bool renderHit(const GPlatform::Rendering::RenderPickResult& result,
+bool renderHit(const GeoPlatform::Rendering::RenderPickResult& result,
                const TestModelGraphFixture& fixture, bool surface) {
-    using GPlatform::Rendering::PickStatus;
+    using GeoPlatform::Rendering::PickStatus;
     return result.status == PickStatus::Hit &&
         result.payload.objectId == fixture.instance->getDBInstanceID() &&
         (!surface || (result.payload.partId == fixture.part->getDBInstanceID() &&
@@ -104,20 +104,20 @@ bool hasBackend(const QQuickWindow& window, const RenderView& view, const QStrin
         item->property("resolvedBackendId").toString() == expected;
 }
 
-class ExplicitBackendFactory final : public GPlatform::Rendering::IRendererBackendFactory {
+class ExplicitBackendFactory final : public GeoPlatform::Rendering::IRendererBackendFactory {
 public:
     explicit ExplicitBackendFactory(
-        GPlatform::Rendering::ViewportFactory delegate)
+        GeoPlatform::Rendering::ViewportFactory delegate)
         : m_delegate(std::move(delegate)) {}
 
-    GPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
+    GeoPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
         auto value = m_delegate.descriptor;
         value.backendId = QStringLiteral("explicit-vtk");
         return value;
     }
 
-    std::shared_ptr<GPlatform::Rendering::IRendererSession> createSession(
-        const GPlatform::Rendering::RendererSessionCreateInfo& info) const override {
+    std::shared_ptr<GeoPlatform::Rendering::IRendererSession> createSession(
+        const GeoPlatform::Rendering::RendererSessionCreateInfo& info) const override {
         auto session = m_delegate.createSession(info);
         if (session) m_created.store(true);
         return session;
@@ -126,12 +126,12 @@ public:
     bool created() const { return m_created.load(); }
 
 private:
-    GPlatform::Rendering::ViewportFactory m_delegate;
+    GeoPlatform::Rendering::ViewportFactory m_delegate;
     mutable std::atomic_bool m_created{false};
 };
 
 int checkExplicitBackend(QGuiApplication& app, QString backendId = {}) {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     auto& catalog = RendererBackendCatalog::instance();
     std::shared_ptr<ExplicitBackendFactory> factory;
     const bool useVtk = backendId.isEmpty();
@@ -219,10 +219,10 @@ int main(int argc, char** argv) {
 #ifdef Q_OS_MACOS
     qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
 #endif
-    if (!qEnvironmentVariableIsSet("GPLATFORM_BACKGROUND_RENDERING"))
-        qputenv("GPLATFORM_BACKGROUND_RENDERING", "1");
+    if (!qEnvironmentVariableIsSet("GEOPLATFORM_BACKGROUND_RENDERING"))
+        qputenv("GEOPLATFORM_BACKGROUND_RENDERING", "1");
     QStandardPaths::setTestModeEnabled(true);
-    GPlatform::Rendering::configureGraphicsBeforeApplication();
+    GeoPlatform::Rendering::configureGraphicsBeforeApplication();
     QGuiApplication app(argc, argv);
     const auto arguments = app.arguments();
     const bool isVtk = !arguments.contains("--filament");
@@ -230,10 +230,10 @@ int main(int argc, char** argv) {
     QTemporaryDir renderPreferences;
     if (isVtk) {
         if (!renderPreferences.isValid()) return 39;
-        qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
+        qputenv("GEOPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     }
-    GPlatform::Rendering::configureGraphicsAfterApplication();
-    using namespace GPlatform::Rendering;
+    GeoPlatform::Rendering::configureGraphicsAfterApplication();
+    using namespace GeoPlatform::Rendering;
     const auto role = arguments.contains("--filament") ? RendererRole::Realistic : RendererRole::Prepare;
 
     const auto vtkAntialiasing = role == RendererRole::Prepare
@@ -243,13 +243,13 @@ int main(int argc, char** argv) {
         return 35;
     }
     try {
-        GPlatform::Rendering::registerAppRendering();
+        GeoPlatform::Rendering::registerAppRendering();
     } catch (const std::runtime_error& error) {
         std::cerr << error.what() << '\n';
         return 40;
     }
-    if (!GPlatform::Rendering::registerAppRendererFactories().isEmpty()) return 40;
-    GPlatform::DBRelations::registerModule();
+    if (!GeoPlatform::Rendering::registerAppRendererFactories().isEmpty()) return 40;
+    GeoPlatform::DBRelations::registerModule();
     if (arguments.contains("--explicit-backend")) {
         const auto backendArg = arguments.indexOf("--explicit-backend") + 1;
         return checkExplicitBackend(app, arguments.value(backendArg));
@@ -262,8 +262,8 @@ int main(int argc, char** argv) {
     });
     std::vector<QPointer<RenderView>> views;
     bool idBeforeBinding = true;
-    QObject::connect(&GPlatform::Rendering::renderViewEvents(),
-        &GPlatform::Rendering::RenderViewEvents::viewCreated, &app,
+    QObject::connect(&GeoPlatform::Rendering::renderViewEvents(),
+        &GeoPlatform::Rendering::RenderViewEvents::viewCreated, &app,
         [&](RenderView* view) {
             idBeforeBinding &= view->state().id != 0 &&
                 view->state().phase == RenderViewState::Phase::Open &&
@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
             const auto window = document->getDB<WindowDB>(id);
             activeHasCamera &= window && window->getCamera();
         });
-    GPlatform::Core::registerModule();
+    GeoPlatform::Core::registerModule();
     auto& bindings = *RenderViewBindingService::getInstance();
     picks->setRenderViewLookup([&](DBInstanceID id) { return bindings.renderViewIdForWindow(id); });
     QQmlEngine engine;
@@ -286,12 +286,12 @@ int main(int argc, char** argv) {
     component.setData(viewport, QUrl("qrc:/RenderViewBindingCheck.qml"));
     auto window = createWindow(component, static_cast<int>(role));
     if (!window || views.size() != 1 || !idBeforeBinding || !activeHasCamera) return 1;
-    const auto expectedBackend = role == GPlatform::Rendering::RendererRole::Realistic
+    const auto expectedBackend = role == GeoPlatform::Rendering::RendererRole::Realistic
         ? QStringLiteral("filament") : QStringLiteral("vtk");
     if (!hasBackend(*window, *views.front(), expectedBackend)) return 24;
     if (window->property("bindings").value<QObject*>() != &bindings ||
         bindings.parent() != &app || QQmlEngine::objectOwnership(&bindings) != QQmlEngine::CppOwnership) {
-        std::cerr << "GPlatform.RenderViewBindings does not resolve to the App-owned service\n";
+        std::cerr << "GeoPlatform.RenderViewBindings does not resolve to the App-owned service\n";
         return 1;
     }
     const auto firstId = windowId(*window);
@@ -340,7 +340,7 @@ int main(int argc, char** argv) {
 
         if (checkOnDemandVtkAa) {
             QQmlComponent settingsComponent(&engine);
-            settingsComponent.setData("import GPlatform 1.0\nVtkAntialiasingController {}",
+            settingsComponent.setData("import GeoPlatform 1.0\nVtkAntialiasingController {}",
                                       QUrl("qrc:/AntialiasingOnDemandCheck.qml"));
             const std::unique_ptr<QObject> settings(settingsComponent.create());
             if (!settings) {
@@ -470,7 +470,7 @@ int main(int argc, char** argv) {
     bool invalidated = false;
     QObject::connect(window.get(), &QQuickWindow::sceneGraphInvalidated, &app, [&] { invalidated = true; });
     const auto pick = picks->requestForView(firstId, QPoint(100, 100), PickChannel::Hover,
-        GPlatform::Rendering::PickDetail::Object);
+        GeoPlatform::Rendering::PickDetail::Object);
     if (!pick) return 8;
     item->setParentItem(nullptr);
     item->setParent(nullptr);
@@ -481,7 +481,7 @@ int main(int argc, char** argv) {
         return 8;
     }
     if (!completions.empty() || picks->latestForView(firstId, PickChannel::Hover,
-            GPlatform::Rendering::PickDetail::Object)) return 8;
+            GeoPlatform::Rendering::PickDetail::Object)) return 8;
 
     window = std::make_unique<QQuickWindow>();
     window->setFlag(Qt::WindowDoesNotAcceptFocus);
@@ -497,13 +497,13 @@ int main(int argc, char** argv) {
         firstDb->getCamera() != firstCamera) return 9;
 
     const auto newPick = picks->requestForView(firstId, QPoint(100, 100), PickChannel::Hover,
-        GPlatform::Rendering::PickDetail::Object);
+        GeoPlatform::Rendering::PickDetail::Object);
     if (!newPick || !QTest::qWaitFor([&] { return completions.size() == 1; }, 5000) ||
         completions.front().requestId != newPick || completions.front().viewId != firstId ||
         completions.front().viewGeneration == native.front().attachmentGeneration ||
         !sdkPicks.viewport(secondSdkId)) return 9;
     if (!picks->requestForView(firstId, QPoint(120, 100), PickChannel::Hover,
-            GPlatform::Rendering::PickDetail::Object)) return 9;
+            GeoPlatform::Rendering::PickDetail::Object)) return 9;
 
     const auto firstCameraId = firstDb->getCameraId();
     const auto secondCameraId = secondDb->getCameraId();
@@ -521,7 +521,7 @@ int main(int argc, char** argv) {
     if (item || !closingHadSource || !QTest::qWaitFor([&] { return closed; }, 10000) ||
         document->getDB<WindowDB>(firstId) || document->getDB<CameraDB>(firstCameraId) ||
         !document->getDB<WindowDB>(secondId) || completions.size() != 1 ||
-        picks->latestForView(firstId, PickChannel::Hover, GPlatform::Rendering::PickDetail::Object)) {
+        picks->latestForView(firstId, PickChannel::Hover, GeoPlatform::Rendering::PickDetail::Object)) {
         std::cerr << "Close recorded source=" << closingHadSource << ", completed=" << closed
                   << ", picks=" << completions.size() << '\n';
         return 10;
@@ -546,7 +546,7 @@ int main(int argc, char** argv) {
         preview.reset();
     }
     document->removeActiveWindowListener(activeListener);
-    std::cout << "GPlatform.RenderViewBindings resolved to the App-owned C++ service and copied the cold camera through QML. "
+    std::cout << "GeoPlatform.RenderViewBindings resolved to the App-owned C++ service and copied the cold camera through QML. "
                  "RenderView presented native frames, resized and rebuilt its scene graph. "
                  "The current native pick settled, both retired requests stayed unpublished, and both views closed.\n";
     return bindings.finishClosingViews() ? 0 : 13;

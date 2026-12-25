@@ -1,13 +1,17 @@
 # Installer and Regression workflows on macOS
 
-The existing manual `build-installer.yml` defaults to Windows. Select `macos`
-to use `self-hosted/macOS/ARM64/gplatform-app-macos-shared-source`, `installer` and
-`GPlatform_installer`. Windows keeps its existing control ref, launcher and
-Release preset. The Mac job accepts the control ref or the isolated
-`test/macos-shared-source` workflow ref; other refs do not run it.
+Build Installer and Run Regression default to `platform=windows` and
+`runner=auto`. With `auto`, Windows uses `gplatform-cmake-app-115` and
+macOS uses `gplatform-app-macos-shared-source`. Select `windows-115` or
+`macos-shared` to choose the machine explicitly. The workflow rejects a
+platform/runner mismatch before scheduling any self-hosted job.
+Mac Installer uses `cmake --workflow --preset installer`.
+Windows uses the protected launcher and Release preset.
+Both platforms accept only the workflow control ref configured by
+`GPLATFORM_CONTROL_REF` (`refs/heads/3dprinter`); other refs do not run the jobs.
 
-Both Mac Runner services configure the same absolute `GPLATFORM_CI_SOURCE_ROOT=S`
-and `GPLATFORM_MACHINE_BUILD_LOCK`. The host product checkout is `S`, the clean
+Both Mac Runner services configure the same absolute `GEOPLATFORM_CI_SOURCE_ROOT=S`
+and `GEOPLATFORM_MACHINE_BUILD_LOCK`. The host product checkout is `S`, the clean
 App checkout is `S/App`, and the SDK Git/LFS checkout is `S/SDK`. Keep `S` outside
 the Actions control checkout and add only `/SDK/` to the host's local
 `.git/info/exclude`. No separate Installer or SDK source-root variable is used. Pass frozen full
@@ -19,12 +23,12 @@ caches are reused by the normal presets.
 The Mac control checkout and its pinned guard live only below
 `GITHUB_WORKSPACE/.mac-installer-control` (Installer) or
 `GITHUB_WORKSPACE/.mac-regression-control` (Regression). The Action's
-`GPLATFORM_CI_CONTROL_ROOT` points at that checkout for its Python scripts.
+`GEOPLATFORM_CI_CONTROL_ROOT` points at that checkout for its Python scripts.
 Actions may clean this owned child directory; historical sibling checkouts,
 build caches and uncommitted files in the Runner root are outside that cleanup.
 The Windows control layout is unchanged.
 
-The Runner supplies `Qt6_DIR`, `GPLATFORM_MACHINE_BUILD_LOCK` and its normal
+The Runner supplies `Qt6_DIR`, `GEOPLATFORM_MACHINE_BUILD_LOCK` and its normal
 Python/CMake/Ninja PATH. The workflow reads the existing `mac_lease` and
 `owned_popen` implementation from the pinned App guard revision used by SDK
 Update. The physical lease covers source selection, CMake, artifact upload and
@@ -35,8 +39,7 @@ The current [Installer](../.github/workflows/build-installer.yml) and
 [Regression](../.github/workflows/run-regression.yml) Actions require `app_ref`
 and `sdk_ref` with no defaults. Regression defaults `test_assets_ref` to `main`
 and accepts a branch or full commit SHA as an override.
-Both default `platform` to `windows`; empty `macos_cases` means all Journal
-cases. `--ref` selects the workflow control revision, not the product App.
+`--ref` selects the workflow control revision, not the product App.
 [run_task.py](../scripts/ci/run_task.py) forwards these fields to the shared
 CMake initializer as `APP_REF`, `SDK_REF` and, only for Regression,
 `TEST_ASSETS_REF`. Both workflows accept optional `libslicer_ref`, forwarded as
@@ -53,7 +56,7 @@ Thin build trees remain available for reuse. A mismatched owner or redirected
 output cannot be claimed or removed.
 
 The Action uploads only `ci-summary.json` unless the existing repository
-variable `GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS` is exactly `true`. The Mac path
+variable `GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS` is exactly `true`. The Mac path
 does not set that variable. The public summary contains status, App/SDK SHAs,
 DMG SHA-256, architectures and binary count, without local paths or logs.
 The retained DMG can be verified and mounted read-only on the same Mac after
@@ -65,13 +68,13 @@ is retried at most three more times, after 5, 10 and 20 seconds, using the same
 produced files; CMake is not repeated for an upload retry. Each attempt records
 its outcome and a redacted failure reason. Four failed calls leave delivery
 failed and still run the existing finish/cleanup path. Windows keeps one call.
-Run Regression accepts optional `macos_cases` IDs through the existing Journal
-workbench selection; an empty selection retains the default full regression.
+Run Regression runs the full Journal plan on either platform. For targeted
+replay, select scenes in the Journal workbench or use `tools/run_acceptance.py`.
 
 ## Optional CMake source selection (Windows and Mac)
 
 The standalone App [CMake entry](../CMakeLists.txt) and
-[GPlatformBuildInputs.cmake](../cmake/GPlatformBuildInputs.cmake) support the
+[GeoPlatformBuildInputs.cmake](../cmake/GeoPlatformBuildInputs.cmake) support the
 same environment inputs on both platforms. At top-level configure, any nonempty
 ref below enables selection; with all four unset or empty, the existing local
 App configure path is unchanged. These are environment variables, not `-D` cache
@@ -80,17 +83,17 @@ options, and do not select the host's SDK producer sources.
 | Environment input | Selection when this mode is enabled |
 | --- | --- |
 | `APP_REF` | Branch or full commit SHA for `S/App`; empty uses the configuring control checkout's **HEAD**, not the existing product checkout. |
-| `SDK_REF` | Branch or full commit SHA for `S/SDK`; empty uses CMake `GPLATFORM_SDK_ROOT`, then the same environment variable, and fails if neither is supplied. There is no platform-branch or same-name-branch fallback. |
+| `SDK_REF` | Branch or full commit SHA for `S/SDK`; empty uses CMake `GEOPLATFORM_SDK_ROOT`, then the same environment variable, and fails if neither is supplied. There is no platform-branch or same-name-branch fallback. |
 | `LIBSLICER_REF` | Branch or full commit SHA for `S/App/ThirdParty/OrcaSlicer`; empty uses the **selected App's** OrcaSlicer gitlink. SDK compatibility checks still apply to an override. |
 | `TEST_ASSETS_REF` | Explicit branch or full commit SHA for `S/App/tests/TestAssets`; unset or empty leaves assets untouched, with no download or platform fallback. Regression supplies its workflow input, which defaults to `main`. The runner rejects blank refs. |
-| `GPLATFORM_CI_SOURCE_ROOT` | Product root `S`; when not supplied, `S` defaults to `<control CMAKE_BINARY_DIR>/S`. This variable alone does not enable selection. |
+| `GEOPLATFORM_CI_SOURCE_ROOT` | Product root `S`; when not supplied, `S` defaults to `<control CMAKE_BINARY_DIR>/S`. This variable alone does not enable selection. |
 
 Run from a fixed App control checkout, separate from `S/App`; CMake never
 switches the control checkout. It checks existing App/Orca sources and the SDK
 checkout it will select for modifications before switching, then pins selected
 refs to detached commits. Explicit TestAssets selection validates the trusted
 checkout, refuses local changes, materializes Git LFS and passes the resolved
-`GPLATFORM_TEST_ASSETS_SHA` to the selected App and regression report. Historical
+`GEOPLATFORM_TEST_ASSETS_SHA` to the selected App and regression report. Historical
 App TestAssets gitlinks do not override this selection. Without an explicit ref,
 `TestAssetsReady` only validates existing assets and fails clearly if missing;
 an old SHA environment value never authorizes preparation. The selected
@@ -102,7 +105,7 @@ For example, replace the paths and full SHAs, provide the normal Qt/toolchain
 environment, and run from the fixed control App checkout on Mac:
 
 ```sh
-export GPLATFORM_CI_SOURCE_ROOT='/absolute/product/S'
+export GEOPLATFORM_CI_SOURCE_ROOT='/absolute/product/S'
 export APP_REF='<full-app-sha>'
 export SDK_REF='<full-sdk-sha>'
 export LIBSLICER_REF='' # use the selected App gitlink
@@ -115,9 +118,9 @@ cmake --workflow --preset regression
 Windows uses the same variable names (set with `$env:NAME = 'value'` in an MSVC
 PowerShell session), explicit `Qt6_DIR`, and the same `installer` workflow. Both platforms retain the `regression` workflow:
 configure `regression`, build `regression`, then build `regression-check`
-(`GPlatform_regression`, native CTest followed by Journal). Installer retains
-`GPlatform_installer` and `GPlatform_installer_cleanup`; Mac uses
-`build-installer/GPlatform.dmg`, Windows uses
+(`GeoPlatform_regression`, native CTest followed by Journal). Installer retains
+`GeoPlatform_installer` and `GeoPlatform_installer_cleanup`; Mac uses
+`build-installer/GeoPlatform.dmg`, Windows uses
 `build-Release/installer-stage/package/`, and regression uses
 `build-regression/Testing/` and `output/regression/`, all below the selected App.
 
@@ -127,8 +130,8 @@ completed in full. Explicit macOS selections produce diagnostic evidence and
 cannot pass the full workflow. Installer receipts resolve to the actual selected
 App's product tree. Thin DMGs are in its appropriate Release tree's `installer-stage`.
 
-Record `GPLATFORM_SELECTED_APP`, `GPLATFORM_SELECTED_LIBSLICER` and
-`GPLATFORM_SELECTED_SDK` from configure output, with their source paths; these
+Record `GEOPLATFORM_SELECTED_APP`, `GEOPLATFORM_SELECTED_LIBSLICER` and
+`GEOPLATFORM_SELECTED_SDK` from configure output, with their source paths; these
 are the actual resolved SHAs, not the requested branch names. An external SDK
 file package is reported as `package`, so retain its SDK manifest identity
 instead of inventing a Git SHA. Freeze full SHAs for repeatable acceptance.

@@ -11,7 +11,7 @@ set(CEREAL_SHA256
 # Reuse the cache populated by the existing libslicer dependency build when it
 # is available. cereal is header-only, so Release headers are valid for every
 # host build configuration.
-gplatform_resolve_fetch_cache(CEREAL "cereal" "${CEREAL_VERSION}" "Release")
+geoplatform_resolve_fetch_cache(CEREAL "cereal" "${CEREAL_VERSION}" "Release")
 set(_cereal_config_dir "${CEREAL_INSTALL_DIR}/share/cmake/cereal")
 
 if(EXISTS "${_cereal_config_dir}/cereal-config.cmake")
@@ -32,7 +32,7 @@ else()
     if(NOT cereal_POPULATED AND NOT FETCHCONTENT_SOURCE_DIR_CEREAL AND
        NOT FETCHCONTENT_FULLY_DISCONNECTED)
         set(_cereal_archive "${CEREAL_CACHE_DIR}/cereal-${CEREAL_VERSION}.zip")
-        gplatform_download("${_cereal_content_url}" "${_cereal_archive}"
+        geoplatform_download("${_cereal_content_url}" "${_cereal_archive}"
             EXPECTED_HASH "SHA256=${CEREAL_SHA256}"
             STATUS _cereal_download_status LOG _cereal_download_log SHOW_PROGRESS)
         list(GET _cereal_download_status 0 _cereal_download_code)

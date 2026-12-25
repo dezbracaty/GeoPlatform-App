@@ -48,7 +48,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 constexpr float kNormalLengthEpsilon = 1.0e-12f;
@@ -537,10 +537,10 @@ private:
         return {};
     }
 
-    std::shared_ptr<const GPlatform::SlicingConfigDB> slicingConfig(
+    std::shared_ptr<const GeoPlatform::SlicingConfigDB> slicingConfig(
         const ModelInstanceDB& model) const {
         return m_adapter.document()
-            ? m_adapter.document()->get<GPlatform::SlicingConfigDB>(
+            ? m_adapter.document()->get<GeoPlatform::SlicingConfigDB>(
                   model.getSlicingConfigDBId())
             : nullptr;
     }
@@ -553,7 +553,7 @@ private:
         if (!partMaterialDB) return {};
         const auto palette = activePalette(model);
         const Vector3 displayColor =
-            GPlatform::Rendering::resolveModelDisplayColor(
+            GeoPlatform::Rendering::resolveModelDisplayColor(
             part, partMaterialDB.get(), slicingConfig(model).get());
         std::vector<FilamentMaterialDescriptor> result;
         result.reserve(labels.size());
@@ -578,7 +578,7 @@ private:
         const auto modelObject = object(*model);
         if (modelObject) {
             if (const auto sourceAppearance =
-                    GPlatform::Rendering::resolveModelSourceAppearance(
+                    GeoPlatform::Rendering::resolveModelSourceAppearance(
                         *modelObject, modelParts)) {
                 if (buildNativeGlb(*model, sourceAppearance)) return;
             }
@@ -729,7 +729,7 @@ private:
                 ? geometryDB->read()
                 : ModelGeometryDB::ReadHandle{};
             const Vector3 displayColor =
-                GPlatform::Rendering::resolveModelDisplayColor(
+                GeoPlatform::Rendering::resolveModelDisplayColor(
                 *part, materialDB.get(), slicingConfig(model).get());
             FilamentGeometry filamentGeometry = buildPartGeometry(
                 readHandle, displayColor);
@@ -808,7 +808,7 @@ private:
                 : std::vector<FilamentMaterialDescriptor>{
                       partMaterial(
                           materialDB.get(), model,
-                          GPlatform::Rendering::resolveModelDisplayColor(
+                          GeoPlatform::Rendering::resolveModelDisplayColor(
                               *part, materialDB.get(),
                               slicingConfig(model).get()))};
             if (!presentation.renderable->updateMaterials(materials)) {
@@ -963,7 +963,7 @@ private:
         const auto partMaterialDB = material(part.getDBInstanceID());
         if (!partMaterialDB) return false;
         const Vector3 displayColor =
-            GPlatform::Rendering::resolveModelDisplayColor(
+            GeoPlatform::Rendering::resolveModelDisplayColor(
             part, partMaterialDB.get(), slicingConfig(model).get());
         FilamentGeometry geometry = buildSurfaceGeometry(
             *projection, activePalette(model),
@@ -1026,7 +1026,7 @@ private:
             ? geometryDB->read()
             : ModelGeometryDB::ReadHandle{};
         const Vector3 displayColor = materialDB
-            ? GPlatform::Rendering::resolveModelDisplayColor(
+            ? GeoPlatform::Rendering::resolveModelDisplayColor(
                   part, materialDB.get(), slicingConfig(model).get())
             : Vector3(0.8f, 0.8f, 0.8f);
         FilamentGeometry filamentGeometry = buildPartGeometry(
@@ -1115,4 +1115,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentModelInstanceDBSync(
     return std::make_unique<FilamentModelInstanceDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -16,8 +16,8 @@ bool IDBSync::isOnRenderThread() const {
 DBInstanceID IDBSync::windowId() const {
     return m_renderThread ? m_renderThread->windowId() : DBInstanceID{};
 }
-GPlatform::Rendering::RendererRole IDBSync::rendererRole() const {
-    return m_renderThread ? m_renderThread->rendererRole() : GPlatform::Rendering::RendererRole::None;
+GeoPlatform::Rendering::RendererRole IDBSync::rendererRole() const {
+    return m_renderThread ? m_renderThread->rendererRole() : GeoPlatform::Rendering::RendererRole::None;
 }
 vtkSmartPointer<vtkRenderer> IDBSync::rendererForLayer(RenderLayer layer) const {
     return m_renderThread ? m_renderThread->getRendererForLayer(layer) : nullptr;

@@ -15,8 +15,8 @@ DeleteHandler::DeleteHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void DeleteHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState DeleteHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     QString actionCode = context->getActionCode();
 
@@ -25,22 +25,26 @@ void DeleteHandler::onEnter(std::shared_ptr<ActionContext> context) {
     } else {
         LOG_WARN("Unknown delete action: {}", actionCode.toStdString());
     }
+    return ActionState::FinishedAndExit;
 }
 
 void DeleteHandler::deleteSelectedModels() {
     auto* selectionBridge = SelectionBridge::instance();
     if (!selectionBridge) {
+        m_context->setError(ActionErrorCode::SystemUnavailable, "SelectionBridge not available");
         LOG_WARN("SelectionBridge not available");
         return;
     }
 
     if (!selectionBridge->hasSelection()) {
+        m_context->setResult(QVariantMap{{"deletedCount", 0}});
         LOG_DEBUG("No models selected for deletion");
         return;
     }
 
     auto* docManager = DocumentManager::instance();
     if (!docManager) {
+        m_context->setError(ActionErrorCode::SystemUnavailable, "DocumentManager not available");
         LOG_WARN("DocumentManager not available");
         return;
     }
@@ -49,12 +53,14 @@ void DeleteHandler::deleteSelectedModels() {
     const auto selectedIds = selectionBridge->getSelectedIds();
 
     if (selectedIds.empty()) {
+        m_context->setResult(QVariantMap{{"deletedCount", 0}});
         LOG_DEBUG("No valid selected objects to delete");
         return;
     }
 
     LOG_INFO("Deleting {} selected models", selectedIds.size());
 
+    int deletedCount = 0;
     // 在事务中删除选中的对象
     {
         TransactionGuard guard("Delete Selected Models");
@@ -70,7 +76,8 @@ void DeleteHandler::deleteSelectedModels() {
                     if (!ModelGraphUtil::removeInstance(id, &error)) {
                         LOG_WARN("Unable to delete model {}: {}",
                                  id.getValue(), error);
-                    }
+                        m_context->setError(ActionErrorCode::Internal, QString::fromStdString(error));
+                    } else ++deletedCount;
                 } else if (auto actor =
                                std::dynamic_pointer_cast<ActorDB>(instance)) {
                     LOG_INFO("Deleting non-graph actor: {} (ID: {})",
@@ -79,7 +86,8 @@ void DeleteHandler::deleteSelectedModels() {
                         !docManager->unregisterDBInstance(id)) {
                         LOG_WARN("Unable to delete non-graph actor {}",
                                  id.getValue());
-                    }
+                        m_context->setError(ActionErrorCode::Internal, "Could not delete actor");
+                    } else ++deletedCount;
                 } else {
                     LOG_DEBUG("Skipping non-model object: {} (ID: {})",
                              instance->getDisplayName(), id.getValue());
@@ -93,5 +101,6 @@ void DeleteHandler::deleteSelectedModels() {
     // 清除选择状态
     selectionBridge->clearSelection();
 
+    m_context->setResult(QVariantMap{{"deletedCount", deletedCount}});
     LOG_INFO("Selected models deletion completed");
 }

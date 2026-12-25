@@ -65,7 +65,7 @@ private:
     // --- Main-thread color/visibility bookkeeping ---
     // CPU-side base RGB colors per mode (alpha slot unused, kept at 255). Computed lazily and cached;
     // switching color modes never recomputes an already-cached mode.
-    std::map<GPlatform::ToolpathPreviewColorMode, std::vector<RgbaColor>> m_baseCellColorsByMode;
+    std::map<GeoPlatform::ToolpathPreviewColorMode, std::vector<RgbaColor>> m_baseCellColorsByMode;
     // Visibility is split into two halves so the preview sliders stay cheap:
     //  - m_filterAlpha: per-segment pass/fail of the FILTER state (travel / hidden role / colour /
     //    tool). Layer-independent; only recomputed when a filter actually changes (occasional click).
@@ -85,8 +85,8 @@ private:
     std::vector<std::uint32_t> m_segmentLayerIds;   // per segment, source order is layer-contiguous
     std::size_t m_pathVertexCount = 0;
     std::uint64_t m_geometryUploadGeneration = 0;
-    GPlatform::ToolpathPreviewColorMode m_activeColorMode = GPlatform::ToolpathPreviewColorMode::PreviewColor;
-    std::weak_ptr<const GPlatform::ToolpathFiberRoute> m_colorSelection;
+    GeoPlatform::ToolpathPreviewColorMode m_activeColorMode = GeoPlatform::ToolpathPreviewColorMode::PreviewColor;
+    std::weak_ptr<const GeoPlatform::ToolpathFiberRoute> m_colorSelection;
     bool m_hasGeometry = false;
 
     // Renderer owns one VTK-native root. The root groups the primary toolpath actor and event
@@ -109,7 +109,7 @@ private:
     bool m_diagnosticShown = false;
     unsigned int m_diagnosticHiddenKinds = 0;
     bool m_hasDiagnosticCache = false;
-    void rebuildFiberDiagnostics(std::shared_ptr<const GPlatform::ToolpathPreviewDB> db);
+    void rebuildFiberDiagnostics(std::shared_ptr<const GeoPlatform::ToolpathPreviewDB> db);
     // Cache the event inputs so slider ticks skip the O(N) option rescan and upload when the shown
     // state, visible layer range and shared Step are unchanged. Invalidated on a full rebuild.
     bool m_hasEventCache = false;
@@ -118,32 +118,32 @@ private:
     std::uint32_t m_lastEventMaxLayerId = 0;
     int m_lastEventSharedStep = -2;
 
-    PreviewGeometryInputs captureGeometryInputs(const GPlatform::ToolpathPreviewDB& db) const;
+    PreviewGeometryInputs captureGeometryInputs(const GeoPlatform::ToolpathPreviewDB& db) const;
     bool isGeometryProperty(std::string_view prop) const;
     void updateGeometry(const std::string& prop);
     // Ensure CPU base colors for `mode` are cached; returns pointer to them or nullptr on failure.
-    const std::vector<RgbaColor>* ensureBaseColors(const GPlatform::ToolpathPreviewDB& db,
-                                                   GPlatform::ToolpathPreviewColorMode mode);
+    const std::vector<RgbaColor>* ensureBaseColors(const GeoPlatform::ToolpathPreviewDB& db,
+                                                   GeoPlatform::ToolpathPreviewColorMode mode);
     // Recompute the layer-independent filter alpha (O(N), only when a filter changes).
-    void recomputeFilterAlpha(const GPlatform::ToolpathPreviewDB& db);
+    void recomputeFilterAlpha(const GeoPlatform::ToolpathPreviewDB& db);
     // Rebuild m_visibleAlpha from cached m_filterAlpha and the per-layer shared-Step spans. Returns
     // true only when the visible set actually changed.
-    bool combineVisibleAlpha(const GPlatform::ToolpathPreviewDB& db);
+    bool combineVisibleAlpha(const GeoPlatform::ToolpathPreviewDB& db);
     // Billboard feeds: per-path-vertex packed RGB (2 per segment) for `mode`, and the list of visible
     // segments' start-vertex ids (id_a = 2*segment). Visibility is carried by the list, not the colour.
-    std::vector<float> packVertexColors(GPlatform::ToolpathPreviewColorMode mode,
-                                      const GPlatform::ToolpathPreviewDB& db);
-    VisibleSegmentLists buildVisibleSegmentLists(const GPlatform::ToolpathPreviewDB& db) const;
+    std::vector<float> packVertexColors(GeoPlatform::ToolpathPreviewColorMode mode,
+                                      const GeoPlatform::ToolpathPreviewDB& db);
+    VisibleSegmentLists buildVisibleSegmentLists(const GeoPlatform::ToolpathPreviewDB& db) const;
 
-    bool rebuildPreviewGeometry(std::shared_ptr<const GPlatform::ToolpathPreviewDB> db,
+    bool rebuildPreviewGeometry(std::shared_ptr<const GeoPlatform::ToolpathPreviewDB> db,
                                 const std::string& reason);
     // Rebuild the shared seam/cut/depletion point cloud using the common event visibility rules.
-    void rebuildEventMarkers(std::shared_ptr<const GPlatform::ToolpathPreviewDB> db);
-    void applyColorMode(std::shared_ptr<const GPlatform::ToolpathPreviewDB> db,
+    void rebuildEventMarkers(std::shared_ptr<const GeoPlatform::ToolpathPreviewDB> db);
+    void applyColorMode(std::shared_ptr<const GeoPlatform::ToolpathPreviewDB> db,
                         const std::string& reason);
     // refilterFirst=true when a filter property changed (recompute filter alpha first); false for a
     // pure preview-slider change (reuse cached filter alpha, only rebuild layer spans).
-    void applyVisibilityChange(std::shared_ptr<const GPlatform::ToolpathPreviewDB> db,
+    void applyVisibilityChange(std::shared_ptr<const GeoPlatform::ToolpathPreviewDB> db,
                                const std::string& reason,
                                bool refilterFirst);
 

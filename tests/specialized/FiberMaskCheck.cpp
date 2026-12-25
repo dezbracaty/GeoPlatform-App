@@ -36,6 +36,8 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <vtkCubeSource.h>
@@ -58,7 +60,7 @@ class EditTransitionProbe final : public IActionHandlerBase {
 public:
     explicit EditTransitionProbe(std::function<void()> entered) : m_entered(std::move(entered)) {}
     HandlerType getHandlerType() const override { return HandlerType::Exclusive; }
-    void onEnter(std::shared_ptr<ActionContext>) override { m_entered(); }
+    ActionState onEnter(std::shared_ptr<ActionContext>) override { m_entered(); return ActionState::FinishedAndExit; }
     void onExit() override {}
 private:
     std::function<void()> m_entered;
@@ -356,26 +358,156 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             }
         }
     require(foundFreePoint, name + ": no off-model drawing location available");
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, freePoint);
-    require(bridge->state().value("stage").toInt() == 1,
-            "Ctrl drawing in empty space still requires a model hit");
+    bridge->request("new");
+    require(bridge->state().value("creating").toBool() &&
+                !bridge->state().value("creationDragging").toBool(),
+            "New did not immediately enter creation mode");
+    const auto click = [&](QPointF p, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, p, modifiers);
+        send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, p, modifiers);
+    };
+    const auto move = [&](QPointF p, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QMouseEvent hoverEvent(QEvent::MouseMove, p, p, p, Qt::NoButton, Qt::NoButton, modifiers);
+        dispatch.onMouseMoveEvent(MouseInputEvent{
+            std::uint64_t(window->getDBInstanceID().getValue()), &hoverEvent});
+    };
+    if (name == "cube") {
+        const auto mesh = graph.instance->parts().front()->geometry()->read();
+        require(mesh.snapIndices().points.size() == 8 && mesh.snapIndices().edges.size() == 12,
+                "Cube snapping kept triangulation diagonals or duplicate vertices");
+        const auto lower = graph.instance->worldBounds().min;
+        const auto upper = graph.instance->worldBounds().max;
+        const auto corner = screen(window, {lower.x, lower.y, upper.z});
+        const auto edge = screen(window, {upper.x, (lower.y + upper.y) / 2, upper.z});
+        const auto viewId = window->getDBInstanceID().getValue();
+        auto* router = ViewportInputRouter::getInstance();
+        const auto hoverAt = [&](QPointF p, Qt::KeyboardModifiers mods = {}) {
+            router->pushMouseEvent(viewId, "move", Qt::NoButton, Qt::NoButton, {}, mods, false,
+                                   p.x(), p.y(), p.x(), p.y(), p.x(), p.y());
+        };
+        const auto alt = [&](bool down) {
+            router->pushKeyEvent(viewId, false, 1, false, Qt::Key_Alt, Qt::NoModifier,
+                                 0, {}, down ? 0 : 1);
+        };
+        hoverAt(corner + QPointF(2, 2));
+        alt(true);
+        QElapsedTimer timer;
+        timer.start();
+        while (!bridge->state().value("snapped").toBool() && timer.elapsed() < 5000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        require(bridge->state().value("snapped").toBool(), "Stationary Alt press missed the corner");
+        alt(false);
+        require(!bridge->state().value("snapped").toBool(), "Stationary Alt release retained a snap");
+        alt(true);
+        click(corner + QPointF(2, 2), Qt::AltModifier);
+        hoverAt(edge, Qt::AltModifier);
+        const auto draft = bridge->state();
+        require(draft.value("snapped").toBool() &&
+                    std::abs(draft.value("width").toDouble() - (upper.x - lower.x)) < .001 &&
+                    std::abs(draft.value("length").toDouble() - (upper.y - lower.y) / 2) < .001,
+                "Edge midpoint did not preview dimensions from the snapped corner");
+        click(edge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 2 &&
+                    !bridge->state().value("snapped").toBool() &&
+                    bridge->state().value("width") == draft.value("width") &&
+                    bridge->state().value("length") == draft.value("length"),
+                "Locking B changed its snap preview or retained it into C");
+        bridge->request("cancelNew");
+        bridge->request("new");
+
+        CameraNavigationController::setPreset(CameraPresetView::Isometric, camera);
+        const Vector3 sourceCorner{lower.x, lower.y, upper.z};
+        const Vector3 sourceEdge{upper.x, (lower.y + upper.y) / 2, upper.z};
+        const auto tiltedCorner = screen(window, sourceCorner);
+        const auto landingCorner = screen(window, lower);
+        require(std::hypot(tiltedCorner.x() - landingCorner.x(),
+                           tiltedCorner.y() - landingCorner.y()) > 12,
+                "Tilted fixture did not separate the rendered corner from the landing");
+        hoverAt(tiltedCorner);
+        alt(true);
+        timer.restart();
+        while (!bridge->state().value("snapped").toBool() && timer.elapsed() < 5000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        require(bridge->state().value("snapped").toBool(),
+                "Tilted A did not snap to the visible source corner");
+        click(tiltedCorner, Qt::AltModifier);
+        const auto tiltedEdge = screen(window, sourceEdge);
+        hoverAt(tiltedEdge, Qt::AltModifier);
+        const auto tiltedDraft = bridge->state();
+        require(tiltedDraft.value("snapped").toBool() &&
+                    std::abs(tiltedDraft.value("width").toDouble() - (upper.x - lower.x)) < .001 &&
+                    std::abs(tiltedDraft.value("length").toDouble() - (upper.y - lower.y) / 2) < .001,
+                "Tilted B did not project the visible edge hit to the drawing plane");
+        click(tiltedEdge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 2 &&
+                    bridge->state().value("width") == tiltedDraft.value("width") &&
+                    bridge->state().value("length") == tiltedDraft.value("length"),
+                "Tilted B click differed from its projected preview");
+        const auto heightPoint = screen(window, sourceCorner);
+        hoverAt(heightPoint);
+        alt(true);
+        const auto cornerHeight = bridge->state();
+        require(cornerHeight.value("snapped").toBool() &&
+                    std::abs(cornerHeight.value("height").toDouble() - (upper.z - lower.z)) < .001,
+                "Stationary C Alt press missed the source corner height");
+        alt(false);
+        require(!bridge->state().value("snapped").toBool(),
+                "Stationary C Alt release retained the corner");
+        const auto heightEdge = screen(window, sourceEdge);
+        hoverAt(heightEdge, Qt::AltModifier);
+        const auto edgeHeight = bridge->state();
+        require(edgeHeight.value("snapped").toBool() &&
+                    std::abs(edgeHeight.value("height").toDouble() - (upper.z - lower.z)) < .001 &&
+                    edgeHeight.value("width") == tiltedDraft.value("width") &&
+                    edgeHeight.value("length") == tiltedDraft.value("length"),
+                "C edge snap changed the locked footprint or used the wrong height");
+        click(heightEdge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 3 &&
+                    !bridge->state().value("snapped").toBool() &&
+                    bridge->state().value("height") == edgeHeight.value("height") &&
+                    bridge->state().value("width") == edgeHeight.value("width") &&
+                    bridge->state().value("length") == edgeHeight.value("length"),
+                "C click did not lock its preview dimensions or clear the feedback");
+        bridge->request("cancelNew");
+        bridge->request("new");
+    }
+    click(freePoint);
+    click(freePoint);
+    require(bridge->state().value("creating").toBool() &&
+                !bridge->state().value("creationDragging").toBool() &&
+                bridge->state().value("stage").toInt() == 1 &&
+                !bridge->state().value("error").toString().isEmpty(),
+            "A coincident corner did not leave the first point available for retry");
+    bridge->request("cancelNew");
+    require(bridge->active() && !bridge->state().value("creating").toBool() &&
+                !transactions.canUndo(),
+            "Cancel creation closed the tool or persisted a draft");
+    bridge->request("new");
+    click(freePoint);
+    require(bridge->state().value("stage").toInt() == 1 &&
+                !bridge->state().value("creationDragging").toBool(),
+            "A click in empty space failed to set the first local-plane point");
     const auto cameraDuringDrawing = camera->getPosition();
     const auto draftBody = [&] {
         for (const auto& object : doc->getDBInstancesByType(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
             const auto actor = std::dynamic_pointer_cast<TransientPolyDataActorDB>(object);
-            if (actor && actor->getVisible() && actor->usesCellColors())
+            if (actor && actor->getVisible() && actor->usesCellColors() && actor->drawsOnTop())
                 return actor;
         }
         return std::shared_ptr<TransientPolyDataActorDB>{};
     };
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, freePoint + QPointF(35, 25));
+    move(freePoint + QPointF(35, 25));
     const auto selectedPreview = [&]() {
         return doc->getDB<TransientPolyDataActorDB>(SelectionBridge::instance()->selectedId());
     };
     const auto body = draftBody();
-    require(body && body->getGeometry()->GetNumberOfCells() > 0, "No preview while dragging");
+    require(body && body->getGeometry()->GetNumberOfCells() > 0, "No footprint preview on hover");
     const auto firstSize = body->localBounds().getSize();
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, freePoint + QPointF(70, 50));
+    move(freePoint + QPointF(70, 50), Qt::AltModifier);
     require(body->localBounds().getSize().x > firstSize.x * 1.1,
             "Draft geometry only updated after mouse release");
     require(!transactions.canUndo() && doc->getOwnedChildren(graph.instance->getDBInstanceID(),
@@ -383,35 +515,46 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
                                            .empty(),
             "Live drawing persisted an unfinished mask");
     require(camera->getPosition() == cameraDuringDrawing,
-            "Ctrl mask drawing also moved the camera");
-    const auto sizeBeforeCtrlRelease = body->localBounds().getSize();
-    dispatch.onKeyReleaseEvent(&ctrlRelease);
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, freePoint + QPointF(105, 75),
-         Qt::NoModifier);
-    require(body->localBounds().getSize() == sizeBeforeCtrlRelease &&
-                !bridge->state().value("drawingEnabled").toBool(),
-            "Mask kept growing after Ctrl was released");
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
-         freePoint + QPointF(105, 75), Qt::NoModifier);
-    require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == 1,
-            "Releasing the footprint did not save the full-height mask");
+            "Hovering the outline moved the camera");
+    require(!bridge->state().value("snapped").toBool(), "Alt reported a fictional snap");
+    click(freePoint + QPointF(70, 50));
+    require(bridge->state().value("stage").toInt() == 2 &&
+                camera->getPosition() != cameraDuringDrawing && !transactions.canUndo(),
+            "Locking B did not enter height at an oblique camera angle without persisting");
+    bridge->request("dimensions", {{"height", -1.f}});
+    require(!bridge->state().value("canConfirm").toBool() &&
+                !bridge->state().value("error").toString().isEmpty(),
+            "A negative draft height did not report an error");
+    bridge->request("dimensions", {{"height", size.z}});
+    require(bridge->state().value("stage").toInt() == 3 &&
+                bridge->state().value("canConfirm").toBool() && !transactions.canUndo(),
+            "Entering a valid height failed to prepare review without persisting");
+    QKeyEvent reviewReturn(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    dispatch.onKeyPressEvent(&reviewReturn);
+    require(!transactions.canUndo(), "Viewport Return saved an unconfirmed box");
+    bridge->request("confirm");
+    require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == 1 &&
+                !bridge->state().value("creating").toBool() &&
+                !bridge->state().value("editing").toBool() &&
+                !doc->getDBInstance(body->getDBInstanceID()),
+            "Confirm did not return to the list with one saved mask");
     require(transactions.undo(), "Free drawing cannot undo");
     require(!transactions.canUndo(), "Free drawing created more than one transaction");
     QCoreApplication::processEvents();
     // Settle deferred selection-widget cleanup from the preceding fixture before measuring drafts.
     transactions.clear();
     bridge->request("new", {{"shape", 0}});
-    const auto beforeGlobal = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto beforeGlobal = GeoPlatform::SlicingBackend::instance().configSnapshot();
     const auto parameter = [&](const QString& key) {
         for (const auto& value : bridge->parameters())
             if (value.toMap().value("key").toString() == key)
                 return value.toMap();
         throw std::runtime_error("Missing mask parameter: " + key.toStdString());
     };
-    require(parameter("fiber_contour_include_holes").value("boolean").toBool(),
+    require(parameter("fiber_contour_include_holes").value("type") == "bool",
             "Hole-contour option is missing");
-    require(parameter("reinforced_infill_pattern").value("choices").toList().size() == 2 &&
-                parameter("fiber_resin_fill_pattern").value("choices").toList().size() == 6,
+    require(parameter("reinforced_infill_pattern").value("options").toList().size() == 2 &&
+                parameter("fiber_resin_fill_pattern").value("options").toList().size() == 6,
             "Fiber or resin infill choices do not match the configuration catalog");
     const auto initialInfill = parameter("generate_reinforced_infills").value("value");
     bridge->request("parameter", {{"key", "generate_reinforced_infills"}, {"value", "1"}});
@@ -425,22 +568,20 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(parameter("generate_reinforced_infills").value("value") == initialInfill,
             "Editing a boolean mask parameter did not apply its value directly");
     bridge->request("parameter", {{"key", "fiber_corner_stabilization_length"}, {"value", "3"}});
-    anchor = center + Vector3(-size.x * .25f, -size.y * .25f, 0);
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, anchor),
-         Qt::ControlModifier | Qt::AltModifier);
-    require(bridge->state().value("stage").toInt() == 1,
-            name + ": model footprint press failed: " + bridge->state().value("error").toString().toStdString());
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseMove,
-         screen(window, anchor + Vector3(3, 4, 0)), Qt::ControlModifier | Qt::AltModifier);
-    require(!transactions.canUndo(), name + ": draft polluted undo history: " + transactions.getNextUndoDescription());
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
-         screen(window, anchor + Vector3(3, 4, 0)), Qt::ControlModifier | Qt::AltModifier);
-    require(bridge->state().value("stage").toInt() == 3 && bridge->state().value("editing").toBool(),
-            "Full-height box did not save directly after drawing");
+    anchor = center + Vector3(-size.x * .25f, -size.y * .25f, -size.z * .5f);
+    window->updateActiveCamera();
+    click(screen(window, anchor));
+    click(screen(window, anchor + Vector3(3, 4, 0)));
+    require(bridge->state().value("stage").toInt() == 2 &&
+                !transactions.canUndo(),
+            name + ": draft did not reach height without persisting");
+    bridge->request("dimensions", {{"height", size.z}});
+    bridge->request("confirm");
     auto ids =
         doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation);
     require(ids.size() == 1, "Confirmation did not create exactly one mask");
     auto mask = doc->getDB<FiberMaskDB>(ids.front());
+    require(bridge->selectMask(ids.front().getValue()), "Saved mask cannot be opened from the list");
     const auto savedParameters = QJsonDocument::fromJson(QByteArray::fromStdString(mask->getParameterOverridesJson())).object();
     require(savedParameters.size() == 3 && savedParameters.contains("generate_reinforced_infills") &&
                 savedParameters.contains("reinforced_infill_pattern") &&
@@ -491,7 +632,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(beforeGlobal.has_value(), "Base configuration is unavailable for mask priority regression");
     const auto baseFiberWidth = beforeGlobal->value("fiber_width");
     require(baseFiberWidth.has_value(), "Base fiber width is unavailable");
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const std::string changedBaseWidth = *baseFiberWidth == "2" ? "3" : "2";
     require(bool(backend.setConfigValue("fiber_width", changedBaseWidth)), "Cannot change the base configuration");
     require(QMetaObject::invokeMethod(SliceSettingsBridge::instance(), "settingsChanged"),
@@ -527,7 +668,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
          screen(window, mask->getPosition()), Qt::NoModifier);
     require(bridge->state().value("name") == "Unsaved viewport edit" &&
                 std::abs(bridge->state().value("width").toFloat() - savedWidth - .5f) < .001 &&
-                parameter("fiber_corner_stabilization_length").value("value") == "4" &&
+                parameter("fiber_corner_stabilization_length").value("value").toDouble() == 4.0 &&
                 camera->getPosition() == editCameraPosition,
             "Clicking the selected mask discarded its draft or started a camera gesture");
     {
@@ -583,7 +724,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!std::dynamic_pointer_cast<TransientPolyDataActorDB>(mask),
             "Authored MaskDB still uses the runtime preview base");
     if (beforeGlobal)
-        require(GPlatform::SlicingBackend::instance().configSnapshot()->values() ==
+        require(GeoPlatform::SlicingBackend::instance().configSnapshot()->values() ==
                     beforeGlobal->values(),
                 "Regional edit mutated global slicer configuration");
     require(transactions.undo(), "Create undo unavailable");
@@ -593,21 +734,39 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(doc->getOwner(ids.front()) == graph.instance->getDBInstanceID(), "Redo lost ownership");
     mask = doc->getDB<FiberMaskDB>(ids.front());
     require(bridge->selectMask(ids.front().getValue()), "List cannot select a mask");
-    // The next rectangle needs neither New nor Confirm, including in an orthographic view.
+    // Pick a height with the mouse in an orthographic view.
     {
         TransientUpdateGuard cameraSetup;
         camera->setProjectionTypeEnum(CameraDB::ProjectionType::ORTHOGRAPHIC);
         camera->setOrthographicSize(extent * 4);
     }
     const auto secondAnchor = anchor + Vector3(8, 0, 0);
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, secondAnchor),
-         Qt::ControlModifier | Qt::AltModifier);
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, screen(window, secondAnchor + Vector3(3, 4, 0)),
-         Qt::ControlModifier | Qt::AltModifier);
-    send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, screen(window, secondAnchor + Vector3(3, 4, 0)),
-         Qt::ControlModifier | Qt::AltModifier);
+    bridge->request("new");
+    window->updateActiveCamera();
+    click(screen(window, secondAnchor));
+    click(screen(window, secondAnchor + Vector3(3, 4, 0)));
+    window->updateActiveCamera();
+    const auto expectedHeight = size.z * .65f;
+    const auto upperCorner = screen(window, secondAnchor + Vector3(3, 4, expectedHeight));
+    const auto lowerCorner = screen(window, secondAnchor + Vector3(3, 4, expectedHeight * .5f));
+    move(lowerCorner);
+    const auto heightPreview = draftBody();
+    require(heightPreview && heightPreview->isTempDB() &&
+                std::abs(bridge->state().value("height").toFloat() - expectedHeight * .5f) < .6f,
+            "Hover did not preview the lower height along the local axis");
+    const auto lowerBounds = heightPreview->localBounds();
+    move(upperCorner);
+    require(std::abs(bridge->state().value("height").toFloat() - expectedHeight) < .6f &&
+                heightPreview->localBounds().max.z > lowerBounds.max.z,
+            "Moving without clicking failed to update both height and the temporary DB geometry");
+    click(upperCorner);
+    require(bridge->state().value("stage").toInt() == 3 &&
+                doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == 1,
+            "The third click did not reach review without persisting");
+    bridge->request("confirm");
     auto consecutive = doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation);
-    require(consecutive.size() == 2, "A second drag did not create another mask");
+    require(consecutive.size() == 2 && !doc->getDBInstance(heightPreview->getDBInstanceID()),
+            "Confirm did not replace the height preview with exactly one saved mask");
     QCoreApplication::processEvents();
     const auto groupForModel = [&]() {
         for (const auto& value : bridge->modelGroups()) {
@@ -629,6 +788,8 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Create redo did not preserve mask coverage order");
     require(bridge->selectMask(secondId.getValue()), "Second mask selection failed");
     bridge->request("name", {{"value", "Saved when switching"}});
+    bridge->request("locate");
+    window->updateActiveCamera();
     // Ordinary clicks select saved masks and still leave camera gestures available.
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, mask->getPosition()), Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, screen(window, mask->getPosition()), Qt::NoModifier);
@@ -661,8 +822,8 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "The interactive preview was created as a persistent DB");
     const std::vector<DBInstanceID> previewCandidates{selectedPreview()->getDBInstanceID()};
     const auto previewPick = interactionPickService().pickCpuForView(window->getDBInstanceID(), grab,
-        GPlatform::Rendering::PickDetail::Object, &previewCandidates);
-    require(previewPick.status == GPlatform::Rendering::PickStatus::Hit &&
+        GeoPlatform::Rendering::PickDetail::Object, &previewCandidates);
+    require(previewPick.status == GeoPlatform::Rendering::PickStatus::Hit &&
             previewPick.payload.objectId == selectedPreview()->getDBInstanceID(),
             "Common CPU picking returned the formal DB instead of the visible preview");
     const auto thresholdPreview = selectedPreview();
@@ -951,30 +1112,51 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     doc->unregisterDBInstance(restored->getDBInstanceID());
     // Existing curved primitives remain editable.
     anchor = center + Vector3(-size.x, -size.y, 0);
-    // Curved primitives use a surface anchor and radial drag; only cylinders need depth.
+    const auto localBounds = graph.instance->localBounds();
+    const auto oldRegion = mask->region();
+    bridge->request("rotation", {{"rx", 15.0}});
+    require(!bridge->state().value("canEditZRange").toBool(),
+            "A tilted box exposed model Z range editing");
+    bridge->request("rotation", {{"rx", 0}, {"ry", 0}});
+    bridge->request("zRange", {{"startZ", 2.0}, {"endZ", 8.0}});
+    require(bridge->state().value("z").toFloat() == 5 && bridge->state().value("height").toFloat() == 6,
+            "Model Z range did not set the box center and height");
+    bridge->request("zRange", {{"startZ", 9.0}});
+    require(!bridge->state().value("canConfirm").toBool() &&
+                bridge->state().value("startZ").toFloat() == 2,
+            "An inverted Z range replaced the valid draft or allowed saving");
+    bridge->request("discard");
+    require(mask->getDimensions() == oldRegion.dimensions && mask->getTransform() == oldRegion.pose,
+            "Discarding a box Z range changed the authored geometry");
+    // Curved primitives use radial drag. The cylinder starts with the model's local height.
     for (int shape : {1, 2}) {
-        bridge->request("new", {{"shape", shape}});
+        if (shape == 1) {
+            bridge->request("new");
+            bridge->request("shape", {{"value", shape}});
+            require(bridge->state().value("shape").toInt() == shape,
+                    "Changing the shape of the waiting draft did not select cylinder");
+        } else
+            bridge->request("new", {{"shape", shape}});
         send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, anchor));
         send(dispatch, window->getDBInstanceID(), QEvent::MouseMove,
              screen(window, anchor + Vector3(2, 2, 0)));
         send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
              screen(window, anchor + Vector3(2, 2, 0)));
-        require(bridge->state().value("stage").toInt() == (shape == 1 ? 2 : 3),
+        require(bridge->state().value("stage").toInt() == 3,
                 "Curved primitive entered the wrong creation stage");
         require(bridge->state().value("width") == bridge->state().value("length"),
                 "Radial footprint became elliptical");
         if (shape == 1) {
-            bool depthArrow = false;
-            for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
-                const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
-                depthArrow |= actor && actor->isVisible() && !actor->usesCellColors() &&
-                              actor->getGeometry() && actor->getGeometry()->GetNumberOfCells() > 0;
-            }
-            require(depthArrow, "Zero-depth cylinder construction has no visible depth arrow");
-            bridge->request("depth", {{"value", 3.0}});
-            bridge->request("next");
+            require(std::abs(bridge->state().value("height").toFloat() - localBounds.getSize().z) < 1.e-5 &&
+                        std::abs(bridge->state().value("z").toFloat() - localBounds.getCenter().z) < 1.e-5 &&
+                        bridge->state().value("canConfirm").toBool(),
+                    "Cylinder was not ready to save over the model's local Z extent");
+            bridge->request("shape", {{"value", 0}});
+            require(bridge->state().value("shape").toInt() == 1,
+                    "The shape changed after drawing its footprint");
+            bridge->request("dimensions", {{"height", 3.0}});
             require(std::abs(bridge->state().value("height").toFloat() - 3) < 1.e-6,
-                    "Cylinder depth differs from entered value");
+                    "Cylinder height differs from entered value");
         } else
             require(bridge->state().value("width") == bridge->state().value("height"),
                     "Sphere radius and height differ");
@@ -1007,6 +1189,17 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     auto otherMask = trans::TransDB::create<FiberMaskDB>();
     require(doc->attachOwnedChild(otherGraph.instance->getDBInstanceID(), otherMask->getDBInstanceID(),
                                  FiberMaskDB::kOwnerRelation), "Other-model mask attachment failed");
+    bridge->request("new");
+    window->updateActiveCamera();
+    click(screen(window, anchor));
+    move(screen(window, anchor + Vector3(3, 4, 0)));
+    const auto abandoned = draftBody();
+    require(abandoned && abandoned->isTempDB(), "Model-switch fixture has no active box draft");
+    SelectionBridge::instance()->setSelectedObjects({otherGraph.instance->getDBInstanceID()});
+    require(!bridge->active() && !doc->getDBInstance(abandoned->getDBInstanceID()) &&
+                SelectionBridge::instance()->selectedId() == otherGraph.instance->getDBInstanceID(),
+            "Changing the selected model retained the draft or restored the old selection");
+    require(bridge->selectMask(ids.front().getValue()), "Cannot reopen a mask after switching model");
     bridge->request("name", {{"value", "Saved across owners"}});
     bridge->request("parameter", {{"key", "fiber_width"}, {"value", "0"}});
     require(!bridge->selectMask(otherMask->getDBInstanceID().getValue()) &&
@@ -1026,7 +1219,13 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     bridge->request("new");
     require(mask->getDisplayName() == "Saved before New" && bridge->state().value("stage").toInt() == 0,
             "Starting a new mask discarded changes to the selected mask");
+    dispatch.onKeyPressEvent(&escape);
+    require(bridge->active() && !bridge->state().value("creating").toBool() &&
+                bridge->state().value("selectedMaskId").toULongLong() == ids.front().getValue(),
+            "Escape did not cancel the draft and restore the prior selection");
+    bridge->request("new");
     require(bridge->selectMask(ids.front().getValue()), "Selection after New failed");
+    require(!bridge->state().value("creating").toBool(), "Selecting a saved mask left creation active");
     bridge->request("name", {{"value", "Saved by Done"}});
     require(bridge->finish() && !bridge->active() && mask->getDisplayName() == "Saved by Done",
             "Done did not save the draft and exit");
@@ -1095,21 +1294,25 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             const auto v = (tilted.getMatrix() * Eigen::Vector4f(p.x, p.y, p.z, 1)).eval();
             return Vector3(v.x(), v.y(), v.z());
         };
-        const auto start = center + Vector3(-size.x * .6f, -size.y * .6f, 0);
+        const auto start = center + Vector3(-size.x * .6f, -size.y * .6f, -size.z * .5f);
         const auto end = start + Vector3(size.x * .1f, size.y * .1f, 0);
         const auto before = doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size();
-        send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress,
-             screen(window, worldPoint(start)), Qt::ControlModifier | Qt::AltModifier);
+        bridge->request("new");
+        window->updateActiveCamera();
+        click(screen(window, worldPoint(start)));
         require(bridge->state().value("stage").toInt() == 1,
-                "Tilted model refused a drawing-plane press: " + bridge->state().value("error").toString().toStdString());
-        send(dispatch, window->getDBInstanceID(), QEvent::MouseMove,
-             screen(window, worldPoint(end)), Qt::ControlModifier | Qt::AltModifier);
-        send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease,
-             screen(window, worldPoint(end)), Qt::ControlModifier | Qt::AltModifier);
-        require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation).size() == before + 1,
+                "Tilted model refused a drawing-plane click: " + bridge->state().value("error").toString().toStdString());
+        click(screen(window, worldPoint(end)));
+        bridge->request("dimensions", {{"height", size.z * .5f}});
+        bridge->request("confirm");
+        const auto created = doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation);
+        require(created.size() == before + 1,
                 "Drawing on a tilted/scaled model did not save a mask: " + bridge->state().value("error").toString().toStdString());
-        const auto dragId = DBInstanceID(bridge->state().value("selectedMaskId").toULongLong());
+        const auto dragId = created.back();
+        require(bridge->selectMask(dragId.getValue()), "New tilted-model mask not available in the list");
         const auto dragMask = doc->getDB<FiberMaskDB>(dragId);
+        require(std::abs(dragMask->getPosition().z - dragMask->getDimensions().z * .5f - start.z) < .001,
+                "A tilted/scaled model lost the local bottom plane");
         const auto localPoseBefore = dragMask->getTransform();
         const auto dimensionsBefore = dragMask->getDimensions();
         const auto worldBefore = worldPoint(dragMask->getPosition());
@@ -1624,13 +1827,13 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
 }
 } // namespace
 int main(int argc, char** argv) {
-    qputenv("GPLATFORM_JOURNAL_SESSION", "1");
+    qputenv("GEOPLATFORM_JOURNAL_SESSION", "1");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
     try {
-        GPlatform::AppDB::registerModule();
-        GPlatform::DBRelations::registerModule();
-        GPlatform::Interaction::registerModule();
+        GeoPlatform::AppDB::registerModule();
+        GeoPlatform::DBRelations::registerModule();
+        GeoPlatform::Interaction::registerModule();
         require(ActionManager::getInstance()->triggerAction("camera.panRotate"),
                 "Background camera activation failed");
         geometryCheck();

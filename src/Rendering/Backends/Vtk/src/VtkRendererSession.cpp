@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 namespace {
 
@@ -332,4 +332,4 @@ VtkRendererSession::pickCapability() const noexcept {
     return m_impl ? m_impl->pickCapability : nullptr;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

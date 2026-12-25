@@ -6,7 +6,7 @@
 #include <cmath>
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 Vector3 presentationColor(
@@ -90,4 +90,4 @@ std::vector<FilamentMaterialDescriptor> filamentMaterialDescriptors(
     return result;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

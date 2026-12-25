@@ -2,11 +2,11 @@
 
 #include <Foundation/SettingsBase.hpp>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 class ApplicationSettingsFile final : public SettingsBase {
 public:
-    ApplicationSettingsFile() : SettingsBase(QStringLiteral("GPlatform.ini")) {}
+    ApplicationSettingsFile() : SettingsBase(QStringLiteral("GeoPlatform.ini")) {}
 };
 
 class KeyboardShortcutSettingsFile final : public SettingsBase {
@@ -19,4 +19,4 @@ public:
     SlicingSettingsDirectory() : SettingsBase(QStringLiteral("slicing")) {}
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

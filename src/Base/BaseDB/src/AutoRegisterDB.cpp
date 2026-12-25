@@ -40,28 +40,7 @@ bool AutoRegisterDB::publishSnapGeometry(SnapGeometry geometry) {
 }
 
 std::optional<SnapGeometryPtr> AutoRegisterDB::prepareSnapGeometry(SnapGeometry geometry) {
-    const auto finite = [](const Vector3& point) {
-        return std::isfinite(point.x) && std::isfinite(point.y) &&
-               std::isfinite(point.z);
-    };
-    if (geometry.features.size()>std::numeric_limits<std::uint32_t>::max()) return std::nullopt;
-    std::unordered_set<std::uint64_t> ids;
-    for (const auto& feature : geometry.features) {
-        if (feature.kind != SnapFeatureKind::Point &&
-            feature.kind != SnapFeatureKind::Segment &&
-            feature.kind != SnapFeatureKind::Line) return std::nullopt;
-        if (std::uint64_t(feature.groupBegin) + feature.groupCount > geometry.features.size())
-            return std::nullopt;
-        if (!std::isfinite(feature.radiusMm) || feature.radiusMm < 0 ||
-            !ids.insert(feature.id).second || !finite(feature.first) ||
-            (feature.kind != SnapFeatureKind::Point && !finite(feature.second)))
-            return std::nullopt;
-    }
-    SnapGeometryPtr snapshot;
-    geometry.buildIndex();
-    if (!geometry.features.empty())
-        snapshot = std::make_shared<const SnapGeometry>(std::move(geometry));
-    return snapshot;
+    return SnapGeometry::prepare(std::move(geometry));
 }
 
 void AutoRegisterDB::installSnapGeometry(SnapGeometryPtr snapshot) {

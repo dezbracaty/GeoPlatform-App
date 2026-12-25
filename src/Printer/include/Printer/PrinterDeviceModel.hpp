@@ -4,7 +4,7 @@
 
 #include <QAbstractListModel>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 class PrinterDeviceModel final : public QAbstractListModel {
     Q_OBJECT
@@ -34,4 +34,4 @@ private:
     QList<PrinterDevice> m_devices;
 };
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

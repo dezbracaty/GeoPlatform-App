@@ -47,11 +47,11 @@ public:
     }
 
     QString prepareAntialiasing() const {
-        return describeAntialiasing(GPlatform::Rendering::RendererRole::Prepare);
+        return describeAntialiasing(GeoPlatform::Rendering::RendererRole::Prepare);
     }
 
     QString previewAntialiasing() const {
-        return describeAntialiasing(GPlatform::Rendering::RendererRole::Preview);
+        return describeAntialiasing(GeoPlatform::Rendering::RendererRole::Preview);
     }
 
 signals:
@@ -59,7 +59,7 @@ signals:
     void antialiasingResultChanged();
 
 private:
-    QString describeAntialiasing(GPlatform::Rendering::RendererRole role) const {
+    QString describeAntialiasing(GeoPlatform::Rendering::RendererRole role) const {
         const auto result = m_settings.antialiasingResult(role);
         if (!result) {
             return tr("Waiting for viewport");

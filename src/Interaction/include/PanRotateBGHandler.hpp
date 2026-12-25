@@ -50,7 +50,7 @@ public:
     /**
      * @brief 进入Handler
      */
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
     /**
      * @brief 退出Handler

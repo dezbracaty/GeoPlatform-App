@@ -311,8 +311,8 @@ template<class T> std::vector<std::shared_ptr<T>> objects(trans::TypeID type) {
     });
     return result;
 }
-std::shared_ptr<GPlatform::SlicingConfigDB> documentConfig() {
-    const auto configs = objects<GPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
+std::shared_ptr<GeoPlatform::SlicingConfigDB> documentConfig() {
+    const auto configs = objects<GeoPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
     if (configs.empty()) throw std::runtime_error("No project slicing configuration is available");
     return configs.front();
 }
@@ -624,7 +624,7 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
 
 struct PrintBedDeletion {
     std::shared_ptr<PrintBedDB> target;
-    std::shared_ptr<GPlatform::SlicingConfigDB> config;
+    std::shared_ptr<GeoPlatform::SlicingConfigDB> config;
     DBInstanceID previousActive;
     DBInstanceID nextActive;
     std::vector<std::shared_ptr<PrintBedDB>> beds;
@@ -823,9 +823,9 @@ struct FaceGroup {
 
 // Port of the historical auto-orient grouping and scoring. MeshConvexHull
 // already welds hull vertices and supplies outward winding and adjacency.
-std::optional<Matrix3f> chooseRotation(const GPlatform::Geometry::IndexedTriangleMesh& hull) {
-    const auto normals = GPlatform::Geometry::meshFaceNormals(hull);
-    const auto neighbors = GPlatform::Geometry::meshFaceNeighbors(hull);
+std::optional<Matrix3f> chooseRotation(const GeoPlatform::Geometry::IndexedTriangleMesh& hull) {
+    const auto normals = GeoPlatform::Geometry::meshFaceNormals(hull);
+    const auto neighbors = GeoPlatform::Geometry::meshFaceNeighbors(hull);
     std::vector<bool> grouped(hull.indices.size(), false);
     std::vector<FaceGroup> groups;
     std::vector<int> queue;
@@ -882,7 +882,7 @@ std::optional<Transform> autoOrientPlacement(const ModelInstanceDB& instance, fl
     // Evaluate world-space geometry relative to the instance origin. This
     // keeps mirrored/nonuniform transforms and avoids distant-plate rounding.
     const auto points = printablePoints(instance, linear);
-    const auto hull = GPlatform::Geometry::meshConvexHull(points);
+    const auto hull = GeoPlatform::Geometry::meshConvexHull(points);
     if (hull.indices.empty()) return {};
     const auto best = chooseRotation(hull);
     if (!best || !origin.allFinite() || !std::isfinite(groundZ)) return {};
@@ -971,7 +971,7 @@ QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
         }
         SlicingPreviewBridge::instance()->queueDocumentRecheck(changedModels);
     }
-    static const bool timing = qEnvironmentVariableIsSet("GPLATFORM_AUTO_ORIENT_TIMING");
+    static const bool timing = qEnvironmentVariableIsSet("GEOPLATFORM_AUTO_ORIENT_TIMING");
     if (timing)
         LOG_INFO("[ORIENT TIMING] transaction ns={} bed={} changed={}",
             std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1137,11 +1137,11 @@ bool ProjectImportHandler::onInitialize() {
     if (!m_intent.isEmpty() && m_intent != "project" && m_intent != "geometry") {
         m_context->setError(ActionErrorCode::InvalidParams,tr("intent must be geometry or project")); return false;
     }
-    const auto active = GPlatform::SlicingBackend::instance().activeConfigView();
+    const auto active = GeoPlatform::SlicingBackend::instance().activeConfigView();
     if (!active) { m_context->setError(ActionErrorCode::SystemUnavailable,tr("No active slicing configuration")); return false; }
     m_requestId = m_parameters.value("requestId").toString();
     if (m_requestId.isEmpty()) m_requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_revision = GPlatform::SlicingBackend::instance().configurationRevision();
+    m_revision = GeoPlatform::SlicingBackend::instance().configurationRevision();
     m_sourceHash = fileHash(m_path);
     m_cancelled = std::make_shared<std::atomic_bool>(false);
     m_decisionWait = std::make_shared<DecisionWait>();
@@ -1155,8 +1155,7 @@ void ProjectImportHandler::onBackgroundStarted() {
     if (m_intent.isEmpty()) {
         if (!showDecision("mode")) {
             finish("rejected","project.decision_required",tr("Choose whether to open this 3MF as a project or import its models."));
-            // ActionManager installs its suspended slot after onSuspend returns.
-            QTimer::singleShot(0,this,[this] { requestResumeFromBackground(); });
+            requestResumeFromBackground();
         }
     } else startRead();
 }
@@ -1204,7 +1203,7 @@ void ProjectImportHandler::startRead() {
             return cancelled->load() ? Answer::Cancel : *wait->answer;
         };
         PreparedProject result;
-        result.project = GPlatform::SlicingBackend::instance().readProject(request, callbacks, decisions);
+        result.project = GeoPlatform::SlicingBackend::instance().readProject(request, callbacks, decisions);
         result.restoredPlateNames = restoreProjectPlateNames(result.project, path, *cancelled);
         if (fileHash(path) != hash) throw std::runtime_error("Source file changed while reading the project");
         return result;
@@ -1222,7 +1221,12 @@ void ProjectImportHandler::workerFinished() {
     if (getState() == State::Background) requestResumeFromBackground();
     else if (!m_terminal) consumeCandidate();
 }
-void ProjectImportHandler::onBackgroundCompleted() { m_resuming = true; if (!m_terminal) consumeCandidate(); m_resuming = false; }
+ActionState ProjectImportHandler::onBackgroundCompleted() {
+    m_resuming = true;
+    if (!m_terminal) consumeCandidate();
+    m_resuming = false;
+    return m_pending ? ActionState::Pending : ActionState::FinishedAndExit;
+}
 void ProjectImportHandler::consumeCandidate() {
     if (m_cancelled->load() || m_candidate.cancelled) { finish("cancelled","project.cancelled",tr("Project import cancelled.")); return; }
     if (!m_candidate || !m_candidate.scene) {
@@ -1243,7 +1247,7 @@ void ProjectImportHandler::consumeCandidate() {
 void ProjectImportHandler::commit() {
     if (m_terminal) return;
     auto* document = DocumentManager::instance();
-    auto& backend = GPlatform::SlicingBackend::instance();
+    auto& backend = GeoPlatform::SlicingBackend::instance();
     const bool opening = m_candidate.replace_document;
     const bool configurationChanged = m_candidate.configuration_changed;
     try {
@@ -1252,7 +1256,7 @@ void ProjectImportHandler::commit() {
         const auto config = documentConfig();
         if (backend.configurationRevision() != m_revision) throw std::runtime_error("Slicing configuration changed; prepare the project again");
         std::optional<SliceSettingsBridge::PreparedConfiguration> preparedView;
-        std::vector<GPlatform::SlicingConfigDB::Filament> filaments;
+        std::vector<GeoPlatform::SlicingConfigDB::Filament> filaments;
         if (configurationChanged) {
             if (!m_candidate.configuration.valid()) throw std::runtime_error("The project has no complete configuration");
             preparedView = SliceSettingsBridge::prepareConfiguration(m_candidate.configuration.view(),m_candidate.configuration.machine());
@@ -1499,7 +1503,7 @@ bool ProjectImportHandler::showDecision(const QString& stage, const QString& que
     QQuickWindow* window = nullptr;
     for (auto* candidate : QGuiApplication::allWindows()) {
         auto* quick = qobject_cast<QQuickWindow*>(candidate);
-        if (quick && !quick->property("gplatformReplayControlWindow").toBool() &&
+        if (quick && !quick->property("geoPlatformReplayControlWindow").toBool() &&
             quick->isVisible() && qmlEngine(quick)) { window = quick; if (quick->isActive()) break; }
     }
     if (!window) return false;
@@ -1508,7 +1512,7 @@ bool ProjectImportHandler::showDecision(const QString& stage, const QString& que
         warning += diagnosticText(text(item.code),text(item.context),text(item.message));
         warning += "\n";
     }
-    QQmlComponent component(qmlEngine(window),QUrl("qrc:/qt/qml/GPlatform/qml/dialogs/ThreeMfImportDialog.qml"));
+    QQmlComponent component(qmlEngine(window),QUrl("qrc:/qt/qml/GeoPlatform/qml/dialogs/ThreeMfImportDialog.qml"));
     auto* dialog = component.createWithInitialProperties({{"hostItem",QVariant::fromValue(window->contentItem())},
         {"stage",stage},{"fileName",QFileInfo(m_path).fileName()},
         {"questionText",question},{"warningText",warning}});
@@ -1516,6 +1520,7 @@ bool ProjectImportHandler::showDecision(const QString& stage, const QString& que
     dialog->setParent(this); QQmlEngine::setObjectOwnership(dialog,QQmlEngine::CppOwnership); m_dialog = dialog;
     connect(dialog,SIGNAL(decision(QVariant)),this,SLOT(resolveDecision(QVariant)));
     connect(window,&QObject::destroyed,dialog,[this] { resolveDecision(QVariantMap{{"action","cancel"}}); });
+    reportInvocationState(m_context, "waiting");
     QMetaObject::invokeMethod(dialog,"open"); return true;
 }
 void ProjectImportHandler::closeDecision() {
@@ -1528,6 +1533,7 @@ void ProjectImportHandler::resolveDecision(QVariant decision) {
     if (m_terminal || !m_dialog) return;
     const auto values = decision.toMap(); const auto action = values.value("action").toString();
     const auto stage = m_dialogStage; closeDecision();
+    reportInvocationState(m_context, "running");
     if (stage == "native") {
         if (action == "cancel") cancelImport();
         else {
@@ -1584,8 +1590,7 @@ void ProjectImportHandler::finish(QString status,QString code,QString message) {
     m_completion.insert("diagnostics",report.toVariantList()); m_completion.insert("errorMessage",message);
     if (m_context) m_context->setResult(m_completion);
     if (getState() == State::Active && !m_resuming) {
-        completeInvocation(m_context,m_completion);
-        setActive(false);
+        completeInvocation(m_context, CompletionDisposition::Exit, m_completion);
     }
 }
 void ProjectImportHandler::onCleanup() {
@@ -1613,38 +1618,38 @@ const QHash<QString,QVariantMap>& ProjectControlHandler::aiDescriptorTable() con
             makeInputSchema({{"printBedId","number",true}}),{"plate","select"})}};
     return descriptors;
 }
-void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context); setActive(false);
+ActionState ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
     try {
         if (context->getActionCode()=="project.cancel") {
             if (runtime().importer && runtime().busy) runtime().importer->cancelImport();
-            context->setResult(QVariantMap{{"cancelRequested",true}}); return;
+            context->setResult(QVariantMap{{"cancelRequested",true}}); return ActionState::FinishedAndExit;
         }
         if (runtime().busy) throw std::runtime_error("Project import has not reached its terminal published state");
         if (context->getActionCode()=="plate.add") {
             context->setResult(addPrintBed(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.delete") {
             context->setResult(deletePrintBed(requiredPrintBedId(context->getParams().value("printBedId"))));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.move_to_front") {
             context->setResult(movePrintBedToFront(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="model.autoOrient") {
             context->setResult(autoOrientPrintBed(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.toggle_lock") {
             context->setResult(togglePrintBedLock(context->getParams().value("printBedId")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.rename") {
             const auto params = context->getParams();
             context->setResult(renamePrintBed(params.value("printBedId"), params.value("name")));
-            return;
+            return ActionState::FinishedAndExit;
         }
         if (context->getActionCode()=="plate.activate") {
             const auto params = context->getParams();
@@ -1661,11 +1666,11 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
             }
             auto* preview = SlicingPreviewBridge::instance();
             const auto output = preview->currentOutput();
-            if (!output || output->sourceScope != GPlatform::ToolpathPreviewSourceScope::ImportedGCode ||
+            if (!output || output->sourceScope != GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode ||
                 ActionManager::getInstance()->currentEnvironment() != "normal")
                 preview->selectPrintBed(bedId);
             SelectionBridge::instance()->clearSelection();
-            context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return;
+            context->setResult(QVariantMap{{"printBedId",QString::number(id)}}); return ActionState::FinishedAndExit;
         }
     } catch (const std::exception& error) {
         if (context->getActionCode() == "plate.delete")
@@ -1673,4 +1678,5 @@ void ProjectControlHandler::onEnter(std::shared_ptr<ActionContext> context) {
         else
             context->setError(ActionErrorCode::ContractValidation, QString::fromUtf8(error.what()));
     }
+    return ActionState::FinishedAndExit;
 }

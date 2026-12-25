@@ -106,7 +106,7 @@ def _child_environment(inherited, scenario, *, environment_overrides=None):
             if (not isinstance(key, str) or not key or "=" in key or "\0" in key or
                     not isinstance(value, str) or "\0" in value):
                 raise ValueError("environment_overrides requires valid string keys and values")
-        if sys.platform == "win32" and "GPLATFORM_CONFIG_ROOT" in environment_overrides:
+        if sys.platform == "win32" and "GEOPLATFORM_CONFIG_ROOT" in environment_overrides:
             # Windows environment variable names are case-insensitive.
             environment = {key: value for key, value in environment.items()
                            if key.upper() not in environment_overrides}
@@ -223,7 +223,7 @@ class JournalExecutionSession:
 
     def run(self, journal_path, *, application, port=0,
             output_dir=None, keep_app=False, startup_timeout=30, progress=None, log=None,
-            environment_overrides=None, comparisons=None, validate=True,
+            environment_overrides=None, comparisons=None,
             capture_signals=False, replay_timeout=None, journal_source=None, scenario_directory=None):
         progress = progress if progress is not None else self.progress
         log = log if log is not None else self.log
@@ -264,13 +264,13 @@ class JournalExecutionSession:
                 width, height = document["mainWindowLogicalSize"]
                 command += ["--window-size", f"{width}x{height}"]
             inherited = os.environ.copy()
-            inherited.pop("GPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
+            inherited.pop("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE", None)
             environment = _child_environment(inherited, application_environment,
                                              environment_overrides=environment_overrides)
             if environment_overrides is not None:
                 result["environmentOverrides"] = dict(environment_overrides)
-            environment["GPLATFORM_JOURNAL_SESSION"] = "1"
-            environment.pop("GPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
+            environment["GEOPLATFORM_JOURNAL_SESSION"] = "1"
+            environment.pop("GEOPLATFORM_JOURNAL_USE_DESKTOP_SLICER_CONFIG", None)
             if sys.platform == "darwin":
                 # Ignore ambient/scenario focus settings: the batch owns
                 # whether this child may activate the shared desktop.
@@ -305,7 +305,7 @@ class JournalExecutionSession:
             output_ready = True
             emit("Journal 独立实例已就绪；开始执行文件")
             result = JournalRunner(client, comparisons=comparisons).run(
-                document, output_dir=output, progress=progress, validate=validate,
+                document, output_dir=output, progress=progress,
                 cancel_event=self.cancel_event,
                 **({"capture_signals": True} if capture_signals else {}),
                 **({"timeout": replay_timeout} if replay_timeout is not None else {}))
@@ -406,7 +406,7 @@ class JournalExecutionSession:
             if paths is not None:
                 result["journalPaths"] = paths
             result["port"] = port
-            finish_result(result, validate=validate and not capture_signals)
+            finish_result(result)
             if paths is not None:
                 try:
                     # An attached replay is discoverable through the application's index.

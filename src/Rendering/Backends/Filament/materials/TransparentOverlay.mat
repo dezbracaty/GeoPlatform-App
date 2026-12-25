@@ -1,5 +1,5 @@
 material {
-    name : GPlatformTransparentOverlay,
+    name : GeoPlatformTransparentOverlay,
     shadingModel : unlit,
     blending : transparent,
     doubleSided : true,

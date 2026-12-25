@@ -2,7 +2,7 @@
 
 #include <QString>
 
-namespace GPlatform::Parametric::CommandNames {
+namespace GeoPlatform::Parametric::CommandNames {
 
 inline const QString& graphCreate() {
     static const QString kValue = QStringLiteral("parametric.graph.create");
@@ -68,4 +68,4 @@ inline bool isParametricActionType(const QString& actionType) {
            canonical == irValidate();
 }
 
-} // namespace GPlatform::Parametric::CommandNames
+} // namespace GeoPlatform::Parametric::CommandNames

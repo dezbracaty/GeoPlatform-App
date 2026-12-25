@@ -2,7 +2,7 @@
 
 #include "ParametricModelTypes.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class TessellationService {
 public:
@@ -12,4 +12,4 @@ private:
     QString computeMeshHash(const std::vector<GeomTriangle>& triangles) const;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

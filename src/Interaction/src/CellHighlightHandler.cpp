@@ -59,9 +59,9 @@ CellHighlightHandler::CellHighlightHandler(QObject* parent)
                 }
                 m_pendingPickRequestId = 0;
                 if (snapshot.status ==
-                        GPlatform::Rendering::PickStatus::Hit ||
+                        GeoPlatform::Rendering::PickStatus::Hit ||
                     snapshot.status ==
-                        GPlatform::Rendering::PickStatus::Miss) {
+                        GeoPlatform::Rendering::PickStatus::Miss) {
                     processPickResult(snapshot.result);
                 }
             },
@@ -73,7 +73,7 @@ CellHighlightHandler::~CellHighlightHandler() {
     LOG_DEBUG("CellHighlightHandler destroyed");
 }
 
-void CellHighlightHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState CellHighlightHandler::onEnter(std::shared_ptr<ActionContext> context) {
     // 获取触发的 action code
     QString actionCode = context->getActionCode();
     LOG_DEBUG("CellHighlightHandler::onEnter() - Action: {}", actionCode.toStdString());
@@ -81,10 +81,10 @@ void CellHighlightHandler::onEnter(std::shared_ptr<ActionContext> context) {
     // 如果是移除操作，直接调用正常的退出流程
     if (actionCode == "interaction.remove_cell_highlight") {
         LOG_DEBUG("Remove cell highlight action triggered");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
+    if (m_isActive) return ActionState::FinishedAndKeepActive;
     setActive(true);
     m_isActive = true;
 
@@ -95,6 +95,8 @@ void CellHighlightHandler::onEnter(std::shared_ptr<ActionContext> context) {
         LOG_INFO("Created transient actor for cell highlight [ID={}]", m_trianglePreview->getDBInstanceID().getValue());
     } else {
         LOG_ERROR("Failed to create transient actor for cell highlight!");
+        context->setError(ActionErrorCode::Internal, "Could not create highlight preview");
+        return ActionState::FinishedAndExit;
     }
 
     // 2. 配置为高亮样式
@@ -117,6 +119,7 @@ void CellHighlightHandler::onEnter(std::shared_ptr<ActionContext> context) {
     m_cachedPickResult = PickResult(); // 空的pick结果
     LOG_DEBUG("Initialized cached pick result");
 
+    return ActionState::FinishedAndKeepActive;
 }
 
 void CellHighlightHandler::onExit() {
@@ -159,7 +162,7 @@ bool CellHighlightHandler::onMouseMoveEvent(QMouseEvent* event) {
     m_inputView = DBInstanceID(inputViewId());
     auto& picks = interactionPickService();
     if (!picks.supportsFeature(
-            m_inputView, GPlatform::Rendering::PickFeature::Primitive)) {
+            m_inputView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         if (m_trianglePreview) {
             m_trianglePreview->setGeometry({});
         }
@@ -170,7 +173,7 @@ bool CellHighlightHandler::onMouseMoveEvent(QMouseEvent* event) {
     }
     m_pendingPickRequestId = picks.requestForView(
         m_inputView, mousePos, PickChannel::Cell,
-        GPlatform::Rendering::PickDetail::Primitive,
+        GeoPlatform::Rendering::PickDetail::Primitive,
         PickDelivery::LatestOnly);
 
     return false; // 不阻止事件传播，允许其他Handler处理

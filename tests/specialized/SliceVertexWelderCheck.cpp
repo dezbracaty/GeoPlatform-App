@@ -14,7 +14,7 @@ int fail(const char* message) {
 } // namespace
 
 int main() {
-    GPlatform::SliceVertexWelder welder(6);
+    GeoPlatform::SliceVertexWelder welder(6);
     const std::array<libslicer::SliceVertex, 6> triangleSoup{{
         {0.0f, 0.0f, 0.0f},
         {1.0f, 0.0f, 0.0f},

@@ -38,8 +38,8 @@ CopyPasteHandler::CopyPasteHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void CopyPasteHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState CopyPasteHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     QString actionCode = context->getActionCode();
 
@@ -54,22 +54,26 @@ void CopyPasteHandler::onEnter(std::shared_ptr<ActionContext> context) {
     } else {
         LOG_WARN("Unknown copy-paste action: {}", actionCode.toStdString());
     }
+    return ActionState::FinishedAndExit;
 }
 
 void CopyPasteHandler::copySelectedModels() {
     auto* selectionBridge = SelectionBridge::instance();
     if (!selectionBridge) {
+        m_context->setError(ActionErrorCode::SystemUnavailable, "SelectionBridge not available");
         LOG_WARN("SelectionBridge not available");
         return;
     }
 
     if (!selectionBridge->hasSelection()) {
+        m_context->setResult(QVariantMap{{"copiedCount", 0}});
         LOG_DEBUG("No models selected for copying");
         return;
     }
 
     // 直接保存选中对象的ID - 就这么简单！
     s_copiedObjectIds = selectionBridge->getSelectedIds();
+    m_context->setResult(QVariantMap{{"copiedCount", static_cast<int>(s_copiedObjectIds.size())}});
 
     LOG_INFO("已复制 {} 个对象到剪贴板", s_copiedObjectIds.size());
 }

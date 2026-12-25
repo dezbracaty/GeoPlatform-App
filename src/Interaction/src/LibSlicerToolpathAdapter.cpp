@@ -3,7 +3,7 @@
 #include <libslicer/Toolpath.hpp>
 #include <stdexcept>
 
-namespace GPlatform {
+namespace GeoPlatform {
 namespace {
 
 Vector3 point(const libslicer::ToolpathPoint& value)
@@ -297,4 +297,4 @@ ToolpathPreviewData adaptLibSlicerToolpath(const libslicer::ToolpathPreview& pre
     return result;
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

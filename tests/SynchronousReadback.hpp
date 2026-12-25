@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace GPlatform::Rendering::Test {
+namespace GeoPlatform::Rendering::Test {
 
 class ReadbackCompletion final : public IFrameCompletion {
 public:
@@ -47,4 +47,4 @@ private:
     bool m_started{};
 };
 
-} // namespace GPlatform::Rendering::Test
+} // namespace GeoPlatform::Rendering::Test

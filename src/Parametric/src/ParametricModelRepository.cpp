@@ -3,7 +3,7 @@
 
 #include <QUuid>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 std::optional<ParametricModelState> ParametricModelRepository::getModel(const QString& modelId) const {
     QReadLocker locker(&m_lock);
@@ -238,4 +238,4 @@ void ParametricModelRepository::appendHistoryEntry(ModelHistoryState& history,
     history.cursor = history.entries.size();
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

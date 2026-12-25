@@ -22,24 +22,24 @@ class VtkDBSyncFactory {
 public:
     using DBSyncCreator = std::function<std::shared_ptr<IDBSync>()>;
     using InstancePredicate = std::function<bool(
-        const GPlatform::Rendering::RendererInstanceContext&,
+        const GeoPlatform::Rendering::RendererInstanceContext&,
         const std::shared_ptr<const AutoRegisterDB>&)>;
 
     struct ViewPolicy {
         // Read-only membership test on the render worker.
-        std::function<bool(const GPlatform::Rendering::RendererInstanceContext&,
+        std::function<bool(const GeoPlatform::Rendering::RendererInstanceContext&,
                            const IDocumentReadView&, const AutoRegisterDB&)> includes;
         // Classifies notifications for the bound view. May run on the
         // document notifier; must not access GUI or renderer state.
         std::function<std::vector<trans::TypeID>(
-            const GPlatform::Rendering::RendererInstanceContext&,
+            const GeoPlatform::Rendering::RendererInstanceContext&,
             const DocumentChange&)> affectedTypes;
     };
 
     struct DBSyncRegistration {
         DBSyncCreator creator;
-        GPlatform::Rendering::RendererRoleMask rendererRoles{
-            GPlatform::Rendering::RendererRoleSets::Compatibility};
+        GeoPlatform::Rendering::RendererRoleMask rendererRoles{
+            GeoPlatform::Rendering::RendererRoleSets::Compatibility};
         InstancePredicate instancePredicate;
     };
     
@@ -59,7 +59,7 @@ public:
     bool registerDBSync(
         trans::TypeID typeId,
         DBSyncCreator creator,
-        GPlatform::Rendering::RendererRoleMask rendererRoles,
+        GeoPlatform::Rendering::RendererRoleMask rendererRoles,
         InstancePredicate instancePredicate = {});
     
     /**
@@ -69,7 +69,7 @@ public:
      */
     std::shared_ptr<IDBSync> createDBSync(
         trans::TypeID dbType,
-        GPlatform::Rendering::RendererRole rendererRole,
+        GeoPlatform::Rendering::RendererRole rendererRole,
         const std::shared_ptr<const AutoRegisterDB>& dbInstance) const;
     
     /**
@@ -77,7 +77,7 @@ public:
      * @return 支持的DB类型列表
      */
     std::vector<trans::TypeID> getRegisteredTypes(
-        GPlatform::Rendering::RendererRole rendererRole) const;
+        GeoPlatform::Rendering::RendererRole rendererRole) const;
     
     /**
      * @brief 检查是否有注册的DBSync
@@ -86,11 +86,11 @@ public:
      */
     bool hasDBSync(
         trans::TypeID typeId,
-        GPlatform::Rendering::RendererRole rendererRole) const;
+        GeoPlatform::Rendering::RendererRole rendererRole) const;
 
     bool acceptsDBInstance(
         trans::TypeID typeId,
-        const GPlatform::Rendering::RendererInstanceContext& rendererContext,
+        const GeoPlatform::Rendering::RendererInstanceContext& rendererContext,
         const std::shared_ptr<const AutoRegisterDB>& dbInstance) const;
     
 private:

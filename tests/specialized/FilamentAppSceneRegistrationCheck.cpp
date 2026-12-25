@@ -5,7 +5,7 @@
 #include <iostream>
 
 int main() {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     registerAppRendering();
     auto& factory = FilamentDBSyncFactory::instance();
     const auto types = factory.registeredTypes(RendererRole::Compatibility);

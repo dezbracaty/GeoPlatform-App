@@ -17,6 +17,7 @@ struct ExternalOpenRequest {
 
 struct StartupInputs {
     bool dedicatedJournal{false};
+    bool journalTutorial{false};
     ExternalOpenRequest desktopJournal;
     QVector<ExternalOpenRequest> requests;
     QStringList restartArguments; // Excludes executable and one-shot external inputs.

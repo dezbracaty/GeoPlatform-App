@@ -7,11 +7,11 @@
 #include <math/quat.h>
 #include <math/vec3.h>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 filament::math::float3 toFilamentSpace(const Vector3& value);
 filament::math::quatf toFilamentTangentFrame(const Vector3& sourceNormal);
 filament::math::mat4f toFilamentTransform(
     const Transform::Matrix4& matrix);
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

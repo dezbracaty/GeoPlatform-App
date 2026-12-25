@@ -48,7 +48,7 @@ int fail(const char* message) {
 
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
-    QCoreApplication::setOrganizationName("GPlatformTests");
+    QCoreApplication::setOrganizationName("GeoPlatformTests");
     QCoreApplication::setApplicationName("PrimitivePickCheck");
     Log::setup(argv, QStringLiteral("PrimitivePickCheck"));
     ModelGraphRelations::registerRelations();
@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
         trans::TransDB::create<ManualSupportDB>(),
         trans::TransDB::create<PrintBedDB>(),
         trans::TransDB::create<SnapPreviewDB>(),
-        trans::TransDB::create<GPlatform::ToolpathPreviewDB>()};
+        trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>()};
     for (const auto& actor : presentations) {
         if (actor->isPickable() || actor->intersectPickRay({0, 0, 5}, {0, 0, -1}))
             return fail("Presentation-only actors must explicitly remain non-pickable");

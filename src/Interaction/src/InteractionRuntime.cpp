@@ -20,8 +20,8 @@ PickService& interactionPickService() {
     return service;
 }
 
-const GPlatform::Interaction::SnapService& interactionSnapService() {
-    static const GPlatform::Interaction::SnapService service;
+const GeoPlatform::Interaction::SnapService& interactionSnapService() {
+    static const GeoPlatform::Interaction::SnapService service;
     return service;
 }
 

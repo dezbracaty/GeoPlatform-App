@@ -4,10 +4,20 @@ import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
-import GPlatform
+import GeoPlatform
 
 Starter {
     id: starter
+
+    property int tutorialRequest: 0
+    function chooseTutorialJournal() {
+        if (tutorialRequest || !ExternalOpenService.tutorialAvailable()) return
+        tutorialRequest = Math.max(0, FilePicker.openFile({
+            title: qsTr("Journal Tutorial"),
+            nameFilters: [qsTr("Journal Files (*.gpjournal)")],
+            parentWindow: filePickerParentWindow()
+        }))
+    }
 
     property var pendingModelFiles: ({})
     property var pendingModelExports: ({})
@@ -86,6 +96,11 @@ Starter {
                 SettingsHelper.saveImportFileDialogState(state)
         }
         function onAccepted(requestId, urls) {
+            if (requestId === starter.tutorialRequest) {
+                starter.tutorialRequest = 0
+                if (urls && urls.length) ExternalOpenService.launchTutorialJournal(urls[0])
+                return
+            }
             if (!StartupState.ready) return
             var exportRequest = starter.pendingModelExports[requestId]
             if (exportRequest) {
@@ -104,6 +119,7 @@ Starter {
                 console.error("File import failed:", JSON.stringify(ActionManager.lastActionOutcome()))
         }
         function onRejected(requestId) {
+            if (requestId === starter.tutorialRequest) starter.tutorialRequest = 0
             delete starter.pendingModelExports[requestId]
             delete starter.pendingModelFiles[requestId]
         }
@@ -152,8 +168,8 @@ Starter {
 
         // Setup window routes
         WindowRouter.routes = {
-            "/": "qrc:/qt/qml/GPlatform/qml/window/MainWindow.qml",
-            "/page": "qrc:/qt/qml/GPlatform/qml/window/PageWindow.qml"
+            "/": "qrc:/qt/qml/GeoPlatform/qml/window/MainWindow.qml",
+            "/page": "qrc:/qt/qml/GeoPlatform/qml/window/PageWindow.qml"
         }
 
         // Navigate to main window

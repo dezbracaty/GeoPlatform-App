@@ -31,10 +31,10 @@ QByteArray ExternalOpenRequest::fingerprint() const {
 bool parseExternalUrl(const QUrl& url, ExternalOpenRequest& request, QString& error) {
     request = {};
     const auto fail = [&error](const char* message) { error = QString::fromLatin1(message); return false; };
-    if (!url.isValid() || url.toEncoded().size() > 16384 || url.scheme() != "gplatform" ||
+    if (!url.isValid() || url.toEncoded().size() > 16384 || url.scheme() != "geoplatform" ||
         url.host() != "open" || !url.userInfo().isEmpty() || url.port() != -1 ||
         (!url.path().isEmpty() && url.path() != "/") || url.hasFragment())
-        return fail("Invalid GPlatform open link");
+        return fail("Invalid GeoPlatform open link");
     const auto items = QUrlQuery(url).queryItems(QUrl::FullyDecoded);
     QSet<QString> seen;
     QString source, name;
@@ -78,7 +78,7 @@ bool parseExternalFile(const QString& input, const QString& workingDirectory,
     const QUrl url(input, QUrl::StrictMode);
     const QString path = url.isLocalFile() ? url.toLocalFile() : input;
     if (!url.scheme().isEmpty() && !url.isLocalFile() && !QFileInfo(input).isAbsolute()) {
-        error = "Only local files or GPlatform open links are accepted";
+        error = "Only local files or GeoPlatform open links are accepted";
         return false;
     }
     if (isJournalFile(path)) {
@@ -87,7 +87,7 @@ bool parseExternalFile(const QString& input, const QString& workingDirectory,
     }
     const QString absolute = QDir::cleanPath(QDir(workingDirectory).absoluteFilePath(path));
     if (classifyImportFile(absolute) == ImportFileFormat::Unsupported) {
-        error = "Supported files: STL, 3MF, G-code and GPlatform Journal";
+        error = "Supported files: STL, 3MF, G-code and GeoPlatform Journal";
         return false;
     }
     request = {newId(), absolute, {}, {}};
@@ -105,7 +105,10 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
     QString desktopJournalPath, desktopJournalId;
     for (int i = 1; i < arguments.size(); ++i) {
         const auto value = arguments[i];
-        if (!filesOnly && (value == "--journal-desktop-file" || value == "--journal-desktop-request")) {
+        if (!filesOnly && value == "--journal-tutorial") {
+            if (result.journalTutorial) result.errors << "Duplicate Journal tutorial option";
+            result.journalTutorial = true;
+        } else if (!filesOnly && (value == "--journal-desktop-file" || value == "--journal-desktop-request")) {
             auto& argument = value == "--journal-desktop-file" ? desktopJournalPath : desktopJournalId;
             if (i + 1 >= arguments.size() || !argument.isEmpty() || arguments[i + 1].startsWith("--"))
                 result.errors << "Invalid dedicated desktop Journal arguments";
@@ -143,7 +146,7 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
         } else {
             ExternalOpenRequest request;
             QString error;
-            const bool ok = value.startsWith("gplatform:", Qt::CaseInsensitive)
+            const bool ok = value.startsWith("geoplatform:", Qt::CaseInsensitive)
                 ? parseExternalUrl(QUrl(value, QUrl::StrictMode), request, error)
                 : parseExternalFile(value, workingDirectory, request, error);
             if (!ok) {
@@ -165,6 +168,8 @@ StartupInputs parseStartupInputs(const QStringList& arguments, const QString& wo
             result.dedicatedJournal = true;
         }
     }
+    if (result.journalTutorial && result.desktopJournal.localPath.isEmpty())
+        result.errors << "Journal tutorial requires a desktop Journal request";
     if (result.dedicatedJournal && !result.requests.isEmpty())
         result.errors << "Journal instances do not accept external files or links";
     return result;

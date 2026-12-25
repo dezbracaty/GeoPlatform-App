@@ -5,7 +5,7 @@
 #include "ParametricModelTypes.hpp"
 #include "TransactionAdapter.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class GeometryCommandGateway {
 public:
@@ -23,4 +23,4 @@ private:
     ParametricOrchestrator m_orchestrator;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import GPlatform
+import GeoPlatform
 
 MouseArea {
     id: root
@@ -50,6 +50,10 @@ MouseArea {
     }
     Keys.onReleased: function (event) {
         pushKeyEvent(event, 1);
+    }
+    onActiveFocusChanged: {
+        if (!activeFocus && rendererItem && rendererItem.viewId)
+            ViewportInputRouter.pushViewportFocusLost(rendererItem.viewId);
     }
     onEntered: {
         parent.focus = true;

@@ -11,7 +11,7 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK'];
 const task = process.env.INPUT_TASK;
 const key = [process.env.GITHUB_REPOSITORY_ID, process.env.GITHUB_RUN_ID, process.env.GITHUB_RUN_ATTEMPT, task].join('-');
 const actionFile = fileURLToPath(import.meta.url);
-const controlRoot = process.env.GPLATFORM_CI_CONTROL_ROOT || process.env.GITHUB_WORKSPACE;
+const controlRoot = process.env.GEOPLATFORM_CI_CONTROL_ROOT || process.env.GITHUB_WORKSPACE;
 
 function inside(root, path) {
   const child = relative(root, path);
@@ -42,19 +42,19 @@ async function runPython(phase) {
       '--test-assets-ref', process.env['INPUT_TEST-ASSETS-REF'] ?? '',
     );
   }
-  const python = process.env.GPLATFORM_PYTHON || 'python';
+  const python = process.env.GEOPLATFORM_PYTHON || 'python';
   const { stdout } = await execute(python, args, { env: taskEnvironment(), windowsHide: true });
   return JSON.parse(stdout);
 }
 
 async function upload(produced) {
-  const sourceRoot = realpathSync(process.env.GPLATFORM_CI_SOURCE_ROOT);
+  const sourceRoot = realpathSync(process.env.GEOPLATFORM_CI_SOURCE_ROOT);
   const root = realpathSync(produced.artifact_root);
   if (!inside(sourceRoot, root) || relative(root, resolve(produced.artifact_root)) !== '') {
     throw new Error('Invalid artifact root');
   }
   const files = produced.artifacts.flatMap(({ path, role }) => {
-    if (role === 'installer' && process.env.GPLATFORM_PUBLIC_INSTALLER_ARTIFACTS !== 'true') {
+    if (role === 'installer' && process.env.GEOPLATFORM_PUBLIC_INSTALLER_ARTIFACTS !== 'true') {
       return [];
     }
     if ((role === 'summary' && path !== 'ci-summary.json')
@@ -77,7 +77,7 @@ async function upload(produced) {
 
 function uploadFailureReason(error) {
   let reason = error instanceof Error ? error.message : String(error);
-  for (const name of ['ACTIONS_RUNTIME_TOKEN', 'GPLATFORM_SOURCE_TOKEN', 'GITHUB_TOKEN']) {
+  for (const name of ['ACTIONS_RUNTIME_TOKEN', 'GEOPLATFORM_SOURCE_TOKEN', 'GITHUB_TOKEN']) {
     const secret = process.env[name];
     if (secret) reason = reason.split(secret).join('[redacted]');
   }
@@ -158,14 +158,14 @@ async function runProtectedTask() {
 
 function launchTask() {
   const macos = process.platform === 'darwin';
-  const launcher = macos ? (process.env.GPLATFORM_PYTHON || 'python3') : process.env.GPLATFORM_TASK_LAUNCHER;
+  const launcher = macos ? (process.env.GEOPLATFORM_PYTHON || 'python3') : process.env.GEOPLATFORM_TASK_LAUNCHER;
   const command = macos
     ? [resolve(controlRoot, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
     : ['run', '--'];
-  if (!launcher || (!macos && !isAbsolute(launcher)) || !process.env.GPLATFORM_CI_SOURCE_ROOT) {
+  if (!launcher || (!macos && !isAbsolute(launcher)) || !process.env.GEOPLATFORM_CI_SOURCE_ROOT) {
     throw new Error('Configure the protected task launcher and source root on this Runner');
   }
-  const source = realpathSync(process.env.GPLATFORM_CI_SOURCE_ROOT);
+  const source = realpathSync(process.env.GEOPLATFORM_CI_SOURCE_ROOT);
   const workspace = realpathSync(controlRoot);
   if (inside(source, workspace) || inside(workspace, source)) {
     throw new Error('The Runner must keep control and product checkouts separate');

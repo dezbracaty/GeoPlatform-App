@@ -997,12 +997,12 @@ void PrintBedDBSync::synchronizeView() {
     m_viewPolicy.update({forward[0], forward[1], forward[2]}, bed->getTransformMatrix());
     DBInstanceID activePrintBedId;
     WindowDB::PlatePreview preview;
-    if (rendererRole() == GPlatform::Rendering::RendererRole::Preview)
+    if (rendererRole() == GeoPlatform::Rendering::RendererRole::Preview)
         if (const auto window = documentDB<WindowDB>(windowId())) preview = window->platePreview();
     if (const auto document = documentReadView()) {
         const auto configs = document->getDBs(AppDBTypes::SLICING_CONFIG_DB);
         if (!configs.empty()) {
-            const auto config = std::dynamic_pointer_cast<const GPlatform::SlicingConfigDB>(configs.front());
+            const auto config = std::dynamic_pointer_cast<const GeoPlatform::SlicingConfigDB>(configs.front());
             if (config) activePrintBedId = config->getActivePrintBedDBId();
         }
     }
@@ -1976,4 +1976,4 @@ void PrintBedDBSync::clearCollisionWalls() {
 
 // 静态注册
 REGISTER_VTK_DBSYNC(AppDBTypes::PRINT_BED_DB, PrintBedDBSync,
-                        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)
+                        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

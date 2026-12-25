@@ -21,7 +21,7 @@ class QOffscreenSurface;
 class QOpenGLContext;
 class IDocumentReadView;
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentRenderThread final : public QThread,
     public std::enable_shared_from_this<FilamentRenderThread> {
@@ -41,7 +41,7 @@ public:
     bool adoptGraphics(QOpenGLContext* context, QOffscreenSurface* surface,
                        std::shared_ptr<void> surfaceOwner);
     bool startRenderer();
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
     void skipFirstFrameForTest();
 #endif
     void requestShutdown();
@@ -66,12 +66,12 @@ public slots:
     void shutDown();
 
 signals:
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
     void frameSkippedForTest();
 #endif
-    void textureReady(unsigned int textureId, const QSize& size);
+    void textureReady(unsigned int textureId, const QSize& size, qint64 sceneSyncStartedNs);
     void initializationFailed(const QString& reason = QStringLiteral("Filament worker failed"));
-    void pickCompleted(const GPlatform::Rendering::RenderPickResult& result);
+    void pickCompleted(const GeoPlatform::Rendering::RenderPickResult& result);
 
 protected:
     void run() override;
@@ -90,4 +90,4 @@ private:
     FrameScheduler m_frameScheduler;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

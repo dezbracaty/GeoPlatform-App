@@ -2,7 +2,7 @@
 #include "Printer/IPrinterAgent.hpp"
 #include <memory>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 struct MoonrakerConfig {
     std::string endpoint;
     std::string apiKey;
@@ -43,4 +43,4 @@ private:
     class Impl;
     std::unique_ptr<Impl> m_impl;
 };
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

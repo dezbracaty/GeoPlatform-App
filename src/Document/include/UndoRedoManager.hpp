@@ -50,12 +50,12 @@ public Q_SLOTS:
     /**
      * @brief 执行撤销操作
      */
-    void undo();
+    bool undo();
 
     /**
      * @brief 执行重做操作
      */
-    void redo();
+    bool redo();
 
     /**
      * @brief 清空撤销/重做栈

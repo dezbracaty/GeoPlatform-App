@@ -45,7 +45,7 @@ def validate_parallelism(value):
 
 def regression_environment(*, background=True):
     """Formal regression renders while inactive and never activates its Mac children."""
-    environment = dict(GPLATFORM_BACKGROUND_RENDERING='1')
+    environment = dict(GEOPLATFORM_BACKGROUND_RENDERING='1')
     if sys.platform == 'win32':
         environment.update(QT_ENABLE_HIGHDPI_SCALING='0', QT_SCALE_FACTOR='1', QT_FONT_DPI='96')
     elif sys.platform == 'darwin':
@@ -377,7 +377,7 @@ def main(argv=None, *, session=None, session_factory=None, progress=None, betwee
                         shutil.copyfile(seed / path, destination)
                     config['initializationJournalSha256'] = summary['initialization']['journalSha256']
                 if preconditions.get('configuration') != 'empty':
-                    prepare_theme(root / 'GPlatform.ini', preconditions.get('theme'))
+                    prepare_theme(root / 'GeoPlatform.ini', preconditions.get('theme'))
                 config['initialFiles'] = configuration_files(root)
                 overrides = configuration_environment(root, summary['environmentOverrides'])
             except Exception as exc:

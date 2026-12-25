@@ -417,20 +417,20 @@ void toolLifecycle(const Fixture& fixture) {
 
 // Supplies only the picked part. Projection, input handling, DB edits and history
 // are production code; actual renderer picking is covered by the App Journal.
-class ScalePartPick final : public GPlatform::Rendering::IRenderPickCapability {
+class ScalePartPick final : public GeoPlatform::Rendering::IRenderPickCapability {
 public:
     DBInstanceID widgetId;
     DBInstanceID viewId;
     int part = 0;
-    GPlatform::Rendering::PickFeatures capabilities() const noexcept override {
-        using namespace GPlatform::Rendering;
+    GeoPlatform::Rendering::PickFeatures capabilities() const noexcept override {
+        using namespace GeoPlatform::Rendering;
         return pickFeature(PickFeature::Object) | pickFeature(PickFeature::SubTarget);
     }
-    void requestPick(const GPlatform::Rendering::RenderPickRequest& request) override {
-        GPlatform::Rendering::RenderPickResult result;
+    void requestPick(const GeoPlatform::Rendering::RenderPickRequest& request) override {
+        GeoPlatform::Rendering::RenderPickResult result;
         result.requestId = request.requestId;
         result.windowId = viewId;
-        result.status = GPlatform::Rendering::PickStatus::Hit;
+        result.status = GeoPlatform::Rendering::PickStatus::Hit;
         result.payload.objectId = widgetId;
         result.payload.subTarget = part;
         emit pickCompleted(result);
@@ -610,7 +610,7 @@ static int runCheck(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     traceStage("QGuiApplication.construct.end");
     const auto appDestructionTrace = qScopeGuard([] { traceStage("QGuiApplication.destruct.begin"); });
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("BasicOperations-" + QUuid::createUuid().toString(QUuid::Id128));
     const auto config = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const auto cleanup = qScopeGuard([&] {

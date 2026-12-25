@@ -19,7 +19,7 @@
 #include <StudioBackgroundResource.hpp>
 #include <mutex>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 constexpr RendererRoleMask kSceneRoles = RendererRoleSets::PrepareAndPreview | RendererRole::Realistic;
 constexpr RendererRoleMask kPrepareRoles = RendererRoleSets::Prepare | RendererRole::Realistic;
@@ -88,4 +88,4 @@ void registerAppFilamentSyncs() {
     static std::once_flag once;
     std::call_once(once, registerFilamentSyncs);
 }
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

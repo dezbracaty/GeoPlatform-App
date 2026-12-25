@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 Page {
     id: control
@@ -292,7 +292,7 @@ Page {
                     Text {
                         width: Math.max(70, parent.width - statsRow.width - 38)
                         anchors.verticalCenter: parent.children[0].verticalCenter
-                        text: modelCard.entry.author || qsTr("GPlatform Community")
+                        text: modelCard.entry.author || qsTr("GeoPlatform Community")
                         color: control.secondaryTextColor
                         font.pixelSize: Theme.captionFontSize
                         elide: Text.ElideRight

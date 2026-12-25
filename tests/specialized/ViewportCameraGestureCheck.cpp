@@ -128,7 +128,7 @@ class RightButtonTool final : public IActionHandlerBase {
 public:
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
     bool isPersistent() const override { return true; }
-    void onEnter(std::shared_ptr<ActionContext>) override { setActive(true); }
+    ActionState onEnter(std::shared_ptr<ActionContext>) override { setActive(true); return ActionState::FinishedAndKeepActive; }
     void onExit() override { setActive(false); }
     bool onMousePressEvent(QMouseEvent* event) override {
         return enabled && event->button() == Qt::RightButton;

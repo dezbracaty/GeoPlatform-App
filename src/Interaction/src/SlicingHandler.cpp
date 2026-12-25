@@ -43,6 +43,7 @@ REGISTER_INTERACTION_ACTION(
 #include "ScopedTransactionContextMetadata.hpp"
 #include "NotificationManager.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QFile>
 #include <QDir>
@@ -83,9 +84,9 @@ bool sliceBatchInputChanged(const DocumentManager::ChangeNotification& change) {
     }
 }
 
-std::shared_ptr<GPlatform::SlicingConfigDB> batchSlicingConfig() {
+std::shared_ptr<GeoPlatform::SlicingConfigDB> batchSlicingConfig() {
     const auto configs = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
-    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+    return configs.empty() ? nullptr : std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
 }
 
 QString modelOutputTitle(QString name) {
@@ -166,45 +167,60 @@ const QHash<QString, QVariantMap>& SlicingHandler::aiDescriptorTable() const {
     return table;
 }
 
-void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    if (!context) return;
+ActionState SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    if (!context) return ActionState::FinishedAndExit;
+    const auto previousState = m_state;
+    const auto previousMode = m_mode;
+    const auto retainedState = previousState == State::Inactive
+        ? ActionState::FinishedAndExit : ActionState::FinishedAndKeepActive;
     auto* publication = SlicingPreviewBridge::instance();
     if (!publication->acceptsPublication(publication->publicationEpoch())) {
         context->setError(ActionErrorCode::Internal, QStringLiteral("Application is shutting down"));
-        return;
+        return retainedState;
     }
 
     if (m_clearingSlice) {
         context->setError(ActionErrorCode::Internal, QStringLiteral("Slice cleanup is in progress"));
-        return;
+        return retainedState;
     }
     const QString actionCode = context->getActionCode();
     LOG_INFO("SlicingHandler: onEnter with actionCode={}", actionCode.toStdString());
 
     // The running slice keeps its ActionContext until the worker has finished.
     if (actionCode == "slicing.exit") {
+        if (m_exitContext) {
+            context->setError(ActionErrorCode::SystemUnavailable, "Slice cancellation is already pending");
+            return ActionState::FinishedAndKeepActive;
+        }
         if (m_batch) {
+            m_exitContext = context;
+            reportInvocationState(context, "running");
             m_batch->control->cancelled.store(true);
             if (m_slicePending) {
                 m_taskWatcher->cancel();
                 queueWaitingSliceCompletion();
             }
             TaskStateNotifier::instance()->updateDescription(m_taskId, tr("Cancelling plate slicing…"));
-            return;
+            return ActionState::Pending;
         }
-        if (m_state == State::Cancelling) return;
+        if (m_state == State::Cancelling) {
+            context->setError(ActionErrorCode::SystemUnavailable, "Slice cancellation is already pending");
+            return ActionState::FinishedAndKeepActive;
+        }
         if (m_slicePending && m_taskWatcher->isRunning()) {
+            m_exitContext = context;
+            reportInvocationState(context, "running");
             m_state = State::Cancelling;
             m_taskWatcher->cancel();
             LOG_INFO("SlicingHandler: Requested cancellation of running slice");
             if (!m_taskId.isEmpty()) {
                 TaskStateNotifier::instance()->updateDescription(
-                    m_taskId, QStringLiteral("正在取消切片，等待当前操作结束…"));
+                    m_taskId, tr("Cancelling slicing. Waiting for the current operation to finish…"));
             }
-        } else {
-            finishSlicingExit();
+            return ActionState::Pending;
         }
-        return;
+        finishSlicingExit();
+        return ActionState::FinishedAndExit;
     }
 
     const bool startsSlice = actionCode == "model.slice" ||
@@ -218,12 +234,17 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         const QString message = QStringLiteral("A slicing task is already running");
         context->setError(ActionErrorCode::Internal, message);
         LOG_WARN("SlicingHandler: {}", message.toStdString());
-        return;
+        return retainedState;
     }
 
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
     if (startsBatch) {
         startPlateBatch();
+        if (m_batch) {
+            reportInvocationState(context, "running");
+            return ActionState::Pending;
+        }
+        return context->invocationFinished() ? ActionState::FinishedAndKeepActive : retainedState;
     } else if (startsSlice) {
         // 切片模式
         m_mode = Mode::Slice;
@@ -233,7 +254,7 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         m_slicePrintBedId = INVALID_DB_ID;
         m_sliceSourceModelId = INVALID_DB_ID;
         m_sliceSourceScope =
-            GPlatform::ToolpathPreviewSourceScope::ImportedGCode;
+            GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode;
 
         QString targetError;
         if (actionCode == "slicing.reslice") {
@@ -243,7 +264,9 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                         ActionErrorCode::TargetRequired, targetError);
                 }
                 LOG_ERROR("SlicingHandler: {}", targetError.toStdString());
-                return;
+                m_state = previousState;
+                m_mode = previousMode;
+                return retainedState;
             }
         } else {
             m_sliceAllMode = (actionCode == "model.sliceAll");
@@ -266,7 +289,9 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 m_context->setError(ActionErrorCode::TargetRequired, message);
             }
             LOG_ERROR("SlicingHandler: {}", message.toStdString());
-            return;
+            m_state = previousState;
+            m_mode = previousMode;
+            return retainedState;
         }
 
         // Reslicing resolves its source model/bed from the old preview above.
@@ -288,7 +313,11 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
             }
         }
 
-        if (!started) {
+        if (started) {
+            reportInvocationState(context, "running");
+            return ActionState::Pending;
+        }
+        {
             const QString message = startError.isEmpty()
                 ? QString("Failed to start slice task")
                 : startError;
@@ -303,16 +332,14 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 EnvironmentSwitchHandler::switchEnvironment("normal");
             }
         }
+        m_state = previousState;
+        m_mode = previousMode;
+        return retainedState;
 
     } else if (actionCode == "model.importGCode") {
         // GCode 导入模式：调用 GCodeImportHandler
         // The importer supersedes through the shared publication epoch. Keep
         // an outstanding slice's state until its own completion settles it.
-        if (!m_slicePending) {
-            m_mode = Mode::Import;
-            m_state = State::Ready;
-        }
-
         // 获取文件路径
         auto filePath = getParam("filePath");
         if (!filePath.isValid() || filePath.toString().isEmpty()) {
@@ -324,7 +351,7 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                 m_context->setError(ActionErrorCode::InvalidParams, "No file path provided");
             }
             LOG_ERROR("SlicingHandler: No file path provided for GCode import");
-            return;
+            return retainedState;
         }
 
         m_importFilePath = filePath.toString();
@@ -338,16 +365,20 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
                                    tr("Unsupported file format: %1. Only G-code (*.gcode) files are supported.")
                                        .arg(fileInfo.suffix()));
             }
-            return;
+            return retainedState;
         }
         if (!fileInfo.exists()) {
             if (m_context) {
                 m_context->setError(ActionErrorCode::TargetNotFound, QString("File not found: %1").arg(m_importFilePath));
             }
             LOG_ERROR("SlicingHandler: GCode file not found: {}", m_importFilePath.toStdString());
-            return;
+            return retainedState;
         }
 
+        if (!m_slicePending) {
+            m_mode = Mode::Import;
+            m_state = State::Ready;
+        }
         // 先切换到 slicing 环境
         EnvironmentSwitchHandler::switchEnvironment("slicing");
 
@@ -359,21 +390,34 @@ void SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
         importParams["filePath"] = m_importFilePath;
         importParams["confirm"] = true;
 
-        bool importTriggered = ActionManager::getInstance()->triggerAction("load_gcode_file", importParams);
+        const auto receipt = ActionManager::getInstance()->invokeTrackedAction("load_gcode_file", importParams, {}, context, CompletionDisposition::KeepActive);
+        const bool importTriggered = receipt.value("success").toBool();
+        context->setResult(QVariantMap{{"importOutcome", receipt}});
         LOG_INFO("SlicingHandler: Triggered load_gcode_file, result: {}", importTriggered ? "success" : "failed");
 
+        if (receipt.value("pending").toBool()) {
+            reportInvocationState(context, receipt.value("status").toString());
+            return ActionState::Pending;
+        }
         if (!importTriggered) {
             if (m_context) {
-                m_context->setError(ActionErrorCode::Internal, "Failed to trigger GCode import handler");
+                m_context->setError(ActionErrorCode::Internal, receipt.value("error").toString());
             }
+            m_state = previousState;
+            m_mode = previousMode;
+            return retainedState;
         }
+        return ActionState::FinishedAndKeepActive;
 
     } else if (actionCode == "slicing.clearAllSliceData") {
         LOG_INFO("SlicingHandler: Clear all slice data");
         clearAllSliceData();
+        return retainedState;
     } else {
+        context->setError(ActionErrorCode::InvalidParams, "Unknown slicing action");
         LOG_WARN("SlicingHandler: Unknown actionCode: {}", actionCode.toStdString());
     }
+    return retainedState;
 }
 
 void SlicingHandler::startPlateBatch() {
@@ -386,7 +430,7 @@ void SlicingHandler::startPlateBatch() {
     document->flushPendingChanges();
     PlateBatch batch;
     batch.context = m_context;
-    batch.profileRevision = GPlatform::SlicingBackend::instance().configurationRevision();
+    batch.profileRevision = GeoPlatform::SlicingBackend::instance().configurationRevision();
     if (const auto config = batchSlicingConfig()) batch.originalPlate = config->getActivePrintBedDBId();
     int number = 0;
     for (const auto& bed : PrintBedPlacementUtil::physicalOrder(*document)) {
@@ -419,7 +463,7 @@ void SlicingHandler::startPlateBatch() {
 
 bool SlicingHandler::plateBatchInputsChanged() const {
     return m_batch->control->inputsChanged.load() ||
-        m_batch->profileRevision != GPlatform::SlicingBackend::instance().configurationRevision();
+        m_batch->profileRevision != GeoPlatform::SlicingBackend::instance().configurationRevision();
 }
 
 void SlicingHandler::startNextBatchPlate() {
@@ -520,8 +564,9 @@ void SlicingHandler::finishPlateBatch(BatchEnd end) {
         {"skipped", batch.skipped}, {"unprocessed", int(total - batch.next)}};
     batch.context->setResult(result);
     if (!success) batch.context->setError(ActionErrorCode::Internal, summary);
-    if (!finished) batch.context->reportCompletion(false, true);
-    completeInvocation(batch.context, result);
+    completeInvocation(batch.context, CompletionDisposition::KeepActive, result);
+    if (auto context = std::exchange(m_exitContext, {}))
+        completeInvocation(context, CompletionDisposition::KeepActive);
     if (end != BatchEnd::Superseded) {
         auto* notifications = NotificationManager::instance();
         if (success) notifications->showSuccess(tr("Slice All"), summary);
@@ -595,12 +640,12 @@ bool SlicingHandler::resolveResliceTargets(
     }
 
     m_sliceSourceScope = output->sourceScope;
-    if (m_sliceSourceScope == GPlatform::ToolpathPreviewSourceScope::Calibration) {
+    if (m_sliceSourceScope == GeoPlatform::ToolpathPreviewSourceScope::Calibration) {
         if (errorMessage) *errorMessage = QStringLiteral("Calibration must be prepared and sliced through its native calibration task");
         return false;
     }
     if (m_sliceSourceScope ==
-        GPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
+        GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode) {
         if (errorMessage) {
             *errorMessage =
                 QStringLiteral("Imported GCode cannot be resliced");
@@ -609,7 +654,7 @@ bool SlicingHandler::resolveResliceTargets(
     }
 
     if (m_sliceSourceScope ==
-        GPlatform::ToolpathPreviewSourceScope::Plate) {
+        GeoPlatform::ToolpathPreviewSourceScope::Plate) {
         m_slicePrintBedId = output->printBedId;
         m_sliceAllMode = true;
         targets = collectPlateSliceTargets(m_slicePrintBedId);
@@ -709,7 +754,7 @@ bool SlicingHandler::startSliceTaskForModel(const QString& modelId, QString* err
     }
 
     m_sliceSourceScope =
-        GPlatform::ToolpathPreviewSourceScope::SingleModel;
+        GeoPlatform::ToolpathPreviewSourceScope::SingleModel;
     m_sliceSourceModelId = m_currentModelInstance->getDBInstanceID();
     m_slicePrintBedId = m_currentModelInstance->getParentPrintBedDBId();
     if (!m_slicePrintBedId.isValid()) {
@@ -767,12 +812,12 @@ bool SlicingHandler::startSliceTaskForModel(const QString& modelId, QString* err
              sessionRequest.modelIds.size(), captureMs);
 
     QString taskDescription = m_useManualSupportMeshForSlice
-        ? QString("正在使用手动支撑切片 %1...").arg(m_modelName)
-        : QString("正在切片 %1...").arg(m_modelName);
+        ? tr("Slicing %1 with manual supports...").arg(m_modelName)
+        : tr("Slicing %1...").arg(m_modelName);
     if (m_sliceAllMode) {
         int processedCount = qMax(1, m_sliceAllTotalCount - m_pendingModelIds.size());
         int totalCount = qMax(processedCount, m_sliceAllTotalCount);
-        taskDescription = QString("正在切片 %1 (%2/%3)...")
+        taskDescription = tr("Slicing %1 (%2/%3)...")
             .arg(m_modelName)
             .arg(processedCount)
             .arg(totalCount);
@@ -840,7 +885,7 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
         return false;
     }
 
-    m_sliceSourceScope = GPlatform::ToolpathPreviewSourceScope::Plate;
+    m_sliceSourceScope = GeoPlatform::ToolpathPreviewSourceScope::Plate;
     m_sliceSourceModelId = INVALID_DB_ID;
     m_slicePrintBedId = printBedId;
 
@@ -871,7 +916,7 @@ bool SlicingHandler::startSliceTaskForPlate(const QStringList& modelIds, QString
     LOG_INFO("SlicingHandler: captured immutable plate slice sources models={} documentMs={}",
              sessionRequest.modelIds.size(), captureMs);
 
-    const QString taskDescription = QStringLiteral("正在整板切片 %1 个模型...")
+    const QString taskDescription = tr("Slicing %1 models on the plate...")
         .arg(validModelIds.size());
     if (m_batch) {
         TaskStateNotifier::instance()->updateDescription(m_taskId,
@@ -894,7 +939,7 @@ void SlicingHandler::startSliceWorker() {
     auto* bridge = SlicingPreviewBridge::instance();
     m_publicationEpoch = bridge->beginOutputTask();
     m_outputAtStart = bridge->outputOnPrintBed(m_slicePrintBedId);
-    m_sliceContext = m_context;
+    m_sliceContext = m_batch ? m_batch->context : m_context;
     m_slicePending = true;
     m_waitingForDocument = false;
     disconnect(m_sliceFinished);
@@ -909,6 +954,7 @@ void SlicingHandler::onExit() {
     LOG_INFO("SlicingHandler: onExit");
     const QScopedValueRollback<bool> clearing(m_clearingSlice, true);
     cancelSliceTask();
+    m_exitContext.reset();
 
     // 清理资源
     m_currentModelInstance.reset();
@@ -969,7 +1015,7 @@ void SlicingHandler::performSlice() {
         }, Qt::QueuedConnection);
     };
 
-    updateProgress(0.1f, QString("正在生成切片几何快照..."));
+    updateProgress(0.1f, tr("Capturing the slicing geometry..."));
     auto captured = m_sliceSessionCapture;
     if (!captured) {
         m_success = false;
@@ -1004,19 +1050,19 @@ void SlicingHandler::performSlice() {
     LOG_INFO("SlicingHandler: materialized immutable session={} profileRevision={} models={} in workerMs={}",
              session->id, session->profileRevision, session->sources.size(), snapshotMs);
 
-    updateProgress(0.2f, QString("正在切片 %1...").arg(m_modelName));
+    updateProgress(0.2f, tr("Slicing %1...").arg(m_modelName));
     libslicer::SliceCallbacks callbacks;
     callbacks.progress_details = [&updateProgress](const libslicer::SliceProgress& progress) {
         // libslicer reports progress relative to its own slicing phase. Map it
         // into the whole task range so preparation (0-30%), slicing (30-90%)
         // and preview creation (90-100%) remain monotonic in the shared UI.
         const float taskProgress = 0.3f + std::clamp(progress.progress, 0.0f, 1.0f) * 0.6f;
-        updateProgress(taskProgress, GPlatform::describeSlicingProgress(progress));
+        updateProgress(taskProgress, GeoPlatform::describeSlicingProgress(progress));
     };
     callbacks.is_cancelled = cancelled;
 
-    updateProgress(0.3f, QString("执行 libslicer 切片..."));
-    const auto result = GPlatform::SlicingBackend::instance().slice(*session, callbacks);
+    updateProgress(0.3f, tr("Slicing with libslicer..."));
+    const auto result = GeoPlatform::SlicingBackend::instance().slice(*session, callbacks);
     m_success = result.success;
     m_gcodePath = QString::fromStdString(result.output.path);
     m_gcodeIsLibraryTemporary = result.success &&
@@ -1024,7 +1070,7 @@ void SlicingHandler::performSlice() {
     m_gcode3mfPath = QString::fromStdString(result.gcode_3mf.path);
     m_gcode3mfIsLibraryTemporary = result.success &&
         result.gcode_3mf.ownership == libslicer::OutputArtifactOwnership::LibraryTemporary;
-    m_pendingOutput = std::make_shared<GPlatform::SliceOutputRecord>();
+    m_pendingOutput = std::make_shared<GeoPlatform::SliceOutputRecord>();
     m_pendingOutput->setArtifacts(m_gcodePath, m_gcodeIsLibraryTemporary, m_gcode3mfPath,
         m_gcode3mfIsLibraryTemporary, m_outputAtStart);
     m_pendingOutput->name = m_modelName;
@@ -1042,7 +1088,7 @@ void SlicingHandler::performSlice() {
         }
     }
     m_pendingOutput->printBedId = m_slicePrintBedId;
-    m_pendingOutput->displayModelId = m_sliceSourceScope == GPlatform::ToolpathPreviewSourceScope::SingleModel
+    m_pendingOutput->displayModelId = m_sliceSourceScope == GeoPlatform::ToolpathPreviewSourceScope::SingleModel
         ? int(m_sliceSourceModelId.getValue()) : int(DBInstanceID(m_modelId).getValue());
     m_pendingOutput->stats.totalTimeS = float(result.summary.estimated_time_seconds);
     m_pendingOutput->stats.totalExtrusionMm = float(result.summary.filament_used_mm);
@@ -1072,7 +1118,7 @@ void SlicingHandler::performSlice() {
     for (const auto& diagnostic : result.diagnostics) {
         if (diagnostic.warning) {
             LOG_WARN("Slicing warning [{}]: {}", diagnostic.code, diagnostic.message);
-            m_sliceWarnings.push_back(QString::fromStdString(diagnostic.message));
+            m_sliceWarnings.push_back(QCoreApplication::translate("LibSlicerSettings", diagnostic.message.c_str()));
         } else if (diagnostic.code == "fiber_infill_summary") {
             LOG_INFO("{}", diagnostic.message);
         }
@@ -1081,7 +1127,7 @@ void SlicingHandler::performSlice() {
         QStringList messages;
         for (const auto& diagnostic : result.diagnostics) {
             if (!diagnostic.warning) {
-                messages.push_back(QString::fromStdString(diagnostic.message));
+                messages.push_back(QCoreApplication::translate("LibSlicerSettings", diagnostic.message.c_str()));
             }
         }
         m_errorMessage = result.cancelled
@@ -1101,8 +1147,8 @@ void SlicingHandler::performSlice() {
     if (m_success) {
         m_success = m_pendingOutput->validate(&m_errorMessage);
         if (m_success && result.preview) {
-            auto source = GPlatform::captureToolpathSource(m_gcodePath, callbacks.is_cancelled);
-            m_preparedPreview = GPlatform::prepareToolpathPreview(*result.preview, std::move(source), callbacks.is_cancelled);
+            auto source = GeoPlatform::captureToolpathSource(m_gcodePath, callbacks.is_cancelled);
+            m_preparedPreview = GeoPlatform::prepareToolpathPreview(*result.preview, std::move(source), callbacks.is_cancelled);
         } else if (m_success) {
             m_preparedPreview.error = QStringLiteral("No toolpath preview was provided");
         }
@@ -1113,7 +1159,7 @@ void SlicingHandler::performSlice() {
     cleanupTemporaryInputs();
 
     if (m_success) {
-        updateProgress(0.9f, QString("创建可视化..."));
+        updateProgress(0.9f, tr("Creating the visualization..."));
         LOG_INFO("SlicingHandler: Slicing completed successfully");
         LOG_INFO("  GCode: {}", m_gcodePath.toStdString());
         LOG_INFO("  GCode 3MF: {}", m_gcode3mfPath.toStdString());
@@ -1128,7 +1174,7 @@ void SlicingHandler::queueWaitingSliceCompletion() {
     if (!m_waitingForDocument) return;
     const auto epoch = m_publicationEpoch;
     const auto id = m_taskId;
-    const std::weak_ptr<GPlatform::SliceOutputRecord> output = m_pendingOutput;
+    const std::weak_ptr<GeoPlatform::SliceOutputRecord> output = m_pendingOutput;
     QMetaObject::invokeMethod(this, [this, epoch, id, output] {
         if (m_waitingForDocument && m_publicationEpoch == epoch && m_taskId == id &&
             m_pendingOutput == output.lock())
@@ -1163,6 +1209,8 @@ void SlicingHandler::onTaskCompleted() {
     }
     if (m_state == State::Cancelling) {
         finishSlicingExit();
+        if (auto context = std::exchange(m_exitContext, {}))
+            completeInvocation(context, CompletionDisposition::Exit);
         return;
     }
     if (m_taskWatcher->isCanceled() ||
@@ -1189,7 +1237,7 @@ void SlicingHandler::onTaskCompleted() {
         trackedInvocation);
     m_state = State::Ready;
 
-    std::optional<GPlatform::Notifications::Notification> completionNotification;
+    std::optional<GeoPlatform::Notifications::Notification> completionNotification;
     // 只处理切片模式（导入由 GCodeImportHandler 处理）
     if (m_mode == Mode::Slice) {
         const auto completedTaskEpoch = m_publicationEpoch;
@@ -1218,7 +1266,7 @@ void SlicingHandler::onTaskCompleted() {
                 return;
             }
             if (m_success) {
-                const auto active = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+                const auto active = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
                 SliceSettingsBridge::instance()->markAsSlicedForRevision(m_sliceSession->profileRevision,
                     active ? std::optional<std::uint64_t>(active->revision) : std::nullopt);
             } else {
@@ -1232,22 +1280,22 @@ void SlicingHandler::onTaskCompleted() {
         }
 
         // Snapshot the result now; publish only after this invocation's cleanup.
-        completionNotification = GPlatform::Notifications::Notification{
-            m_success ? tr("切片完成") : tr("切片失败"),
-            m_success ? tr("切片结果已生成，可返回程序查看。") : m_errorMessage,
-            m_success ? GPlatform::Notifications::Severity::Success
-                      : GPlatform::Notifications::Severity::Error};
+        completionNotification = GeoPlatform::Notifications::Notification{
+            m_success ? tr("Slicing complete") : tr("Slicing failed"),
+            m_success ? tr("Slicing is complete. Return to the application to view the results.") : m_errorMessage,
+            m_success ? GeoPlatform::Notifications::Severity::Success
+                      : GeoPlatform::Notifications::Severity::Error};
 
         // Successful output acceptance is independent from preview availability.
         if (m_success) {
-            const auto active = GPlatform::SlicingBackend::instance().activeProfileSnapshot();
+            const auto active = GeoPlatform::SlicingBackend::instance().activeProfileSnapshot();
             SliceSettingsBridge::instance()->markAsSlicedForRevision(m_sliceSession->profileRevision,
                 active ? std::optional<std::uint64_t>(active->revision) : std::nullopt);
             EnvironmentSwitchHandler::switchEnvironment("preview");
 
             if (!m_taskId.isEmpty()) {
                 TaskStateNotifier::instance()->updateProgress(m_taskId, 1.0f);
-                TaskStateNotifier::instance()->updateDescription(m_taskId, "切片完成");
+                TaskStateNotifier::instance()->updateDescription(m_taskId, tr("Slicing complete"));
             }
 
             const auto totalMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1301,7 +1349,7 @@ void SlicingHandler::onTaskCompleted() {
         m_sliceAllTotalCount = 0;
         m_pendingModelIds.clear();
         m_slicePending = false;
-        completeInvocation(taskContext, completionResult);
+        completeInvocation(taskContext, CompletionDisposition::KeepActive, completionResult);
     } else {
         m_slicePending = false;
     }
@@ -1322,7 +1370,6 @@ void SlicingHandler::finishSlicingExit() {
     m_mode = Mode::Slice;
     if (!bridge->currentOutput() && !bridge->isLoading())
         EnvironmentSwitchHandler::switchEnvironment("normal");
-    onExit();
 }
 
 void SlicingHandler::cleanupUnownedTemporaryPrintOutputs() {
@@ -1361,7 +1408,7 @@ void SlicingHandler::cancelSliceTask() {
         result.insert("cancelled", true);
         context->setResult(result);
     }
-    completeInvocation(context);
+    completeInvocation(context, CompletionDisposition::KeepActive);
 }
 
 void SlicingHandler::clearAllSliceData() {
@@ -1391,7 +1438,7 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
         .arg(tempDir)
         .arg(QDateTime::currentMSecsSinceEpoch());
 
-    if (GPlatform::MeshExporter::exportToSTL(supportPolyData, tempStl.toStdString(), true)) {
+    if (GeoPlatform::MeshExporter::exportToSTL(supportPolyData, tempStl.toStdString(), true)) {
         m_needCleanupSupportMeshStl = true;
         LOG_INFO("SlicingHandler: Exported temporary support STL: {}", tempStl.toStdString());
         return tempStl;
@@ -1403,7 +1450,7 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
 
 void SlicingHandler::createToolpathPreview() {
     if (!m_success || !m_pendingOutput) return;
-    auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
+    auto published = GeoPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
     m_success = published.accepted;
     if (!m_success) { m_errorMessage = published.error; return; }
     m_sliceWarnings = m_pendingOutput->warnings;

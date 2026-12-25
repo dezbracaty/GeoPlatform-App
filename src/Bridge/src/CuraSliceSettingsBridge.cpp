@@ -14,7 +14,7 @@
 #include <algorithm>
 
 namespace {
-constexpr const char* kDefaultSchemaPath = ":/qt/qml/GPlatform/config/slice_settings.schema.json";
+constexpr const char* kDefaultSchemaPath = ":/qt/qml/GeoPlatform/config/slice_settings.schema.json";
 
 QString inferControlType(const QString& type) {
     if (type == "bool") {
@@ -307,8 +307,8 @@ void CuraSliceSettingsBridge::ensureMachineGCodeDefaultsIfNeeded() {
         const QString currentEnd = m_settings.value(endKey).toString();
         const QString schemaDefaultStart = schemaDefaultFor(startKey);
         const QString schemaDefaultEnd = schemaDefaultFor(endKey);
-        const QString defaultStart = GPlatform::MachineGCodeUtil::defaultMachineStartGCode();
-        const QString defaultEnd = GPlatform::MachineGCodeUtil::defaultMachineEndGCode();
+        const QString defaultStart = GeoPlatform::MachineGCodeUtil::defaultMachineStartGCode();
+        const QString defaultEnd = GeoPlatform::MachineGCodeUtil::defaultMachineEndGCode();
 
         const auto isMissingOrPlaceholder = [](const QString& value) -> bool {
             const QString normalized = value.trimmed();

@@ -10,7 +10,7 @@
 #include <utility>
 
 int main() {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     static_assert(std::is_abstract_v<IFilamentDBSync>);
     static_assert(std::same_as<
                   decltype(std::declval<IFilamentDBSync&>().synchronize(

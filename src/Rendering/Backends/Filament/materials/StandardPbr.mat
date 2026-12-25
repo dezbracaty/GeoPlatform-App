@@ -1,5 +1,5 @@
 material {
-    name : GPlatformStandardPbr,
+    name : GeoPlatformStandardPbr,
     shadingModel : lit,
     doubleSided : true,
     parameters : [

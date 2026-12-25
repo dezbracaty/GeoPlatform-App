@@ -6,7 +6,7 @@ import Qt.labs.platform as Platform
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../../components"
 
@@ -141,6 +141,7 @@ Item {
     }
 
     OrcaViewNavigator {
+        id: viewNavigator
         objectName: "print.viewport.normal.navigator"
         anchors.left: leftPrintToolbar.right
         anchors.leftMargin: 12
@@ -152,6 +153,14 @@ Item {
                                    CameraBridge.cameraY - CameraBridge.focalY,
                                    CameraBridge.cameraZ - CameraBridge.focalZ)
         viewUp: Qt.vector3d(CameraBridge.upX, CameraBridge.upY, CameraBridge.upZ)
+        ToolTip {
+            text: viewNavigator.hoverText
+            visible: text.length > 0 && viewNavigator.visible
+            delay: 170
+            font.pixelSize: 12
+            topPadding: 5
+            bottomPadding: 5
+        }
         onDirectionActivated: function(direction) {
             if (!threadRenderer || !threadRenderer.renderActive || !threadRenderer.viewId
                     || ViewportInputRouter.cameraDirectionAnimating())
@@ -174,7 +183,7 @@ Item {
     LeftPrintToolbar {
         id: leftPrintToolbar
         objectName: "print.toolbar.left"
-        x: 16
+        x: PrintWorkspaceStyle.space12
         y: Math.max(70, (parent.height - height) / 2)
         z: 10
 
@@ -260,20 +269,31 @@ Item {
         anchors.topMargin: 132
         anchors.right: parent.right
         anchors.rightMargin: 16
-        width: Math.max(0, Math.min(430, centralFragment.width - 100))
+        width: Math.max(0, Math.min(360, centralFragment.width - 100))
         // The global command bar belongs to the Dock host and sits above this
         // entire viewport. Reserve its footprint instead of extending beneath it.
         readonly property int viewportBottomInset: PrintWorkspaceStyle.space16
                                                    + PrintWorkspaceStyle.globalCommandBarHeight
                                                    + PrintWorkspaceStyle.space12
-        height: Math.max(0, centralFragment.height - anchors.topMargin - viewportBottomInset)
+        readonly property real availableHeight: Math.max(0,
+            centralFragment.height - anchors.topMargin - viewportBottomInset)
+        height: fiberMaskEditor.item?.showingParameters ? availableHeight
+            : Math.min(fiberMaskEditor.item?.implicitHeight ?? 550, availableHeight)
         visible: centralFragment.renderActive && FiberMaskBridge.active
         z: 100
         clip: true
         Loader {
+            id: fiberMaskEditor
             anchors.fill: parent
             active: FiberMaskBridge.active
-            sourceComponent: Component { FiberMaskPanel {} }
+            sourceComponent: Component {
+                FiberMaskPanel {
+                    onViewportFocusRequested: {
+                        if (centralFragment.renderActive)
+                            centralFragment.threadRenderer.activateCameraInput()
+                    }
+                }
+            }
         }
     }
 

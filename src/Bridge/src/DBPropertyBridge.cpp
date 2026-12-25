@@ -18,7 +18,7 @@ DBInstanceID documentActivePrintBedId() {
     auto* document = DocumentManager::instance();
     const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     const auto config = configs.empty() ? nullptr :
-        std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+        std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
     if (!config) return INVALID_DB_ID;
     const auto bed = document->getDB<PrintBedDB>(config->getActivePrintBedDBId());
     return bed && bed->getTemplateDBId().isValid() ? bed->getDBInstanceID() : INVALID_DB_ID;

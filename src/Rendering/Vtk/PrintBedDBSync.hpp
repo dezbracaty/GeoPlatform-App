@@ -96,7 +96,7 @@ protected:
     bool isGeometryProperty(std::string_view prop) const override;
 
 private:
-    GPlatform::Rendering::PrintBedViewPolicy m_viewPolicy;
+    GeoPlatform::Rendering::PrintBedViewPolicy m_viewPolicy;
     /**
      * @brief 更新类型枚举 - 用于选择性几何更新优化
      */

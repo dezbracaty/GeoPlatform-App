@@ -4,7 +4,7 @@
 #include "ParametricResult.hpp"
 #include "Foundation/Log.h"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 GeometryCommandGateway& GeometryCommandGateway::instance() {
     static GeometryCommandGateway gateway;
@@ -29,4 +29,4 @@ CommandResult GeometryCommandGateway::query(const QueryEnvelope& query) {
     return m_orchestrator.executeQuery(query);
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

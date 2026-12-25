@@ -23,7 +23,7 @@ public:
     // === IActionHandlerBase接口 ===
     HandlerType getHandlerType() const override { return HandlerType::Background; }
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     bool onMouseMoveEvent(QMouseEvent* event) override;
 

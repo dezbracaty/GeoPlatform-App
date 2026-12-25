@@ -74,7 +74,7 @@ constexpr quint32 kManualSupportStateMagic = 0x4D535354u; // "MSST"
 constexpr quint16 kManualSupportStateVersion = 1u;
 
 bool support_pick_timing_enabled() {
-    static const bool enabled = qEnvironmentVariableIsSet("GPLATFORM_MANUAL_SUPPORT_PICK_TIMING");
+    static const bool enabled = qEnvironmentVariableIsSet("GEOPLATFORM_MANUAL_SUPPORT_PICK_TIMING");
     return enabled;
 }
 
@@ -1361,26 +1361,26 @@ void ManualSupportHandler::handleSupportStateChange(const DBInstanceID& id,
     QMetaObject::invokeMethod(this, &ManualSupportHandler::handleSettledPose, Qt::QueuedConnection);
 }
 
-void ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     if (!context) {
         LOG_WARN("ManualSupportHandler::onEnter with null context");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QString actionCode = getActionCode();
 
     if (actionCode == "support.manual.enter") {
-        handleEnterAction();
+        return handleEnterAction();
     } else if (actionCode == "support.manual.leave") {
         handleLeaveAction();
+        return ActionState::FinishedAndExit;
     } else {
         context->setError(ActionErrorCode::InvalidParams, QString("Unsupported manual support action: %1").arg(actionCode));
         LOG_WARN("ManualSupportHandler::onEnter unsupported action '{}'",
                  actionCode.toStdString());
-        onExit();
+        return ActionState::FinishedAndExit;
     }
 }
 
@@ -1471,7 +1471,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     const DBInstanceID sourceView(inputViewId());
     if (sourceView == INVALID_DB_ID ||
         !interactionPickService().supportsFeature(
-            sourceView, GPlatform::Rendering::PickFeature::Primitive)) {
+            sourceView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         clearManualCursor();
         return false;
     }
@@ -1493,7 +1493,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     cancelPendingToolPicks();
     const auto cached = reusablePick(PickChannel::ToolPreview, event->pos());
     if (cached) {
-        if (cached->status != GPlatform::Rendering::PickStatus::Hit ||
+        if (cached->status != GeoPlatform::Rendering::PickStatus::Hit ||
             !beginStrokeFromPick(cached->result, event->pos(), event->modifiers())) {
             abortPendingStroke();
             return false;
@@ -1519,7 +1519,7 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
     const DBInstanceID sourceView(inputViewId());
     if (sourceView == INVALID_DB_ID ||
         !interactionPickService().supportsFeature(
-            sourceView, GPlatform::Rendering::PickFeature::Primitive)) {
+            sourceView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         clearManualCursor();
         return false;
     }
@@ -1538,7 +1538,7 @@ bool ManualSupportHandler::onMouseMoveEvent(QMouseEvent* event) {
             const auto request = interactionPickService().requestForView(
                 m_interactionViewId, event->pos(),
                 PickChannel::ToolPreview,
-                GPlatform::Rendering::PickDetail::Primitive,
+                GeoPlatform::Rendering::PickDetail::Primitive,
                 PickDelivery::LatestOnly);
             m_pendingPreviewPick = {request, m_interactionViewId, m_poseGeneration};
         }
@@ -1769,7 +1769,7 @@ void ManualSupportHandler::handleSettledPose() {
     m_verifyCurrentPosePicks = true;
 
     if (!support || support != m_manualSupportDB || !sourceMatches(*source, false)) {
-        onExit();
+        emit requestExit();
         return;
     }
     const auto oldFacets = std::move(m_partPrimitiveToScaffoldFacet);
@@ -1778,13 +1778,13 @@ void ManualSupportHandler::handleSettledPose() {
     if (!loadScaffold(source->model, &error) ||
         oldFacets != m_partPrimitiveToScaffoldFacet || oldTriangles != m_targetMeshTriangles) {
         LOG_WARN("Manual support source changed during plate pose replay: {}", error.toStdString());
-        onExit();
+        emit requestExit();
         return;
     }
     syncScaffoldOverhangFilter();
     m_orcaScaffold.set_cursor_radius(static_cast<float>(m_brushSizeMm));
     if (revisionPending || (hadPendingStroke && !restoreBeforeStroke)) {
-        if (!applySupportStateFromDb(true, true)) onExit();
+        if (!applySupportStateFromDb(true, true)) emit requestExit();
         return;
     }
     m_orcaScaffold.restore_state_snapshot(selection);
@@ -1792,7 +1792,7 @@ void ManualSupportHandler::handleSettledPose() {
     updateDebugSelectionLayer(true, !support->hasGeneratedGeometry());
 }
 
-void ManualSupportHandler::handleEnterAction() {
+ActionState ManualSupportHandler::handleEnterAction() {
     m_targetModelId = parseTargetModelId(getParam("modelId"));
     m_switchEnvironmentOnStart = getParam("switchEnvironment", true).toBool();
     m_returnEnvironment = getParam("returnEnvironment", "slicing").toString();
@@ -1807,8 +1807,7 @@ void ManualSupportHandler::handleEnterAction() {
             m_context->setError(ActionErrorCode::Internal, error);
         }
         LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const bool resetSession = getParam("resetSession", true).toBool();
@@ -1846,8 +1845,7 @@ void ManualSupportHandler::handleEnterAction() {
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
             m_orcaScaffold.clear_mesh();
             m_targetFacetNormals.clear();
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
 
         auto model = docManager->getDB<ModelInstanceDB>(m_targetModelId);
@@ -1860,8 +1858,7 @@ void ManualSupportHandler::handleEnterAction() {
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
             m_orcaScaffold.clear_mesh();
             m_targetFacetNormals.clear();
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
 
         if (auto* bridge = SlicingHandlerBridge::instance()) {
@@ -1875,8 +1872,7 @@ void ManualSupportHandler::handleEnterAction() {
                 .arg(m_targetModelId.getValue()).arg(buildError);
             if (m_context) m_context->setError(ActionErrorCode::Internal, error);
             LOG_WARN("{}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
 
@@ -1889,8 +1885,7 @@ void ManualSupportHandler::handleEnterAction() {
         LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
         m_orcaScaffold.clear_mesh();
         m_targetFacetNormals.clear();
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     if (!getParams().contains("overhangThresholdDeg")) {
@@ -1901,8 +1896,7 @@ void ManualSupportHandler::handleEnterAction() {
                 m_context->setError(ActionErrorCode::Internal, error);
             }
             LOG_WARN("ManualSupportHandler::handleEnterAction rejected: {}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
         m_overhangThresholdDeg = resolvedThresholdDeg;
     }
@@ -1918,8 +1912,7 @@ void ManualSupportHandler::handleEnterAction() {
                 ActionErrorCode::SystemUnavailable,
                 QStringLiteral("ActionManager unavailable"));
         }
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
     const QString environment = actionManager->currentEnvironment();
     const bool modelInputCanRun =
@@ -1935,8 +1928,7 @@ void ManualSupportHandler::handleEnterAction() {
                 m_context->setError(ActionErrorCode::SystemUnavailable, error);
             }
             LOG_ERROR("ManualSupportHandler: {}", error.toStdString());
-            onExit();
-            return;
+            return ActionState::FinishedAndExit;
         }
     }
 
@@ -2004,6 +1996,7 @@ void ManualSupportHandler::handleEnterAction() {
 
     LOG_INFO("ManualSupportHandler entered: targetModelId={}, resetSession={}",
              m_targetModelId.getValue(), resetSession);
+    return ActionState::FinishedAndKeepActive;
 }
 
 void ManualSupportHandler::handleLeaveAction() {
@@ -2016,8 +2009,6 @@ void ManualSupportHandler::handleLeaveAction() {
         result.insert("state", "inactive");
         m_context->setResult(result);
     }
-    onExit();
-
     LOG_INFO("ManualSupportHandler left");
 }
 
@@ -2196,7 +2187,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
 
     SupportContactDiagnostics localDiagnostics;
     if (progressCallback) {
-        progressCallback(0.08f, QStringLiteral("正在构建支撑区域..."));
+        progressCallback(0.08f, tr("Building support regions..."));
     }
     auto points = vtkSmartPointer<vtkPoints>::New();
     auto polys = vtkSmartPointer<vtkCellArray>::New();
@@ -2242,7 +2233,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (loop.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2251,7 +2242,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (orderedLoop.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2260,7 +2251,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (exactLoop2D.size() != orderedLoop.size() || exactLoop2D.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2281,7 +2272,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
         if (regularizedLoop2D.size() < 3) {
             ++processedLoopCount;
             if (progressCallback) {
-                progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+                progressCallback(loopEndProgress, tr("Building support regions..."));
             }
             continue;
         }
@@ -2431,7 +2422,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
                     static_cast<float>(processedRowCount) / static_cast<float>(estimatedRowCount);
                 const float loopProgress =
                     loopStartProgress + (loopEndProgress - loopStartProgress) * std::clamp(rowFraction, 0.0f, 1.0f);
-                progressCallback(loopProgress, QStringLiteral("正在采样支撑区域..."));
+                progressCallback(loopProgress, tr("Sampling support regions..."));
             }
         }
 
@@ -2474,7 +2465,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
 
         ++processedLoopCount;
         if (progressCallback) {
-            progressCallback(loopEndProgress, QStringLiteral("正在构建支撑区域..."));
+            progressCallback(loopEndProgress, tr("Building support regions..."));
         }
     }
 
@@ -2482,7 +2473,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildProjectedSupportCandidat
     polyData->SetPoints(points);
     polyData->SetPolys(polys);
     if (progressCallback) {
-        progressCallback(0.88f, QStringLiteral("支撑区域几何已完成"));
+        progressCallback(0.88f, tr("Support region geometry complete"));
     }
     if (diagnostics) {
         *diagnostics = localDiagnostics;
@@ -2502,7 +2493,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildContactSurfacePolyDataFo
     }
 
     if (progressCallback) {
-        progressCallback(0.9f, QStringLiteral("正在生成接触面..."));
+        progressCallback(0.9f, tr("Generating contact surfaces..."));
     }
     auto points = vtkSmartPointer<vtkPoints>::New();
     auto polys = vtkSmartPointer<vtkCellArray>::New();
@@ -2539,7 +2530,7 @@ vtkSmartPointer<vtkPolyData> ManualSupportHandler::buildContactSurfacePolyDataFo
              processedTriangleCount % progressStep == 0)) {
             const float progress = 0.9f + 0.08f *
                 (static_cast<float>(processedTriangleCount) / static_cast<float>(triangleCount));
-            progressCallback(progress, QStringLiteral("正在生成接触面..."));
+            progressCallback(progress, tr("Generating contact surfaces..."));
         }
     }
 
@@ -2599,8 +2590,8 @@ void ManualSupportHandler::startSupportRegionComputation(const SupportRegionComp
     m_supportRegionTaskId = TaskStateNotifier::instance()->beginTask(
         QString("manual_support_region_%1").arg(request.generation),
         request.committed
-            ? QStringLiteral("正在计算最终支撑区域...")
-            : QStringLiteral("正在计算支撑区域..."));
+            ? tr("Calculating final support regions...")
+            : tr("Calculating support regions..."));
     TaskStateNotifier::instance()->updateProgress(m_supportRegionTaskId, 0.05f);
 
     const QString taskId = m_supportRegionTaskId;
@@ -2682,7 +2673,7 @@ void ManualSupportHandler::finishSupportRegionComputation(const SupportRegionCom
     if (finishesRunningTask) {
         if (!m_supportRegionTaskId.isEmpty()) {
             TaskStateNotifier::instance()->updateProgress(m_supportRegionTaskId, 1.0f);
-            TaskStateNotifier::instance()->updateDescription(m_supportRegionTaskId, QStringLiteral("支撑区域计算完成"));
+            TaskStateNotifier::instance()->updateDescription(m_supportRegionTaskId, tr("Support region calculation complete"));
             TaskStateNotifier::instance()->endTask(m_supportRegionTaskId);
             m_supportRegionTaskId.clear();
         }
@@ -2920,7 +2911,7 @@ std::uint64_t ManualSupportHandler::requestToolPick(
     const auto requestId = interactionPickService().requestForView(
         m_interactionViewId, screenPos,
         PickChannel::ToolStroke,
-        GPlatform::Rendering::PickDetail::Primitive,
+        GeoPlatform::Rendering::PickDetail::Primitive,
         delivery);
     if (requestId == 0) {
         return 0;
@@ -2938,7 +2929,7 @@ std::uint64_t ManualSupportHandler::requestToolPick(
 }
 
 std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot& snapshot) const {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     if (m_state == State::Inactive || m_poseCheckPending || snapshot.viewId != m_interactionViewId ||
         snapshot.status != PickStatus::Hit) return {};
     auto hit = snapshot.result;
@@ -2974,14 +2965,14 @@ std::optional<PickResult> ManualSupportHandler::confirmedHit(const PickSnapshot&
 
 void ManualSupportHandler::rememberPick(const PickSnapshot& snapshot, bool hit) {
     if (m_poseCheckPending || m_state == State::Inactive ||
-        (!hit && (m_verifyCurrentPosePicks || snapshot.status != GPlatform::Rendering::PickStatus::Miss))) return;
+        (!hit && (m_verifyCurrentPosePicks || snapshot.status != GeoPlatform::Rendering::PickStatus::Miss))) return;
     auto& last = snapshot.channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
     if (snapshot.requestId > last.id)
         last = {snapshot.requestId, snapshot.viewId, m_poseGeneration};
 }
 
 std::optional<PickSnapshot> ManualSupportHandler::reusablePick(PickChannel channel, const QPoint& position) {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     auto& last = channel == PickChannel::ToolPreview ? m_reusablePreviewPick : m_reusableStrokePick;
     if (!last.id || last.view != m_interactionViewId || last.pose != m_poseGeneration) return {};
     auto cached = interactionPickService().cachedForView(last.view, channel, PickDetail::Primitive, position);

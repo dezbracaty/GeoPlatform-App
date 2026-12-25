@@ -1,6 +1,6 @@
 #pragma once
 
-namespace GPlatform::Interaction { class SnapService; }
+namespace GeoPlatform::Interaction { class SnapService; }
 
 class PickService;
 
@@ -8,7 +8,7 @@ class PickService;
 void registerInteractionRuntime();
 
 PickService& interactionPickService();
-const GPlatform::Interaction::SnapService& interactionSnapService();
+const GeoPlatform::Interaction::SnapService& interactionSnapService();
 
 // Starts process-wide default interaction handlers after module registration.
 // Renderer backends must never own this lifecycle responsibility.

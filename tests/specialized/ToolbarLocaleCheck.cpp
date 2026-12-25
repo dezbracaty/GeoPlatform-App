@@ -93,6 +93,13 @@ Menu readMenu(QObject* root) {
             "          typeof item.action, String(item.action), item.enabled];"
             "}))").toString().toUtf8()).array();
         require(!rows.isEmpty(), "No menu actions in " + groupId);
+        if (name == "file") {
+            const QStringList expected{"print.toolbar.file.import", "print.toolbar.file.saveProject",
+                                       "print.toolbar.file.saveProjectAs"};
+            QStringList actual;
+            for (const auto& value : rows) actual.append(value.toArray()[0].toString());
+            require(actual == expected, "Unexpected File toolbar items or order");
+        }
         QHash<QString, int> iconOccurrences;
         for (const auto& value : rows) {
             const auto row = value.toArray();
@@ -149,26 +156,31 @@ void compareLocales(const Menu& english, const Menu& chinese) {
 void checkStartupMenu(const Menu& menu, bool chinese) {
     struct ExpectedEntry {
         const char* id;
-        const char* text;
-        const char* tooltip;
+        QString text;
+        QString tooltip;
         const char* shortcut = "";
     };
     const ExpectedEntry entries[] = {
         {"print.toolbar.edit.paint", "Paint Model", "Paint colors on model surfaces"},
         {"print.toolbar.slice.all", "Slice All", "All printable models on all plates"},
         {"print.toolbar.slice/Ctrl+Shift+L", "Slice Selected", "Slice selected models", "Ctrl+Shift+L"},
-        {"print.toolbar.file.exportSelectedStl", "Export STL", "Export selected model as STL"},
+        {"print.toolbar.file.import", QStringLiteral("Import\u2026"), "Import model or GCode file"},
         {"print.toolbar.file.saveProject", "Save Project", "Save current project"},
-        {"print.toolbar.file.openProject", "Open 3MF", "Open 3MF"},
+        {"print.toolbar.file.saveProjectAs", QStringLiteral("Save Project As\u2026"), QStringLiteral("Save Project As\u2026")},
     };
     for (const auto& entry : entries) {
         const auto actual = menu.constFind(entry.id);
         require(actual != menu.cend(), QString("Missing toolbar action ") + entry.id);
-        const auto text = chinese ? translated(entry.text) : QString::fromLatin1(entry.text);
-        const auto tooltip = chinese ? translated(entry.tooltip) : QString::fromLatin1(entry.tooltip);
+        const auto text = chinese ? translated(entry.text) : entry.text;
+        const auto tooltip = chinese ? translated(entry.tooltip) : entry.tooltip;
         require(actual->text == text && actual->tooltip == tooltip && actual->shortcut == entry.shortcut,
                 QString("Unexpected startup label, tooltip or shortcut for ") + entry.id);
     }
+    const auto& saveAs = menu["print.toolbar.file.saveProjectAs"];
+    if (chinese)
+        require(saveAs.text == QStringLiteral("\u9879\u76ee\u53e6\u5b58\u4e3a\u2026"), "Incorrect Chinese Save Project As label");
+    require(menu["print.toolbar.file.import"].enabled && !menu["print.toolbar.file.saveProject"].enabled &&
+            !saveAs.enabled, "Only Import should be enabled in an empty project");
     if (!chinese)
         for (const auto& entry : menu)
             for (const auto& field : {entry.text, entry.tooltip})
@@ -200,16 +212,19 @@ int main(int argc, char** argv) {
     try {
         auto* settings = settingsFixture.reopen();
         const QString initialLocale = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QStringLiteral("en_US");
+        const bool chineseStartup = initialLocale == "zh_CN";
         settings->saveLocale(initialLocale);
+        settings->savePrintToolbarCompact(chineseStartup);
         auto* info = AppInfo::getInstance();
-        qmlRegisterSingletonType<AppInfo>("GPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<SettingsHelper>("GeoPlatform", 1, 0, "SettingsHelper", &SettingsHelper::create);
         MenuData::getInstance()->loadMenusFromFile(QStringLiteral(TOOLBAR_MENU_CONFIG));
-        qmlRegisterSingletonType<ModelFileController>("GPlatform", 1, 0, "ModelFileController",
+        qmlRegisterSingletonType<ModelFileController>("GeoPlatform", 1, 0, "ModelFileController",
                                                        &ModelFileController::create);
-        qmlRegisterSingletonType<SelectionBridge>("GPlatform", 1, 0, "SelectionBridge", &SelectionBridge::create);
-        GPlatform::BaseUI::registerModule();
+        qmlRegisterSingletonType<SelectionBridge>("GeoPlatform", 1, 0, "SelectionBridge", &SelectionBridge::create);
+        GeoPlatform::BaseUI::registerModule();
         qmlRegisterSingletonType(QUrl::fromLocalFile(TOOLBAR_QML_ROOT "/global/PrintWorkspaceStyle.qml"),
-                                 "GPlatform", 1, 0, "PrintWorkspaceStyle");
+                                 "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
         qmlRegisterModule("Render", 1, 0);
         int localeChanges = 0;
         bool warnings = false;
@@ -228,15 +243,15 @@ int main(int argc, char** argv) {
         QQmlComponent component(&engine, QUrl("qrc:/tests/ToolbarLocaleFixture/qml/workspaces/normal/components/LeftPrintToolbar.qml"));
         std::unique_ptr<QObject> toolbar(component.create());
         require(bool(toolbar), component.errorString());
+        require(toolbar->property("compact").toBool() == chineseStartup, "Saved toolbar density was not loaded");
         realizePopups(toolbar.get(), window);
         const auto startup = readMenu(toolbar.get());
-        const bool chineseStartup = initialLocale == "zh_CN";
         if (chineseStartup)
             require(tr::Translator::instance().hasCatalog(), "Test catalog missing at Chinese startup");
         checkStartupMenu(startup, chineseStartup);
         checkConditionalLabels(toolbar.get(), chineseStartup);
         QQmlComponent probe(&engine);
-        probe.setData("import QtQuick\nimport GPlatform 1.0\nQtObject { property string label: qsTr(\"Paint Model\"); property string locale: AppInfo.locale }", QUrl());
+        probe.setData("import QtQuick\nimport GeoPlatform 1.0\nQtObject { property string label: qsTr(\"Paint Model\"); property string locale: AppInfo.locale }", QUrl());
         std::unique_ptr<QObject> binding(probe.create());
         require(bool(binding), probe.errorString());
         const auto checkBinding = [&](const QString& locale) {

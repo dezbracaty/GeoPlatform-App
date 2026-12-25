@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace GPlatform::Rendering::OrcaGizmoSizing {
+namespace GeoPlatform::Rendering::OrcaGizmoSizing {
 
 // Orca v2.4.1 GLGizmoBase::Grabber uses these sizes with inverse camera zoom.
 inline constexpr double cubeSize = 16.0;
@@ -40,4 +40,4 @@ inline double worldPerLogicalPixel(vtkRenderer* renderer, const WindowDB* window
         * dpr / extent;
 }
 
-} // namespace GPlatform::Rendering::OrcaGizmoSizing
+} // namespace GeoPlatform::Rendering::OrcaGizmoSizing

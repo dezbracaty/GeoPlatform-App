@@ -7,5 +7,5 @@ class ModelMeshAnalysisHandler final : public StandardActionHandler {
 
 public:
     bool supportsEnvironment(const QString& environment) const override;
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 };

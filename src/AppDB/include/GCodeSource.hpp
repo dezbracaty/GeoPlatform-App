@@ -10,7 +10,7 @@
 #include <optional>
 #include <QFile>
 
-namespace GPlatform {
+namespace GeoPlatform {
     enum class GCodeCaptureFailure {
         None, SourceMissing, SourceOpen, SourceRead, SourceChanged,
         SnapshotCreate, SnapshotWrite, SnapshotFlush, IndexLimit, Cancelled, Internal

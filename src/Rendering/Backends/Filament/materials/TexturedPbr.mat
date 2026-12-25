@@ -1,5 +1,5 @@
 material {
-    name : GPlatformTexturedPbr,
+    name : GeoPlatformTexturedPbr,
     shadingModel : lit,
     blending : transparent,
     doubleSided : true,

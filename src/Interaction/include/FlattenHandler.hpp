@@ -24,9 +24,10 @@ public:
     bool isPersistent() const override { return true; }
     bool supportsEnvironment(const QString& environment) const override;
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    bool reuseActivation(const QString& actionCode) const override { return actionCode == "model.remove_flatten"; }
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
-    void onSuspend() override { onExit(); }
+    void onSuspend() override { emit requestExit(); }
 
     bool onMousePressEvent(QMouseEvent* event) override;
     bool onMouseMoveEvent(QMouseEvent* event) override;
@@ -47,7 +48,7 @@ private:
     std::shared_ptr<TransientPolyDataActorDB> m_candidatePreview;
     std::shared_ptr<TransientPolyDataActorDB> m_hoverPreview;
     MeshRayQuery m_candidateRayQuery;
-    std::vector<GPlatform::Interaction::FlattenPlane> m_planes;
+    std::vector<GeoPlatform::Interaction::FlattenPlane> m_planes;
     std::vector<int> m_triangleToPlane;
     DBInstanceID m_modelId{INVALID_DB_ID};
     std::uint64_t m_meshRevision{0};

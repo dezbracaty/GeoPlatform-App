@@ -4,7 +4,7 @@
 #include <QCryptographicHash>
 #include <QByteArray>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 TessellationOutput TessellationService::tessellate(const FeatureBuildOutput& buildOutput) const {
     TessellationOutput output;
@@ -33,4 +33,4 @@ QString TessellationService::computeMeshHash(const std::vector<GeomTriangle>& tr
     return QString::fromUtf8(QCryptographicHash::hash(bytes, QCryptographicHash::Sha1).toHex());
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

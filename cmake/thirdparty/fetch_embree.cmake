@@ -36,7 +36,7 @@ else()
     message(STATUS "   未指定构建类型，默认使用 Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     EMBREE "embree" "${EMBREE_VERSION}" "${EMBREE_ACTUAL_BUILD_TYPE}")
 set(EMBREE_ZIP_FILE "${EMBREE_CACHE_DIR}/embree-${EMBREE_VERSION}.tar.gz")
 
@@ -439,7 +439,7 @@ else()
     message(STATUS "📥 正在下载 Embree ...")
     message(STATUS "   URL: ${EMBREE_DOWNLOAD_URL}")
 
-    gplatform_download(
+    geoplatform_download(
         ${EMBREE_DOWNLOAD_URL}
         ${EMBREE_ZIP_FILE}
         EXPECTED_HASH SHA256=${EMBREE_EXPECTED_SHA256}
@@ -525,7 +525,7 @@ function(link_embree_to_target target_name)
         endif()
 
         target_compile_definitions(${target_name}
-            PRIVATE GPLATFORM_HAS_EMBREE=1
+            PRIVATE GEOPLATFORM_HAS_EMBREE=1
         )
 
         message(STATUS "✅ 已将 Embree 库链接到目标: ${target_name}")

@@ -43,11 +43,11 @@ void sourceDetached(DBRelationDetachContext& context) {
         Q_ASSERT(QThread::currentThread() == QCoreApplication::instance()->thread());
         Q_ASSERT(!TransactionManager::instance().isInTransaction());
         auto* document = DocumentManager::instance();
-        const auto preview = document->getDB<GPlatform::ToolpathPreviewDB>(id);
+        const auto preview = document->getDB<GeoPlatform::ToolpathPreviewDB>(id);
         if (!preview) return;
         const auto scope = preview->getSourceScope();
-        if (scope != GPlatform::ToolpathPreviewSourceScope::SingleModel &&
-            scope != GPlatform::ToolpathPreviewSourceScope::Plate) return;
+        if (scope != GeoPlatform::ToolpathPreviewSourceScope::SingleModel &&
+            scope != GeoPlatform::ToolpathPreviewSourceScope::Plate) return;
         if (sourceModelsAvailable(preview->getSourceModelDBIds(), document->getOwner(id))) return;
         // Both DBs must outlive queued raw-pointer notifications.
         const auto material = preview->getMaterial();

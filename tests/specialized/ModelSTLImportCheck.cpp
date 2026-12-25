@@ -154,9 +154,8 @@ ImportResult importAndWait(const QString& path) {
         });
     const auto cleanup = QObject::connect(actions, &ActionManager::actionCompleted,
         &loop, [&](const QString& name, bool) {
-            // This signal observes actual onExit/cleanup. The importer signal
-            // above owns success; ActionManager's cleanup boolean is not an oracle.
-            if (name == "UnifiedModelImportHandler") {
+            // Terminal notification follows concrete importer cleanup.
+            if (name == "import_mesh") {
                 cleaned = true;
                 loop.quit();
             }
@@ -602,7 +601,7 @@ int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("GPlatformTests");
+    app.setOrganizationName("GeoPlatformTests");
     app.setApplicationName("STL-" + QUuid::createUuid().toString(QUuid::Id128));
     const auto configDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const auto cleanup = qScopeGuard([&] { QDir(configDirectory).removeRecursively(); });

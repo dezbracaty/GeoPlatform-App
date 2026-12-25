@@ -104,4 +104,4 @@ void TransientPolyDataActorDBSync::onRenderingContextApplied(const RenderingCont
 
 REGISTER_VTK_DBSYNC(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB,
                         TransientPolyDataActorDBSync,
-                        GPlatform::Rendering::RendererRoleSets::Prepare)
+                        GeoPlatform::Rendering::RendererRoleSets::Prepare)

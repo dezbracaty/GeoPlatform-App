@@ -7,7 +7,7 @@
 #include <QObject>
 #include <QString>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 
 class CodexAppServerClient;
 
@@ -36,4 +36,4 @@ private:
     QHash<QString, QJsonValue> m_toolRequestIds;
 };
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

@@ -1,5 +1,5 @@
 import QtQuick
-import GPlatform
+import GeoPlatform
 import Render 1.0
 import "../../components"
 

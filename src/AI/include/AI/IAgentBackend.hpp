@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform::AI {
+namespace GeoPlatform::AI {
 
 enum class AgentCapability : std::uint32_t {
     StreamingText = 1U << 0U,
@@ -97,4 +97,4 @@ public:
     virtual void resetSession() = 0;
 };
 
-} // namespace GPlatform::AI
+} // namespace GeoPlatform::AI

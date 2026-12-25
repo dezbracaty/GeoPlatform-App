@@ -61,15 +61,15 @@ public:
     };
     static PreparedConfiguration prepareConfiguration(libslicer::ActiveConfigView,
         const std::optional<libslicer::ProjectMachine>& = {});
-    static std::vector<GPlatform::SlicingConfigDB::Filament> documentFilaments(
+    static std::vector<GeoPlatform::SlicingConfigDB::Filament> documentFilaments(
         const std::vector<libslicer::FilamentSlotInfo>&);
     void installCommittedConfiguration(PreparedConfiguration&&,
         std::optional<bool> projectPalette = std::nullopt) noexcept;
     void publishCommittedConfiguration(bool machineChanged = true);
     // Capture persisted selection on the GUI thread, load only backend data in
     // a worker, then supply the result before module registration constructs us.
-    static QFuture<GPlatform::SlicingConfigActivationResult> prepareStartupConfiguration();
-    static void supplyStartupConfiguration(GPlatform::SlicingConfigActivationResult result);
+    static QFuture<GeoPlatform::SlicingConfigActivationResult> prepareStartupConfiguration();
+    static void supplyStartupConfiguration(GeoPlatform::SlicingConfigActivationResult result);
     static SliceSettingsBridge* instance();
     static SliceSettingsBridge* create(QQmlEngine* qmlEngine, QJSEngine* jsEngine);
 
@@ -115,6 +115,10 @@ public:
     Q_INVOKABLE QVariantMap getSettingSchema(const QString& key) const;
     Q_INVOKABLE QVariantList parameterModifiers(const QString& modelId) const;
     Q_INVOKABLE QVariantList localProcessSettings(const QString& modelId, const QString& partId) const;
+    static QVariantList draftProcessSettings(const std::vector<libslicer::SettingItem>& items);
+    Q_INVOKABLE QVariant indexLocalProcessSettings(const QVariantList& rows) const;
+    Q_INVOKABLE QVariantList searchLocalProcessSettings(const QVariant& index, const QString& searchText,
+                                                        bool showAdvancedMode, const QString& excludedPage) const;
     Q_INVOKABLE QString editLocalProcessSetting(const QString& modelId, const QString& partId,
         const QString& key, const QVariant& value, bool inherit = false);
     Q_INVOKABLE QVariantList getTabPages(const QString& tab,
@@ -124,7 +128,10 @@ public:
                                            bool showAdvancedMode = false,
                                            const QString& searchText = QString()) const;
     Q_INVOKABLE QVariantList getGlobalSearchResults(const QString& searchText,
-                                                    bool showAdvancedMode = false) const;
+                                                    bool showAdvancedMode = false,
+                                                    const QString& tab = {},
+                                                    const QString& excludedPage = {},
+                                                    const QStringList& allowedKeys = {}) const;
 
     bool hasPendingReslice() const;
     bool schemaLoaded() const;
@@ -180,7 +187,7 @@ private:
     void setPendingLocked(bool* changed);
     void setConfigurationError(const QString& message);
     void persistSelection(std::uint64_t revision, libslicer::SelectionSaveOptions options = {});
-    bool replaceConfig(GPlatform::SlicingConfigActivationResult&& result, bool markPending,
+    bool replaceConfig(GeoPlatform::SlicingConfigActivationResult&& result, bool markPending,
                        bool synchronizePlateMaterials = false, bool rememberSelection = true);
     struct PendingPrinterSwitch {
         libslicer::ConfigSelection target;
@@ -213,6 +220,26 @@ private:
     QHash<QString, QVariantMap> m_schemaByKey;
     bool m_schemaLoaded{false};
     int m_schemaRevision{0};
+    struct SearchEntry {
+        QVariantMap definition;
+        QString key, label, localizedLabel, searchableText, tab, page;
+        int tabOrder;
+        bool basic;
+    };
+    struct SearchMatch {
+        const SearchEntry* entry;
+        int rank;
+    };
+    struct LocalSearchIndex {
+        QList<SearchEntry> entries;
+    };
+    QList<SearchEntry> indexSettings(const QVariantList& definitions) const;
+    static QList<SearchMatch> matchSettings(const QList<SearchEntry>& index, const QString& searchText,
+                                           bool showAdvancedMode, const QString& tab,
+                                           const QString& excludedPage, const QStringList& allowedKeys);
+    mutable QList<SearchEntry> m_searchIndex;
+    mutable int m_searchSchemaRevision{-1};
+    mutable QString m_searchLocale;
     bool m_hasPendingReslice{false};
     bool m_projectPalette{false};
     std::atomic<std::uint64_t> m_localProcessRevision{0};

@@ -38,9 +38,9 @@ endif()
 add_test(NAME OrcaSupportOverlapCheck COMMAND OrcaSupportOverlapCheck)
 add_test(NAME OrcaMicroFillCoverageCheck
     COMMAND OrcaCandidateGCodeProbe --check-micro-fill-coverage)
-if(WIN32 AND GPLATFORM_LIBSLICER_INSTALL_DIR)
+if(WIN32 AND GEOPLATFORM_LIBSLICER_INSTALL_DIR)
     set_tests_properties(OrcaMicroFillCoverageCheck PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:${GPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_BINDIR}")
+        "PATH=path_list_prepend:${GEOPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_BINDIR}")
 endif()
 
 if(LIBSLICER_NATIVE_REGRESSION_CMAKE)

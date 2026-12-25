@@ -92,13 +92,13 @@ int main(int argc, char* argv[]) {
                          "Retired viewport widget camera reference is still registered");
     }
 
-    valid &= require(qmlTypeId("GPlatform", 1, 0, "AppInfo") >= 0,
+    valid &= require(qmlTypeId("GeoPlatform", 1, 0, "AppInfo") >= 0,
                      "Core QML registration is missing");
-    valid &= require(qmlTypeId("GPlatform", 1, 0, "ModelService") >= 0,
+    valid &= require(qmlTypeId("GeoPlatform", 1, 0, "ModelService") >= 0,
                      "Services QML registration is missing");
-    valid &= require(qmlTypeId("GPlatform", 1, 0, "PrinterService") >= 0,
+    valid &= require(qmlTypeId("GeoPlatform", 1, 0, "PrinterService") >= 0,
                      "Printer QML registration is missing");
-    valid &= require(qmlTypeId("GPlatform", 1, 0, "DBPropertyBridge") >= 0,
+    valid &= require(qmlTypeId("GeoPlatform", 1, 0, "DBPropertyBridge") >= 0,
                      "Bridge QML registration is missing");
 
     valid &= require(

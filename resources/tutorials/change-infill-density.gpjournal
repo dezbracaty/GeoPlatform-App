@@ -1,0 +1,2641 @@
+{
+  "entries": [
+    "#geoplatform.startup.statusViewport.animation.start",
+    "#geoplatform.startup.status.animation.start",
+    "#geoplatform.startup.statusViewport.animation.stop",
+    "#geoplatform.startup.statusViewport.animation.start",
+    "#geoplatform.startup.opened",
+    "#geoplatform.startup.statusViewport.animation.stop",
+    "#camera.panRotate.completed",
+    "#interaction.model.completed",
+    "#preview.inspect.completed",
+    "#smoothui.fileBrowser.animation.start",
+    "#smoothui.fileBrowser.animation.start",
+    "#scene.theme.set.completed",
+    "#tutorial.difficulty.animation.start",
+    "#machineProcessPresetCombo.animation.start",
+    "#machineBuildPlateCombo.animation.start",
+    "#machineNozzleCombo.animation.start",
+    "#machineModelCombo.animation.start",
+    "#print.configuration.machineSelectorFilamentSlotPresetCombo_1.animation.start",
+    "#print.configuration.fiberToolMappingCombo.animation.start",
+    "#print.configuration.editor.animation.start",
+    "#print.configuration.editor.animation.start",
+    "#print.configuration.machineSelectorPrinterPresetCombo.animation.start",
+    "#print.configuration.filament.1.animation.start",
+    "#calibrationPlateSelector.animation.start",
+    "#print.workspace.tab.prepare.animation.start",
+    "#print.workspace.tab.preview.animation.start",
+    "#print.workspace.tab.realistic.animation.start",
+    "#geoplatform.main.animation.start",
+    "#geoplatform.main.animation.stop",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#geoplatform.startup.status.animation.stop",
+    "#scene.init.completed",
+    "#normalWorkspaceCentralPart.animation.start",
+    "#normalWorkspaceCentralPart.animation.start",
+    "#geoplatform.main.opened",
+    "#print.workspace.tab.preview.animation.stop",
+    "#print.workspace.tab.prepare.animation.stop",
+    "#print.workspace.tab.realistic.animation.stop",
+    "#smoothui.fileBrowser.animation.stop",
+    "#smoothui.fileBrowser.animation.stop",
+    "#tutorial.difficulty.animation.stop",
+    "#machineProcessPresetCombo.animation.stop",
+    "#machineBuildPlateCombo.animation.stop",
+    "#machineNozzleCombo.animation.stop",
+    "#machineModelCombo.animation.stop",
+    "#print.configuration.fiberToolMappingCombo.animation.stop",
+    "#print.configuration.machineSelectorFilamentSlotPresetCombo_1.animation.stop",
+    "#print.configuration.editor.animation.stop",
+    "#print.configuration.editor.animation.stop",
+    "#print.configuration.machineSelectorPrinterPresetCombo.animation.stop",
+    "#print.configuration.filament.1.animation.stop",
+    "#calibrationPlateSelector.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#normalWorkspaceCentralPart.animation.stop",
+    "#normalWorkspaceCentralPart.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#geoplatform.startup.closed",
+    {
+      "atMs": 185,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1738,
+          "y": 630
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1178,
+          "y": 414
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 1217,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1005,
+          "y": 701
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 445,
+          "y": 485
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 1373,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 2,
+        "buttons": 2,
+        "event": "press",
+        "globalPosition": {
+          "x": 1005,
+          "y": 701
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 445,
+          "y": 485
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 1499,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 2,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1005,
+          "y": 701
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 445,
+          "y": 485
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 1654,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1106,
+          "y": 901
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 546,
+          "y": 685
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 2467,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1352,
+          "y": 907
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 792,
+          "y": 691
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 2623,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1352,
+          "y": 907
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 792,
+          "y": 691
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 2748,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1352,
+          "y": 907
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 792,
+          "y": 691
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#geometry.create.cube.completed",
+    {
+      "atMs": 2935,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 3060,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 3186,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorFilamentSlotPresetCombo_1.animation.start",
+    "#fiberToolMappingCombo.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPrinterPresetCombo.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.start",
+    "#machineSelectorPopup.opened",
+    "#print.configuration.details.process.clicked",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.stop",
+    "#fiberToolMappingCombo.animation.stop",
+    "#machineSelectorFilamentSlotPresetCombo_1.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPrinterPresetCombo.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 3716,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 3841,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 3935,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#settingsPage.process.strength.clicked",
+    {
+      "atMs": 4122,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1680,
+          "y": 946
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1120,
+          "y": 730
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 4249,
+      "kind": "input.wheel",
+      "payload": {
+        "angleDelta": {
+          "x": 0,
+          "y": -660
+        },
+        "buttons": 0,
+        "globalPosition": {
+          "x": 1680,
+          "y": 946
+        },
+        "inverted": false,
+        "modifiers": 0,
+        "phase": 0,
+        "pixelDelta": {
+          "x": 0,
+          "y": 0
+        },
+        "position": {
+          "x": 1120,
+          "y": 730
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 4810,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1698,
+          "y": 799
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1138,
+          "y": 583
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 6373,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 6498,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 6592,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.closed",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 6779,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 6903,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 6998,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#print.workspace.loading.preview.animation.start",
+    "#print.workspace.tab.prepare.animation.start",
+    "#print.workspace.tab.preview.animation.start",
+    "#globalPrintCommandBar.animation.start",
+    "#globalPrintCommandBar.animation.start",
+    "#machineSelectorButton.animation.start",
+    "#printNormalPrimaryButton.clicked",
+    "#globalPrintCommandBar.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#print.workspace.tab.prepare.animation.stop",
+    "#print.workspace.tab.preview.animation.stop",
+    "#machineSelectorButton.animation.stop",
+    "#slicing.preview.viewSelector.animation.start",
+    "#machineSelectorButton.animation.start",
+    "#model.sliceAll.outputReady",
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.success.opened",
+    "#globalPrintCommandBar.animation.stop",
+    "#model.sliceAll.completed",
+    "#slicing.preview.viewSelector.animation.stop",
+    "#machineSelectorButton.animation.stop",
+    "#geoplatform.infoBarOverlay.animation.stop",
+    "#printWorkspaceHost.animation.start",
+    "#printWorkspaceHost.animation.start",
+    "#printWorkspaceHost.animation.stop",
+    "#printWorkspaceHost.animation.stop",
+    "#print.workspace.loading.preview.animation.stop",
+    "#print.workspace.loading.preview.animation.start",
+    "#print.workspace.loading.preview.animation.start",
+    "#print.workspace.loading.preview.animation.stop",
+    "#print.workspace.loading.preview.animation.stop",
+    "#print.workspace.loading.preview.ready",
+    {
+      "atMs": 10279,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 694,
+          "y": 1012
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 134,
+          "y": 796
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 10404,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 694,
+          "y": 1012
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 134,
+          "y": 796
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 10529,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 694,
+          "y": 1012
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 134,
+          "y": 796
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    "#camera.view.direction.animation.start",
+    "#machineSelectorButton.animation.stop",
+    {
+      "atMs": 10693,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1278,
+          "y": 724
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 718,
+          "y": 508
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#camera.view.direction.animation.stop",
+    "#camera.view.direction.completed",
+    {
+      "atMs": 10841,
+      "kind": "input.wheel",
+      "payload": {
+        "angleDelta": {
+          "x": 0,
+          "y": 480
+        },
+        "buttons": 0,
+        "globalPosition": {
+          "x": 1278,
+          "y": 724
+        },
+        "inverted": false,
+        "modifiers": 0,
+        "phase": 0,
+        "pixelDelta": {
+          "x": 0,
+          "y": 0
+        },
+        "position": {
+          "x": 718,
+          "y": 508
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11154,
+      "kind": "input.wheel",
+      "payload": {
+        "angleDelta": {
+          "x": 0,
+          "y": 720
+        },
+        "buttons": 0,
+        "globalPosition": {
+          "x": 1278,
+          "y": 724
+        },
+        "inverted": false,
+        "modifiers": 0,
+        "phase": 0,
+        "pixelDelta": {
+          "x": 0,
+          "y": 0
+        },
+        "position": {
+          "x": 718,
+          "y": 508
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11310,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 406
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 190
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#geoplatform.infoBarOverlay.animation.start",
+    {
+      "atMs": 11467,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1965,
+          "y": 406
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 190
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11468,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 438
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 222
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11498,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 471
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 255
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11529,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 503
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 287
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11561,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 536
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 320
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#geoplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.success.closed",
+    {
+      "atMs": 11623,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 568
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 352
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11653,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 601
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 385
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11686,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 633
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 417
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11718,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 666
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 450
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11749,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 698
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 482
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11780,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 731
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 515
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11811,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1965,
+          "y": 731
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 515
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 11998,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1559,
+          "y": 754
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 999,
+          "y": 538
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 14624,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 620,
+          "y": 368
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 60,
+          "y": 152
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#print.workspace.tab.prepare.animation.start",
+    "#print.workspace.tab.prepare.animation.stop",
+    {
+      "atMs": 14748,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 620,
+          "y": 368
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 60,
+          "y": 152
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 14845,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 620,
+          "y": 368
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 60,
+          "y": 152
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#print.workspace.tab.prepare.animation.start",
+    "#print.workspace.tab.preview.animation.start",
+    "#environment.switch.completed",
+    "#print.workspace.tab.prepare.clicked",
+    "#print.workspace.tab.prepare.animation.stop",
+    "#print.workspace.tab.preview.animation.stop",
+    {
+      "atMs": 15029,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 15186,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 15281,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1928,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1368,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.start",
+    "#machineSelectorPopup.opened",
+    "#print.configuration.details.process.clicked",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 15905,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 16029,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 16123,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 842,
+          "y": 614
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 282,
+          "y": 398
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#settingsPage.process.strength.clicked",
+    {
+      "atMs": 16310,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1680,
+          "y": 946
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1120,
+          "y": 730
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 16435,
+      "kind": "input.wheel",
+      "payload": {
+        "angleDelta": {
+          "x": 0,
+          "y": -660
+        },
+        "buttons": 0,
+        "globalPosition": {
+          "x": 1680,
+          "y": 946
+        },
+        "inverted": false,
+        "modifiers": 0,
+        "phase": 0,
+        "pixelDelta": {
+          "x": 0,
+          "y": 0
+        },
+        "position": {
+          "x": 1120,
+          "y": 730
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 16998,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "modifiers": 0,
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    {
+      "atMs": 17155,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "modifiers": 0,
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17248,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "modifiers": 0,
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 17435,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777249,
+        "modifiers": 67108864,
+        "nativeModifiers": 514,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 17,
+        "text": "",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17436,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 65,
+        "modifiers": 67108864,
+        "nativeModifiers": 514,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 65,
+        "text": "\u0001",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17436,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 65,
+        "modifiers": 67108864,
+        "nativeModifiers": 514,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 65,
+        "text": "\u0001",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17436,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777249,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 17,
+        "text": "",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17622,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 51,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 51,
+        "text": "3",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17623,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 51,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 51,
+        "text": "3",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 17686,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 53,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 53,
+        "text": "5",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17686,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 53,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 53,
+        "text": "5",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        },
+        "target": "sliceSettingEditor_sparse_infill_density"
+      }
+    },
+    {
+      "atMs": 17966,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777217,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 9,
+        "text": "\t",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 17966,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777217,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 9,
+        "text": "\t",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 18998,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 19155,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 19280,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1711,
+          "y": 1058
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1151,
+          "y": 842
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorPopup.closed",
+    "#machineSelectorPopup.animation.start",
+    "#machineSelectorButton.animation.stop",
+    {
+      "atMs": 19435,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1872,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1312,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    {
+      "atMs": 19591,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1872,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1312,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 19685,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1872,
+          "y": 594
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1312,
+          "y": 378
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    "#presetSaveDialog.animation.start",
+    "#print.configuration.saveProcessPreset.clicked",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorPopup.animation.stop",
+    "#machineSelectorButton.animation.stop",
+    "#presetSaveDialog.opened",
+    "#presetSaveDialog.animation.stop",
+    {
+      "atMs": 20716,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "press",
+        "key": 16777216,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 27,
+        "text": "\u001b",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 20716,
+      "kind": "input.key",
+      "payload": {
+        "autoRepeat": false,
+        "count": 1,
+        "event": "release",
+        "key": 16777216,
+        "modifiers": 0,
+        "nativeModifiers": 512,
+        "nativeScanCode": 0,
+        "nativeVirtualKey": 27,
+        "text": "\u001b",
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#presetSaveDialog.animation.start",
+    {
+      "atMs": 20872,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    "#presetSaveDialog.closed",
+    "#presetSaveDialog.animation.stop",
+    {
+      "atMs": 21030,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.stop",
+    {
+      "atMs": 21154,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1558,
+          "y": 1128
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 998,
+          "y": 912
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#print.workspace.tab.prepare.animation.start",
+    "#print.workspace.tab.preview.animation.start",
+    "#globalPrintCommandBar.animation.start",
+    "#globalPrintCommandBar.animation.start",
+    "#machineSelectorButton.animation.start",
+    "#printNormalPrimaryButton.clicked",
+    "#globalPrintCommandBar.animation.stop",
+    "#print.workspace.tab.prepare.animation.stop",
+    "#print.workspace.tab.preview.animation.stop",
+    "#machineSelectorButton.animation.stop",
+    "#machineSelectorButton.animation.start",
+    "#model.sliceAll.outputReady",
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.success.opened",
+    "#globalPrintCommandBar.animation.stop",
+    "#model.sliceAll.completed",
+    "#machineSelectorButton.animation.stop",
+    "#geoplatform.infoBarOverlay.animation.stop",
+    {
+      "atMs": 21872,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 406
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 190
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22030,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 1,
+        "event": "press",
+        "globalPosition": {
+          "x": 1965,
+          "y": 406
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 190
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.start",
+    {
+      "atMs": 22060,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 438
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 222
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22092,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 471
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 255
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22122,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 503
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 287
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22154,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 536
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 320
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#machineSelectorButton.animation.stop",
+    {
+      "atMs": 22188,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 568
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 352
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22219,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 601
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 385
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22247,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 633
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 417
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22279,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 666
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 450
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22341,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 698
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 482
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22372,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 1,
+        "event": "move",
+        "globalPosition": {
+          "x": 1965,
+          "y": 731
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 515
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22404,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 1,
+        "buttons": 0,
+        "event": "release",
+        "globalPosition": {
+          "x": 1965,
+          "y": 731
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 1405,
+          "y": 515
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    {
+      "atMs": 22560,
+      "kind": "input.mouse",
+      "payload": {
+        "button": 0,
+        "buttons": 0,
+        "event": "move",
+        "globalPosition": {
+          "x": 1559,
+          "y": 754
+        },
+        "modifiers": 0,
+        "position": {
+          "x": 999,
+          "y": 538
+        },
+        "window": {
+          "className": "MainWindow_QMLTYPE_125",
+          "height": 960,
+          "index": 0,
+          "objectName": "geoplatform.main",
+          "title": "GeoPlatform",
+          "width": 1440
+        }
+      }
+    },
+    "#geoplatform.infoBarOverlay.animation.start",
+    "#geoplatform.infoBarOverlay.animation.stop",
+    "#geoplatform.infoBarOverlay.success.closed"
+  ],
+  "mainWindowLogicalSize": [
+    1440,
+    960
+  ]
+}

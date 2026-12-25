@@ -21,17 +21,17 @@
 #include <optional>
 
 namespace {
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 using Scope = WindowDB::PlatePreviewScope;
 constexpr int kSize = 192;
 constexpr unsigned kLeft = 1;
 constexpr unsigned kRight = 2;
 constexpr unsigned kBoth = kLeft | kRight;
 
-std::shared_ptr<GPlatform::ToolpathPreviewDB> makePath(float y) {
-    GPlatform::ToolpathPreviewData data;
+std::shared_ptr<GeoPlatform::ToolpathPreviewDB> makePath(float y) {
+    GeoPlatform::ToolpathPreviewData data;
     data.layers.push_back({0, 0, 1, .2f, .2f, 0});
-    GPlatform::ToolpathPreviewSegment segment;
+    GeoPlatform::ToolpathPreviewSegment segment;
     segment.startMm = {-7, y, .2f};
     segment.endMm = {7, y, .2f};
     segment.runId = 1;
@@ -39,12 +39,12 @@ std::shared_ptr<GPlatform::ToolpathPreviewDB> makePath(float y) {
     segment.widthMm = 1.5f;
     segment.heightMm = .2f;
     segment.extrusionRole = segment.fiberDisplayRole = 20;
-    segment.deposition = GPlatform::ToolpathDepositionKind::ContinuousFiberPowered;
-    segment.fiberPhase = GPlatform::ToolpathFiberPhase::Powered;
+    segment.deposition = GeoPlatform::ToolpathDepositionKind::ContinuousFiberPowered;
+    segment.fiberPhase = GeoPlatform::ToolpathFiberPhase::Powered;
     data.segments.push_back(segment);
-    auto path = AutoRegisterDB::create<GPlatform::ToolpathPreviewDB>();
+    auto path = AutoRegisterDB::create<GeoPlatform::ToolpathPreviewDB>();
     path->setPreviewData(std::move(data));
-    path->setColorMode(GPlatform::ToolpathPreviewColorMode::FeatureType);
+    path->setColorMode(GeoPlatform::ToolpathPreviewColorMode::FeatureType);
     return path;
 }
 
@@ -160,7 +160,7 @@ bool expectPick(View& view, double x, double y, const TestModelGraphFixture* exp
 
 int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
     registerAppRendering();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
     if (defaultPolicy) VtkDBSyncFactory::getInstance().setViewPolicy({});
     auto& document = *DocumentManager::instance();
     auto bedA = AutoRegisterDB::create<PrintBedDB>();

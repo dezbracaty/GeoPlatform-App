@@ -2,15 +2,15 @@ cmake_minimum_required(VERSION 3.21)
 
 project(RendererBackendFilament LANGUAGES CXX)
 
-if(DEFINED GPLATFORM_ENABLE_FILAMENT AND NOT GPLATFORM_ENABLE_FILAMENT)
+if(DEFINED GEOPLATFORM_ENABLE_FILAMENT AND NOT GEOPLATFORM_ENABLE_FILAMENT)
     return()
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui OpenGL)
 
-if(NOT TARGET GPlatform::RendererBackendSDK)
+if(NOT TARGET GeoPlatform::RendererBackendSDK)
     message(FATAL_ERROR
-        "RendererBackendFilament requires GPlatform::RendererBackendSDK")
+        "RendererBackendFilament requires GeoPlatform::RendererBackendSDK")
 endif()
 if(NOT TARGET Filament::Filament)
     message(FATAL_ERROR
@@ -27,13 +27,13 @@ if(NOT TARGET Filament::ktxreader)
     message(FATAL_ERROR
         "RendererBackendFilament requires the Filament KTX reader library")
 endif()
-if(NOT COMMAND gplatform_register_renderer_backend_module)
+if(NOT COMMAND geoplatform_register_renderer_backend_module)
     message(FATAL_ERROR
         "RendererBackendFilament requires the App renderer provider registration function")
 endif()
 
 add_library(RendererBackendFilament STATIC)
-add_library(GPlatform::RendererBackendFilament ALIAS RendererBackendFilament)
+add_library(GeoPlatform::RendererBackendFilament ALIAS RendererBackendFilament)
 
 set(FILAMENT_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
@@ -166,9 +166,9 @@ add_custom_command(
         -f ktx
         -s 256
         -x "${FILAMENT_SHOWCASE_IBL_DIR}"
-        "${GPLATFORM_RENDERER_PILLARS_HDR}"
+        "${GEOPLATFORM_RENDERER_PILLARS_HDR}"
     DEPENDS
-        "${GPLATFORM_RENDERER_PILLARS_HDR}"
+        "${GEOPLATFORM_RENDERER_PILLARS_HDR}"
         Filament::cmgen
     COMMENT "Generating Filament pillars IBL and skybox"
     VERBATIM)
@@ -179,7 +179,7 @@ add_custom_command(
 set(FILAMENT_STUDIO_SKYBOXES)
 foreach(_theme IN ITEMS light dark)
     set(_studio_source
-        "${GPLATFORM_RENDERER_STUDIO_RESOURCE_DIR}/studio_${_theme}.png")
+        "${GEOPLATFORM_RENDERER_STUDIO_RESOURCE_DIR}/studio_${_theme}.png")
     if(NOT EXISTS "${_studio_source}")
         message(FATAL_ERROR "Filament studio source is unavailable: ${_studio_source}")
     endif()
@@ -293,7 +293,7 @@ target_link_libraries(RendererBackendFilament
     PUBLIC AppRendererBackend
     PRIVATE
         BaseTypes
-        GPlatform::RendererBackendSDK
+        GeoPlatform::RendererBackendSDK
         Filament::Filament
         Filament::gltfio_core
         Filament::uberarchive
@@ -303,8 +303,8 @@ target_link_libraries(RendererBackendFilament
 )
 
 target_compile_features(RendererBackendFilament PUBLIC cxx_std_20)
-if(GPLATFORM_BUILD_TESTS)
-    target_compile_definitions(RendererBackendFilament PUBLIC GPLATFORM_FILAMENT_FRAME_TESTS)
+if(GEOPLATFORM_BUILD_TESTS)
+    target_compile_definitions(RendererBackendFilament PUBLIC GEOPLATFORM_FILAMENT_FRAME_TESTS)
 endif()
 
 set_target_properties(RendererBackendFilament PROPERTIES
@@ -313,12 +313,12 @@ set_target_properties(RendererBackendFilament PROPERTIES
     AUTOUIC OFF
 )
 
-gplatform_register_renderer_backend_module(
+geoplatform_register_renderer_backend_module(
     TARGET RendererBackendFilament
     CATEGORY APP_DOCUMENT
     FACTORY_FUNCTION registerFilamentRendererBackend)
 
-if(GPLATFORM_BUILD_TESTS)
+if(GEOPLATFORM_BUILD_TESTS)
     add_executable(FilamentSceneArchitectureCheck
         tests/FilamentSceneArchitectureCheck.cpp)
     target_compile_features(
@@ -327,12 +327,12 @@ if(GPLATFORM_BUILD_TESTS)
         ${CMAKE_CURRENT_LIST_DIR}/src/private)
     target_link_libraries(FilamentSceneArchitectureCheck PRIVATE
         RendererBackendFilament
-        GPlatform::RendererBackendSDK
+        GeoPlatform::RendererBackendSDK
         Filament::Filament)
     add_test(NAME FilamentSceneArchitectureCheck
         COMMAND FilamentSceneArchitectureCheck)
     if(WIN32)
         set_tests_properties(FilamentSceneArchitectureCheck PROPERTIES
-            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:GPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:GeoPlatform>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     endif()
 endif()

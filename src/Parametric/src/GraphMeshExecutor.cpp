@@ -41,7 +41,7 @@
 #include <gp_Ax2.hxx>
 #include <gp.hxx>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 QStringList GraphMeshExecutor::supportedOperators() {
     return {
@@ -623,4 +623,4 @@ GraphExecutionResult GraphMeshExecutor::execute(const QVariantMap& graph,
     }
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

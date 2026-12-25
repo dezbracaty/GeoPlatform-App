@@ -309,7 +309,7 @@ void CameraDBSync::updateVTKCameraThreadSafe(std::function<void(vtkCamera*)> ope
 
 namespace {
 bool matchesRendererCamera(
-    const GPlatform::Rendering::RendererInstanceContext& context,
+    const GeoPlatform::Rendering::RendererInstanceContext& context,
     const std::shared_ptr<const AutoRegisterDB>& dbInstance) {
     return dbInstance && context.cameraId != INVALID_DB_ID &&
            dbInstance->getDBInstanceID() == context.cameraId;
@@ -319,5 +319,5 @@ bool matchesRendererCamera(
 // 静态注册
 REGISTER_VTK_DBSYNC_FILTERED(
     AppDBTypes::CAMERA_DB, CameraDBSync,
-    GPlatform::Rendering::RendererRoleSets::PrepareAndPreview,
+    GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview,
     matchesRendererCamera)

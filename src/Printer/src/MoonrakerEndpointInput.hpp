@@ -4,7 +4,7 @@
 #include <QString>
 #include <QUrl>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 // User-input convenience only. The adapter must still validate the result.
 inline QString normalizeMoonrakerEndpointInput(const QString& value) {
@@ -24,4 +24,4 @@ inline QString normalizeMoonrakerEndpointInput(const QString& value) {
     return QStringLiteral("http://") + input;
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

@@ -12,7 +12,7 @@
 class AutoRegisterDB;
 struct DocumentChange;
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentSceneAdapter;
 
@@ -65,4 +65,4 @@ private:
     PropertyChangeFilter m_propertyChangeFilter;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

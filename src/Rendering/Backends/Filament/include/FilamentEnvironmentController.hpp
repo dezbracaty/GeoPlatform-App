@@ -14,7 +14,7 @@ class Skybox;
 class Texture;
 }
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 struct FilamentEnvironmentSettings {
     bool backgroundVisible{true};
@@ -53,4 +53,4 @@ private:
     std::unordered_set<std::string> m_failedBackgroundPaths;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

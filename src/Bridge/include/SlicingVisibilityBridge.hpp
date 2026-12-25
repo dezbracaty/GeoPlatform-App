@@ -11,7 +11,7 @@
 // 前向声明
 class ActorDB;
 class DebugActorDB;
-namespace GPlatform {
+namespace GeoPlatform {
     class ToolpathPreviewDB;
 }
 
@@ -54,7 +54,7 @@ public:
 
     // DB 对象管理方法（由 SlicingHandler 调用）
     void setOriginalModelActor(std::shared_ptr<ActorDB> actor);
-    void setToolpathPreviewDB(std::shared_ptr<GPlatform::ToolpathPreviewDB> preview);
+    void setToolpathPreviewDB(std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview);
     void setDebugActors(const std::vector<std::shared_ptr<DebugActorDB>>& debugActors);
 
     // 清除所有 DB 引用
@@ -83,6 +83,6 @@ private:
 
     // DB 对象引用（由 SlicingHandler 设置）
     std::shared_ptr<ActorDB> m_currentOriginalModelActor;
-    std::shared_ptr<GPlatform::ToolpathPreviewDB> m_currentPreview;
+    std::shared_ptr<GeoPlatform::ToolpathPreviewDB> m_currentPreview;
     std::vector<std::shared_ptr<DebugActorDB>> m_debugActors;
 };

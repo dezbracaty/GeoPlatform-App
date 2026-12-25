@@ -26,7 +26,7 @@
 #include <string>
 #include <string_view>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 using Geometry = FilamentGeometry;
@@ -701,4 +701,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentPrintBedDBSync(
     return std::make_unique<FilamentPrintBedDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

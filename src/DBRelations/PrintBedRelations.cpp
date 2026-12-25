@@ -14,7 +14,7 @@
 #include <TransactionManager.hpp>
 #include <cstdint>
 
-namespace GPlatform::DBRelations::PrintBedRelations {
+namespace GeoPlatform::DBRelations::PrintBedRelations {
 namespace {
 
 constexpr const char* TemplateProjectionRule = "PrintBedTemplateProjection";
@@ -53,7 +53,7 @@ void observeOwnedModelPlacement(DocumentManager* document) {
                     auto* current = DocumentManager::instance();
                     const auto configs = current->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
                     const auto config = configs.empty() ? nullptr :
-                        std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(configs.front());
+                        std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
                     if (!config || config->getActivePrintBedDBId().isValid()) return;
                     const auto beds = PrintBedPlacementUtil::physicalOrder(*current);
                     if (!beds.empty()) {
@@ -153,7 +153,7 @@ void registerRelations() {
         "project.activePrintBed", "active-print-bed-reference", {},
         [](DBRelationUpdateContext&) {},
         [](DBRelationAttachContext& context) {
-            const auto config = context.targetAs<GPlatform::SlicingConfigDB>();
+            const auto config = context.targetAs<GeoPlatform::SlicingConfigDB>();
             if (config && !config->getActivePrintBedDBId().isValid())
                 config->setActivePrintBedDBId(context.sourceId);
             if (const auto bed = context.sourceAs<PrintBedDB>())
@@ -161,7 +161,7 @@ void registerRelations() {
                     bed.get(), ChangeType::PROPERTY_CHANGED, PrintBedDB::kActivePlateAppearance);
         },
         [](DBRelationDetachContext& context) {
-            const auto config = context.targetAs<GPlatform::SlicingConfigDB>();
+            const auto config = context.targetAs<GeoPlatform::SlicingConfigDB>();
             if (config && context.reason == DBRelationDetachReason::SourceDeleted &&
                 config->getActivePrintBedDBId() == context.sourceId)
                 config->setActivePrintBedDBId(DBInstanceID{});
@@ -177,6 +177,6 @@ void registerRelations() {
     observeOwnedModelPlacement(document);
 }
 
-} // namespace GPlatform::DBRelations::PrintBedRelations
+} // namespace GeoPlatform::DBRelations::PrintBedRelations
 
-REGISTER_DB_RELATIONS(GPlatform::DBRelations::PrintBedRelations::registerRelations())
+REGISTER_DB_RELATIONS(GeoPlatform::DBRelations::PrintBedRelations::registerRelations())

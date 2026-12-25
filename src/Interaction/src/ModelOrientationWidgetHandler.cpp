@@ -122,20 +122,17 @@ ModelOrientationWidgetHandler::ModelOrientationWidgetHandler(QObject* parent)
 ModelOrientationWidgetHandler::~ModelOrientationWidgetHandler() {
 }
 
-void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (!context) {
         LOG_ERROR("ModelOrientationWidgetHandler::onEnter - Missing action context");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     const QString actionCode = context->getActionCode();
 
     // 如果是删除操作，执行删除逻辑
     if (actionCode == "model.remove_orientation_widget") {
-        deleteModelOrientationWidget();
-        // 删除完成后不需要保持 handler 活跃
-        // 注意：这里不调用 StandardActionHandler::onEnter，避免设置 active 状态
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     // 从 context 中获取模型 ID
@@ -154,11 +151,12 @@ void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> conte
                   docManager->getDBInstance(widgetId))
             : nullptr;
         if (!widget || partId < RING_X || partId > RING_Z) {
+            context->setError(ActionErrorCode::InvalidParams, "Invalid widget activation");
             LOG_ERROR("ModelOrientationWidgetHandler::onEnter - Invalid direct activation");
-            return;
+            return ActionState::FinishedAndExit;
         }
 
-        StandardActionHandler::onEnter(context);
+        StandardActionHandler::activate(context);
         m_activeModelId = widget->getLinkedActorID();
         m_widgetId = widgetId;
 
@@ -169,9 +167,10 @@ void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> conte
         const QPoint mousePos(params.value("mouseX", 0).toInt(),
                               params.value("mouseY", 0).toInt());
         if (!startDrag(m_widgetId, partId, mousePos)) {
-            onExit();
+            context->setError(ActionErrorCode::Internal, "Could not start widget drag");
+            return ActionState::FinishedAndExit;
         }
-        return;
+        return ActionState::FinishedAndKeepActive;
     }
 
     auto* docManager = DocumentManager::instance();
@@ -179,11 +178,11 @@ void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> conte
         !std::dynamic_pointer_cast<ActorDB>(docManager->getDBInstance(DBInstanceID(modelId)))) {
         LOG_WARN("ModelOrientationWidgetHandler::onEnter - Invalid model ID: {}", modelId);
         context->setError(ActionErrorCode::InvalidParams, "model.rotate requires a valid modelId or selected model");
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     // 参数验证通过，现在才调用 StandardActionHandler::onEnter
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
 
     m_activeModelId = DBInstanceID(modelId);
 
@@ -197,15 +196,15 @@ void ModelOrientationWidgetHandler::onEnter(std::shared_ptr<ActionContext> conte
             actionManager && actionManager->isAcceptingActions()) {
             actionManager->triggerAction(QStringLiteral("modelInteraction.resumeSelectionInput"));
         }
-        m_activeModelId = DBInstanceID();
-        StandardActionHandler::onExit();
-        return;
+        context->setError(ActionErrorCode::Internal, "Could not create transform widget");
+        return ActionState::FinishedAndExit;
     }
     ModelTransformBridge::instance()->openSession(ModelTransformBridge::Rotate, m_activeModelId);
+    return ActionState::FinishedAndKeepActive;
 }
 
-void ModelOrientationWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState ModelOrientationWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     bool ok = false;
     const QString actionCode = getActionCode();
@@ -224,7 +223,7 @@ void ModelOrientationWidgetHandler::onEnterForAI(std::shared_ptr<ActionContext> 
     }
 
     // AI one-shot call should not keep this persistent handler active.
-    StandardActionHandler::onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& ModelOrientationWidgetHandler::aiDescriptorTable() const {
@@ -525,7 +524,7 @@ bool ModelOrientationWidgetHandler::onMousePressEvent(QMouseEvent* event) {
     m_interactionViewId = DBInstanceID(inputViewId());
     if (!interactionPickService().supportsFeature(
             m_interactionViewId,
-            GPlatform::Rendering::PickFeature::SubTarget)) {
+            GeoPlatform::Rendering::PickFeature::SubTarget)) {
         return false;
     }
     if (!isActive()) {
@@ -540,9 +539,9 @@ bool ModelOrientationWidgetHandler::onMousePressEvent(QMouseEvent* event) {
 
     const auto blockingPick = interactionPickService().pickRendererForViewBlocking(
         m_interactionViewId, event->position().toPoint(),
-        GPlatform::Rendering::PickDetail::Object);
+        GeoPlatform::Rendering::PickDetail::Object);
     const PickResult pickResult = blockingPick.status ==
-            GPlatform::Rendering::PickStatus::Hit
+            GeoPlatform::Rendering::PickStatus::Hit
         ? blockingPick.payload
         : PickResult{};
 

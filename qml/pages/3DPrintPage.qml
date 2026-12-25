@@ -4,7 +4,7 @@ import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
-import GPlatform
+import GeoPlatform
 import Render 1.0
 import com.kdab.dockwidgets as KDDW
 import "../components"
@@ -804,14 +804,16 @@ ContentPage {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: parent.width < 248 ? 12 : 16
                     spacing: 12
-                    LoadingGlyph {
+                    LoftMotion {
+                        objectName: loadingOverlay.objectName + ".motion"
                         visible: loadingOverlay.state !== "failed"
-                        Layout.preferredWidth: width
-                        Layout.preferredHeight: height
-                        accentColor: Colors.blue.defaultBrushFor(viewport.SmoothUI.dark)
-                        mutedColor: Theme.res.textFillColorSecondary
-                        animating: (loadingOverlay.state === "waiting" || viewportReveal.running)
-                                   && viewport.animateLoading
+                        Layout.preferredWidth: implicitWidth
+                        Layout.preferredHeight: implicitHeight
+                        waiting: true
+                        dark: viewport.SmoothUI.dark
+                        active: loadingOverlay.state === "waiting"
+                        animate: viewport.animateLoading && !StartupState.reduceMotion
+                        staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
                     }
                     Label {
                         visible: loadingOverlay.state === "failed"
@@ -873,13 +875,13 @@ ContentPage {
         id: dockArea
         anchors.fill: parent
         options: SmoothUIDock.MainWindowOption_HasCentralGroup
-        uniqueName: "gplatform.print.workspace"
+        uniqueName: "geoplatform.print.workspace"
         contentsMargin: 0
         titleBarContentsMargin: 0
 
         DockWidget {
             id: prepareDock
-            uniqueName: "gplatform.print.prepare"
+            uniqueName: "geoplatform.print.prepare"
             title: qsTr("Prepare")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -906,7 +908,7 @@ ContentPage {
 
         DockWidget {
             id: previewDock
-            uniqueName: "gplatform.print.preview"
+            uniqueName: "geoplatform.print.preview"
             title: qsTr("Preview")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -937,7 +939,7 @@ ContentPage {
 
         DockWidget {
             id: realisticDock
-            uniqueName: "gplatform.print.realistic"
+            uniqueName: "geoplatform.print.realistic"
             title: qsTr("Realistic")
             options: KDDW.KDDockWidgets.DockWidgetOption_NotClosable
 
@@ -1002,7 +1004,7 @@ ContentPage {
             RowLayout {
                 Layout.fillWidth: true
                 visible: !CalibrationBridge.resultContext.singlePlate
-                Label { text: "打印盘" }
+                Label { text: qsTr("Build plate") }
                 ComboBox {
                     objectName: "calibrationPlateSelector"
                     Layout.fillWidth: true
@@ -1021,13 +1023,13 @@ ContentPage {
                 wrapMode: Text.Wrap
                 font: Typography.caption
                 color: CalibrationBridge.configurationValid ? Theme.res.textFillColorSecondary : Theme.res.systemFillColorCaution
-                text: CalibrationBridge.busy ? CalibrationBridge.message : CalibrationBridge.configurationValid ? "当前盘已切片" : "配置已改变，请重新准备校准。"
+                text: CalibrationBridge.busy ? CalibrationBridge.message : CalibrationBridge.configurationValid ? qsTr("Current plate sliced") : qsTr("The configuration changed. Prepare the calibration again.")
             }
-            Button { objectName: "calibrationEditParameters"; text: "修改参数…"; Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy; onClicked: { if(root.calibrationPanel)root.calibrationPanel.edit() } }
-            Button { visible: CalibrationBridge.busy; text: "取消任务"; Layout.fillWidth: true; enabled: CalibrationBridge.state !== "cancelling"; onClicked: CalibrationBridge.cancel() }
-            Button { objectName: "calibrationRecordResult"; text: "记录校准结果…"; Layout.fillWidth: true; visible: !!CalibrationBridge.resultContext.canRecord; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: { if(root.calibrationPanel)root.calibrationPanel.record() } }
-            Button { visible: CalibrationBridge.plates.some(function(p) { return !p.ready }); text: "继续未完成盘"; Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: CalibrationBridge.retry() }
-            Button { visible: CalibrationBridge.details.length > 0; text: "查看准备提示"; flat: true; Layout.fillWidth: true; onClicked: { if(root.calibrationPanel)root.calibrationPanel.showDetails() } }
+            Button { objectName: "calibrationEditParameters"; text: qsTr("Edit parameters…"); Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy; onClicked: { if(root.calibrationPanel)root.calibrationPanel.edit() } }
+            Button { visible: CalibrationBridge.busy; text: qsTr("Cancel task"); Layout.fillWidth: true; enabled: CalibrationBridge.state !== "cancelling"; onClicked: CalibrationBridge.cancel() }
+            Button { objectName: "calibrationRecordResult"; text: qsTr("Record calibration results…"); Layout.fillWidth: true; visible: !!CalibrationBridge.resultContext.canRecord; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: { if(root.calibrationPanel)root.calibrationPanel.record() } }
+            Button { visible: CalibrationBridge.plates.some(function(p) { return !p.ready }); text: qsTr("Continue unfinished plates"); Layout.fillWidth: true; enabled: !TaskStateNotifier.isBusy && CalibrationBridge.configurationValid; onClicked: CalibrationBridge.retry() }
+            Button { visible: CalibrationBridge.details.length > 0; text: qsTr("View preparation information"); flat: true; Layout.fillWidth: true; onClicked: { if(root.calibrationPanel)root.calibrationPanel.showDetails() } }
         }
     }
 
@@ -1057,6 +1059,17 @@ ContentPage {
             delay: Theme.tooltipDelay
             text: qsTr("Accounts and Services")
         }
+    }
+
+    FiberMaskCreationGuide {
+        anchors.alignWhenCentered: false
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: accountWorkspaceButton.verticalCenter
+        width: Math.min(implicitWidth, Math.max(0, parent.width - 2 * (accountWorkspaceButton.x
+                                                                     + accountWorkspaceButton.width
+                                                                     + PrintWorkspaceStyle.space12)))
+        workspaceActive: root.dockReady && root.activePageName === "prepare"
+        z: accountWorkspaceButton.z
     }
 
     Item {

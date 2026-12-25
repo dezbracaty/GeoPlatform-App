@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 namespace {
 
@@ -80,8 +80,8 @@ struct FilamentRendererSession::Impl {
     QHash<FrameId, unsigned int> frameTextures;
     std::deque<PresentableFrame> readyFrames;
     bool logFrameTiming{
-        qEnvironmentVariableIntValue("GPLATFORM_FRAME_TIMING") != 0 ||
-        qEnvironmentVariableIntValue("GPLATFORM_FILAMENT_FRAME_TIMING") != 0};
+        qEnvironmentVariableIntValue("GEOPLATFORM_FRAME_TIMING") != 0 ||
+        qEnvironmentVariableIntValue("GEOPLATFORM_FILAMENT_FRAME_TIMING") != 0};
     std::uint64_t acquireProbeCount{0};
     std::uint64_t queueEmptyCount{0};
     std::uint64_t readyDepthTotal{0};
@@ -142,7 +142,7 @@ void FilamentRendererSession::connectWorker(const std::shared_ptr<FilamentRender
     auto* renderThread = m_impl->renderThread.get();
     connect(renderThread, &FilamentRenderThread::textureReady,
             renderThread,
-            [weak, renderThread](unsigned int textureId, const QSize& size) {
+            [weak, renderThread](unsigned int textureId, const QSize& size, qint64 sceneSyncStartedNs) {
                 const auto lease = weak.lock();
                 if (!lease) {
                     renderThread->discardFrame(textureId);
@@ -163,6 +163,7 @@ void FilamentRendererSession::connectWorker(const std::shared_ptr<FilamentRender
                 frame.nativeTexture = static_cast<quintptr>(textureId);
                 frame.pixelSize = size;
                 frame.frameId = m_impl->nextFrameId++;
+                frame.sceneSyncStartedNs = sceneSyncStartedNs;
                 FrameId overflowFrameId = 0;
                 bool notifyPresenter = false;
                 {
@@ -447,4 +448,4 @@ FilamentRendererSession::pickCapability() const noexcept {
     return m_impl ? m_impl->pickCapability : nullptr;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

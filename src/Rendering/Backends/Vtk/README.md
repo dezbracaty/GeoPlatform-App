@@ -1,18 +1,18 @@
-# GPlatform VTK Renderer Backend
+# GeoPlatform VTK Renderer Backend
 
 The full source build and the standalone App both compile the built-in VTK
 renderer from this App directory.
 
 ## Host contract
 
-The parent build must define `GPlatform::RendererBackendSDK` before adding this
+The parent build must define `GeoPlatform::RendererBackendSDK` before adding this
 directory. The SDK supplies the renderer-neutral interfaces and the DB/domain
 contracts that a backend is allowed to consume.
 
 This backend defines:
 
-- `GPlatform::RendererBackendVtk`
-- `GPlatform::Rendering::registerVtkRendererBackend()` as its unique
+- `GeoPlatform::RendererBackendVtk`
+- `GeoPlatform::Rendering::registerVtkRendererBackend()` as its unique
   composition entry point
 
 `include/` exposes the native extension contracts for App-owned DBSyncs,
@@ -38,7 +38,7 @@ provider list, include this directory alongside any enabled additional
 providers in their factory registration order:
 
 ```cmake
--DGPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS=<App>/src/Rendering/Backends/Vtk\;<external-provider>
+-DGEOPLATFORM_APP_RENDERER_BACKEND_SOURCE_DIRS=<App>/src/Rendering/Backends/Vtk\;<external-provider>
 ```
 
 The existing App dependency setup provides VTK and the required Qt components.

@@ -18,14 +18,14 @@ public:
     HandlerType getHandlerType() const override {
         return HandlerType::Middleware;
     }
-    void onEnterForAI(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnterForAI(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
     static bool isDirectionAnimating();
     static void cancelTransitionForGesture(const std::shared_ptr<CameraDB>& camera);
 
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     bool performAction(std::shared_ptr<ActionContext> context);

@@ -3,12 +3,13 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
+import "../components"
 
 FramelessWindow {
     id: window
-    objectName: "gplatform.main"
+    objectName: "geoplatform.main"
     property int notificationRestoreVisibility: Window.Windowed
     onVisibilityChanged: {
         if (visibility === Window.Windowed || visibility === Window.Maximized || visibility === Window.FullScreen)
@@ -25,7 +26,7 @@ FramelessWindow {
     flags: Qt.Window | ((Qt.platform.os === "osx" || StartupState.precomposeMainWindow)
                         && StartupState.backgroundReplay
                         ? Qt.WindowDoesNotAcceptFocus : 0)
-    title: qsTr("GPlatform")
+    title: qsTr(Application.displayName)
     // On macOS and Windows, reserve the title row above navigation/AI.
     // Keep the native window integration and drag target in the AppBar.
     fitsAppBarWindows: Qt.platform.os !== "windows" && Qt.platform.os !== "osx"
@@ -108,13 +109,13 @@ FramelessWindow {
             y: (30 - height) / 2
             spacing: 6
             font: Typography.caption
-            text: qsTr("Journal replaying — please do not interact")
+            text: TutorialPlayback ? qsTr("Demonstration playing") : qsTr("Journal replaying — please do not interact")
             icon.name: FluentIcons.graph_Play
             icon.color: Theme.accentColor.defaultBrushFor()
         }
     }
     
-    initialItem: "qrc:/qt/qml/GPlatform/qml/window/MainScreen.qml"
+    initialItem: "qrc:/qt/qml/GeoPlatform/qml/window/MainScreen.qml"
     
     onNewInit: (argument) => {
         if (argument.type === 0) {
@@ -125,10 +126,21 @@ FramelessWindow {
     
     onCloseListener: function(event) {
         event.accepted = false
-        if (!StartupState.ready)
+        if (ExternalOpenService.tutorialPlaybackInProgress)
+            return
+        if (ExternalOpenService.tutorialCompletionScreenEnabled)
+            ExternalOpenService.closeTutorialPlayback()
+        else if (!StartupState.ready)
             StartupState.requestExit()
-        else
+        else if (!dialog_close.visible)
             dialog_close.open()
+    }
+
+    Shortcut {
+        enabled: Qt.platform.os !== "osx" && StartupState.ready
+        sequence: "Ctrl+Q"
+        context: Qt.ApplicationShortcut
+        onActivated: window.close()
     }
     
     Component.onCompleted: {
@@ -144,7 +156,7 @@ FramelessWindow {
         focus: active && !StartupState.ready
         sourceComponent: WorkspaceLoadingFrame {
             id: startupCover
-            objectName: "gplatform.startup.mainCover"
+            objectName: "geoplatform.startup.mainCover"
             ItemLifecycle { item: startupCover }
             anchors.fill: parent
             visible: !StartupState.ready || startupReveal.running
@@ -191,7 +203,7 @@ FramelessWindow {
                 y: Math.round(Math.max(0, Math.min(startupCover.height - height, panelCenter.y - height / 2)))
                 enabled: !StartupState.ready
                 animating: startupCover.visible && StartupState.mainLoadingPresented
-                           && (window.active || StartupState.backgroundReplay)
+                           && (!StartupState.replayMode || window.active || StartupState.backgroundReplay)
                            && window.visibility !== Window.Minimized
             }
         }
@@ -203,6 +215,71 @@ FramelessWindow {
         messageMaximumWidth: 380
     }
 
+    Rectangle {
+        id: tutorialPlaybackCover
+        objectName: "geoplatform.tutorial.parentLock"
+        parent: window.contentItem
+        anchors.fill: parent
+        // The guide stays open beneath this cover so its current page is preserved.
+        z: Math.max(100002, (Overlay.overlay?.z ?? 0) + 1)
+        visible: ExternalOpenService.tutorialPlaybackInProgress
+        color: "#660d1624"
+        Component.onCompleted: window.framelessHelper.setHitTestVisible(tutorialPlaybackCover)
+
+        IconLabel {
+            anchors.centerIn: parent
+            spacing: 8
+            font: Typography.subtitle
+            color: "white"
+            text: qsTr("Tutorial playing")
+            icon.name: FluentIcons.graph_Play
+            icon.color: "white"
+        }
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "fixSize"
+        value: true
+        when: tutorialPlaybackCover.visible
+    }
+
+    Binding {
+        target: window.framelessHelper
+        property: "buttonMaximized"
+        value: null
+        when: tutorialPlaybackCover.visible
+    }
+
+    Loader {
+        id: tutorialCompletion
+        parent: window.contentItem
+        anchors.fill: parent
+        z: tutorialPlaybackCover.z
+        active: false
+        visible: active
+        focus: active
+        sourceComponent: JournalTutorialCompletion {
+            onDismissed: Qt.callLater(function() { ExternalOpenService.closeTutorialPlayback() })
+        }
+        onLoaded: {
+            const mask = item as JournalTutorialCompletion
+            // A click on the covered title area must reach the mask as well.
+            window.framelessHelper.setHitTestVisible(mask)
+            window.framelessHelper.buttonMaximized = null
+            window.framelessHelper.fixSize = true
+            ExternalOpenService.registerTutorialCompletionInput(mask)
+            mask.forceActiveFocus()
+        }
+    }
+
+    Connections {
+        target: ExternalOpenService
+        function onTutorialPlaybackCompleted() {
+            tutorialCompletion.active = true
+        }
+    }
+
     Connections {
         target: window.journalService
         function onRecordingChanged() {
@@ -211,15 +288,15 @@ FramelessWindow {
             }
         }
         function onReplayingChanged() {
-            if (!window.journalService.replaying) {
-                infobar_manager.showInfo(qsTr("Journal replay ended"), 3000)
+            if (!window.journalService.replaying && !ExternalOpenService.tutorialCompletionScreenEnabled) {
+                infobar_manager.showInfo(TutorialPlayback ? qsTr("Demonstration ended") : qsTr("Journal replay ended"), 3000)
             }
         }
     }
 
     NotificationOverlay {
         id: notification_overlay
-        objectName: "gplatform.notificationOverlay"
+        objectName: "geoplatform.notificationOverlay"
         // Parameter editing uses a modal Popup on the Controls overlay. Keep
         // rejection messages visible above that popup, not behind its content.
         parent: Overlay.overlay
@@ -421,9 +498,7 @@ FramelessWindow {
                 objectName: "window.quit.confirm"
                 text: qsTr("Ok")
                 highlighted: true
-                onClicked: {
-                    ApplicationHelper.exit(0)
-                }
+                onClicked: StartupState.requestExit()
             }
         }
     }
@@ -452,7 +527,7 @@ FramelessWindow {
     // Load the verification failure dialog component dynamically
     Loader {
         id: dialog_verification_failure_loader
-        source: "qrc:/qt/qml/GPlatform/qml/dialogs/VerificationFailureDialog.qml"
+        source: "qrc:/qt/qml/GeoPlatform/qml/dialogs/VerificationFailureDialog.qml"
         active: false
         property int stepNumber: 0
         property string stepDescription: ""
@@ -489,7 +564,7 @@ FramelessWindow {
 
     Item {
         id: infobar_layer
-        objectName: "gplatform.infoBarOverlay"
+        objectName: "geoplatform.infoBarOverlay"
         parent: window.contentItem
         anchors.fill: parent
         z: 65535

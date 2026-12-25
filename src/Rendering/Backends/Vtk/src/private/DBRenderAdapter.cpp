@@ -23,7 +23,7 @@
 
 DBRenderAdapter::DBRenderAdapter(
     std::shared_ptr<RenderThread> renderThread,
-    GPlatform::Rendering::RendererInstanceContext rendererContext,
+    GeoPlatform::Rendering::RendererInstanceContext rendererContext,
     std::shared_ptr<IDocumentReadView> document,
     QObject* parent)
     : QObject(parent),
@@ -529,7 +529,7 @@ void DBRenderAdapter::initializePickExecutor(vtkSmartPointer<vtkRenderer> render
 VtkPickResult DBRenderAdapter::executePick(
     const QPoint& mousePos,
     const QSize& viewportSize,
-    GPlatform::Rendering::PickDetail detail) {
+    GeoPlatform::Rendering::PickDetail detail) {
     LOG_DEBUG("🔍 DBRenderAdapter::executePick called: mousePos=({}, {}), viewport=({}, {})",
               mousePos.x(), mousePos.y(), viewportSize.width(), viewportSize.height());
 

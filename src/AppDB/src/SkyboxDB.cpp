@@ -110,9 +110,9 @@ void SkyboxDB::applyMinimalPreset() {
 }
 
 void SkyboxDB::applyPrintStudioPreset() {
-    constexpr auto pillars = "builtin://gplatform/showcase/pillars-2k";
+    constexpr auto pillars = "builtin://geoplatform/showcase/pillars-2k";
     constexpr auto printStudio =
-        "builtin://gplatform/environment/print-studio";
+        "builtin://geoplatform/environment/print-studio";
     setPresetTypeEnum(PresetType::HDR_TEXTURE);
     // Legacy/single-texture backends continue to receive a valid HDR map.
     setHdrTexturePath(pillars);

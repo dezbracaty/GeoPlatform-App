@@ -25,9 +25,9 @@ public:
     bool isPersistent() const override { return true; }
     bool supportsEnvironment(const QString& environment) const override;
 
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
     void onExit() override;
-    void onSuspend() override { onExit(); }
+    void onSuspend() override { emit requestExit(); }
 
     bool onMousePressEvent(QMouseEvent* event) override;
     bool onMouseMoveEvent(QMouseEvent* event) override;

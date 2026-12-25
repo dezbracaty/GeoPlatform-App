@@ -18,7 +18,7 @@ class Scene;
 class VertexBuffer;
 }
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentRenderableResource final {
 public:
@@ -58,4 +58,4 @@ private:
     std::vector<std::string> m_texturePaths;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

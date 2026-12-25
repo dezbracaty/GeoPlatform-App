@@ -14,7 +14,7 @@ VtkDBSyncFactory::ViewPolicy VtkDBSyncFactory::viewPolicy() const {
 bool VtkDBSyncFactory::registerDBSync(
     trans::TypeID typeId,
     DBSyncCreator creator,
-    GPlatform::Rendering::RendererRoleMask rendererRoles,
+    GeoPlatform::Rendering::RendererRoleMask rendererRoles,
     InstancePredicate instancePredicate) {
     uint32_t typeValue = typeId.getValue();
     if (m_registrations.find(typeId) != m_registrations.end()) {
@@ -32,13 +32,13 @@ bool VtkDBSyncFactory::registerDBSync(
 
 std::shared_ptr<IDBSync> VtkDBSyncFactory::createDBSync(
     trans::TypeID dbType,
-    GPlatform::Rendering::RendererRole rendererRole,
+    GeoPlatform::Rendering::RendererRole rendererRole,
     const std::shared_ptr<const AutoRegisterDB>& dbInstance) const {
     uint32_t typeValue = dbType.getValue();
     LOG_DEBUG("VtkDBSyncFactory::createDBSync - Request for type: {}", typeValue);
 
     const auto* registration = findRegistration(dbType);
-    if (registration && GPlatform::Rendering::supportsRendererRole(
+    if (registration && GeoPlatform::Rendering::supportsRendererRole(
                             registration->rendererRoles, rendererRole)) {
         LOG_DEBUG("VtkDBSyncFactory::createDBSync - Creating DBSync for registered type: {}", typeValue);
         return registration->creator();
@@ -50,10 +50,10 @@ std::shared_ptr<IDBSync> VtkDBSyncFactory::createDBSync(
 }
 
 std::vector<trans::TypeID> VtkDBSyncFactory::getRegisteredTypes(
-    GPlatform::Rendering::RendererRole rendererRole) const {
+    GeoPlatform::Rendering::RendererRole rendererRole) const {
     std::vector<trans::TypeID> types;
     for (const auto& [typeId, registration] : m_registrations) {
-        if (GPlatform::Rendering::supportsRendererRole(
+        if (GeoPlatform::Rendering::supportsRendererRole(
                 registration.rendererRoles, rendererRole)) {
             types.push_back(typeId);
         }
@@ -63,19 +63,19 @@ std::vector<trans::TypeID> VtkDBSyncFactory::getRegisteredTypes(
 
 bool VtkDBSyncFactory::hasDBSync(
     trans::TypeID typeId,
-    GPlatform::Rendering::RendererRole rendererRole) const {
+    GeoPlatform::Rendering::RendererRole rendererRole) const {
     const auto* registration = findRegistration(typeId);
-    return registration && GPlatform::Rendering::supportsRendererRole(
+    return registration && GeoPlatform::Rendering::supportsRendererRole(
                                registration->rendererRoles, rendererRole);
 }
 
 bool VtkDBSyncFactory::acceptsDBInstance(
     trans::TypeID typeId,
-    const GPlatform::Rendering::RendererInstanceContext& rendererContext,
+    const GeoPlatform::Rendering::RendererInstanceContext& rendererContext,
     const std::shared_ptr<const AutoRegisterDB>& dbInstance) const {
     const auto* registration = findRegistration(typeId);
     if (!registration || !dbInstance ||
-        !GPlatform::Rendering::supportsRendererRole(
+        !GeoPlatform::Rendering::supportsRendererRole(
             registration->rendererRoles, rendererContext.role)) {
         return false;
     }

@@ -379,16 +379,14 @@ int run(int argc, char** argv) {
         check(window, "Dialog is not a window");
         QSignalSpy rejected(dialog.get(), SIGNAL(rejected()));
         check(rejected.isValid(), "Missing rejected signal");
-        configure(dialog.get(), settings->getImportFileDialogState());
+        auto filterOptions = settings->getImportFileDialogState();
+        filterOptions.insert("nameFilters", QStringList{"All Files (*)", "OBJ Files (*.obj)"});
+        configure(dialog.get(), filterOptions);
         waitFor(dialog.get(), "visibleEntries.count === 3 && visibleEntries.get(0, 'fileName') === 'c.stl'");
-        // Exercise the proxy's common filter and sorting contract on all platforms.
-        evaluate(dialog.get(), "if (!useFinderAliases) folderAliases.sourceModel = folderModel");
-        check(evaluate(dialog.get(), "folderAliases.count === 3 && folderAliases.get(0, 'fileName') === 'c.stl'").toBool(),
-              "Alias model did not preserve file sorting");
-        evaluate(dialog.get(), "folderAliases.nameFilters = ['*.obj']");
-        check(evaluate(dialog.get(), "folderAliases.count === 1 && folderAliases.get(0, 'fileName') === 'b.obj'").toBool(),
-              "Alias model did not filter file extensions");
-        evaluate(dialog.get(), "folderAliases.nameFilters = Qt.binding(function() { return filteredGlobs() })");
+        evaluate(dialog.get(), "filterCombo.currentIndex = 1; filterCombo.activated(1)");
+        waitFor(dialog.get(), "visibleEntries.count === 1 && visibleEntries.get(0, 'fileName') === 'b.obj'");
+        evaluate(dialog.get(), "filterCombo.currentIndex = 0; filterCombo.activated(0)");
+        waitFor(dialog.get(), "visibleEntries.count === 3 && visibleEntries.get(0, 'fileName') === 'c.stl'");
         check(evaluate(dialog.get(), "sortCombo.currentText").toString() == "Size", "Sort label was not restored");
         check(evaluate(dialog.get(), "sortReversed").toBool(), "Descending sort was not restored");
 
@@ -483,6 +481,10 @@ namespace sceneTheme {
 namespace {
 class PersistentTool final : public StandardActionHandler {
 public:
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        activate(context);
+        return ActionState::FinishedAndKeepActive;
+    }
     bool isPersistent() const override { return true; }
     void onExit() override {
         ++exitCount;
@@ -499,13 +501,14 @@ ActionContext::SPtr setTheme(SceneHandler& handler, const QVariantMap& params) {
     auto context = std::make_shared<ActionContext>();
     context->setActionCode(QStringLiteral("scene.theme.set"));
     context->setParams(params);
-    handler.onEnter(context);
+    require(handler.onEnter(context) == ActionState::FinishedAndExit, "Theme must finish synchronously");
+    handler.onExit();
     return context;
 }
 
 void checkTheme() {
-    GPlatform::DBRelations::registerModule();
-    GPlatform::Interaction::registerModule();
+    GeoPlatform::DBRelations::registerModule();
+    GeoPlatform::Interaction::registerModule();
     auto* document = DocumentManager::instance();
     auto& transactions = TransactionManager::instance();
     transactions.clear();
@@ -720,7 +723,7 @@ int run(int argc, char** argv) {
 } // namespace sceneTheme
 
 namespace notifications {
-using namespace GPlatform::Notifications;
+using namespace GeoPlatform::Notifications;
 namespace {
 void require(bool ok, const char* message) {
     if (!ok) { std::cerr << message << '\n'; std::exit(1); }
@@ -747,7 +750,7 @@ public:
 }
 int run(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    GPlatform::BaseUI::registerModule();
+    GeoPlatform::BaseUI::registerModule();
     auto* manager = NotificationManager::instance();
     NotificationManager::initialize(app);
     require(manager == NotificationManager::instance() && manager->parent() == &app, "application-owned singleton");
@@ -807,7 +810,7 @@ int run(int argc, char** argv) {
     {
         QQmlEngine engine;
         QQmlComponent component(&engine);
-        component.setData("import QtQml\nimport GPlatform 1.0\nQtObject { property int result: NotificationManager.notify('QML', '正文'); property int submitted: NotificationManager.SubmittedToQt }", QUrl());
+        component.setData("import QtQml\nimport GeoPlatform 1.0\nQtObject { property int result: NotificationManager.notify('QML', '正文'); property int submitted: NotificationManager.SubmittedToQt }", QUrl());
         std::unique_ptr<QObject> object(component.create());
         if (!object) std::cerr << component.errorString().toStdString();
         require(object && object->property("result").toInt() == NotificationManager::SubmittedToQt
@@ -852,7 +855,7 @@ int run(int argc, char** argv) {
 #ifdef DESKTOP_THEME_SYNC
 namespace themeSync {
 namespace {
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -1045,7 +1048,7 @@ void checkThemeSynchronization(filament::Engine& engine,
             "Restoring the studio preset did not immediately use the current Dark theme");
 
     // Other supported URIs keep their own background, independent of ThemeDB.
-    skybox->setBackgroundTexturePath("builtin://gplatform/showcase/pillars-2k");
+    skybox->setBackgroundTexturePath("builtin://geoplatform/showcase/pillars-2k");
     first->update(skybox->getDBInstanceID(), ChangeType::PROPERTY_CHANGED,
                   "BackgroundTexturePath");
     adapter.synchronize(QSize(64, 64));
@@ -1080,7 +1083,7 @@ void checkDefaultLifecycle(filament::Engine& engine,
     const auto cleanupSkybox = qScopeGuard([&] { skyboxScope.clear(); });
     auto skybox = skyboxScope.create<SkyboxDB>();
     skybox->applyPrintStudioPreset();
-    skybox->setBackgroundTexturePath("builtin://gplatform/showcase/pillars-2k");
+    skybox->setBackgroundTexturePath("builtin://geoplatform/showcase/pillars-2k");
     adapter.synchronize(QSize(64, 64));
     auto* customBackground = scene->getSkybox();
 
@@ -1127,7 +1130,7 @@ void checkDefaultLifecycle(filament::Engine& engine,
 } // namespace
 
 int run(int argc, char** argv) {
-    GPlatform::Rendering::registerAppRendering();
+    GeoPlatform::Rendering::registerAppRendering();
     QCoreApplication app(argc, argv);
     TransientUpdateGuard transientUpdate;
     ImmediateNotifyGuard immediateNotifications;
@@ -1163,7 +1166,7 @@ int run(int argc, char** argv) {
 
 #ifdef DESKTOP_PLATE
 namespace platePresentation {
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 struct View {
     std::shared_ptr<IRendererSession> session;
@@ -1181,7 +1184,7 @@ public:
 int run(int argc, char** argv) {
     QTemporaryDir renderPreferences;
     if (!renderPreferences.isValid()) return 1;
-    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
     const auto vtkAntialiasing = createAppVtkAntialiasingPreferences();
     const bool names = app.arguments().contains("--names");
@@ -1206,8 +1209,8 @@ int run(int argc, char** argv) {
         }
     }
     registerAppRendering();
-    GPlatform::AppDB::registerModule();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::AppDB::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -1433,14 +1436,14 @@ int run(int argc, char** argv) {
 #ifdef DESKTOP_FILAMENT_APP
 namespace filamentDesktop {
 int run(int argc, char** argv) {
-    using namespace GPlatform::Rendering;
+    using namespace GeoPlatform::Rendering;
     configureGraphicsBeforeApplication();
     Log::setup(argv, QStringLiteral("FilamentDesktopCheck"));
     const auto stopLogging = qScopeGuard([] { Log::shutdown(); });
     QGuiApplication app(argc, argv);
     configureGraphicsAfterApplication();
-    GPlatform::Rendering::registerAppRendering();
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::Rendering::registerAppRendering();
+    GeoPlatform::DBRelations::registerModule();
 
     QOpenGLContext rootContext;
     rootContext.setFormat(QSurfaceFormat::defaultFormat());
@@ -1513,7 +1516,7 @@ int run(int argc, char** argv) {
         return 11;
     }
     auto surfaceColors = trans::TransDB::create<ModelSurfaceColorDB>();
-    auto slicingConfig = trans::TransDB::create<GPlatform::SlicingConfigDB>();
+    auto slicingConfig = trans::TransDB::create<GeoPlatform::SlicingConfigDB>();
     if (surfaceColors) {
         DocumentManager::instance()->attachOwnedChild(
             pickableGraph.part->getDBInstanceID(),
@@ -1663,18 +1666,18 @@ int run(int argc, char** argv) {
                 // same-frame multi-query callbacks are nondeterministic on
                 // some OpenGL drivers and are not part of this test's contract.
                 nonPickableMesh->setPickable(false);
-                GPlatform::Rendering::RenderPickRequest request;
+                GeoPlatform::Rendering::RenderPickRequest request;
                 request.requestId = 1;
                 request.normalizedPosition = QPointF(0.25, 0.5);
-                request.detail = GPlatform::Rendering::PickDetail::Surface;
+                request.detail = GeoPlatform::Rendering::PickDetail::Surface;
                 picker->requestPick(request);
             } else if (receivedRuntimeFilteredMiss &&
                        !pickableHitRequested) {
                 pickableHitRequested = true;
-                GPlatform::Rendering::RenderPickRequest request;
+                GeoPlatform::Rendering::RenderPickRequest request;
                 request.requestId = 2;
                 request.normalizedPosition = QPointF(0.75, 0.5);
-                request.detail = GPlatform::Rendering::PickDetail::Surface;
+                request.detail = GeoPlatform::Rendering::PickDetail::Surface;
                 picker->requestPick(request);
             }
             finishWhenComplete();
@@ -1684,15 +1687,15 @@ int run(int argc, char** argv) {
         picker.get(),
         &IRenderPickCapability::pickCompleted,
         &app,
-        [&](const GPlatform::Rendering::RenderPickResult& pick) {
+        [&](const GeoPlatform::Rendering::RenderPickResult& pick) {
             const bool pickableHit =
                 pick.requestId == 2 &&
-                pick.status == GPlatform::Rendering::PickStatus::Hit &&
+                pick.status == GeoPlatform::Rendering::PickStatus::Hit &&
                 pick.payload.objectId == pickableMesh->getDBInstanceID() &&
                 pick.payload.worldPosition.has_value();
             const bool runtimeFilteredMiss =
                 pick.requestId == 1 &&
-                pick.status == GPlatform::Rendering::PickStatus::Miss &&
+                pick.status == GeoPlatform::Rendering::PickStatus::Miss &&
                 !pick.payload.objectId.isValid();
             if (pick.windowId != rendererContext.windowId ||
                 (!pickableHit && !runtimeFilteredMiss)) {

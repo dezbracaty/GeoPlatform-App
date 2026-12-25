@@ -17,7 +17,7 @@
 #include <memory>
 #include <utility>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 template <typename T>
@@ -288,4 +288,4 @@ FilamentRenderableResource::materialLabels() const noexcept {
     return m_materialLabels;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

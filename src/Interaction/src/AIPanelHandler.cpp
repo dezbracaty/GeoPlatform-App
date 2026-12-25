@@ -10,8 +10,8 @@ AIPanelHandler::AIPanelHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void AIPanelHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState AIPanelHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     const QString actionCode = getActionCode();
     auto* bridge = AIChatBridge::instance();
@@ -19,7 +19,7 @@ void AIPanelHandler::onEnter(std::shared_ptr<ActionContext> context) {
         if (context) {
             context->setError(ActionErrorCode::SystemUnavailable, "AIChatBridge is not available");
         }
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     if (actionCode == "ui.ai.open") {
@@ -33,4 +33,5 @@ void AIPanelHandler::onEnter(std::shared_ptr<ActionContext> context) {
             context->setError(ActionErrorCode::InvalidParams, QString("Unsupported AI panel action: %1").arg(actionCode));
         }
     }
+    return ActionState::FinishedAndExit;
 }

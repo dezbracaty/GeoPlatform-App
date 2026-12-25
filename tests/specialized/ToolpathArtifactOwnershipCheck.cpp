@@ -34,12 +34,12 @@ int main()
         return 1;
     }
     {
-        auto preview = std::make_shared<GPlatform::ToolpathPreviewDB>();
-        GPlatform::ToolpathPreviewData data;
+        auto preview = std::make_shared<GeoPlatform::ToolpathPreviewDB>();
+        GeoPlatform::ToolpathPreviewData data;
         data.printGCodePath = temporary.string();
-        data.printGCodeOwnership = GPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
+        data.printGCodeOwnership = GeoPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
         data.printGCode3mfPath = temporaryPackage.string();
-        data.printGCode3mfOwnership = GPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
+        data.printGCode3mfOwnership = GeoPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
         preview->setPreviewData(std::move(data));
         preview->releasePrintOutputArtifacts();
     }
@@ -54,10 +54,10 @@ int main()
         return 3;
     }
     {
-        auto preview = std::make_shared<GPlatform::ToolpathPreviewDB>();
-        GPlatform::ToolpathPreviewData data;
+        auto preview = std::make_shared<GeoPlatform::ToolpathPreviewDB>();
+        GeoPlatform::ToolpathPreviewData data;
         data.printGCodePath = clearedTemporary.string();
-        data.printGCodeOwnership = GPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
+        data.printGCodeOwnership = GeoPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
         preview->setPreviewData(std::move(data));
         preview->clearPreviewData();
     }
@@ -72,10 +72,10 @@ int main()
         return 5;
     }
     {
-        auto preview = std::make_shared<GPlatform::ToolpathPreviewDB>();
-        GPlatform::ToolpathPreviewData temporaryData;
+        auto preview = std::make_shared<GeoPlatform::ToolpathPreviewDB>();
+        GeoPlatform::ToolpathPreviewData temporaryData;
         temporaryData.printGCodePath = replacedTemporary.string();
-        temporaryData.printGCodeOwnership = GPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
+        temporaryData.printGCodeOwnership = GeoPlatform::ToolpathArtifactOwnership::GeneratedTemporary;
         preview->setPreviewData(std::move(temporaryData));
         preview->setPreviewData({});
     }
@@ -91,12 +91,12 @@ int main()
         return 7;
     }
     {
-        auto preview = std::make_shared<GPlatform::ToolpathPreviewDB>();
-        GPlatform::ToolpathPreviewData data;
+        auto preview = std::make_shared<GeoPlatform::ToolpathPreviewDB>();
+        GeoPlatform::ToolpathPreviewData data;
         data.printGCodePath = external.string();
-        data.printGCodeOwnership = GPlatform::ToolpathArtifactOwnership::External;
+        data.printGCodeOwnership = GeoPlatform::ToolpathArtifactOwnership::External;
         data.printGCode3mfPath = externalPackage.string();
-        data.printGCode3mfOwnership = GPlatform::ToolpathArtifactOwnership::External;
+        data.printGCode3mfOwnership = GeoPlatform::ToolpathArtifactOwnership::External;
         preview->setPreviewData(std::move(data));
     }
     if (!std::filesystem::exists(external) || !std::filesystem::exists(externalPackage)) {

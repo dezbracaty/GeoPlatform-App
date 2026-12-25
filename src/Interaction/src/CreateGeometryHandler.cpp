@@ -46,7 +46,7 @@ REGISTER_INTERACTION_ACTION(
 
 namespace {
 
-QVariantMap commandResultToMap(const GPlatform::Parametric::CommandResult& result) {
+QVariantMap commandResultToMap(const GeoPlatform::Parametric::CommandResult& result) {
     QVariantMap map;
     map.insert("success", result.success);
     map.insert("status", result.status);
@@ -78,7 +78,7 @@ CreateGeometryHandler::CreateGeometryHandler(QObject* parent)
 }
 
 const QHash<QString, QVariantMap>& CreateGeometryHandler::aiDescriptorTable() const {
-    namespace Names = GPlatform::Parametric::CommandNames;
+    namespace Names = GeoPlatform::Parametric::CommandNames;
 
     auto geometrySchema = makeInputSchema({
         {"x", "number", false},
@@ -198,13 +198,12 @@ const QHash<QString, QVariantMap>& CreateGeometryHandler::aiDescriptorTable() co
     return table;
 }
 
-void CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
-    StandardActionHandler::onEnter(context);
+ActionState CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
+    StandardActionHandler::activate(context);
 
     if (!context) {
         LOG_WARN("CreateGeometryHandler::onEnter called with null context");
-        onExit();
-        return;
+        return ActionState::FinishedAndExit;
     }
 
     QString actionCode = context->getActionCode();
@@ -216,7 +215,7 @@ void CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
     if (actionCode == "geometry.create.sphere" || actionCode == "geometry.create.cube" ||
         actionCode == "geometry.create.cone" || actionCode == "geometry.create.cylinder") {
         createPrimitive(actionCode, params);
-    } else if (GPlatform::Parametric::CommandNames::isParametricActionType(actionCode)) {
+    } else if (GeoPlatform::Parametric::CommandNames::isParametricActionType(actionCode)) {
         QVariantMap parametricResult;
         QString parametricError;
         if (!executeParametricCommand(actionCode, params, parametricResult, parametricError)) {
@@ -235,9 +234,7 @@ void CreateGeometryHandler::onEnter(std::shared_ptr<ActionContext> context) {
         context->setError(ActionErrorCode::InvalidParams, QString("Unknown geometry action: %1").arg(actionCode));
     }
 
-    // 创建操作是同步的，需要立即调用onExit来清理Handler状态
-    // 这样避免异步清理导致的并发问题
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 void CreateGeometryHandler::createPrimitive(const QString& actionCode, const QVariantMap& params) {
@@ -364,7 +361,7 @@ bool CreateGeometryHandler::executeParametricCommand(const QString& commandType,
     outResult.clear();
     outError.clear();
 
-    const auto result = GPlatform::Parametric::GeometryCommandBridge::instance().executeAction(
+    const auto result = GeoPlatform::Parametric::GeometryCommandBridge::instance().executeAction(
         commandType, params);
 
     if (!result.success) {
@@ -386,10 +383,10 @@ bool CreateGeometryHandler::executeParametricCommand(const QString& commandType,
 
     outResult = commandResultToMap(result);
 
-    if (commandType == GPlatform::Parametric::CommandNames::graphCreate() ||
-        commandType == GPlatform::Parametric::CommandNames::graphUpdateParameter() ||
-        commandType == GPlatform::Parametric::CommandNames::graphUndo() ||
-        commandType == GPlatform::Parametric::CommandNames::graphRedo()) {
+    if (commandType == GeoPlatform::Parametric::CommandNames::graphCreate() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphUpdateParameter() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphUndo() ||
+        commandType == GeoPlatform::Parametric::CommandNames::graphRedo()) {
         smartFitCamera();
     }
     return true;

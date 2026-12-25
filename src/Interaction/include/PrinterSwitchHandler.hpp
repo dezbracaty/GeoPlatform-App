@@ -11,7 +11,7 @@ public:
     explicit PrinterSwitchHandler(QObject* parent = nullptr);
     ~PrinterSwitchHandler() override;
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
-    void onEnter(std::shared_ptr<ActionContext>) override;
+    ActionState onEnter(std::shared_ptr<ActionContext>) override;
     void onExit() override;
 private slots:
     void handleDialogInput(QVariant value);

@@ -5,7 +5,6 @@
 #include "ScopedTransactionContextMetadata.hpp"
 #include "Foundation/Log.h"
 #include "TaskStateNotifier.hpp"
-#include <QTimer>
 #include <QVariant>
 #include <QVariantMap>
 
@@ -28,7 +27,8 @@ public:
     }
 
     // 标准生命周期（final，子类不能重写）
-    void onEnter(std::shared_ptr<ActionContext> context) final override {
+protected:
+    ActionState beginBackgroundAction(std::shared_ptr<ActionContext> context) {
         m_context = context;
         m_state = State::Active;
         setActive(true);
@@ -39,16 +39,19 @@ public:
         if (onInitialize()) {
             // 子类初始化成功，请求后台执行
             m_state = State::RequestingSuspend;
+            reportInvocationState(context, "running");
             emit requestBackgroundExecution();
+            return ActionState::Pending;
         } else {
             // 初始化失败，设置错误并退出
             if (m_context && !m_context->hasError()) {
                 m_context->setError(ActionErrorCode::Internal, "Handler initialization failed");
             }
-            setActive(false);
+            return ActionState::FinishedAndExit;
         }
     }
 
+public:
     void onExit() final override {
         m_state = State::Inactive;
 
@@ -63,9 +66,9 @@ public:
         setActive(false);
         if (m_context && !m_context->invocationFinished()) {
             auto result = m_context->getResult().toMap();
-            result.insert("cancelled", !m_context->hasError());
+            if (!result.contains("cancelled")) result.insert("cancelled", !m_context->hasError());
             m_context->setResult(result);
-            completeInvocation(m_context);
+            completeInvocation(m_context, CompletionDisposition::Exit);
         }
         m_context.reset();
 
@@ -101,7 +104,7 @@ public:
                 getActionCode(),
                 context ? context->getInvocationMetadata() : QVariantMap{},
                 trackedInvocation);
-            onBackgroundCompleted(); // 子类处理后台结果
+            const auto state = onBackgroundCompleted(); // 子类处理后台结果
             if (m_context != context) return;
 
             // 从 TaskStateNotifier 注销任务
@@ -113,17 +116,19 @@ public:
 
             LOG_DEBUG("Handler resumed from background: {}", metaObject()->className());
 
-            // 处理完成后自动退出（除非子类要求继续）
-            if (!shouldKeepActive()) {
-                // 延迟退出，让ActionManager在下一个事件循环中处理
-                QTimer::singleShot(0, this, [this, context]() {
-                    if (!context || m_context != context) return;
-                    if (!context->hasError()) context->setResult(getCompletionResult());
-                    completeInvocation(context);
-                    // 设置为非活跃状态，让ActionManager知道Handler已完成
-                    setActive(false);
-                    LOG_INFO("Handler marked as completed: {}", metaObject()->className());
-                });
+            // Publish the outcome once the subclass has actually completed.
+            if (state == ActionState::Pending) {
+                reportInvocationState(context, "waiting");
+            } else {
+                const auto completion = getCompletionResult();
+                if (completion.isValid()) {
+                    auto result = completion.toMap();
+                    const auto details = context->getResult().toMap();
+                    for (auto it = details.cbegin(); it != details.cend(); ++it) result.insert(it.key(), it.value());
+                    context->setResult(result);
+                }
+                completeInvocation(context, state == ActionState::FinishedAndExit
+                    ? CompletionDisposition::Exit : CompletionDisposition::KeepActive);
             }
         }
     }
@@ -133,12 +138,9 @@ protected:
     virtual bool onInitialize() = 0; // 初始化，返回false会直接退出
     virtual void onBackgroundStarted() {
     }                                         // 后台执行开始（可选实现）
-    virtual void onBackgroundCompleted() = 0; // 后台执行完成，处理结果
+    virtual ActionState onBackgroundCompleted() = 0; // 后台执行完成，处理结果
     virtual void onCleanup() {
     } // 清理资源（可选实现）
-    virtual bool shouldKeepActive() const {
-        return false;
-    } // 是否保持激活
     virtual QVariant getCompletionResult() const {
         return QVariant();
     }
@@ -148,7 +150,7 @@ protected:
      * 子类可以覆盖此方法提供更友好的描述
      */
     virtual QString getTaskDescription() const {
-        return QString("正在处理...");
+        return tr("Processing...");
     }
 
     // 子类用于请求恢复的接口

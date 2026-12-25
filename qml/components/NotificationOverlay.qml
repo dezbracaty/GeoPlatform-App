@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 // Timed bottom-right notifications. The visual shell intentionally follows
 // the former BackgroundTaskOverlay: a compact pill that expands upward into a

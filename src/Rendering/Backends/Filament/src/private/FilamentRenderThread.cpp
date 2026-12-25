@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 struct RunningFilamentWorkers {
@@ -265,7 +265,7 @@ struct FilamentRenderThread::Impl {
     bool drainCheckQueued{};
     bool drainTimedOut{};
     qint64 drainDeadlineNs{};
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
     bool skipFirstFrame{};
 #endif
 
@@ -361,8 +361,8 @@ bool FilamentRenderThread::startRenderer() {
             worker->requestShutdown();
         }
     });
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
-    if (qEnvironmentVariableIsSet("GP_TEST_DEFER_RENDER_WORKER_START")) return true;
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
+    if (qEnvironmentVariableIsSet("GEOPLATFORM_TEST_DEFER_RENDER_WORKER_START")) return true;
 #endif
     start();
     return true;
@@ -394,7 +394,7 @@ bool FilamentRenderThread::waitForShutdown(unsigned long waitMs) {
     return wait(waitMs) && m_impl->nativeStarted.load(std::memory_order_acquire) && isFinished();
 }
 
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
 void FilamentRenderThread::skipFirstFrameForTest() {
     m_impl->skipFirstFrame = true;
 }
@@ -625,7 +625,7 @@ void FilamentRenderThread::run() {
         if (qGuiApp) moveToThread(qGuiApp->thread());
     });
     state.logFrameTiming =
-        qEnvironmentVariableIntValue("GPLATFORM_FILAMENT_FRAME_TIMING") != 0;
+        qEnvironmentVariableIntValue("GEOPLATFORM_FILAMENT_FRAME_TIMING") != 0;
     const auto releaseQtResources = [&state]() {
         state.graphicsValid.store(false, std::memory_order_release);
         if (state.context) {
@@ -1025,7 +1025,7 @@ FrameAttempt FilamentRenderThread::renderNext() {
         static_cast<std::uint32_t>(requestedSize.width()),
         static_cast<std::uint32_t>(requestedSize.height())});
     bool skip = false;
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
     skip = std::exchange(state.skipFirstFrame, false);
 #endif
     if (!skip && state.renderer->beginFrame(state.activeBuffers->swapChain)) {
@@ -1097,7 +1097,8 @@ FrameAttempt FilamentRenderThread::renderNext() {
                 state.consumerWaitSamples = 0;
             }
         }
-        emit textureReady(buffer->nativeTexture, requestedSize);
+        emit textureReady(buffer->nativeTexture, requestedSize,
+                          state.sceneAdapter ? frameStartNs : 0);
         // Picking needs subsequent engine frames until its callbacks settle,
         // including in on-demand mode.
         if (state.pendingPickCallbacks.load(std::memory_order_acquire) > 0)
@@ -1108,7 +1109,7 @@ FrameAttempt FilamentRenderThread::renderNext() {
         QMutexLocker locker(&state.bufferMutex);
         buffer->state = Impl::BufferState::Free;
     }
-#ifdef GPLATFORM_FILAMENT_FRAME_TESTS
+#ifdef GEOPLATFORM_FILAMENT_FRAME_TESTS
     if (skip) emit frameSkippedForTest();
 #endif
     return FrameAttempt::Retry;
@@ -1187,4 +1188,4 @@ void FilamentRenderThread::advanceDrain() {
     }
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

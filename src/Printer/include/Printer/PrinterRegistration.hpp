@@ -3,14 +3,14 @@
 #include "ModuleRegistration.hpp"
 #include "QmlRegistration.hpp"
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 ModuleRegistrationList& moduleRegistrations();
 void registerModule();
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer
 
 #define REGISTER_PRINTER_QML_SINGLETON_CUSTOM(ClassName, QmlName, Creator)        \
-    GPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                  \
-        GPlatform::Printer::moduleRegistrations,                                  \
-        "GPlatform", 1, 0, ClassName, QmlName, Creator)
+    GEOPLATFORM_QML_SINGLETON_CUSTOM_REGISTRATION(                                  \
+        GeoPlatform::Printer::moduleRegistrations,                                  \
+        "GeoPlatform", 1, 0, ClassName, QmlName, Creator)

@@ -116,10 +116,10 @@ private:
     std::optional<int> m_pendingState;
 };
 
-class ReadbackCompleted final : public GPlatform::Rendering::IFrameCompletion {
+class ReadbackCompleted final : public GeoPlatform::Rendering::IFrameCompletion {
 public:
-    GPlatform::Rendering::CompletionStatus poll() noexcept override {
-        return GPlatform::Rendering::CompletionStatus::Complete;
+    GeoPlatform::Rendering::CompletionStatus poll() noexcept override {
+        return GeoPlatform::Rendering::CompletionStatus::Complete;
     }
     bool wait() noexcept override { return true; }
 };
@@ -127,15 +127,15 @@ public:
 } // namespace
 
 int main(int argc, char** argv) {
-    GPlatform::Rendering::registerAppRendering();
+    GeoPlatform::Rendering::registerAppRendering();
     QTemporaryDir renderPreferences;
     if (!renderPreferences.isValid()) return 1;
-    qputenv("GPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", renderPreferences.path().toUtf8());
     QGuiApplication app(argc, argv);
-    const auto vtkAntialiasing = GPlatform::Rendering::createAppVtkAntialiasingPreferences();
-    GPlatform::AppDB::registerModule();
-    GPlatform::DBRelations::registerModule();
-    GPlatform::Interaction::registerModule();
+    const auto vtkAntialiasing = GeoPlatform::Rendering::createAppVtkAntialiasingPreferences();
+    GeoPlatform::AppDB::registerModule();
+    GeoPlatform::DBRelations::registerModule();
+    GeoPlatform::Interaction::registerModule();
 
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
     if (!VtkDBSyncFactory::getInstance().registerDBSync(
             ActorProbeDB::type,
             [stateId, reportSample] { return std::make_shared<ActorProbeSync>(stateId, reportSample); },
-            GPlatform::Rendering::RendererRoleSets::Prepare)) return 13;
+            GeoPlatform::Rendering::RendererRoleSets::Prepare)) return 13;
     const auto rgbaGeometry = [&](unsigned char alpha) {
         auto geometry = vtkSmartPointer<vtkPolyData>::New();
         geometry->DeepCopy(mesh);
@@ -236,8 +236,8 @@ int main(int argc, char** argv) {
     // Exercise the actual tool's RGBA body and opaque outline, not a substitute actor.
     camera->setTarget({0, 0, 10});
     camera->setPosition(positions.front());
-    GPlatform::Rendering::RendererInstanceContext context;
-    context.role = GPlatform::Rendering::RendererRole::Prepare;
+    GeoPlatform::Rendering::RendererInstanceContext context;
+    context.role = GeoPlatform::Rendering::RendererRole::Prepare;
     context.cameraId = camera->getDBInstanceID();
     context.windowId = window->getDBInstanceID();
     auto thread = createOffscreenRenderer(root, u"vtk", QSize(192, 192), context);
@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
         // session drains the DB and VTK command queues for the rendered frame.
         probe->sampleAfterUpdate(state);
     };
-    QObject::connect(thread.get(), &GPlatform::Rendering::IRendererSession::frameReady, &app,
+    QObject::connect(thread.get(), &GeoPlatform::Rendering::IRendererSession::frameReady, &app,
         [&] {
             if (finished) return;
             const auto acquired = thread->tryAcquireReadyFrame();

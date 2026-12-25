@@ -39,7 +39,7 @@ public:
     }
 
     ~SettingsHelper() override;
-    void init(char* argv[]);
+    void init();
 
     Q_INVOKABLE void saveDarkMode(int darkModel) {
         save("darkMode", darkModel);
@@ -58,6 +58,13 @@ public:
     }
     Q_INVOKABLE int getDisplayMode() {
         return get("displayMode", QVariant(2)).toInt(); // 2 = Minimal
+    }
+    Q_INVOKABLE bool getPrintToolbarCompact() {
+        return get("printToolbar/compact", false).toBool();
+    }
+    Q_INVOKABLE void savePrintToolbarCompact(bool compact) {
+        save("printToolbar/compact", compact);
+        m_settings->sync();
     }
     Q_INVOKABLE void savePrimaryColor(const QString& color) {
         save("primaryColor", color);

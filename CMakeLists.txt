@@ -1,45 +1,45 @@
 cmake_minimum_required(VERSION 3.24)
-include(cmake/GPlatformBuildInputs.cmake)
+include(cmake/GeoPlatformBuildInputs.cmake)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    if(GPLATFORM_BUILD_INSTALLER)
+    if(GEOPLATFORM_BUILD_INSTALLER)
         # The preset supplies the current environment value. CMake gives -D
         # priority, and the saved file selection is used only without a new
         # path. SDK_REF is resolved below without updating that selection.
-        if(NOT GPLATFORM_SDK_ROOT OR NOT "$ENV{SDK_REF}" STREQUAL "")
+        if(NOT GEOPLATFORM_SDK_ROOT OR NOT "$ENV{SDK_REF}" STREQUAL "")
             if(EXISTS "${CMAKE_BINARY_DIR}/CMakeCache.txt")
-                load_cache("${CMAKE_BINARY_DIR}" READ_WITH_PREFIX _previous_sdk_ GPLATFORM_SDK_ROOT)
+                load_cache("${CMAKE_BINARY_DIR}" READ_WITH_PREFIX _previous_sdk_ GEOPLATFORM_SDK_ROOT)
             endif()
-            set(GPLATFORM_SDK_ROOT "${_previous_sdk_GPLATFORM_SDK_ROOT}")
+            set(GEOPLATFORM_SDK_ROOT "${_previous_sdk_GEOPLATFORM_SDK_ROOT}")
         endif()
-        if(GPLATFORM_SDK_ROOT)
-            get_filename_component(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" ABSOLUTE)
+        if(GEOPLATFORM_SDK_ROOT)
+            get_filename_component(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" ABSOLUTE)
         endif()
-        set(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package" FORCE)
-    elseif(NOT DEFINED GPLATFORM_SDK_ROOT AND NOT "$ENV{GPLATFORM_SDK_ROOT}" STREQUAL "")
-        set(GPLATFORM_SDK_ROOT "$ENV{GPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package")
+        set(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package" FORCE)
+    elseif(NOT DEFINED GEOPLATFORM_SDK_ROOT AND NOT "$ENV{GEOPLATFORM_SDK_ROOT}" STREQUAL "")
+        set(GEOPLATFORM_SDK_ROOT "$ENV{GEOPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package")
     endif()
-    if(GPLATFORM_SDK_ROOT)
-        get_filename_component(GPLATFORM_SDK_ROOT "${GPLATFORM_SDK_ROOT}" ABSOLUTE)
+    if(GEOPLATFORM_SDK_ROOT)
+        get_filename_component(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" ABSOLUTE)
     endif()
-    gplatform_initialize_sources()
+    geoplatform_initialize_sources()
     # The local Windows and thin Mac installer tasks reuse the very same
     # actual Release preset as a developer or a selected checkout.
-    if(NOT _gplatform_selected_app AND GPLATFORM_BUILD_INSTALLER AND NOT GPLATFORM_UNIVERSAL_BUILD)
-        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _gplatform_selected_app)
+    if(NOT _geoplatform_selected_app AND GEOPLATFORM_BUILD_INSTALLER AND NOT GEOPLATFORM_UNIVERSAL_BUILD)
+        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _geoplatform_selected_app)
     endif()
-    if(_gplatform_selected_app)
-        project(GPlatform LANGUAGES NONE)
-        gplatform_configure_selected_app()
+    if(_geoplatform_selected_app)
+        project(GeoPlatform LANGUAGES NONE)
+        geoplatform_configure_selected_app()
         return()
     endif()
 endif()
-if(GPLATFORM_UNIVERSAL_BUILD)
-    include(cmake/GPlatformUniversal.cmake)
+if(GEOPLATFORM_UNIVERSAL_BUILD)
+    include(cmake/GeoPlatformUniversal.cmake)
     return()
 endif()
-if("$ENV{GPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
-    file(REAL_PATH "${CMAKE_BINARY_DIR}" _gplatform_task_build)
-    message(STATUS "GPLATFORM_TASK_BUILD_DIRECTORY=${_gplatform_task_build}")
+if("$ENV{GEOPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" _geoplatform_task_build)
+    message(STATUS "GEOPLATFORM_TASK_BUILD_DIRECTORY=${_geoplatform_task_build}")
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -47,16 +47,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment version")
     endif()
 endif()
-project(GPlatform VERSION 0.0.6)
+project(GeoPlatform VERSION 0.0.6)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    gplatform_validate_build_inputs()
+    geoplatform_validate_build_inputs()
 endif()
 if(APPLE AND NOT CMAKE_OBJCXX_COMPILER_LOADED)
     enable_language(OBJCXX)
 endif()
-include(cmake/GPlatformMsvcDependencies.cmake)
+include(cmake/GeoPlatformMsvcDependencies.cmake)
 if(NOT TARGET Foundation)
-    include(cmake/GPlatformSDKConsumer.cmake)
+    include(cmake/GeoPlatformSDKConsumer.cmake)
 endif()
 
 set(CMAKE_AUTOMOC ON)
@@ -64,10 +64,14 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(cmake/ApplicationFoundation.cmake)
 
-set(PROJECT_APP_NAME "GPlatform")
-set(PROJECT_COMPANY "GPlatform")
-set(PROJECT_COPYRIGHT "Copyright (c) 2024 GPlatform. All rights reserved.")
-set(PROJECT_DOMAIN "com.gplatform.app")
+include(cmake/GeoPlatformProduct.cmake)
+set(PROJECT_COMPANY "${PROJECT_APP_NAME}")
+set(PROJECT_COPYRIGHT "Copyright (c) 2024 ${PROJECT_COMPANY}. All rights reserved.")
+# Keep the existing install and Qt data directories independent of branding.
+set(PROJECT_DATA_NAME "GeoPlatform")
+set(PROJECT_DOMAIN "com.geoplatform.app")
+set(PROJECT_WEBSITE "https://github.com/dezbracaty/GeoPlatform-App")
+set(PROJECT_PACKAGE_NAME "geoplatform")
 set(PROJECT_DESCRIPTION "A versatile platform currently focused on 3D printing management with plans for future expansion.")
 
 if(WIN32)
@@ -83,9 +87,9 @@ endif()
 
 set(VERSION_STR "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH}")
 
-set(GPLATFORM_QML_IMPORT_ROOTS "${GPLATFORM_UI_IMPORT_ROOT}" "${CMAKE_BINARY_DIR}/qt/qml" "${CMAKE_BINARY_DIR}")
-list(REMOVE_DUPLICATES GPLATFORM_QML_IMPORT_ROOTS)
-set(QML_IMPORT_PATH "${GPLATFORM_QML_IMPORT_ROOTS}" CACHE STRING "QML module import roots" FORCE)
+set(GEOPLATFORM_QML_IMPORT_ROOTS "${GEOPLATFORM_UI_IMPORT_ROOT}" "${CMAKE_BINARY_DIR}/qt/qml" "${CMAKE_BINARY_DIR}")
+list(REMOVE_DUPLICATES GEOPLATFORM_QML_IMPORT_ROOTS)
+set(QML_IMPORT_PATH "${GEOPLATFORM_QML_IMPORT_ROOTS}" CACHE STRING "QML module import roots" FORCE)
 
 if(CMAKE_HOST_WIN32)
     find_package(Qt6 CONFIG REQUIRED COMPONENTS Core Quick QuickControls2 Network Quick3D Concurrent Multimedia Widgets Svg
@@ -101,8 +105,8 @@ find_package(spdlog REQUIRED)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ApplicationModuleComposition)
 include(cmake/RendererBackendModules.cmake)
-option(GPLATFORM_BUILD_SDK_CHECKS "Verify application extensions against the binary SDK" OFF)
-if(GPLATFORM_BUILD_TESTS OR GPLATFORM_BUILD_SDK_CHECKS)
+option(GEOPLATFORM_BUILD_SDK_CHECKS "Verify application extensions against the binary SDK" OFF)
+if(GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_SDK_CHECKS)
     enable_testing()
 endif()
 
@@ -113,10 +117,15 @@ set(QML_FILES
     qml/global/App.qml
     qml/window/MainWindow.qml
     qml/window/JournalReplayControl.qml
+    qml/components/JournalTutorialOverlay.qml
+    qml/components/JournalTutorialCompletion.qml
+    qml/dialogs/TutorialCatalog.qml
     qml/window/PageWindow.qml
     qml/window/MainScreen.qml
     qml/startup/StartupLoadingContent.qml
     qml/startup/LoadingGlyph.qml
+    qml/components/LoftMotion.qml
+    qml/components/TaskProgressBar.qml
     qml/pages/DashboardPage.qml
     qml/pages/ModelCenterPage.qml
     qml/pages/ModelLibraryPage.qml
@@ -162,8 +171,12 @@ set(QML_FILES
     qml/components/InspectorSection.qml
     qml/components/InspectorRow.qml
     qml/components/InspectorNumberField.qml
+    qml/components/AxisField.qml
+    qml/components/LocalProcessParameterRow.qml
+    qml/components/PresetSearchComboBox.qml
     qml/components/FloatingPrintConfiguration.qml
     qml/components/SlicingSettingsContent.qml
+    qml/components/SettingsDetailPopup.qml
     qml/components/ToolpathGCodePanel.qml
     qml/components/ToolpathPreviewLegendPanel.qml
     qml/components/ToolpathPreviewSummaryContent.qml
@@ -173,6 +186,7 @@ set(QML_FILES
     qml/components/ToolpathPreviewLayerSlider.qml
     qml/components/VerticalPushRangeSlider.qml
     qml/components/AppSurface.qml
+    qml/components/FiberMaskCreationGuide.qml
     qml/components/ToolbarSurface.qml
     qml/components/PopoverSurface.qml
     qml/components/PrintPopoverHeader.qml
@@ -201,9 +215,27 @@ set(QML_SINGLETONS
 
 list(APPEND QML_FILES qml/dialogs/PrinterVideoPlayer.qml)
 
+file(GLOB_RECURSE TUTORIAL_RESOURCES CONFIGURE_DEPENDS
+    RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "resources/tutorials/*")
+
 set(RESOURCES_FILES
-    qml/components/CalibrationLabels.js
+    ${TUTORIAL_RESOURCES}
+    res/images/loft-motion/Light/Launch-512.webp
+    res/images/loft-motion/Light/Wait-512.webp
+    res/images/loft-motion/Dark/Launch-512.webp
+    res/images/loft-motion/Dark/Wait-512.webp
     res/images/logo.png
+    res/images/logo@2x.png
+    res/images/logo@3x.png
+    res/images/logo-dark.png
+    res/images/logo-dark@2x.png
+    res/images/logo-dark@3x.png
+    res/images/startup-logo.png
+    res/images/startup-logo@2x.png
+    res/images/startup-logo@3x.png
+    res/images/startup-logo-dark.png
+    res/images/startup-logo-dark@2x.png
+    res/images/startup-logo-dark@3x.png
     res/images/print-bed-add.svg
     res/images/print-bed-delete.svg
     res/images/print-bed-orient.svg
@@ -213,6 +245,9 @@ set(RESOURCES_FILES
     res/images/print-bed-move-front.svg
     res/icons/favicon/favicon.ico
     res/icons/favicon/favicon.png
+    res/icons/favicon/LoftTemplate.png
+    res/icons/favicon/LoftTemplate@2x.png
+    res/icons/favicon/LoftTemplate@3x.png
     qml/js/PrinterManager.js
     config/default_shortcuts.json
     config/app_menus.json
@@ -241,11 +276,11 @@ add_subdirectory(src/Printer)
 add_subdirectory(src/Bridge)
 add_subdirectory(src/Interaction)
 add_subdirectory(src/Rendering)
-gplatform_has_app_filament(has_app_filament)
+geoplatform_has_app_filament(has_app_filament)
 
 set(GENERATED_APPLICATION_MODULE_REGISTRATION
     "${CMAKE_CURRENT_BINARY_DIR}/GeneratedApplicationModuleRegistration.cpp")
-gplatform_generate_application_module_registration(
+geoplatform_generate_application_module_registration(
     "${GENERATED_APPLICATION_MODULE_REGISTRATION}")
 
 set(SOURCE_FILES
@@ -267,7 +302,7 @@ set(SOURCE_FILES
 # Only application startup embeds the product version. Other modules read it
 # through QCoreApplication so a release bump does not invalidate their objects.
 set_property(SOURCE src/Application/src/main.cpp APPEND PROPERTY
-    COMPILE_DEFINITIONS PROJECT_VERSION="${PROJECT_VERSION}")
+    COMPILE_DEFINITIONS PROJECT_VERSION="${PROJECT_VERSION}" PROJECT_DATA_NAME="${PROJECT_DATA_NAME}")
 
 
 set_source_files_properties(qml/startup/StartupWindow.qml PROPERTIES QT_RESOURCE_ALIAS StartupWindow.qml)
@@ -276,9 +311,9 @@ set_source_files_properties(${QML_SINGLETONS} PROPERTIES QT_QML_SINGLETON_TYPE T
 
 if (WIN32)
     set(_installer_stage "${CMAKE_BINARY_DIR}/installer-stage")
-    set(GPLATFORM_PACKAGE_STAGE "${_installer_stage}/package" CACHE INTERNAL "Installer package staging")
-    set(GPLATFORM_DIST_STAGE "${_installer_stage}/dist" CACHE INTERNAL "Installer distribution staging")
-    foreach(_installer_path IN ITEMS "${_installer_stage}" "${GPLATFORM_PACKAGE_STAGE}" "${GPLATFORM_DIST_STAGE}")
+    set(GEOPLATFORM_PACKAGE_STAGE "${_installer_stage}/package" CACHE INTERNAL "Installer package staging")
+    set(GEOPLATFORM_DIST_STAGE "${_installer_stage}/dist" CACHE INTERNAL "Installer distribution staging")
+    foreach(_installer_path IN ITEMS "${_installer_stage}" "${GEOPLATFORM_PACKAGE_STAGE}" "${GEOPLATFORM_DIST_STAGE}")
         if(EXISTS "${_installer_path}" OR IS_SYMLINK "${_installer_path}")
             file(REAL_PATH "${_installer_path}" _installer_real_path)
             if(IS_SYMLINK "${_installer_path}" OR NOT _installer_real_path STREQUAL _installer_path
@@ -288,9 +323,11 @@ if (WIN32)
         endif()
     endforeach()
     configure_file(.cmake/win_app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
-    configure_file(.cmake/InstallerScript.iss.in "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss")
+    configure_file(.cmake/InstallerScript.iss.in "${GEOPLATFORM_PACKAGE_STAGE}/InstallerScript.iss")
     set(APP_ICON_RESOURCE_WINDOWS ${CMAKE_CURRENT_BINARY_DIR}/win_app.rc)
+    set_source_files_properties("${APP_ICON_RESOURCE_WINDOWS}" PROPERTIES OBJECT_DEPENDS "${APP_ICON}")
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON_RESOURCE_WINDOWS})
+    target_link_libraries(${PROJECT_NAME} PRIVATE dwmapi)
 elseif(APPLE)
     list(APPEND SOURCE_FILES src/Application/src/MacMainWindowSwapInterval.mm
         src/Application/src/MacReplayWindowActivation.mm)
@@ -308,14 +345,14 @@ elseif(APPLE)
     set_source_files_properties(${PRINTER_MODEL_FILE} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/models")
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${APP_ICON} ${PRINTER_MODEL_FILE})
     set_target_properties(${PROJECT_NAME} PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    find_library(GPLATFORM_APPKIT_FRAMEWORK AppKit REQUIRED)
-    target_link_libraries(${PROJECT_NAME} PRIVATE "${GPLATFORM_APPKIT_FRAMEWORK}")
+    find_library(GEOPLATFORM_APPKIT_FRAMEWORK AppKit REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PRIVATE "${GEOPLATFORM_APPKIT_FRAMEWORK}")
 elseif(UNIX)
     configure_file(.cmake/linux_control.in ${CMAKE_SOURCE_DIR}/package/DEBIAN/control)
     configure_file(.cmake/linux_postinst.in ${CMAKE_SOURCE_DIR}/package/DEBIAN/postinst)
     configure_file(.cmake/linux_postrm.in ${CMAKE_SOURCE_DIR}/package/DEBIAN/postrm)
-    configure_file(.cmake/linux.desktop.in ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_APP_NAME}/${PROJECT_APP_NAME}.desktop)
-    configure_file(.cmake/gplatform-mime.xml.in ${CMAKE_SOURCE_DIR}/package/usr/share/mime/packages/${PROJECT_APP_NAME}.xml COPYONLY)
+    configure_file(.cmake/linux.desktop.in ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_PACKAGE_NAME}/${PROJECT_PACKAGE_NAME}.desktop)
+    configure_file(.cmake/geoplatform-mime.xml.in ${CMAKE_SOURCE_DIR}/package/usr/share/mime/packages/${PROJECT_PACKAGE_NAME}.xml COPYONLY)
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES})
 else()
     qt_add_executable(${PROJECT_NAME} ${SOURCE_FILES})
@@ -323,64 +360,68 @@ endif()
 
 if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(${PROJECT_NAME} PRIVATE BaseUIDesktop Qt6::Widgets)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE GPLATFORM_DESKTOP_USES_WIDGETS=1)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GEOPLATFORM_DESKTOP_USES_WIDGETS=1)
 endif()
 
-gplatform_add_app_renderer_resources(${PROJECT_NAME})
+geoplatform_add_app_renderer_resources(${PROJECT_NAME})
 
 qt_add_resources(${PROJECT_NAME} startup_resources
-    PREFIX "/gplatform/startup"
+    PREFIX "/geoplatform/startup"
     FILES qml/startup/StartupWindow.qml)
 
 qt_add_qml_module(${PROJECT_NAME}
-    URI "GPlatform"
+    URI "GeoPlatform"
     VERSION "1.0"
-    IMPORT_PATH ${GPLATFORM_QML_IMPORT_ROOTS}
+    IMPORT_PATH ${GEOPLATFORM_QML_IMPORT_ROOTS}
     QML_FILES ${QML_FILES} ${QML_SINGLETONS}
     RESOURCES ${RESOURCES_FILES}
     RESOURCE_PREFIX /qt/qml
-    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qt/qml/GPlatform
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qt/qml/GeoPlatform
 )
 
 # English is the source language and needs no catalog. Compile the two Chinese
 # gettext domains and embed them under :/i18n/zh_CN/.
-if(GPLATFORM_PYTHON)
-    set(Python3_EXECUTABLE "${GPLATFORM_PYTHON}")
+if(GEOPLATFORM_PYTHON)
+    set(Python3_EXECUTABLE "${GEOPLATFORM_PYTHON}")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(GPLATFORM_PYTHON "${Python3_EXECUTABLE}")
-set(GPLATFORM_I18N_DOMAINS gplatform libslicer calibration)
-set(GPLATFORM_I18N_MO_FILES)
-foreach(domain IN LISTS GPLATFORM_I18N_DOMAINS)
+set(GEOPLATFORM_PYTHON "${Python3_EXECUTABLE}")
+set(GEOPLATFORM_I18N_DOMAINS geoplatform libslicer calibration)
+set(GEOPLATFORM_I18N_MO_FILES)
+foreach(domain IN LISTS GEOPLATFORM_I18N_DOMAINS)
     set(_po "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n/zh_CN/${domain}.po")
     if(domain STREQUAL "calibration")
-        set(_po "${GPLATFORM_LIBSLICER_SOURCE_DIR}/resources/i18n/zh_CN/calibration.po")
+        set(_po "${GEOPLATFORM_LIBSLICER_SOURCE_DIR}/resources/i18n/zh_CN/calibration.po")
     endif()
     set(_mo "${CMAKE_CURRENT_BINARY_DIR}/i18n/zh_CN/${domain}.mo")
     add_custom_command(
         OUTPUT "${_mo}"
-        COMMAND ${GPLATFORM_PYTHON} "${TR_PO2MO_SCRIPT}" "${_po}" "${_mo}"
+        COMMAND ${GEOPLATFORM_PYTHON} "${TR_PO2MO_SCRIPT}" "${_po}" "${_mo}"
         DEPENDS "${_po}" "${TR_PO2MO_SCRIPT}"
         COMMENT "Compiling Chinese gettext domain ${domain}"
         VERBATIM
     )
-    list(APPEND GPLATFORM_I18N_MO_FILES "${_mo}")
+    list(APPEND GEOPLATFORM_I18N_MO_FILES "${_mo}")
 endforeach()
-add_custom_target(gplatform_i18n_mo DEPENDS ${GPLATFORM_I18N_MO_FILES})
-qt_add_resources(${PROJECT_NAME} "gplatform_i18n"
+add_custom_target(geoplatform_i18n_mo DEPENDS ${GEOPLATFORM_I18N_MO_FILES})
+qt_add_resources(${PROJECT_NAME} "geoplatform_i18n"
     PREFIX "/"
     BASE "${CMAKE_CURRENT_BINARY_DIR}"
-    FILES ${GPLATFORM_I18N_MO_FILES}
+    FILES ${GEOPLATFORM_I18N_MO_FILES}
 )
-add_dependencies(${PROJECT_NAME} gplatform_i18n_mo)
+add_dependencies(${PROJECT_NAME} geoplatform_i18n_mo)
 
+set(_menu_messages "${CMAKE_CURRENT_BINARY_DIR}/menu_messages.hpp")
 add_custom_target(i18n_update
-    COMMAND ${GPLATFORM_PYTHON} "${TR_EXTRACT_SCRIPT}"
+    COMMAND ${GEOPLATFORM_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/tools/extract_menu_messages.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/config/app_menus.json" "${_menu_messages}"
+    COMMAND ${GEOPLATFORM_PYTHON} "${TR_EXTRACT_SCRIPT}"
             --src "${CMAKE_CURRENT_SOURCE_DIR}/qml"
                   "${CMAKE_CURRENT_SOURCE_DIR}/src"
-                  ${GPLATFORM_I18N_EXTRA_SOURCES}
+                  "${_menu_messages}"
+                  ${GEOPLATFORM_I18N_EXTRA_SOURCES}
             --source-language en
-            --augment-po "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n/zh_CN/gplatform.po"
+            --augment-po "${CMAKE_CURRENT_SOURCE_DIR}/resources/i18n/zh_CN/geoplatform.po"
     COMMENT "Updating the Chinese application catalog from English source strings"
     VERBATIM
     USES_TERMINAL
@@ -391,7 +432,7 @@ set(COMMON_LIBRARIES
     Qt6::Quick
     Qt6::Network
     Qt6::Concurrent
-    GPlatform::Tr
+    GeoPlatform::Tr
     Utils
     miniz
     Foundation
@@ -400,9 +441,9 @@ set(COMMON_LIBRARIES
 
 list(APPEND COMMON_LIBRARIES Qt6::Multimedia)
 
-if(GPLATFORM_ENABLE_LIBSLICER)
+if(GEOPLATFORM_ENABLE_LIBSLICER)
     if(NOT TARGET libslicer::libslicer)
-        message(FATAL_ERROR "GPLATFORM_ENABLE_LIBSLICER is ON, but libslicer::libslicer is unavailable")
+        message(FATAL_ERROR "GEOPLATFORM_ENABLE_LIBSLICER is ON, but libslicer::libslicer is unavailable")
     endif()
     list(APPEND COMMON_LIBRARIES libslicer::libslicer)
 endif()
@@ -414,7 +455,7 @@ if (SMOOTHUI_BUILD_STATIC_LIB)
         AppDB               # AppDB library (includes BaseDB, TransDB, and spdlog via transitive dependencies)
         Parametric          # Parametric modeling system
         Render              # Render library
-        GPlatform::UI
+        GeoPlatform::UI
         JournalSystem       # JournalSystem library
         $<$<AND:$<BOOL:${ENABLE_BREAKPAD}>,$<BOOL:${BREAKPAD_FOUND}>>:breakpad>  # Google Breakpad if enabled
     )
@@ -429,7 +470,7 @@ else()
         Parametric          # Parametric modeling system
         Render              # Render library
         Qt6::Quick3D
-        GPlatform::UI
+        GeoPlatform::UI
         JournalSystem
     )
 
@@ -440,15 +481,14 @@ else()
 
 endif()
 
-gplatform_link_registered_modules(${PROJECT_NAME})
+geoplatform_link_registered_modules(${PROJECT_NAME})
 
-gplatform_assert_registered_renderer_application_boundary(${PROJECT_NAME})
+geoplatform_assert_registered_renderer_application_boundary(${PROJECT_NAME})
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     QT_MESSAGELOGCONTEXT
     PROJECT_NAME="${PROJECT_NAME}"
     PROJECT_APP_NAME="${PROJECT_APP_NAME}"
-    PROJECT_COMPANY="${PROJECT_COMPANY}"
     PROJECT_DOMAIN="${PROJECT_DOMAIN}"
 	PROJECT_DESCRIPTION="${PROJECT_DESCRIPTION}"
     $<$<BOOL:${HOTLOAD_ENABLED}>:PROJECT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}">
@@ -487,20 +527,20 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     OUTPUT_NAME ${PROJECT_APP_NAME}
 )
 
-if(GPLATFORM_ENABLE_LIBSLICER)
+if(GEOPLATFORM_ENABLE_LIBSLICER)
     if(APPLE)
-        set(_gplatform_libslicer_runtime_dir
+        set(_geoplatform_libslicer_runtime_dir
             "$<TARGET_FILE_DIR:${PROJECT_NAME}>/../Frameworks")
-        set(_gplatform_libslicer_resource_dir
+        set(_geoplatform_libslicer_resource_dir
             "$<TARGET_FILE_DIR:${PROJECT_NAME}>/../Resources/libslicer")
         set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY
             BUILD_RPATH "@executable_path/../Frameworks")
         set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY
             INSTALL_RPATH "@executable_path/../Frameworks")
     else()
-        set(_gplatform_libslicer_runtime_dir
+        set(_geoplatform_libslicer_runtime_dir
             "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
-        set(_gplatform_libslicer_resource_dir
+        set(_geoplatform_libslicer_resource_dir
             "$<TARGET_FILE_DIR:${PROJECT_NAME}>/resources/libslicer")
         if(UNIX)
             set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY
@@ -511,45 +551,45 @@ if(GPLATFORM_ENABLE_LIBSLICER)
     endif()
 
     # A resource-only edit also refreshes the existing runnable application.
-    set(_gplatform_libslicer_resource_stamp
+    set(_geoplatform_libslicer_resource_stamp
         "${CMAKE_CURRENT_BINARY_DIR}/libslicer-runtime-resources.stamp")
     if(WIN32)
-        set(_gplatform_libslicer_runtime_copy
+        set(_geoplatform_libslicer_runtime_copy
             COMMAND "${CMAKE_COMMAND}" -E copy_directory
-                "${GPLATFORM_LIBSLICER_RUNTIME_DIR}" "${_gplatform_libslicer_runtime_dir}")
+                "${GEOPLATFORM_LIBSLICER_RUNTIME_DIR}" "${_geoplatform_libslicer_runtime_dir}")
     else()
-        set(_gplatform_libslicer_runtime_copy
+        set(_geoplatform_libslicer_runtime_copy
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:libslicer::libslicer>"
-                "${_gplatform_libslicer_runtime_dir}/$<TARGET_FILE_NAME:libslicer::libslicer>")
+                "${_geoplatform_libslicer_runtime_dir}/$<TARGET_FILE_NAME:libslicer::libslicer>")
     endif()
     add_custom_command(
-        OUTPUT "${_gplatform_libslicer_resource_stamp}"
+        OUTPUT "${_geoplatform_libslicer_resource_stamp}"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory
-            "${_gplatform_libslicer_resource_dir}"
+            "${_geoplatform_libslicer_resource_dir}"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory
-            "${LIBSLICER_RESOURCE_DIR}" "${_gplatform_libslicer_resource_dir}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_gplatform_libslicer_runtime_dir}"
-        ${_gplatform_libslicer_runtime_copy}
-        COMMAND "${CMAKE_COMMAND}" -E touch "${_gplatform_libslicer_resource_stamp}"
-        DEPENDS gplatform_libslicer_install "${GPLATFORM_LIBSLICER_INSTALL_STAMP}"
+            "${LIBSLICER_RESOURCE_DIR}" "${_geoplatform_libslicer_resource_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_geoplatform_libslicer_runtime_dir}"
+        ${_geoplatform_libslicer_runtime_copy}
+        COMMAND "${CMAKE_COMMAND}" -E touch "${_geoplatform_libslicer_resource_stamp}"
+        DEPENDS geoplatform_libslicer_install "${GEOPLATFORM_LIBSLICER_INSTALL_STAMP}"
         COMMENT "Deploying updated libslicer runtime and preset resources"
         VERBATIM)
     add_custom_target(${PROJECT_NAME}_libslicer_resources
-        DEPENDS "${_gplatform_libslicer_resource_stamp}")
+        DEPENDS "${_geoplatform_libslicer_resource_stamp}")
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_libslicer_resources)
 
     if(APPLE)
-        install(FILES "${GPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:libslicer::libslicer>"
+        install(FILES "${GEOPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:libslicer::libslicer>"
             DESTINATION "${PROJECT_APP_NAME}.app/Contents/Frameworks")
         install(DIRECTORY "${LIBSLICER_RESOURCE_DIR}/"
             DESTINATION "${PROJECT_APP_NAME}.app/Contents/Resources/libslicer")
     else()
         if(WIN32)
-            install(DIRECTORY "${GPLATFORM_LIBSLICER_RUNTIME_DIR}/"
+            install(DIRECTORY "${GEOPLATFORM_LIBSLICER_RUNTIME_DIR}/"
                 DESTINATION "." FILES_MATCHING PATTERN "*.dll")
         else()
-            install(FILES "${GPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:libslicer::libslicer>"
+            install(FILES "${GEOPLATFORM_LIBSLICER_INSTALL_DIR}/${CMAKE_INSTALL_LIBDIR}/$<TARGET_FILE_NAME:libslicer::libslicer>"
                 DESTINATION ".")
         endif()
         install(DIRECTORY "${LIBSLICER_RESOURCE_DIR}/"
@@ -561,6 +601,8 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONF
 
 # Build and dist deploy from the same selected packages, never from an old bundle.
 if(WIN32)
+    include(cmake/GeoPlatformQtWebP.cmake)
+    geoplatform_windows_webp(${PROJECT_NAME} _geoplatform_webp_plugin _geoplatform_webp_notices)
     unset(WINDEPLOYQT_EXECUTABLE CACHE)
     unset(WINDEPLOYQT_EXECUTABLE)
     find_program(WINDEPLOYQT_EXECUTABLE NAMES windeployqt
@@ -569,41 +611,60 @@ if(WIN32)
         get_target_property(RTTR_DLL_LOCATION rttr_core IMPORTED_LOCATION)
     endif()
 
-    function(_gplatform_windows_deploy_commands destination output)
+    function(_geoplatform_windows_deploy_commands destination compiler_runtime output)
         set(commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_RUNTIME_DLLS:${PROJECT_NAME}>" "${destination}")
         if(RTTR_DLL_LOCATION)
             list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${RTTR_DLL_LOCATION}" "${destination}")
         endif()
-        if(GPLATFORM_ENABLE_LIBSLICER)
+        if(GEOPLATFORM_ENABLE_LIBSLICER)
             list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E copy_directory
-                "${GPLATFORM_LIBSLICER_RUNTIME_DIR}" "${destination}")
+                "${GEOPLATFORM_LIBSLICER_RUNTIME_DIR}" "${destination}")
         endif()
-        if(COMMAND gplatform_get_sdk_runtime_files)
-            gplatform_get_sdk_runtime_files(sdk_runtime)
+        if(COMMAND geoplatform_get_sdk_runtime_files)
+            geoplatform_get_sdk_runtime_files(sdk_runtime)
             foreach(library IN LISTS sdk_runtime)
                 list(APPEND commands COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     "${library}" "${destination}")
             endforeach()
         endif()
-        # Qt deployment must run last so its output is not overwritten by raw DLLs.
-        list(APPEND commands COMMAND "${WINDEPLOYQT_EXECUTABLE}"
+        set(qt_deploy "${WINDEPLOYQT_EXECUTABLE}")
+        if(compiler_runtime STREQUAL "--no-compiler-runtime"
+            AND CMAKE_RC_COMPILER MATCHES "^(.+)/[Bb][Ii][Nn]/([^/]+/)?[^/]+/[Rr][Cc][.]exe$")
+            set(windows_sdk_dir "${CMAKE_MATCH_1}")
+            if(IS_DIRECTORY "${windows_sdk_dir}/Redist/D3D")
+                # Qt uses WindowsSdkDir to find the SDK's redistributable D3D helpers.
+                list(PREPEND qt_deploy "${CMAKE_COMMAND}" -E env "WindowsSdkDir=${windows_sdk_dir}/" --)
+            endif()
+        endif()
+        # Deploy the selected Qt SDK's runtime before adding the WebP plugin.
+        list(APPEND commands COMMAND ${qt_deploy}
             --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" --qmlimporttimeout 300000
-            --no-translations --compiler-runtime
+            --no-translations "${compiler_runtime}"
             "${destination}/$<TARGET_FILE_NAME:${PROJECT_NAME}>")
+        list(APPEND commands
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}/imageformats"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${_geoplatform_webp_plugin}" "${destination}/imageformats/")
+        if(_geoplatform_webp_notices)
+            list(APPEND commands
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}/licenses/qt-webp"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    ${_geoplatform_webp_notices} "${destination}/licenses/qt-webp/")
+        endif()
         set(${output} "${commands}" PARENT_SCOPE)
     endfunction()
 
-    _gplatform_windows_deploy_commands("$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-        _gplatform_build_deploy_commands)
+    _geoplatform_windows_deploy_commands("$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+        --compiler-runtime _geoplatform_build_deploy_commands)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-        ${_gplatform_build_deploy_commands}
+        ${_geoplatform_build_deploy_commands}
         COMMAND_EXPAND_LISTS VERBATIM
         COMMENT "Deploying Windows runtime dependencies")
 endif()
 if(WIN32)
-    set(DIST_PATH "${GPLATFORM_DIST_STAGE}")
+    set(DIST_PATH "${GEOPLATFORM_DIST_STAGE}")
 else()
     set(DIST_PATH ${CMAKE_SOURCE_DIR}/dist)
 endif()
@@ -654,21 +715,31 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
            _dist_contains_app_output)
             message(FATAL_ERROR "dist must be inside the build's installer staging directory")
         endif()
-        set(_gplatform_dist_resource_commands "")
-        if(GPLATFORM_ENABLE_LIBSLICER)
-            list(APPEND _gplatform_dist_resource_commands
+        set(_geoplatform_dist_resource_commands "")
+        if(GEOPLATFORM_ENABLE_LIBSLICER)
+            list(APPEND _geoplatform_dist_resource_commands
                 COMMAND "${CMAKE_COMMAND}" -E copy_directory
                     "${LIBSLICER_RESOURCE_DIR}" "${DIST_PATH}/resources/libslicer")
         endif()
-        _gplatform_windows_deploy_commands("${DIST_PATH}"
-            _gplatform_dist_deploy_commands)
+        set(GEOPLATFORM_VC_REDIST_X64 "" CACHE FILEPATH
+            "Microsoft Visual C++ v14 x64 Redistributable installer (optional override)")
+        set(_installer_dist_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake")
+        _geoplatform_windows_deploy_commands("${DIST_PATH}"
+            --no-compiler-runtime _geoplatform_dist_deploy_commands)
         add_custom_target(${PROJECT_NAME}_dist
             COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                "-DGEOPLATFORM_VC_REDIST_X64=${GEOPLATFORM_VC_REDIST_X64}"
+                "-DCOMPILER=${CMAKE_CXX_COMPILER}"
+                "-DCOMPILER_VERSION=${CMAKE_CXX_COMPILER_VERSION}"
+                "-DCOMPILER_ARCH=${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}"
+                "-DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}"
+                -P "${_installer_dist_script}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_PATH}"
-            ${_gplatform_dist_resource_commands}
-            ${_gplatform_dist_deploy_commands}
+            ${_geoplatform_dist_resource_commands}
+            ${_geoplatform_dist_deploy_commands}
+            COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}"
+                -DSTAGE_REDIST=ON -P "${_installer_dist_script}"
             COMMAND_EXPAND_LISTS VERBATIM
             COMMENT "Preparing complete Windows distribution"
         )
@@ -680,17 +751,17 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         if(ISCC_EXECUTABLE AND EXISTS "${ISCC_EXECUTABLE}")
             add_custom_target(${PROJECT_NAME}_installer
                 COMMAND "${CMAKE_COMMAND}" "-DISCC=${ISCC_EXECUTABLE}"
-                    "-DPACKAGE_DIRECTORY=${GPLATFORM_PACKAGE_STAGE}"
+                    "-DPACKAGE_DIRECTORY=${GEOPLATFORM_PACKAGE_STAGE}"
                     "-DPACKAGE_BASENAME=${PROJECT_APP_NAME}-${PROJECT_VERSION}"
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallerTask.cmake"
-                DEPENDS "${GPLATFORM_PACKAGE_STAGE}/InstallerScript.iss"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/config/GPlatform.defaults.ini"
+                DEPENDS "${GEOPLATFORM_PACKAGE_STAGE}/InstallerScript.iss"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/config/GeoPlatform.defaults.ini"
                 VERBATIM
                 COMMENT "Building Windows installer with Inno Setup")
             add_dependencies(${PROJECT_NAME}_installer ${PROJECT_NAME}_dist)
             add_custom_target(${PROJECT_NAME}_installer_cleanup
                 COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" -DCLEANUP_ONLY=ON
-                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ResetInstallerDist.cmake"
+                    -P "${_installer_dist_script}"
                 VERBATIM
             )
         else()
@@ -702,44 +773,49 @@ if (CMAKE_BUILD_TYPE MATCHES "Release")
         endif()
 endif()
 if (APPLE)
-    set(_gplatform_deploy_architectures ${CMAKE_OSX_ARCHITECTURES})
-    if(NOT _gplatform_deploy_architectures)
-        set(_gplatform_deploy_architectures "${CMAKE_SYSTEM_PROCESSOR}")
+    include(cmake/GeoPlatformQtWebP.cmake)
+    geoplatform_macos_webp()
+    # The Universal builder reads the actual target path from each thin build.
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/geoplatform-app-bundle.txt"
+        CONTENT "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>\n")
+    set(_geoplatform_deploy_architectures ${CMAKE_OSX_ARCHITECTURES})
+    if(NOT _geoplatform_deploy_architectures)
+        set(_geoplatform_deploy_architectures "${CMAKE_SYSTEM_PROCESSOR}")
     endif()
     add_custom_target(${PROJECT_NAME}_dist
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/deploy_macos.py"
             --source-bundle "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>"
             --build-dir "${CMAKE_BINARY_DIR}" --qt-dir "${Qt6_DIR}"
             --qml-dir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
-            --output-dir "${DIST_PATH}" --architectures ${_gplatform_deploy_architectures} --dmg
+            --output-dir "${DIST_PATH}" --architectures ${_geoplatform_deploy_architectures} --dmg
         DEPENDS ${PROJECT_NAME}
         COMMENT "Deploy, sign, audit and package the macOS application"
         USES_TERMINAL VERBATIM
     )
     if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CMAKE_BUILD_TYPE STREQUAL "Release")
         file(REAL_PATH "${CMAKE_BINARY_DIR}" _mac_installer_build)
-        add_custom_target(GPlatform_installer
+        add_custom_target(GeoPlatform_installer
             COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
                 -DTHIN=ON -DMODE=prepare -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/deploy_macos.py"
-                --source-bundle "$<TARGET_BUNDLE_DIR:GPlatform>"
+                --source-bundle "$<TARGET_BUNDLE_DIR:GeoPlatform>"
                 --build-dir "${CMAKE_BINARY_DIR}" --qt-dir "${Qt6_DIR}"
                 --qml-dir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
                 --output-dir "${CMAKE_BINARY_DIR}/installer-stage"
-                --architectures ${_gplatform_deploy_architectures} --dmg
+                --architectures ${_geoplatform_deploy_architectures} --dmg
             COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
                 -DTHIN=ON -DMODE=record -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
-            DEPENDS GPlatform
+            DEPENDS GeoPlatform
             COMMENT "Package the compiled macOS Release application"
             USES_TERMINAL VERBATIM)
-        add_custom_target(GPlatform_installer_cleanup
+        add_custom_target(GeoPlatform_installer_cleanup
             COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
                 -DTHIN=ON -DMODE=cleanup -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
             VERBATIM)
     endif()
 
 endif()
-if (LINUX)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(LINUXDEPLOY_URL "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage")
     set(LINUXDEPLOY_DEST "${CMAKE_BINARY_DIR}/linuxdeploy")
     if(NOT EXISTS ${LINUXDEPLOY_DEST})
@@ -756,15 +832,19 @@ if (LINUX)
         COMMAND ${CMAKE_COMMAND} -E remove_directory ${DIST_PATH}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_APP_NAME} ${DIST_PATH}/${PROJECT_APP_NAME}
         COMMAND ${CMAKE_COMMAND} -E copy ${APP_ICON} ${DIST_PATH}/${PROJECT_APP_NAME}.png
-        COMMAND ${CMAKE_COMMAND} -E env PATH=${QT_SDK_DIR}/bin:$ENV{PATH} ${QT_DEPLOY} ${DIST_PATH}/${PROJECT_APP_NAME} -qmldir=${CMAKE_SOURCE_DIR} -unsupported-allow-new-glibc
+        COMMAND ${CMAKE_COMMAND} -E env "PATH=${QT_SDK_DIR}/bin:$ENV{PATH}" ${QT_DEPLOY}
+            "${DIST_PATH}/${PROJECT_APP_NAME}" "-qmldir=${CMAKE_SOURCE_DIR}"
+            -extra-plugins=imageformats/libqwebp.so -unsupported-allow-new-glibc
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/remove_build_files.cmake
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${DIST_PATH} ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_APP_NAME}
+        COMMAND test -f "${DIST_PATH}/plugins/imageformats/libqwebp.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${DIST_PATH} ${CMAKE_SOURCE_DIR}/package/opt/${PROJECT_PACKAGE_NAME}
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postinst
         COMMAND chmod 775 ${CMAKE_SOURCE_DIR}/package/DEBIAN/postrm
         DEPENDS ${PROJECT_NAME}
         COMMENT "LINUX Deploying Qt Dependencies After Build........."
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM
     )
 endif()
 endif()
@@ -813,14 +893,14 @@ if(WIN32 AND TARGET TBB::tbb)
     endif()
 endif()
 
-if(COMMAND gplatform_deploy_sdk_runtime)
-    gplatform_deploy_sdk_runtime(${PROJECT_NAME})
+if(COMMAND geoplatform_deploy_sdk_runtime)
+    geoplatform_deploy_sdk_runtime(${PROJECT_NAME})
 endif()
 
-if(GPLATFORM_BUILD_TESTS OR GPLATFORM_BUILD_SDK_CHECKS)
+if(GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_SDK_CHECKS)
     add_subdirectory(tests)
 endif()
-if(GPLATFORM_BUILD_SDK_CHECKS)
+if(GEOPLATFORM_BUILD_SDK_CHECKS)
     add_executable(FileImportFormatCheck tests/FileImportFormatCheck.cpp)
     target_include_directories(FileImportFormatCheck PRIVATE src/Interaction/include)
     target_link_libraries(FileImportFormatCheck PRIVATE Qt6::Core)
@@ -841,9 +921,9 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
         src/Application/include/RenderViewBindingService.hpp)
     target_include_directories(RenderViewBindingCheck PRIVATE src/Application/include)
     target_link_libraries(RenderViewBindingCheck PRIVATE
-        GPlatform::Core Render Renderplugin AppDB AppRendering DBRelations Document
+        GeoPlatform::Core Render Renderplugin AppDB AppRendering DBRelations Document
         InteractionPick Qt6::Quick Qt6::Test)
-    gplatform_link_self_registering_modules(RenderViewBindingCheck AppRendering)
+    geoplatform_link_self_registering_modules(RenderViewBindingCheck AppRendering)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS RenderViewBindingCheck MODULES ${VTK_LIBRARIES})
     endif()
@@ -864,7 +944,7 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
         AppRendering RendererBackendVtk
         AppDB DBRelations Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
-    gplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
+    geoplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS RendererDBSyncExtensionCheck MODULES ${VTK_LIBRARIES})
     endif()
@@ -882,7 +962,7 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
         target_sources(RendererDBSyncExtensionCheck PRIVATE
             tests/FilamentDBSyncExtensionCheck.cpp)
         target_compile_definitions(RendererDBSyncExtensionCheck PRIVATE
-            GPLATFORM_TEST_FILAMENT_EXTENSION)
+            GEOPLATFORM_TEST_FILAMENT_EXTENSION)
         target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
             Render RendererBackendFilament Filament::Filament)
         add_test(NAME RendererDBSyncFilamentExtensionCheck
@@ -895,7 +975,7 @@ if(GPLATFORM_BUILD_SDK_CHECKS)
             RendererDBSyncFilamentExtensionCheck
             RendererDBSyncFilamentDefaultExtensionCheck
             RendererDBSyncFilamentAppNonActorCheck PROPERTIES
-            TIMEOUT 35 ENVIRONMENT "GP_GRAPHICS_API=opengl")
+            TIMEOUT 35 ENVIRONMENT "GEOPLATFORM_GRAPHICS_API=opengl")
     endif()
 
     add_executable(PrimitivePickCheck tests/PrimitivePickCheck.cpp)

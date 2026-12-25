@@ -104,6 +104,10 @@ P3 的原有文件检查标为 supplementalResults，不能让缺少 DB 比较�
 
 业务目标及计划检查点与已运行结果分别维护；不能用清单条目数代替固定候选的计划、执行和通过数。
 
+Action 终态由 ActionManager 根据实际调用的 `ActionState` 和异步 `completeInvocation()` 发布。原生检查同时验证真实 Action ID、invocation ID、结果、取消及一次性的退出清理。对于保留交互激活的 Handler，还需检查连续调用的独立终态和最终退出时的路由释放。
+
+当真实终态事件发生变化时，使用 Journal 翻录入口执行原操作和原始 `atMs`，采集新的信号序列。忽略旧信号标记，保留原操作、检查点及正式标准。初始化场景写出的配置按批次工作流传给后续场景。翻录结果经过正式严格回放和 DB/截图比较后才能作为回归验收结果。
+
 ## 批次截图对照：辅助查看
 
 App 批次系统在正式回放之外生成 `screenshot_review.json`，由 `tools/journal/journal_server.py` 的网页工作台

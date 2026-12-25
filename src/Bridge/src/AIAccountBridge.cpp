@@ -4,7 +4,7 @@
 #include "AI/CodexAppServerClient.hpp"
 #include "Foundation/Log.h"
 
-using GPlatform::AI::CodexAppServerClient;
+using GeoPlatform::AI::CodexAppServerClient;
 
 AIAccountBridge::AIAccountBridge(QObject* parent)
     : bridge::BridgeBase(parent) {

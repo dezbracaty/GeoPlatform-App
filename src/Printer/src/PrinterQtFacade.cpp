@@ -18,7 +18,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 namespace {
 
@@ -82,9 +82,9 @@ PrinterStatus fromCore(const PrinterCore::Status& value) {
 
 std::unique_ptr<PrinterCore::IPrinterAgent> createPrinterAgent() {
     const bool journalSession =
-        qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") == 1;
+        qEnvironmentVariableIntValue("GEOPLATFORM_JOURNAL_SESSION") == 1;
     const QString fixture =
-        qEnvironmentVariable("GPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed();
+        qEnvironmentVariable("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed();
     if (journalSession && !fixture.isEmpty()) {
         return std::make_unique<FixturePrinterAgent>(fixture.toStdString());
     }
@@ -175,8 +175,8 @@ void PrinterQtFacade::initializeAgent() {
 bool PrinterQtFacade::canConfigureBackend() const {
     return !deviceControlBusy() && !m_deviceOutcomeUnknown && (!transferBusy() || (!connected() && (m_transferState == TransferUnknown || m_controlOutcomeUnknown)))
         && !printing() && m_controlRequestId == 0
-        && !(qEnvironmentVariableIntValue("GPLATFORM_JOURNAL_SESSION") == 1
-             && !qEnvironmentVariable("GPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed().isEmpty());
+        && !(qEnvironmentVariableIntValue("GEOPLATFORM_JOURNAL_SESSION") == 1
+             && !qEnvironmentVariable("GEOPLATFORM_JOURNAL_PRINTER_FIXTURE").trimmed().isEmpty());
 }
 
 void PrinterQtFacade::refreshCapabilities() {
@@ -1122,9 +1122,9 @@ void PrinterQtFacade::setJobStateFromPrinter(const QString& state) {
     }
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer
 
 REGISTER_PRINTER_QML_SINGLETON_CUSTOM(
-    GPlatform::Printer::PrinterQtFacade,
+    GeoPlatform::Printer::PrinterQtFacade,
     "PrinterService",
-    &GPlatform::Printer::PrinterQtFacade::create)
+    &GeoPlatform::Printer::PrinterQtFacade::create)

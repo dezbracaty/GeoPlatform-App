@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 struct FilamentSceneAdapter::Impl {
     struct UpdateScope {
@@ -511,4 +511,4 @@ std::uint64_t FilamentSceneAdapter::sceneGeneration() const noexcept {
     return m_impl->pickGeneration;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -94,7 +94,7 @@ void load(Archive& archive, DBInstanceID& value)
 
 template <class Archive>
 void save(Archive& archive,
-          const GPlatform::SlicingConfigDB::Filament& filament)
+          const GeoPlatform::SlicingConfigDB::Filament& filament)
 {
     const std::uint64_t index = static_cast<std::uint64_t>(filament.index);
     const bool colorValid = filament.color.isValid();
@@ -117,7 +117,7 @@ void save(Archive& archive,
 }
 
 template <class Archive>
-void load(Archive& archive, GPlatform::SlicingConfigDB::Filament& filament)
+void load(Archive& archive, GeoPlatform::SlicingConfigDB::Filament& filament)
 {
     std::uint64_t index = 0;
     bool colorValid = false;
@@ -148,7 +148,7 @@ void load(Archive& archive, GPlatform::SlicingConfigDB::Filament& filament)
 
 } // namespace cereal
 
-namespace GPlatform::AppDB {
+namespace GeoPlatform::AppDB {
 
 ModuleRegistrationList& moduleRegistrations()
 {
@@ -161,8 +161,9 @@ void registerModule()
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::AppDB
+} // namespace GeoPlatform::AppDB
 
+// These identifiers are stored in serialized field values.
 REGISTER_APPDB_FIELD_VALUE_CODEC("gplatform.vector2", Vector2)
 REGISTER_APPDB_FIELD_VALUE_CODEC("gplatform.vector3", Vector3)
 REGISTER_APPDB_FIELD_VALUE_CODEC("gplatform.vector4", Vector4)
@@ -173,10 +174,10 @@ REGISTER_APPDB_FIELD_VALUE_CODEC("gplatform.db-instance-id", DBInstanceID)
 REGISTER_APPDB_FIELD_VALUE_CODEC("gplatform.db-instance-ids", std::vector<DBInstanceID>)
 REGISTER_APPDB_FIELD_VALUE_CODEC(
     "gplatform.toolpath-preview.color-mode",
-    GPlatform::ToolpathPreviewColorMode)
+    GeoPlatform::ToolpathPreviewColorMode)
 REGISTER_APPDB_FIELD_VALUE_CODEC(
     "gplatform.toolpath-preview.source-scope",
-    GPlatform::ToolpathPreviewSourceScope)
+    GeoPlatform::ToolpathPreviewSourceScope)
 REGISTER_APPDB_FIELD_VALUE_CODEC(
     "gplatform.slicing-config.filaments",
-    std::vector<GPlatform::SlicingConfigDB::Filament>)
+    std::vector<GeoPlatform::SlicingConfigDB::Filament>)

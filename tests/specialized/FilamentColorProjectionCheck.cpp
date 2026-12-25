@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QTemporaryDir preferences;
     if (!preferences.isValid()) return fail("unable to isolate remembered printer settings");
-    qputenv("GPLATFORM_CONFIG_ROOT", preferences.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", preferences.path().toUtf8());
     registerApplicationModules();
 
     auto* settings = SliceSettingsBridge::instance();
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
 
     const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     if (configs.size() != 1) return fail("active slicing config is not a singleton");
-    const auto config = std::dynamic_pointer_cast<GPlatform::SlicingConfigDB>(
+    const auto config = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(
         configs.front());
     if (!config) return fail("active slicing config has the wrong type");
 
@@ -127,12 +127,12 @@ int main(int argc, char** argv) {
 
     config->setDefaultFilamentSlot(2);
     const Vector3 inheritedColor =
-        GPlatform::Rendering::resolveModelDisplayColor(
+        GeoPlatform::Rendering::resolveModelDisplayColor(
         *part, material.get(), config.get());
-    const auto inheritedSlot = GPlatform::Slicing::resolveModelFilamentSlot(
+    const auto inheritedSlot = GeoPlatform::Slicing::resolveModelFilamentSlot(
         *part, config.get());
     const auto inheritedSourceAppearance =
-        GPlatform::Rendering::resolveModelSourceAppearance(
+        GeoPlatform::Rendering::resolveModelSourceAppearance(
             *modelGraph.object, modelParts);
     if (inheritedSlot.explicitlyBound ||
         inheritedSlot.effectiveSlot != 2 ||
@@ -145,26 +145,26 @@ int main(int argc, char** argv) {
     part->setFilamentBindingMode(
         static_cast<int>(ModelFilamentBindingMode::ExplicitSlot));
     const Vector3 explicitlyBoundColor =
-        GPlatform::Rendering::resolveModelDisplayColor(
+        GeoPlatform::Rendering::resolveModelDisplayColor(
         *part, material.get(), config.get());
     const auto explicitlyBoundSlot =
-        GPlatform::Slicing::resolveModelFilamentSlot(*part, config.get());
+        GeoPlatform::Slicing::resolveModelFilamentSlot(*part, config.get());
     const Vector3 expectedFilamentColor(
         secondColor.redF(), secondColor.greenF(), secondColor.blueF());
     if (!explicitlyBoundSlot.explicitlyBound ||
         explicitlyBoundSlot.effectiveSlot != 2 ||
         !sameColor(explicitlyBoundColor, expectedFilamentColor) ||
-        GPlatform::Rendering::resolveModelSourceAppearance(
+        GeoPlatform::Rendering::resolveModelSourceAppearance(
             *modelGraph.object, modelParts)) {
         return fail("explicit model binding did not project its filament color and slot");
     }
 
     part->setDefaultFilamentSlot(3);
     const Vector3 invalidBindingColor =
-        GPlatform::Rendering::resolveModelDisplayColor(
+        GeoPlatform::Rendering::resolveModelDisplayColor(
         *part, material.get(), config.get());
     const auto invalidBindingSlot =
-        GPlatform::Slicing::resolveModelFilamentSlot(*part, config.get());
+        GeoPlatform::Slicing::resolveModelFilamentSlot(*part, config.get());
     if (invalidBindingSlot.requestedSlotValid ||
         invalidBindingSlot.effectiveSlot != 2 ||
         !sameColor(invalidBindingColor, originalDiffuse)) {
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
     part->setFilamentBindingMode(static_cast<int>(
         ModelFilamentBindingMode::InheritProjectDefault));
     modelGraph.object->setUseSourceAppearance(false);
-    if (GPlatform::Rendering::resolveModelSourceAppearance(
+    if (GeoPlatform::Rendering::resolveModelSourceAppearance(
             *modelGraph.object, modelParts)) {
         return fail("authored GLB source remained active after a model appearance edit");
     }
@@ -199,7 +199,7 @@ int main(int argc, char** argv) {
     }
 
     const PropertyMap persisted = config->serialize();
-    auto restored = GPlatform::SlicingConfigDB::createDefault();
+    auto restored = GeoPlatform::SlicingConfigDB::createDefault();
     if (!restored || !restored->deserialize(persisted) ||
         restored->getActiveRevision() != config->getActiveRevision() ||
         restored->getFilaments() != filaments ||
@@ -208,7 +208,7 @@ int main(int argc, char** argv) {
     }
 
     const trans::SerializedState cerealState = trans::serializeState(*config);
-    auto cerealRestored = GPlatform::SlicingConfigDB::createDefault();
+    auto cerealRestored = GeoPlatform::SlicingConfigDB::createDefault();
     if (!cerealRestored) {
         return fail("failed to create slicing config for cereal restoration");
     }
@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
     };
     const auto matchesRememberedP3 = [&] {
         const auto p3Slots = settings->filamentSlots();
-        const auto config = GPlatform::SlicingBackend::instance().configSnapshot();
+        const auto config = GeoPlatform::SlicingBackend::instance().configSnapshot();
         const auto matrix = config ? QString::fromStdString(config->value("flush_volumes_matrix").value_or(""))
                                           .split(QLatin1Char(',')) : QStringList{};
         const bool matches = settings->selectedMachineModelId() == QStringLiteral("P3") && config &&
@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
         return fail("unable to write stale printer memory");
     auto startupConfig = SliceSettingsBridge::prepareStartupConfiguration();
     startupConfig.waitForFinished();
-    const auto restoredConfig = GPlatform::SlicingBackend::instance().configSnapshot();
+    const auto restoredConfig = GeoPlatform::SlicingBackend::instance().configSnapshot();
     const auto startupResult = startupConfig.result();
     const auto& restoredView = startupResult.view;
     if (!startupResult || !restoredConfig || restoredView.selection.machine_model_id != "P3" ||

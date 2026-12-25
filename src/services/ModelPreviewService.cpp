@@ -280,7 +280,7 @@ void ModelPreviewService::processNext() {
 
 void ModelPreviewService::startRemoteThumbnail(const PreviewRequest& request) {
     QNetworkRequest networkRequest(QUrl(request.sourceThumbnailUrl));
-    networkRequest.setRawHeader("User-Agent", "GPlatform/1.0");
+    networkRequest.setRawHeader("User-Agent", "GeoPlatform/1.0");
     networkRequest.setAttribute(
         QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     networkRequest.setTransferTimeout(15000);

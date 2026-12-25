@@ -6,10 +6,10 @@ namespace libslicer {
 struct ToolpathPreview;
 }
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 // The sole anti-corruption boundary between libslicer's public result contract and
 // the application's persistent preview document.
 ToolpathPreviewData adaptLibSlicerToolpath(const libslicer::ToolpathPreview& preview);
 
-} // namespace GPlatform
+} // namespace GeoPlatform

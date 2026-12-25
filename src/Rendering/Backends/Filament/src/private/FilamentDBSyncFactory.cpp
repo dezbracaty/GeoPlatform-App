@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 FilamentDBSyncFactory& FilamentDBSyncFactory::instance() {
     static FilamentDBSyncFactory factory;
     return factory;
@@ -93,4 +93,4 @@ FilamentDBSyncFactory::find(trans::TypeID type) const {
     return found == m_registrations.end() ? nullptr : &found->second;
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

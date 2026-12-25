@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# GPlatform 自动截图脚本
+# GeoPlatform 自动截图脚本
 # 用途：启动程序后自动截图，支持多种截图模式
 
 set -euo pipefail
@@ -17,7 +17,7 @@ APP_PID=""
 DELAY=5                           # 等待窗口显示的延迟时间（秒）
 SCREENSHOT_DIR="$HOME/Desktop"    # 默认保存到桌面
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-SCREENSHOT_NAME="GPlatform_screenshot_$TIMESTAMP.png"
+SCREENSHOT_NAME="GeoPlatform_screenshot_$TIMESTAMP.png"
 MODE="fullscreen"                 # 截图模式：fullscreen, auto, window, interactive
 QUIT_AFTER=true                   # 截图后是否关闭程序
 
@@ -53,7 +53,7 @@ log_error() {
 
 show_help() {
     cat << EOF
-GPlatform 自动截图脚本
+GeoPlatform 自动截图脚本
 
 用法:
     $0 [选项]
@@ -61,10 +61,10 @@ GPlatform 自动截图脚本
 选项:
     --app PATH                要启动的 .app 包或可执行文件（必填）
     -d, --delay SECONDS        等待时间（秒），默认: 5
-    -o, --output PATH          输出文件路径，默认: ~/Desktop/GPlatform_screenshot_TIMESTAMP.png
+    -o, --output PATH          输出文件路径，默认: ~/Desktop/GeoPlatform_screenshot_TIMESTAMP.png
     -m, --mode MODE            截图模式，默认: fullscreen
                                - fullscreen: 截取整个屏幕（推荐，无需交互）
-                               - auto: 自动检测并截取 GPlatform 窗口
+                               - auto: 自动检测并截取 GeoPlatform 窗口
                                - window: 交互式选择窗口
                                - interactive: 交互式选择区域
     -k, --keep-running         截图后保持程序运行（默认会关闭）
@@ -72,16 +72,16 @@ GPlatform 自动截图脚本
 
 示例:
     # 使用默认配置
-    $0 --app /path/to/GPlatform.app
+    $0 --app /path/to/GeoPlatform.app
 
     # 指定延迟时间和输出路径
-    $0 --app /path/to/GPlatform.app -d 5 -o ~/screenshots/app.png
+    $0 --app /path/to/GeoPlatform.app -d 5 -o ~/screenshots/app.png
 
     # 使用交互式窗口选择
-    $0 --app /path/to/GPlatform.app -m window
+    $0 --app /path/to/GeoPlatform.app -m window
 
     # 截图后保持程序运行
-    $0 --app /path/to/GPlatform.app --keep-running
+    $0 --app /path/to/GeoPlatform.app --keep-running
 
 EOF
 }
@@ -134,7 +134,7 @@ parse_args() {
 
 check_prerequisites() {
     if [[ "$APP_PATH" == *.app ]]; then
-        APP_PATH="$APP_PATH/Contents/MacOS/GPlatform"
+        APP_PATH="$APP_PATH/Contents/MacOS/GeoPlatform"
     fi
     # 检查程序是否存在
     if [[ ! -x "$APP_PATH" ]]; then
@@ -163,7 +163,7 @@ check_prerequisites() {
 # ============================================
 
 start_app() {
-    log_info "启动 GPlatform..."
+    log_info "启动 GeoPlatform..."
     "$APP_PATH" &
     APP_PID=$!
 
@@ -173,8 +173,8 @@ start_app() {
     log_info "等待 $DELAY 秒以确保窗口完全显示..."
     sleep "$DELAY"
 
-    # 确保默认 fullscreen 模式截到 GPlatform，而不是当前前台终端窗口。
-    osascript -e 'tell application "GPlatform" to activate' >/dev/null 2>&1 || true
+    # 确保默认 fullscreen 模式截到 GeoPlatform，而不是当前前台终端窗口。
+    osascript -e 'tell application "GeoPlatform" to activate' >/dev/null 2>&1 || true
     sleep 1
 }
 
@@ -189,11 +189,11 @@ take_screenshot() {
 
     case $MODE in
         auto)
-            # 尝试自动截取 GPlatform 窗口
-            log_info "自动检测 GPlatform 窗口..."
+            # 尝试自动截取 GeoPlatform 窗口
+            log_info "自动检测 GeoPlatform 窗口..."
 
             # 方法 1：尝试通过进程名查找窗口 ID
-            WINDOW_ID=$(osascript -e 'tell application "System Events" to get id of (first window of (first process whose name is "GPlatform"))' 2>/dev/null || echo "")
+            WINDOW_ID=$(osascript -e 'tell application "System Events" to get id of (first window of (first process whose name is "GeoPlatform"))' 2>/dev/null || echo "")
 
             if [[ -n "$WINDOW_ID" ]]; then
                 log_info "找到窗口 ID: $WINDOW_ID"
@@ -287,7 +287,7 @@ trap 'exit 143' TERM
 main() {
     echo ""
     log_info "=========================================="
-    log_info "GPlatform 自动截图脚本"
+    log_info "GeoPlatform 自动截图脚本"
     log_info "=========================================="
     echo ""
 

@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 // Compact entry for selecting a physical printer and opening its details.
 // Discovery availability and the active connection are distinct device states.

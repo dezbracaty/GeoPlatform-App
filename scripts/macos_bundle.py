@@ -82,7 +82,7 @@ def sdk_provenance(sdk_root, configuration, architectures):
 
 
 def check_deployment(bundle, log):
-    # macdeployqt copies these optional drivers even though GPlatform has no
+    # macdeployqt copies these optional drivers even though GeoPlatform has no
     # external SQL-server integration. They require clients absent from Qt's
     # package; keep SQLite and reject all other deployment errors.
     optional = ("libqsqlmimer.dylib", "libqsqlodbc.dylib", "libqsqlpsql.dylib")
@@ -103,7 +103,7 @@ def check_deployment(bundle, log):
             missing = re.fullmatch(r'ERROR: no file at "([^"]+)"', line)
             if not missing or missing.group(1) not in external:
                 raise BuildError(f"Qt deployment reported an error: {line}; see {log}")
-    # Static QML plugins are already linked into GPlatform. macdeployqt also
+    # Static QML plugins are already linked into GeoPlatform. macdeployqt also
     # copies their build archives, which are not runtime resources and differ
     # across CPUs. Leave the actual QML/module resources for strict comparison.
     for archive in (bundle / "Contents/Resources/qml").rglob("*.a"):
@@ -112,6 +112,9 @@ def check_deployment(bundle, log):
 
 
 def deploy_bundle(source, deployed, build, qt_deploy, log, environment, qml_directory):
+    webp = qt_deploy.parent.parent / "plugins/imageformats/libqwebp.dylib"
+    if not webp.is_file():
+        raise BuildError(f"Missing WebP plugin in the selected Qt SDK: {webp}")
     ignore_build_files = shutil.ignore_patterns("*.dSYM", ".DS_Store")
     executable_directory = source / "Contents/MacOS"
 
@@ -130,6 +133,8 @@ def deploy_bundle(source, deployed, build, qt_deploy, log, environment, qml_dire
     imports = list(dict.fromkeys(path for path in match[1].split(";") if path))
     run([qt_deploy, deployed, f"-qmldir={qml_directory}",
          *(f"-qmlimport={path}" for path in imports), "-always-overwrite", "-no-strip"], log, environment)
+    if not (deployed / "Contents/PlugIns/imageformats/libqwebp.dylib").is_file():
+        raise BuildError(f"macdeployqt did not deploy {webp}; see {log}")
     return check_deployment(deployed, log)
 
 

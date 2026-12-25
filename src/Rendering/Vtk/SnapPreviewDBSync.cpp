@@ -56,4 +56,4 @@ void SnapPreviewDBSync::synchronizeView() {
 }
 
 REGISTER_VTK_DBSYNC(AppDBTypes::SNAP_PREVIEW_DB, SnapPreviewDBSync,
-                   GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)
+                   GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

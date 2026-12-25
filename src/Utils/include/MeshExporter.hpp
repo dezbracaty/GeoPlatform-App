@@ -5,7 +5,7 @@
 
 class vtkPolyData;
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 /**
  * @brief 网格导出工具类
@@ -28,4 +28,4 @@ private:
     MeshExporter() = delete;  // 禁止实例化
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

@@ -2,7 +2,7 @@
 
 #include "ParametricModelTypes.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class GeometryCommandBridge {
 public:
@@ -17,4 +17,4 @@ private:
     QueryEnvelope toQueryEnvelope(const QString& queryType, const QVariantMap& params) const;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

@@ -24,7 +24,7 @@
 #include <qt_windows.h>
 #endif
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 void write(const QString& path, const QByteArray& bytes) {
@@ -597,7 +597,7 @@ int main(int argc, char** argv) {
     try {
         QTemporaryDir settingsDirectory;
         require(settingsDirectory.isValid(), "temporary settings directory");
-        QCoreApplication::setOrganizationName("GPlatformLifecycleTests");
+        QCoreApplication::setOrganizationName("GeoPlatformLifecycleTests");
         QCoreApplication::setApplicationName("ToolpathLifecycle");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());

@@ -3,14 +3,78 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform 1.0
+import GeoPlatform 1.0
 import Render 1.0
 import "../../../components"
 
 ToolbarSurface {
     id: leftPrintToolbar
-    width: PrintWorkspaceStyle.toolbarWidth
-    height: toolbarColumn.implicitHeight + PrintWorkspaceStyle.space8 * 2
+    readonly property int compactWidth: 52
+    readonly property int wideWidth: Math.max(112, fileGroupButton.implicitWidth + Theme.space8,
+                    viewGroupButton.implicitWidth + Theme.space8,
+                    transformGroupButton.implicitWidth + Theme.space8,
+                    editGroupButton.implicitWidth + Theme.space8,
+                    sliceGroupButton.implicitWidth + Theme.space8,
+                    Math.ceil(switchLabelMetrics.advanceWidth) + 20 + Theme.space8 * 4)
+    property bool compact: SettingsHelper.getPrintToolbarCompact()
+    property bool densityChanging: false
+    property bool pendingCompact: compact
+    readonly property real wideFraction: Math.max(0, Math.min(1, (width - compactWidth) / (wideWidth - compactWidth)))
+    readonly property bool hasVisibleDisclosure: guideGroups.some(group => group && group.menuVisible)
+    width: compact ? compactWidth : wideWidth
+    height: toolbarColumn.implicitHeight + Theme.space8
+
+    TextMetrics {
+        id: switchLabelMetrics
+        text: qsTr("Compact")
+        font: Typography.body
+    }
+
+    Behavior on width {
+        NumberAnimation {
+            duration: 170
+            easing.type: Easing.OutCubic
+            onRunningChanged: {
+                if (!running && leftPrintToolbar.densityChanging
+                        && leftPrintToolbar.compact === leftPrintToolbar.pendingCompact)
+                    leftPrintToolbar.densityChanging = false
+            }
+        }
+    }
+
+    function toggleDensity() {
+        if (densityChanging)
+            return
+        pendingCompact = !compact
+        ignoredPointer = disclosurePointer
+        densityChanging = true
+        disclosurePointer = null
+        for (const group of guideGroups)
+            group.closeMenu()
+        applyPendingDensity()
+    }
+
+    function applyPendingDensity() {
+        if (!densityChanging || hasVisibleDisclosure || compact === pendingCompact)
+            return
+        compact = pendingCompact
+        SettingsHelper.savePrintToolbarCompact(compact)
+    }
+
+    onHasVisibleDisclosureChanged: Qt.callLater(leftPrintToolbar.applyPendingDensity)
+
+    component ToolbarGroup: HoverExpandableButton {
+        width: toolbarColumn.width
+        height: 44
+        groupLabel: tooltip
+        compactPresentation: leftPrintToolbar.compact
+        showGroupLabel: !leftPrintToolbar.compact && !leftPrintToolbar.densityChanging
+        emphasizeExpanded: true
+        disclosureGroup: leftPrintToolbar
+        expandDirection: 0
+        hoverDelay: 110
+        hideDelay: 140
+    }
 
     // 属性声明 - 从父组件传递
     property bool gridVisible: true
@@ -18,23 +82,58 @@ ToolbarSurface {
     readonly property var guideGroups: [fileGroupButton, viewGroupButton, transformGroupButton,
                                        editGroupButton, sliceGroupButton]
 
+    property var activeDisclosure: null
+    property var disclosurePointer: null
+    property var ignoredPointer: null
+
+    function updateDisclosurePointer(position) {
+        if (densityChanging) {
+            ignoredPointer = position
+            return
+        }
+        if (ignoredPointer && position
+                && ignoredPointer.x === position.x && ignoredPointer.y === position.y)
+            return
+        ignoredPointer = null
+        disclosurePointer = position
+    }
+
+    // A window-level hover observer sees moves both inside the workspace and
+    // on the popup overlay, without taking pointer grabs from either.
+    HoverHandler {
+        parent: leftPrintToolbar.Window.window ? leftPrintToolbar.Window.window.contentItem : null
+        enabled: leftPrintToolbar.visible && leftPrintToolbar.enabled
+        blocking: false
+        onPointChanged: if (hovered) leftPrintToolbar.updateDisclosurePointer(point.scenePosition)
+        onHoveredChanged: leftPrintToolbar.updateDisclosurePointer(hovered ? point.scenePosition : null)
+        onEnabledChanged: if (!enabled) leftPrintToolbar.updateDisclosurePointer(null)
+    }
+
+    function activateDisclosure(group) {
+        const previous = activeDisclosure
+        activeDisclosure = group
+        if (previous && previous !== group)
+            previous.closeMenu()
+    }
+    function releaseDisclosure(group) {
+        if (activeDisclosure === group)
+            activeDisclosure = null
+    }
+
     signal analyzeMeshRequested()
 
     ScrollView {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         anchors.fill: parent
-        anchors.leftMargin: PrintWorkspaceStyle.space8
-        anchors.rightMargin: PrintWorkspaceStyle.space8
-        anchors.topMargin: PrintWorkspaceStyle.space8
-        anchors.bottomMargin: PrintWorkspaceStyle.space8
+        anchors.margins: Theme.space4
 
         Column {
             id: toolbarColumn
-            width: leftPrintToolbar.width - PrintWorkspaceStyle.space8 * 2
-            spacing: PrintWorkspaceStyle.space8
+            width: leftPrintToolbar.width - Theme.space8
+            spacing: 1
 
             // ==================== File 分组 ====================
-            HoverExpandableButton {
+            ToolbarGroup {
                 id: fileGroupButton
                 objectName: "print.toolbar.file"
                 icon.name: FluentIcons.graph_Document
@@ -51,16 +150,6 @@ ToolbarSurface {
                         }
                     },
                     {
-                        targetName: "print.toolbar.file.exportSelectedStl",
-                        icon: FluentIcons.graph_Export,
-                        text: qsTr("Export STL"),
-                        tooltip: qsTr("Export selected model as STL"),
-                        enabled: ModelFileController.canExportSelection,
-                        action: function() {
-                            Global.starter.exportModels("selection", "stl", false, false);
-                        }
-                    },
-                    {
                         targetName: "print.toolbar.file.saveProject",
                         icon: FluentIcons.graph_Save,
                         text: qsTr("Save Project"),
@@ -71,30 +160,28 @@ ToolbarSurface {
                         }
                     },
                     {
-                        targetName: "print.toolbar.file.openProject",
-                        icon: FluentIcons.graph_FolderOpen,
-                        text: qsTr("Open 3MF"),
-                        tooltip: qsTr("Open 3MF"),
-                        enabled: true,
+                        targetName: "print.toolbar.file.saveProjectAs",
+                        icon: FluentIcons.graph_SaveAs,
+                        text: qsTr("Save Project As…"),
+                        tooltip: qsTr("Save Project As…"),
+                        enabled: ModelFileController.canSaveProject,
                         action: function() {
-                            Global.starter.chooseThreeMf({});
+                            Global.starter.exportModels("project", "3mf", false, true);
                         }
                     }
                 ]
-                expandDirection: 0
-                hoverDelay: 300
-                hideDelay: 100
             }
 
             // 分隔线
             Rectangle {
-                width: parent.width
+                x: Theme.space8
+                width: parent.width - Theme.space16
                 height: 1
                 color: Theme.res.dividerStrokeColorDefault
             }
 
             // ==================== View 分组 ====================
-            HoverExpandableButton {
+            ToolbarGroup {
                 id: viewGroupButton
                 objectName: "print.toolbar.view"
                 icon.name: FluentIcons.graph_View
@@ -143,20 +230,18 @@ ToolbarSurface {
                         }
                     }
                 ]
-                expandDirection: 0
-                hoverDelay: 300
-                hideDelay: 100
             }
 
             // 分隔线
             Rectangle {
-                width: parent.width
+                x: Theme.space8
+                width: parent.width - Theme.space16
                 height: 1
                 color: Theme.res.dividerStrokeColorDefault
             }
 
             // ==================== Transform 分组 ====================
-            HoverExpandableButton {
+            ToolbarGroup {
                 id: transformGroupButton
                 objectName: "print.toolbar.transform"
                 icon.name: FluentIcons.graph_Move
@@ -297,20 +382,18 @@ ToolbarSurface {
                         }
                     }
                 ]
-                expandDirection: 0
-                hoverDelay: 300
-                hideDelay: 100
             }
 
             // 分隔线
             Rectangle {
-                width: parent.width
+                x: Theme.space8
+                width: parent.width - Theme.space16
                 height: 1
                 color: Theme.res.dividerStrokeColorDefault
             }
 
             // ==================== Edit 分组 ====================
-            HoverExpandableButton {
+            ToolbarGroup {
                 id: editGroupButton
                 objectName: "print.toolbar.edit"
                 icon.name: FluentIcons.graph_Edit
@@ -409,20 +492,18 @@ ToolbarSurface {
                         }
                     }
                 ]
-                expandDirection: 0
-                hoverDelay: 300
-                hideDelay: 100
             }
 
             // 分隔线
             Rectangle {
-                width: parent.width
+                x: Theme.space8
+                width: parent.width - Theme.space16
                 height: 1
                 color: Theme.res.dividerStrokeColorDefault
             }
 
             // ==================== Slice 分组 ====================
-            HoverExpandableButton {
+            ToolbarGroup {
                 id: sliceGroupButton
                 objectName: "print.toolbar.slice"
 
@@ -489,9 +570,67 @@ ToolbarSurface {
                         }
                     }
                 ]
-                expandDirection: 0
-                hoverDelay: 300
-                hideDelay: 100
+            }
+
+            Item {
+                width: toolbarColumn.width
+                height: 50
+
+                Rectangle {
+                    x: Theme.space8
+                    y: Theme.space4
+                    width: parent.width - Theme.space16
+                    height: 1
+                    color: Theme.res.dividerStrokeColorDefault
+                }
+
+                IconButton {
+                    id: densityButton
+                    objectName: "print.toolbar.density.button"
+                    readonly property string hint: leftPrintToolbar.compact
+                        ? qsTr("Expand wide toolbar") : qsTr("Collapse to compact toolbar")
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 11
+                    width: 38 + (leftPrintToolbar.wideWidth - Theme.space8 - 38) * leftPrintToolbar.wideFraction
+                    height: 38
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.name: hint
+                    icon.name: leftPrintToolbar.compact ? FluentIcons.graph_OpenPaneMirrored : FluentIcons.graph_ClosePaneMirrored
+                    icon.width: 20
+                    icon.height: 20
+                    icon.color: SmoothUI.textColor
+                    text: !leftPrintToolbar.compact && !leftPrintToolbar.densityChanging ? switchLabelMetrics.text : ""
+                    font: Typography.body
+                    spacing: Theme.space8
+                    padding: Theme.space8
+                    SmoothUI.textColor: SmoothUI.theme.res.textFillColorSecondary
+                    backgroundColor: hovered ? SmoothUI.theme.res.controlFillColorTertiary
+                                             : SmoothUI.theme.res.controlFillColorSecondary
+                    contentItem: IconLabel {
+                        alignment: Qt.AlignLeft | Qt.AlignVCenter
+                        icon: densityButton.icon
+                        text: densityButton.text
+                        font: densityButton.font
+                        spacing: densityButton.spacing
+                        color: densityButton.SmoothUI.textColor
+                        elideWidth: Math.max(1, width - densityButton.icon.width - spacing)
+                    }
+                    Rectangle {
+                        parent: densityButton.background
+                        anchors.fill: parent
+                        radius: densityButton.radius
+                        color: "transparent"
+                        border.color: densityButton.SmoothUI.theme.res.controlStrokeColorDefault
+                        opacity: 1 - leftPrintToolbar.wideFraction
+                        z: 1
+                    }
+                    onClicked: leftPrintToolbar.toggleDensity()
+                    ToolTip {
+                        visible: densityButton.hovered && !leftPrintToolbar.densityChanging
+                        text: densityButton.hint
+                        delay: 300
+                    }
+                }
             }
         }
     }

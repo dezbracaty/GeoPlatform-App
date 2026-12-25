@@ -1,6 +1,6 @@
 #include "Printer/PrinterRegistration.hpp"
 
-namespace GPlatform::Printer {
+namespace GeoPlatform::Printer {
 
 ModuleRegistrationList& moduleRegistrations() {
     static ModuleRegistrationList registrations;
@@ -11,4 +11,4 @@ void registerModule() {
     moduleRegistrations().execute();
 }
 
-} // namespace GPlatform::Printer
+} // namespace GeoPlatform::Printer

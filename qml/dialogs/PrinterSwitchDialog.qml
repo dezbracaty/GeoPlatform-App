@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
-import GPlatform
+import GeoPlatform
 
 Item {
     id: root

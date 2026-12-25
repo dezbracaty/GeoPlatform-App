@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 void registerVtkRendererBackend(const RegisterAppRendererBackend& registerBackend) {
     registerVtkBackendModule();
@@ -14,4 +14,4 @@ void registerVtkRendererBackend(const RegisterAppRendererBackend& registerBacken
         });
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

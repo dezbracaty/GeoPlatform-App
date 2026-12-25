@@ -16,7 +16,7 @@ public:
     virtual ~DeleteHandler() = default;
 
 protected:
-    void onEnter(std::shared_ptr<ActionContext> context) override;
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override;
 
 private:
     void deleteSelectedModels();

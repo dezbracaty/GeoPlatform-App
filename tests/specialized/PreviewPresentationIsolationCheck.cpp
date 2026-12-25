@@ -32,7 +32,7 @@ int fail(const char* message) {
 int main(int argc, char** argv) {
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication application(argc, argv);
-    GPlatform::DBRelations::registerModule();
+    GeoPlatform::DBRelations::registerModule();
 
     auto* document = DocumentManager::instance();
     if (!document) return fail("DocumentManager is unavailable");
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
     auto model = modelGraph.instance;
     auto material = modelGraph.part->getMaterial();
     auto bed = trans::TransDB::create<PrintBedDB>();
-    auto preview = trans::TransDB::create<GPlatform::ToolpathPreviewDB>();
+    auto preview = trans::TransDB::create<GeoPlatform::ToolpathPreviewDB>();
     if (!model || !bed || !preview || !material) {
         return fail("Failed to create preview test DBs");
     }
@@ -62,23 +62,23 @@ int main(int argc, char** argv) {
     bridge->addToolpathPreview(
         modelId, QStringLiteral("preview-isolation"), preview);
 
-    GPlatform::ToolpathPreviewData debugData;
-    GPlatform::ToolpathPreviewLayer debugLayer;
+    GeoPlatform::ToolpathPreviewData debugData;
+    GeoPlatform::ToolpathPreviewLayer debugLayer;
     debugLayer.id = 4;
     debugData.layers.push_back(debugLayer);
-    GPlatform::FiberFillDiagnosticPath rejected;
+    GeoPlatform::FiberFillDiagnosticPath rejected;
     rejected.layerId = 4;
     rejected.reason = "process_budget_too_short";
     rejected.points = {Vector3(10, 10, 1), Vector3(15, 10, 1)};
     debugData.fiberFillDiagnostics.push_back(rejected);
-    GPlatform::FiberFillDiagnosticPath original;
-    original.kind = GPlatform::FiberDiagnosticKind::OriginalContourRegion;
+    GeoPlatform::FiberFillDiagnosticPath original;
+    original.kind = GeoPlatform::FiberDiagnosticKind::OriginalContourRegion;
     original.layerId = 4;
     original.boundaries = {{Vector3(0,0,1),Vector3(20,0,1),Vector3(20,20,1),Vector3(0,20,1),Vector3(0,0,1)},
                            {Vector3(5,5,1),Vector3(5,10,1),Vector3(10,10,1),Vector3(10,5,1),Vector3(5,5,1)}};
     debugData.fiberFillDiagnostics.push_back(original);
     auto missing = original;
-    missing.kind = GPlatform::FiberDiagnosticKind::MissingContourRegion;
+    missing.kind = GeoPlatform::FiberDiagnosticKind::MissingContourRegion;
     missing.layerId = 5;
     missing.reason = "candidate_coverage_minus_final_contour_coverage; process_budget_too_short";
     debugData.fiberFillDiagnostics.push_back(missing);
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     const auto debugToken = QStringLiteral("%1:%2")
         .arg(preview->getDBInstanceID().getValue()).arg(preview->getPreviewDataGeneration());
     if (preview->getShowFiberDiagnostics()) return fail("Diagnostics must start hidden");
-    using DiagnosticKind = GPlatform::FiberDiagnosticKind;
+    using DiagnosticKind = GeoPlatform::FiberDiagnosticKind;
     constexpr unsigned int otherDiagnostics =
         (1u << unsigned(DiagnosticKind::RejectedPath)) |
         (1u << unsigned(DiagnosticKind::MissingContourRegion)) |
@@ -116,22 +116,22 @@ int main(int argc, char** argv) {
     if (!bridge->setPreviewPanelRowVisible(QStringLiteral("lineType"), QStringLiteral("diagnostic.fiberOriginalRegion"), false) ||
         !bridge->setPreviewPanelRowVisible(QStringLiteral("lineType"), QStringLiteral("diagnostic.fiberMissingRegion"), false) ||
         preview->getShowFiberDiagnostics()) return fail("Cannot hide all diagnostic overlays");
-    auto cloned = std::dynamic_pointer_cast<GPlatform::ToolpathPreviewDB>(preview->clone());
+    auto cloned = std::dynamic_pointer_cast<GeoPlatform::ToolpathPreviewDB>(preview->clone());
     if (!cloned || cloned->getFiberFillDiagnostics().size() != 3 ||
         cloned->getFiberFillDiagnostics()[1].boundaries.size() != 2 ||
         cloned->getHiddenFiberDiagnosticKinds() != preview->getHiddenFiberDiagnosticKinds())
         return fail("Preview clone lost diagnostic geometry");
-    GPlatform::ToolpathPreviewData panelData;
+    GeoPlatform::ToolpathPreviewData panelData;
     panelData.layers.push_back(debugLayer);
-    GPlatform::ToolpathPreviewSegment finish;
+    GeoPlatform::ToolpathPreviewSegment finish;
     finish.layerId = debugLayer.id;
     finish.startMm = Vector3(10, 10, 1);
     finish.endMm = Vector3(15, 10, 1);
-    finish.fiberPhase = GPlatform::ToolpathFiberPhase::Finish;
+    finish.fiberPhase = GeoPlatform::ToolpathFiberPhase::Finish;
     panelData.segments.push_back(finish);
     auto tail = finish;
-    tail.fiberPhase = GPlatform::ToolpathFiberPhase::Tail;
-    tail.deposition = GPlatform::ToolpathDepositionKind::ContinuousFiberPassive;
+    tail.fiberPhase = GeoPlatform::ToolpathFiberPhase::Tail;
+    tail.deposition = GeoPlatform::ToolpathDepositionKind::ContinuousFiberPassive;
     panelData.segments.push_back(tail);
     for (const auto kind : {DiagnosticKind::RejectedPath, DiagnosticKind::OriginalContourRegion,
                            DiagnosticKind::ContourCandidate, DiagnosticKind::RoundedContourCandidate,

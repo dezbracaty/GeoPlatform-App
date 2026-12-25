@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import "../components"
 
 FocusScope {
     id: content
-    objectName: "gplatform.startup.content"
+    objectName: "geoplatform.startup.content"
     focus: enabled
     required property bool animating
     readonly property bool dark: StartupState.loadingDark
@@ -18,7 +19,9 @@ FocusScope {
     readonly property int inset: narrow ? 20 : 28
     readonly property bool shortWindow: height - actions.height < 185
     readonly property int verticalInset: shortWindow ? 8 : (narrow ? 20 : 24)
-    readonly property int textColumn: 56
+    // Recorded startup sessions still use the legacy glyph and its events.
+    readonly property bool showLoadingGlyph: StartupState.replayMode
+    readonly property int errorTextInset: 56
     readonly property int statusTop: separator.y + (shortWindow ? 7 : 14)
     implicitWidth: 420
     implicitHeight: (narrow ? 260 : 252) + (failed ? 52 : 0)
@@ -69,38 +72,33 @@ FocusScope {
         }
     }
 
-    Row {
+    Column {
         id: brand
-        objectName: "gplatform.startup.brand"
+        objectName: "geoplatform.startup.brand"
         x: content.inset
         y: content.verticalInset
+        width: parent.width - 2 * content.inset
         height: 44
-        spacing: 12
-        Image {
-            width: 44; height: 44
-            source: "../../res/images/logo.png"
-            fillMode: Image.PreserveAspectFit
+        Text {
+            width: parent.width
+            text: Application.displayName
+            elide: Text.ElideRight
+            font.pixelSize: 28
+            font.weight: Font.DemiBold
+            color: content.foregroundColor
+            height: 30
         }
-        Column {
-            Text {
-                text: "GPlatform"
-                font.pixelSize: 28
-                font.weight: Font.DemiBold
-                color: content.foregroundColor
-                height: 30
-            }
-            Text {
-                text: StartupState.version
-                font.pixelSize: 12
-                color: content.mutedColor
-                height: 14
-            }
+        Text {
+            text: StartupState.version
+            font.pixelSize: 12
+            color: content.mutedColor
+            height: 14
         }
     }
 
     Rectangle {
         id: separator
-        objectName: "gplatform.startup.separator"
+        objectName: "geoplatform.startup.separator"
         x: content.inset
         y: brand.y + brand.height + (content.shortWindow ? 6 : (content.narrow ? 12 : 16))
         width: parent.width - 2 * content.inset
@@ -110,7 +108,7 @@ FocusScope {
 
     Flickable {
         id: viewport
-        objectName: "gplatform.startup.statusViewport"
+        objectName: "geoplatform.startup.statusViewport"
         x: content.inset
         y: content.statusTop + (content.failed ? status.height + 6 : 0)
         width: parent.width - 2 * content.inset
@@ -128,26 +126,47 @@ FocusScope {
 
         Column {
             id: message
+            y: content.failed ? 0 : Math.max(0, Math.round((viewport.height - height) / 2))
             width: viewport.width
             spacing: 6
 
             Item {
                 id: status
-                objectName: "gplatform.startup.status"
+                objectName: "geoplatform.startup.status"
                 // Keep the failure heading above the scrolling details.
                 parent: content.failed ? content : message
                 x: content.failed ? content.inset : 0
                 y: content.failed ? content.statusTop : 0
                 width: viewport.width
-                height: Math.max(32, stage.implicitHeight)
+                height: content.failed ? Math.max(32, stage.implicitHeight)
+                                       : indicator.height + 8 + stage.implicitHeight
 
-                LoadingGlyph {
-                    x: 6
-                    anchors.verticalCenter: parent.verticalCenter
+                Item {
+                    id: indicator
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: content.shortWindow ? 32 : 44
+                    height: width
                     visible: !content.failed
-                    animating: content.animating
-                    accentColor: content.accentColor
-                    mutedColor: content.mutedColor
+
+                    LoftMotion {
+                        objectName: "geoplatform.startup.brandMotion"
+                        anchors.fill: parent
+                        implicitWidth: indicator.width
+                        visible: !content.showLoadingGlyph
+                        waiting: true
+                        dark: content.dark
+                        active: true
+                        animate: content.animating && !StartupState.ready && !StartupState.stopped
+                                 && !StartupState.replayMode
+                    }
+                    LoadingGlyph {
+                        anchors.centerIn: parent
+                        visible: content.showLoadingGlyph
+                        animating: content.animating && !content.failed && !StartupState.stopped
+                                   && (!StartupState.reduceMotion || StartupState.replayMode)
+                        accentColor: content.accentColor
+                        mutedColor: content.mutedColor
+                    }
                 }
                 Text {
                     width: 44
@@ -161,10 +180,11 @@ FocusScope {
                 }
                 Text {
                     id: stage
-                    objectName: "gplatform.startup.stageText"
-                    x: content.textColumn
-                    width: parent.width - x
-                    anchors.verticalCenter: parent.verticalCenter
+                    objectName: "geoplatform.startup.stageText"
+                    x: content.failed ? content.errorTextInset : 8
+                    y: content.failed ? Math.round((parent.height - height) / 2) : indicator.height + 8
+                    width: Math.max(0, parent.width - x - (content.failed ? 0 : 8))
+                    horizontalAlignment: content.failed ? Text.AlignLeft : Text.AlignHCenter
                     text: StartupState.stageText
                     wrapMode: Text.Wrap
                     lineHeightMode: Text.FixedHeight
@@ -176,9 +196,10 @@ FocusScope {
             }
 
             Text {
-                objectName: "gplatform.startup.slowHint"
-                x: content.textColumn
-                width: parent.width - x
+                objectName: "geoplatform.startup.slowHint"
+                x: 8
+                width: Math.max(0, parent.width - 2 * x)
+                horizontalAlignment: Text.AlignHCenter
                 visible: StartupState.elapsedMs > 10000 && !content.failed
                 text: qsTr("Startup is taking longer. See logs for details.")
                 color: content.mutedColor
@@ -190,8 +211,8 @@ FocusScope {
 
             TextEdit {
                 id: errorText
-                objectName: "gplatform.startup.errorText"
-                x: content.textColumn
+                objectName: "geoplatform.startup.errorText"
+                x: content.errorTextInset
                 width: parent.width - x - 8
                 visible: content.failed
                 text: StartupState.errorMessage
@@ -231,7 +252,7 @@ FocusScope {
 
     Flow {
         id: actions
-        objectName: "gplatform.startup.actions"
+        objectName: "geoplatform.startup.actions"
         x: content.inset
         y: content.height - content.verticalInset - height
         width: parent.width - 2 * content.inset
@@ -239,7 +260,7 @@ FocusScope {
         spacing: 8
         StartupButton {
             id: logs
-            objectName: "gplatform.startup.logs"
+            objectName: "geoplatform.startup.logs"
             focus: true
             text: qsTr("Logs")
             KeyNavigation.priority: KeyNavigation.BeforeItem
@@ -256,7 +277,7 @@ FocusScope {
         }
         StartupButton {
             id: restart
-            objectName: "gplatform.startup.restart"
+            objectName: "geoplatform.startup.restart"
             visible: content.failed
             text: qsTr("Restart")
             KeyNavigation.priority: KeyNavigation.BeforeItem
@@ -266,7 +287,7 @@ FocusScope {
         }
         StartupButton {
             id: exit
-            objectName: "gplatform.startup.exit"
+            objectName: "geoplatform.startup.exit"
             text: qsTr("Exit")
             primary: true
             KeyNavigation.priority: KeyNavigation.BeforeItem

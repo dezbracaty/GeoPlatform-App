@@ -11,7 +11,7 @@
 
 #include <filament/Camera.h>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 namespace {
 
 class FilamentCameraDBSync final : public IFilamentDBSync {
@@ -89,4 +89,4 @@ std::unique_ptr<IFilamentDBSync> createFilamentCameraDBSync(
     return std::make_unique<FilamentCameraDBSync>(id, adapter);
 }
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

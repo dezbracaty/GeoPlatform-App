@@ -14,7 +14,7 @@
 #include <limits>
 #include <utility>
 
-using namespace GPlatform::Rendering;
+using namespace GeoPlatform::Rendering;
 
 PickService::PickService(QObject* parent) : QObject(parent) {
     qRegisterMetaType<PickChannel>("PickChannel");

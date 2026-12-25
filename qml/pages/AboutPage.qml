@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import SmoothUI.Controls
 import SmoothUI.impl
-import GPlatform
+import GeoPlatform
 
 ScrollablePage {
     id: root
@@ -18,7 +18,7 @@ ScrollablePage {
         spacing: 20
         
         Label {
-            text: "GPlatform"
+            text: Application.displayName
             font: Typography.title
         }
         

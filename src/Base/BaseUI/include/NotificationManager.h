@@ -23,12 +23,12 @@ public:
 
     // GUI-thread setup. The application supplies platform UI and foreground state.
     void configureDesktopNotifications(
-        std::unique_ptr<GPlatform::Notifications::IDesktopNotificationBackend> backend,
+        std::unique_ptr<GeoPlatform::Notifications::IDesktopNotificationBackend> backend,
         std::function<bool()> isForeground);
     // One-shot notification: existing in-app signals plus desktop delivery in the background.
     // Worker calls return Queued; GUI calls return the desktop submission result.
     Q_INVOKABLE SendResult notify(const QString& title, const QString& body,
-        GPlatform::Notifications::Severity severity = GPlatform::Notifications::Severity::Info);
+        GeoPlatform::Notifications::Severity severity = GeoPlatform::Notifications::Severity::Info);
     void closeDesktopNotifications();
     bool desktopNotificationsEnabled() const { return m_desktopEnabled; }
     void setDesktopNotificationsEnabled(bool enabled);
@@ -101,10 +101,10 @@ private:
     NotificationManager(QObject* parent = nullptr);
     ~NotificationManager() override;
     void dispatch(std::function<void()> operation);
-    SendResult deliverNotification(const GPlatform::Notifications::Notification& notification);
+    SendResult deliverNotification(const GeoPlatform::Notifications::Notification& notification);
 
     static std::atomic<NotificationManager*> s_instance;
-    std::unique_ptr<GPlatform::Notifications::IDesktopNotificationBackend> m_desktopBackend;
+    std::unique_ptr<GeoPlatform::Notifications::IDesktopNotificationBackend> m_desktopBackend;
     std::function<bool()> m_isForeground;
     std::atomic_bool m_closed{false};
     bool m_desktopEnabled = false;

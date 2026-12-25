@@ -2,14 +2,14 @@
 
 #include "ModuleRegistration.hpp"
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 ModuleRegistrationList& vtkBackendModuleRegistrations();
 // Registers every VTK DBSync factory entry exactly once.
 void registerVtkBackendModule();
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering
 
 #define REGISTER_VTK_BACKEND_ENTRY(RegistrationCall)                             \
-    GPLATFORM_ADD_MODULE_REGISTRATION(                                            \
-        GPlatform::Rendering::vtkBackendModuleRegistrations, RegistrationCall)
+    GEOPLATFORM_ADD_MODULE_REGISTRATION(                                            \
+        GeoPlatform::Rendering::vtkBackendModuleRegistrations, RegistrationCall)

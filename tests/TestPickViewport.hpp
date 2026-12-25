@@ -12,17 +12,17 @@ struct Attachment {
     DBInstanceID viewId{INVALID_DB_ID};
     std::uint64_t generation{};
     QSizeF logicalSize;
-    std::shared_ptr<GPlatform::Rendering::IRenderPickCapability> pickCapability;
-    GPlatform::Rendering::RendererRole role{GPlatform::Rendering::RendererRole::Compatibility};
+    std::shared_ptr<GeoPlatform::Rendering::IRenderPickCapability> pickCapability;
+    GeoPlatform::Rendering::RendererRole role{GeoPlatform::Rendering::RendererRole::Compatibility};
 };
 
 inline auto& ids() {
-    static std::map<DBInstanceID, GPlatform::Rendering::RenderViewId> views;
+    static std::map<DBInstanceID, GeoPlatform::Rendering::RenderViewId> views;
     return views;
 }
 
 inline void attach(const Attachment& view) {
-    using GPlatform::Rendering::RenderPickViewportHost;
+    using GeoPlatform::Rendering::RenderPickViewportHost;
     auto entry = ids().find(view.viewId);
     if (entry == ids().end()) {
         entry = ids().emplace(view.viewId, RenderPickViewportHost::allocateViewId()).first;
@@ -38,7 +38,7 @@ inline void attach(const Attachment& view) {
 inline void detach(DBInstanceID dbId, std::uint64_t generation) {
     const auto view = ids().find(dbId);
     if (view == ids().end()) return;
-    GPlatform::Rendering::RenderPickViewportHost::detach(view->second, generation);
+    GeoPlatform::Rendering::RenderPickViewportHost::detach(view->second, generation);
     ids().erase(view);
     if (ids().empty()) interactionPickService().setRenderViewLookup({});
 }

@@ -25,7 +25,7 @@ else()
     set(EIGEN3_ACTUAL_BUILD_TYPE "Debug")
 endif()
 
-gplatform_resolve_fetch_cache(
+geoplatform_resolve_fetch_cache(
     EIGEN3 "eigen3" "${EIGEN3_VERSION}" "${EIGEN3_ACTUAL_BUILD_TYPE}")
 set(EIGEN3_ZIP_FILE "${EIGEN3_CACHE_DIR}/eigen-${EIGEN3_VERSION}.tar.gz")
 
@@ -148,7 +148,7 @@ set(EIGEN3_DOWNLOAD_URL "https://gitlab.com/libeigen/eigen/-/archive/${EIGEN3_VE
 message(STATUS "📥 正在从 GitLab 下载 Eigen3 (约2MB)...")
 message(STATUS "   URL: ${EIGEN3_DOWNLOAD_URL}")
 
-gplatform_download(
+geoplatform_download(
     ${EIGEN3_DOWNLOAD_URL}
     ${EIGEN3_ZIP_FILE}
     EXPECTED_HASH SHA256=${EIGEN3_EXPECTED_SHA256}

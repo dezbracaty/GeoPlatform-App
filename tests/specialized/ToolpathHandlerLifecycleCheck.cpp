@@ -6,6 +6,7 @@
 #include <SliceSettingsBridge.hpp>
 #include <ToolpathResultPublication.hpp>
 #include <ApplicationHelper.h>
+#include <GettextBridge.h>
 #include <ActionManager.hpp>
 #include <ActionHandlerRegistry.hpp>
 #include <DocumentManager.hpp>
@@ -22,7 +23,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace GPlatform;
+using namespace GeoPlatform;
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 void write(const QString& path) {
@@ -33,13 +34,13 @@ template<class Predicate> void until(Predicate ready, const char* message) {
     for (int i = 0; i < 500 && !ready(); ++i) QTest::qWait(10);
     require(ready(), message);
 }
-class NotificationBackend final : public GPlatform::Notifications::IDesktopNotificationBackend {
+class NotificationBackend final : public GeoPlatform::Notifications::IDesktopNotificationBackend {
 public:
-    QList<GPlatform::Notifications::Notification> sent;
+    QList<GeoPlatform::Notifications::Notification> sent;
     void start() override {}
     void stop() override {}
     bool isAvailable() const override { return true; }
-    bool send(const GPlatform::Notifications::Notification& request) override {
+    bool send(const GeoPlatform::Notifications::Notification& request) override {
         sent.append(request);
         return true;
     }
@@ -114,13 +115,18 @@ public:
     std::shared_ptr<SliceOutputRecord> output;
     std::atomic_bool* started = nullptr;
     std::atomic_bool* exited = nullptr;
-    void onEnter(std::shared_ptr<ActionContext> context) override {
-        StandardActionHandler::onEnter(context);
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        StandardActionHandler::activate(context);
         ToolpathHandlerTestAccess::start(*this, std::move(output), {}, 1, true, started, exited);
+        reportInvocationState(context, "running");
+        return ActionState::Pending;
     }
 };
 
 void checkToolpathHandlerCompletion() {
+    gettext_bridge::install();
+    require(gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/geoplatform.mo")),
+        "load the Chinese catalog used by the notification checks");
     HandlerFixture fixture;
     auto backend = std::make_unique<NotificationBackend>();
     auto* notifications = backend.get();
@@ -162,7 +168,7 @@ void checkToolpathHandlerCompletion() {
         require(events == (mismatch ? QStringList{"completed"} : QStringList{"outputReady", "completed"}),
             "export readiness did not follow the current clean publication");
         until([&] { return notifications->sent.size() == mismatch + 1; }, "slice desktop completion missing");
-        require(notifications->sent.last().severity == GPlatform::Notifications::Severity::Success
+        require(notifications->sent.last().severity == GeoPlatform::Notifications::Severity::Success
             && notifications->sent.last().title == QStringLiteral("切片完成"), "wrong desktop completion event");
         require(notificationReentered, "notification observer did not run");
     }
@@ -176,7 +182,7 @@ void checkToolpathHandlerCompletion() {
         until([&] { return completed.count() == 1 && notifications->sent.size() == 3; }, "slice failure notification missing");
         require(!completed.at(0).at(1).toBool()
             && events == QStringList{"failed"}
-            && notifications->sent.last().severity == GPlatform::Notifications::Severity::Error
+            && notifications->sent.last().severity == GeoPlatform::Notifications::Severity::Error
             && notifications->sent.last().body == "Injected slicing failure"
             && notifications->sent.last().title == QStringLiteral("切片失败"), "wrong desktop failure event");
     }
@@ -276,7 +282,7 @@ void checkToolpathHandlerCompletion() {
             "stale local settings completion missing");
         require(!completed.at(0).at(1).toBool() && bridge->currentOutput() == before
             && completed.at(0).at(2).toString() == SlicingHandler::tr("Model or modifier settings changed during slicing. Slice again.")
-            && notifications->sent.last().severity == GPlatform::Notifications::Severity::Error,
+            && notifications->sent.last().severity == GeoPlatform::Notifications::Severity::Error,
             "stale local settings were accepted or replaced the current output");
     }
     bridge->clearAllDBReferences();

@@ -28,6 +28,11 @@ public:
     explicit UnifiedModelImportHandler(QObject* parent = nullptr);
     ~UnifiedModelImportHandler() override;
 
+public:
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        return beginBackgroundAction(std::move(context));
+    }
+
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const;
 
@@ -45,17 +50,16 @@ protected:
     // StandardBackgroundHandler 接口实现
     bool onInitialize() override;
     void onBackgroundStarted() override;
-    void onBackgroundCompleted() override;
+    ActionState onBackgroundCompleted() override;
     void onCleanup() override;
     QVariant getCompletionResult() const override;
-    bool shouldKeepActive() const override { return !m_unitDialog.isNull(); }
 
     // 任务描述（显示在状态栏）
     QString getTaskDescription() const override {
         if (!m_name.isEmpty()) {
-            return QString("正在导入 %1...").arg(m_name);
+            return tr("Importing %1...").arg(m_name);
         }
-        return QString("正在导入模型...");
+        return tr("Importing models...");
     }
 
 private slots:

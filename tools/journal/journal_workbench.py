@@ -317,7 +317,7 @@ class JournalWorkbench:
         if sys.platform == 'win32' and not full_regression and len(known) > 1 and set(ids) == set(known):
             raise WorkbenchError('全量回归请运行 cmake --workflow --preset regression')
         if not self.application or not Path(self.application).is_file():
-            raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
+            raise WorkbenchError('请先配置 A 电脑的 GeoPlatform 可执行文件')
         exports = self.exports
         needs_exports = any(known[c]['needsExports'] for c in ids)
         pause_each = data.get('pauseAfterEach', False)
@@ -358,7 +358,7 @@ class JournalWorkbench:
         def operation():
             export_directory = exports
             if needs_exports and not export_directory and not compact_evidence:
-                export_directory = tempfile.mkdtemp(prefix='gplatform-journal-exports-')
+                export_directory = tempfile.mkdtemp(prefix='geoplatform-journal-exports-')
             run_args = args + ['--exports', export_directory] if export_directory else args
             if export_directory:
                 self.log('本次导出目录：' + export_directory)
@@ -451,7 +451,7 @@ class JournalWorkbench:
             raise WorkbenchError('录制名称不能超过200个字符')
         def operation():
             if not self.application or not Path(self.application).is_file():
-                raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
+                raise WorkbenchError('请先配置 A 电脑的 GeoPlatform 可执行文件')
             self._release_recording_process()
             executable = Path(self.application)
             scope = WorkScope(managed_output_root(project_root(self.app_root)), 'recording-' + uuid.uuid4().hex)
@@ -462,11 +462,11 @@ class JournalWorkbench:
                 config.mkdir()
                 # Replay skips automatic onboarding. Use the App's existing
                 # preference to give the isolated recorder the same start state.
-                (config / 'GPlatform.ini').write_text('[printGuide]\nhandled=true\n', encoding='utf-8')
+                (config / 'GeoPlatform.ini').write_text('[printGuide]\nhandled=true\n', encoding='utf-8')
                 environment = _child_environment(os.environ, {}, environment_overrides=configuration_environment(config, None))
                 environment.pop('QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM', None)
-                environment.pop('GPLATFORM_JOURNAL_PRINTER_FIXTURE', None)
-                environment['GPLATFORM_JOURNAL_SESSION'] = '1'
+                environment.pop('GEOPLATFORM_JOURNAL_PRINTER_FIXTURE', None)
+                environment['GEOPLATFORM_JOURNAL_SESSION'] = '1'
                 with socket.socket() as reservation:
                     reservation.bind(('127.0.0.1', 0))
                     self.record_port = reservation.getsockname()[1]
@@ -549,7 +549,7 @@ class JournalWorkbench:
         if not record or record.get('error'):
             raise WorkbenchError('录制不存在或不可读取')
         if not self.application or not Path(self.application).is_file():
-            raise WorkbenchError('请先配置 A 电脑的 GPlatform 可执行文件')
+            raise WorkbenchError('请先配置 A 电脑的 GeoPlatform 可执行文件')
         identifier, output = self._allocate_result()
         def operation():
             scope = None

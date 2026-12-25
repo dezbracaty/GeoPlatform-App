@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class ParametricOrchestrator {
 public:
@@ -46,4 +46,4 @@ private:
     VersionCommitCoordinator m_versionCommitCoordinator;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

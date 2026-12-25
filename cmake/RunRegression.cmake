@@ -1,8 +1,8 @@
-set(task_key "$ENV{GPLATFORM_CI_TASK_KEY}")
+set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 if(NOT task_key)
     string(RANDOM LENGTH 32 ALPHABET 0123456789abcdef nonce)
     set(task_key "local-${nonce}-regression")
-    set(local_task_environment "GPLATFORM_CI_TASK_KEY=${task_key}")
+    set(local_task_environment "GEOPLATFORM_CI_TASK_KEY=${task_key}")
 endif()
 if(task_key)
     if((NOT local_task_environment AND NOT task_key MATCHES "^[0-9]+-[0-9]+-[0-9]+-regression$") OR
@@ -21,15 +21,10 @@ if(task_key)
     set(native_options --output-junit "${native_junit}" --output-log "${TESTING_DIRECTORY}/ci-native.log")
     set(journal_options --output-log "${TESTING_DIRECTORY}/ci-journal.log")
     set(journal_environment "${CMAKE_COMMAND}" -E env ${local_task_environment}
-        "GPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
+        "GEOPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
-set(native_environment)
-if(CMAKE_HOST_APPLE)
-    # A Journal selection must not change native/unit-test fixture discovery.
-    set(native_environment --unset=GPLATFORM_REGRESSION_CASES)
-endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${native_environment}
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env
     --modify "PATH=path_list_prepend:${APP_RUNTIME_DIRECTORY}"
     --modify "PATH=path_list_prepend:${QT_RUNTIME_DIRECTORY}"
     "${CTEST_COMMAND}" --preset regression-native ${native_options}
@@ -59,7 +54,7 @@ if(EXISTS "${journal_receipt}" AND NOT IS_SYMLINK "${journal_receipt}" AND NOT I
             string(JSON scope ERROR_VARIABLE scope_error GET "${journal_summary}" selectionScope)
             string(JSON full_passed GET "${journal}" full_passed)
             if(summary_sha256 STREQUAL report_sha256 AND NOT scope_error AND scope STREQUAL "all"
-                    AND full_passed AND (NOT CMAKE_HOST_APPLE OR "$ENV{GPLATFORM_REGRESSION_CASES}" STREQUAL ""))
+                    AND full_passed AND (NOT CMAKE_HOST_APPLE OR "$ENV{GEOPLATFORM_REGRESSION_CASES}" STREQUAL ""))
                 set(journal_verified true)
             endif()
         endif()
@@ -77,7 +72,7 @@ if(task_key)
     file(WRITE "${receipt}.tmp"
         "{\"task_key\":\"${task_key}\",\"native_exit\":${native_result},\"journal_exit\":${journal_result},\"journal_verified\":${journal_verified}}\n")
     file(RENAME "${receipt}.tmp" "${receipt}")
-    message(STATUS "GPLATFORM_TASK_RESULT=${receipt}")
+    message(STATUS "GEOPLATFORM_TASK_RESULT=${receipt}")
 endif()
 
 message(STATUS "Regression results: native=${native_result}, Journal=${journal_result}, full pass=${journal_verified}")

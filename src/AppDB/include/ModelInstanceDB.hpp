@@ -68,7 +68,8 @@ public:
     std::optional<RayHit> intersectWorldRay(
         const Vector3& worldOrigin,
         const Vector3& worldDirection,
-        float maxWorldDistance = std::numeric_limits<float>::infinity()) const;
+        float maxWorldDistance = std::numeric_limits<float>::infinity(),
+        bool modelPartsOnly = false) const;
     std::optional<PickHit> intersectPickRay(const Vector3& origin, const Vector3& direction,
                                          float maxDistance) const override;
 

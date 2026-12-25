@@ -6,7 +6,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/DependencyDownload.cmake")
 
 # Resolve one architecture tag for binary build/install artifacts. Source trees
 # and archives remain architecture-neutral at the package root.
-function(gplatform_get_fetch_cache_arch OUT_VAR)
+function(geoplatform_get_fetch_cache_arch OUT_VAR)
     if(APPLE AND CMAKE_OSX_ARCHITECTURES)
         list(LENGTH CMAKE_OSX_ARCHITECTURES _arch_count)
         if(_arch_count GREATER 1)
@@ -46,7 +46,7 @@ endfunction()
 #     <arch>/
 #       build-<config>/
 #       install-<config>/
-function(gplatform_resolve_fetch_cache PREFIX LIB_NAME LIB_VERSION BUILD_TYPE)
+function(geoplatform_resolve_fetch_cache PREFIX LIB_NAME LIB_VERSION BUILD_TYPE)
     if(NOT DEFINED ENV{CMAKE_FETCH_CACHE}
        OR "$ENV{CMAKE_FETCH_CACHE}" STREQUAL "")
         message(FATAL_ERROR
@@ -54,7 +54,7 @@ function(gplatform_resolve_fetch_cache PREFIX LIB_NAME LIB_VERSION BUILD_TYPE)
     endif()
 
     file(TO_CMAKE_PATH "$ENV{CMAKE_FETCH_CACHE}" _fetch_cache_dir)
-    gplatform_get_fetch_cache_arch(_fetch_cache_arch)
+    geoplatform_get_fetch_cache_arch(_fetch_cache_arch)
 
     set(_cache_dir "${_fetch_cache_dir}/${LIB_NAME}-v${LIB_VERSION}")
     set(_arch_dir "${_cache_dir}/${_fetch_cache_arch}")
@@ -88,9 +88,9 @@ function(gplatform_resolve_fetch_cache PREFIX LIB_NAME LIB_VERSION BUILD_TYPE)
 
     file(MAKE_DIRECTORY "${_cache_dir}" "${_arch_dir}")
     # Header-only and official prebuilt packages do not use our source compiler.
-    if(COMMAND gplatform_check_cache_contract AND
+    if(COMMAND geoplatform_check_cache_contract AND
        NOT LIB_NAME MATCHES "^(filament|cereal|eigen3)$")
-        gplatform_check_cache_contract("${_arch_dir}/build-${BUILD_TYPE}")
+        geoplatform_check_cache_contract("${_arch_dir}/build-${BUILD_TYPE}")
     endif()
 
 

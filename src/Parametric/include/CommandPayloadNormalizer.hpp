@@ -3,7 +3,7 @@
 #include <QVariantMap>
 #include <QString>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class CommandPayloadNormalizer {
 public:
@@ -13,4 +13,4 @@ private:
     void stripExecutionFields(QVariantMap& parameters) const;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

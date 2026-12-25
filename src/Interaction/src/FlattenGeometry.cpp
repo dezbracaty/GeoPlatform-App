@@ -12,7 +12,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
 namespace {
 using Vec3f = Eigen::Vector3f;
 using Vec3d = Eigen::Vector3d;
@@ -384,4 +384,4 @@ FlattenResult buildFlattenPlanes(const FlattenRequest& request)
     return result;
 }
 
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

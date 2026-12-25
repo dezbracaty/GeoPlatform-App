@@ -4,11 +4,11 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentSceneAdapter;
 
 std::unique_ptr<IFilamentDBSync> createFilamentPrintBedDBSync(
     DBInstanceID id,
     FilamentSceneAdapter& adapter);
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

@@ -46,7 +46,7 @@ namespace AppDBTypes {
     inline constexpr trans::TypeID SNAP_PREVIEW_DB{34}; // 视口内临时吸附高亮，使用后端无关点线数据
     inline constexpr trans::TypeID FIBER_MASK_DB{35}; // Model-owned regional fiber parameters (not printable geometry)
 
-    // GPlatform specific types
+    // GeoPlatform specific types
     inline constexpr trans::TypeID POINT_DATA_DB{100};
     inline constexpr trans::TypeID BATCH_DATA_DB{101};
 

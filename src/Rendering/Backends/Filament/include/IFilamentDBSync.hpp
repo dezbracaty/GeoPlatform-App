@@ -7,7 +7,7 @@
 
 #include <span>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class IFilamentDBSync {
 public:
@@ -20,4 +20,4 @@ public:
     virtual void shutdown() noexcept = 0;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

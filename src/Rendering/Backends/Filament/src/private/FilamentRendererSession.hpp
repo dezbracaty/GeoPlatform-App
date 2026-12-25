@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentRendererSession final : public IRendererSession {
     Q_OBJECT
@@ -52,4 +52,4 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

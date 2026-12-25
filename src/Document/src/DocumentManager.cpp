@@ -1176,16 +1176,12 @@ void DocumentManager::restoreObject(const trans::DBInstanceID& id, trans::TypeID
 
 // ===== 撤销/重做功能实现 =====
 
-void DocumentManager::undo() {
-    if (m_undoRedoManager) {
-        m_undoRedoManager->undo();
-    }
+bool DocumentManager::undo() {
+    return m_undoRedoManager && m_undoRedoManager->undo();
 }
 
-void DocumentManager::redo() {
-    if (m_undoRedoManager) {
-        m_undoRedoManager->redo();
-    }
+bool DocumentManager::redo() {
+    return m_undoRedoManager && m_undoRedoManager->redo();
 }
 
 bool DocumentManager::canUndo() const {

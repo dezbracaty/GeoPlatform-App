@@ -1,6 +1,6 @@
 #include "CommandPayloadNormalizer.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 void CommandPayloadNormalizer::stripExecutionFields(QVariantMap& parameters) const {
     parameters.remove("command");
@@ -61,4 +61,4 @@ QVariantMap CommandPayloadNormalizer::extractUpdatePatch(const QVariantMap& payl
     return {};
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

@@ -14,15 +14,18 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'journal'))
+from session_repository import discover_scenarios
 
-RESULT_PREFIX = 'GPLATFORM_TASK_RESULT='
-BUILD_DIRECTORY_PREFIX = 'GPLATFORM_TASK_BUILD_DIRECTORY='
+
+RESULT_PREFIX = 'GEOPLATFORM_TASK_RESULT='
+BUILD_DIRECTORY_PREFIX = 'GEOPLATFORM_TASK_BUILD_DIRECTORY='
 TASKS = ('regression', 'installer')
 
 
 def git_environment():
     env = os.environ.copy()
-    token = env.pop('GPLATFORM_SOURCE_TOKEN', '')
+    token = env.pop('GEOPLATFORM_SOURCE_TOKEN', '')
     env['GIT_TERMINAL_PROMPT'] = '0'
     if token:
         credentials = base64.b64encode(f'x-access-token:{token}'.encode()).decode()
@@ -65,11 +68,11 @@ def checked_path(root, path, *, exists=True):
 
 def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root=None):
     env = os.environ.copy()
-    env.pop('GPLATFORM_SOURCE_TOKEN', None)
-    env['GPLATFORM_CI_TASK_KEY'] = task_key
+    env.pop('GEOPLATFORM_SOURCE_TOKEN', None)
+    env['GEOPLATFORM_CI_TASK_KEY'] = task_key
     env.update(variables or {})
     result_root = result_root or path
-    executable = env.get('GPLATFORM_CMAKE', 'cmake')
+    executable = env.get('GEOPLATFORM_CMAKE', 'cmake')
     with tempfile.TemporaryFile() as output:
         process = subprocess.run([executable, *arguments], cwd=path, env=env,
                                  stdout=output, stderr=subprocess.STDOUT)
@@ -97,6 +100,24 @@ def read_json(path):
         return json.load(source)
 
 
+def selected_revisions(app, sdk, env, *, architectures=None):
+    arches = architectures or (('arm64',) if sys.platform == 'darwin' else ('AMD64',))
+    revisions = set()
+    for arch in arches:
+        metadata = read_json(checked_path(sdk, sdk / arch / 'Release' / 'sdk-build.json'))
+        revisions.add((metadata['SOURCE_STATE']['HEAD'], metadata['APP_SOURCE_STATE']['HEAD'],
+                       metadata['SOURCE_REVISIONS']['OrcaSlicer']))
+    if len(revisions) != 1:
+        raise ValueError('Selected SDK slots disagree on host, App or OrcaSlicer sources')
+    host_sha, sdk_app_sha, sdk_orca_sha = revisions.pop()
+    app_sha = git(app, env, 'rev-parse', 'HEAD')
+    orca_sha = git(app / 'ThirdParty' / 'OrcaSlicer', env, 'rev-parse', 'HEAD')
+    if (app_sha, orca_sha) != (sdk_app_sha, sdk_orca_sha):
+        raise ValueError('Selected SDK was built for a different App or OrcaSlicer candidate')
+    return {'host_sha': host_sha, 'app_sha': app_sha, 'libslicer_sha': orca_sha,
+            'sdk_sha': git(sdk, env, 'rev-parse', 'HEAD')}
+
+
 def result(task_key, receipt, execution, summary, installer=None, *, cleanup_expected=False):
     response = {'task_key': task_key, 'execution': execution, 'artifacts': [],
                 'cleanup_expected': cleanup_expected}
@@ -113,19 +134,42 @@ def result(task_key, receipt, execution, summary, installer=None, *, cleanup_exp
 def source_inputs(root, args, env):
     # Validate required workflow inputs before CMake can change any checkout.
     refs = {'APP_REF': git_ref(args.source_ref), 'SDK_REF': git_ref(args.dependency_ref),
-            'TEST_ASSETS_REF': '', 'GPLATFORM_TEST_ASSETS_SHA': ''}
+            'TEST_ASSETS_REF': '', 'GEOPLATFORM_TEST_ASSETS_SHA': ''}
     if args.task == 'regression':
         refs['TEST_ASSETS_REF'] = git_ref(args.test_assets_ref)
     if os.environ.get('LIBSLICER_REF'):
         refs['LIBSLICER_REF'] = git_ref(os.environ['LIBSLICER_REF'])
-    control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+    control = Path(os.environ.get('GEOPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
     checked_path(control, control)
     app = checked_path(root, root / 'App', exists=False)
     sdk = checked_path(root, root / 'SDK', exists=False)
     # Pass the read credential only to the fixed controller's Git initializer.
     # CMake removes it before configuring the selected product.
-    refs['GPLATFORM_SOURCE_GIT_AUTH'] = env.get('GIT_CONFIG_VALUE_0', '')
+    refs['GEOPLATFORM_SOURCE_GIT_AUTH'] = env.get('GIT_CONFIG_VALUE_0', '')
     return control, app, sdk, refs
+
+
+def journal_succeeded(journal, assets):
+    planned, cases = journal.get('plannedCases'), journal.get('cases')
+    version = journal.get('schemaVersion')
+    if (journal.get('assetsRoot') != str(assets) or type(version) is not int or version != 1
+            or journal.get('candidateCollection') or journal.get('cancelled')
+            or journal.get('error') or journal.get('cleanupError')
+            or journal.get('selectionScope') != 'all'
+            or not isinstance(planned, list) or not isinstance(cases, list)
+            or journal.get('notRunCases') != []):
+        return False
+    for field, rows in (('plannedCaseCount', planned), ('completedCaseCount', cases)):
+        if type(journal.get(field)) is not int or journal[field] != len(rows):
+            return False
+    expected = [path.name for path in discover_scenarios(assets / 'scenarios')]
+    if planned != expected:
+        return False
+    return (journal.get('status') == 'passed' and journal.get('executionStatus') == 'passed'
+            and 'skipReason' not in journal and journal.get('runComplete') is True and bool(planned)
+            and len(planned) == len(cases)
+            and all(isinstance(row, dict) and row.get('id') == name and row.get('status') == 'passed'
+                    for name, row in zip(planned, cases)))
 
 
 def run_regression(root, args, env):
@@ -161,9 +205,9 @@ def run_regression(root, args, env):
     native_failed = sum(row.find('failure') is not None or row.find('error') is not None
                         for row in native_rows)
     successful = (status == 0 and summary['journal_verified'] and journal_verified
-                  and bool(native_rows) and not native_failed and journal.get('selectionScope') == 'all'
+                  and bool(native_rows) and not native_failed and journal_succeeded(journal, assets)
                   and summary['native_exit'] == 0 and summary['journal_exit'] == 0
-                  and not (sys.platform == 'darwin' and os.environ.get('GPLATFORM_REGRESSION_CASES')))
+                  and not (sys.platform == 'darwin' and os.environ.get('GEOPLATFORM_REGRESSION_CASES')))
     execution = 'success' if successful else 'failed'
     planned = journal.get('plannedCases')
     planned = planned if isinstance(planned, list) else []
@@ -183,10 +227,9 @@ def run_regression(root, args, env):
             row['status'] if row.get('status') in ('passed', 'failed', 'blocked', 'not_verified')
             else 'other' for row in cases
         )),
-        'app_sha': git(app, env, 'rev-parse', 'HEAD'),
-        'sdk_sha': git(sdk, env, 'rev-parse', 'HEAD'),
         'test_assets_sha': git(assets, env, 'rev-parse', 'HEAD'),
     }
+    public.update(selected_revisions(app, sdk, env))
     if journal.get('status') == 'skipped':
         public['journal_skip_reason'] = journal.get('skipReason')
     if sys.platform == 'darwin':
@@ -214,21 +257,22 @@ def run_installer(root, args, env):
             public = {'execution': 'success', 'sha256': digest}
             if sys.platform == 'darwin':
                 audit = read_json(checked_path(receipt.parent, receipt.parent / 'report.json'))
-                app_sha = git(app, env, 'rev-parse', 'HEAD')
                 expected_architectures = {'installer': ['arm64', 'x86_64'],
                                           'installer-arm64': ['arm64'],
                                           'installer-x86_64': ['x86_64']}[args.preset]
+                public.update(selected_revisions(app, sdk, env, architectures=expected_architectures))
                 slot_manifests = {}
                 for arch in expected_architectures:
                     manifest = checked_path(sdk, sdk / arch / 'Release' / 'sdk-manifest.json')
                     slot_manifests[arch] = hashlib.sha256(manifest.read_bytes()).hexdigest()
                 if (audit.get('status') != 'passed' or audit.get('configuration') != 'Release'
                         or audit.get('architectures') != expected_architectures
-                        or audit.get('sourceCommit') != app_sha or audit.get('sourceDirectory') != str(app)
+                        or audit.get('sourceCommit') != public['app_sha'] or audit.get('sourceDirectory') != str(app)
                         or audit.get('sdkRoot') != str(sdk) or audit.get('sdkSlotManifests') != slot_manifests):
                     raise ValueError('macOS audit does not match the selected App, SDK and installer preset')
-                public.update(app_sha=app_sha, sdk_sha=git(sdk, env, 'rev-parse', 'HEAD'),
-                              architectures=audit['architectures'], binaries=len(audit['binaries']))
+                public.update(architectures=audit['architectures'], binaries=len(audit['binaries']))
+            else:
+                public.update(selected_revisions(app, sdk, env))
             return result(args.task_key, receipt, 'success', public,
                           installer, cleanup_expected=True)
     except (OSError, ValueError, KeyError):
@@ -240,11 +284,11 @@ def finish(root, args):
     cleanup = 'skipped'
     if args.task == 'installer':
         app = checked_path(root, root / 'App')
-        control = Path(os.environ.get('GPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
+        control = Path(os.environ.get('GEOPLATFORM_CI_CONTROL_ROOT') or os.environ['GITHUB_WORKSPACE'])
         checked_path(control, control)
         if (app / 'cmake' / 'InstallerTask.cmake').is_file():
             status, _ = cmake(control, args.task_key, '--build', '--preset', args.preset,
-                              '--target', 'GPlatform_installer_cleanup', keep_log=False, result_root=app)
+                              '--target', 'GeoPlatform_installer_cleanup', keep_log=False, result_root=app)
             cleanup = 'failed' if status else 'success'
     return {'task_key': args.task_key, 'cleanup': cleanup}
 
@@ -264,9 +308,9 @@ def main():
             raise ValueError('Invalid task identity')
         if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*', args.preset):
             raise ValueError('Invalid CMake preset')
-        root = Path(os.environ['GPLATFORM_CI_SOURCE_ROOT'])
+        root = Path(os.environ['GEOPLATFORM_CI_SOURCE_ROOT'])
         if not root.is_absolute() or root.resolve(strict=True) != root:
-            raise ValueError('Invalid GPlatform CI source root')
+            raise ValueError('Invalid GeoPlatform CI source root')
         if args.phase == 'finish':
             response = finish(root, args)
         else:

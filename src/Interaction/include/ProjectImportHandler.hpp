@@ -18,12 +18,16 @@ public:
     void cancelImport();
     bool onKeyPressEvent(QKeyEvent*) override;
     std::optional<QVariantMap> getAIDescriptor(const QString&) const override;
+public:
+    ActionState onEnter(std::shared_ptr<ActionContext> context) override {
+        return beginBackgroundAction(std::move(context));
+    }
+
 protected:
     bool onInitialize() override;
     void onBackgroundStarted() override;
-    void onBackgroundCompleted() override;
+    ActionState onBackgroundCompleted() override;
     void onCleanup() override;
-    bool shouldKeepActive() const override { return m_pending; }
     QVariant getCompletionResult() const override { return m_completion; }
     const QHash<QString, QVariantMap>& aiDescriptorTable() const;
 private slots:
@@ -60,7 +64,7 @@ class ProjectControlHandler final : public StandardActionHandler {
 public:
     using StandardActionHandler::StandardActionHandler;
     HandlerType getHandlerType() const override { return HandlerType::Middleware; }
-    void onEnter(std::shared_ptr<ActionContext>) override;
+    ActionState onEnter(std::shared_ptr<ActionContext>) override;
 protected:
     const QHash<QString, QVariantMap>& aiDescriptorTable() const override;
 };

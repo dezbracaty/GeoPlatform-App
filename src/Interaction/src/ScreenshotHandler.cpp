@@ -32,9 +32,9 @@ ScreenshotHandler::ScreenshotHandler(QObject* parent)
     : StandardActionHandler(parent) {
 }
 
-void ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
+ActionState ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
     // 调用父类的onEnter设置基本状态
-    StandardActionHandler::onEnter(context);
+    StandardActionHandler::activate(context);
 
     // 获取参数
     QString description = getParam("description", "manual_screenshot").toString();
@@ -61,8 +61,7 @@ void ScreenshotHandler::onEnter(std::shared_ptr<ActionContext> context) {
         }
     }
 
-    // 截图是即时操作，完成后立即退出
-    onExit();
+    return ActionState::FinishedAndExit;
 }
 
 const QHash<QString, QVariantMap>& ScreenshotHandler::aiDescriptorTable() const {
@@ -123,25 +122,25 @@ QImage ScreenshotHandler::captureApplicationWindow() {
                                    QEventLoop::ExcludeSocketNotifiers);
     QPointer<QQuickWindow> mainWindow;
     for (QWindow* window : QGuiApplication::topLevelWindows()) {
-        if (window->objectName() != QStringLiteral("gplatform.main")) {
+        if (window->objectName() != QStringLiteral("geoplatform.main")) {
             continue;
         }
         auto* candidate = qobject_cast<QQuickWindow*>(window);
         if (mainWindow || !candidate) {
-            LOG_ERROR("ScreenshotHandler: invalid or duplicate gplatform.main window");
+            LOG_ERROR("ScreenshotHandler: invalid or duplicate geoplatform.main window");
             return {};
         }
         mainWindow = candidate;
     }
     if (!mainWindow) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window not found");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window not found");
         return {};
     }
     const auto mainWindowVisible = [&mainWindow] {
         return mainWindow && mainWindow->isVisible() && mainWindow->visibility() != QWindow::Minimized;
     };
     if (!mainWindowVisible()) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window is not visible");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window is not visible");
         return {};
     }
 
@@ -177,7 +176,7 @@ QImage ScreenshotHandler::captureApplicationWindow() {
             }
         });
         if (!mainWindowVisible()) {
-            LOG_ERROR("ScreenshotHandler: gplatform.main window became unavailable before capture");
+            LOG_ERROR("ScreenshotHandler: geoplatform.main window became unavailable before capture");
             return {};
         }
         // Read the synchronized Quick frame, not the desktop. Keep the full
@@ -186,7 +185,7 @@ QImage ScreenshotHandler::captureApplicationWindow() {
     }
 
     if (screenshot.isNull() || !mainWindowVisible()) {
-        LOG_ERROR("ScreenshotHandler: gplatform.main window capture failed");
+        LOG_ERROR("ScreenshotHandler: geoplatform.main window capture failed");
         return {};
     }
 
@@ -226,9 +225,9 @@ void ScreenshotHandler::showScreenshotNotification(bool success, const QString& 
     }
 
     if (success) {
-        QString message = QString("截图已保存到: %1").arg(QFileInfo(filepath).fileName());
-        notificationManager->showSuccess("截图成功", message);
+        QString message = tr("Screenshot saved to: %1").arg(QFileInfo(filepath).fileName());
+        notificationManager->showSuccess(tr("Screenshot captured"), message);
     } else {
-        notificationManager->showError("截图失败", "无法保存截图，请检查权限设置");
+        notificationManager->showError(tr("Screenshot failed"), tr("Could not save the screenshot. Check your permissions."));
     }
 }

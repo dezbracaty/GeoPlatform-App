@@ -189,7 +189,7 @@ protected:
     void dispatchRenderCommandSync(RenderCommand command) const;
     bool isOnRenderThread() const;
     DBInstanceID windowId() const;
-    GPlatform::Rendering::RendererRole rendererRole() const;
+    GeoPlatform::Rendering::RendererRole rendererRole() const;
     vtkSmartPointer<vtkRenderer> rendererForLayer(RenderLayer layer) const;
     std::shared_ptr<IDBSync> findDBSync(const DBInstanceID& id) const;
 

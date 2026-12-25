@@ -307,7 +307,7 @@
     const recording = state.recording || {}, active = !!recording.active, unsaved = !!recording.pendingSave;
     $('record-connection-state').innerHTML = '<span class="dot" aria-hidden="true"></span>' + (recording.connected ? '已连接' : '未连接');
     $('record-connection-state').className = 'record-connection-tag ' + (recording.connectionError ? 'error' : recording.connected ? 'connected' : '');
-    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接本次录制实例。' : '开始录制时会打开独立的 GPlatform 实例。');
+    $('record-connection-caption').textContent = recording.connectionError || (recording.connected ? '已连接本次录制实例。' : '开始录制时会打开独立的 GeoPlatform 实例。');
     $('record-connect').hidden = !active;
     $('record-connect').textContent = busy('connect') ? '连接中…' : '重新连接';
     disable('record-connect', busy('connect') || taskBusy() || !online);
@@ -317,7 +317,7 @@
     $('record-form-note').textContent = taskBusy() ? replayTask() ? '当前回放任务未结束，请先结束回放再录制。' : taskAction() + '，完成后可继续操作。' : '留空则按时间命名。建议从选择机型、导入模型等初始步骤开始录制，便于独立实例重放。';
     $('record-session-name').textContent = recording.name || '当前录制';
     $('record-duration').textContent = active ? duration(recording.startedAt ? Date.now() / 1000 - Number(recording.startedAt) : 0) : '已停止';
-    $('record-session-state').textContent = active ? '正在记录 GPlatform 中的操作' : '录制已停止，等待保存';
+    $('record-session-state').textContent = active ? '正在记录 GeoPlatform 中的操作' : '录制已停止，等待保存';
     $('record-save').textContent = busy('record-stop') ? '保存中…' : unsaved && !active ? '保存录制' : '停止并保存';
     disable('record-save', busy('record-stop') || taskBusy() || !online); $('record-add-point').hidden = !active;
     disable('record-add-point', busy('record-point') || taskBusy() || !online);

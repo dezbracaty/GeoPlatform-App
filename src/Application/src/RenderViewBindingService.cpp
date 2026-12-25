@@ -24,9 +24,9 @@
 #include <utility>
 #include <vector>
 
-using GPlatform::Rendering::RendererRole;
-using GPlatform::Rendering::RenderView;
-using GPlatform::Rendering::RenderViewState;
+using GeoPlatform::Rendering::RendererRole;
+using GeoPlatform::Rendering::RenderView;
+using GeoPlatform::Rendering::RenderViewState;
 
 RenderViewBindingService* RenderViewBindingService::getInstance() {
     auto* application = QCoreApplication::instance();
@@ -38,8 +38,8 @@ RenderViewBindingService* RenderViewBindingService::getInstance() {
 
 RenderViewBindingService::RenderViewBindingService(QObject* parent) : QObject(parent) {
     QQmlEngine::setObjectOwnership(this, QQmlEngine::CppOwnership);
-    connect(&GPlatform::Rendering::renderViewEvents(),
-            &GPlatform::Rendering::RenderViewEvents::viewCreated,
+    connect(&GeoPlatform::Rendering::renderViewEvents(),
+            &GeoPlatform::Rendering::RenderViewEvents::viewCreated,
             this, &RenderViewBindingService::attach);
 }
 
@@ -96,8 +96,8 @@ void RenderViewBindingService::attach(RenderView* view) {
     if (document->getActiveWindowId() == INVALID_DB_ID) activate(view);
 
     if (!view->bindSource({role, windowId, cameraId},
-                          GPlatform::Rendering::makeAppViewportFactory(
-                              GPlatform::Rendering::appRendererBackendId(role),
+                          GeoPlatform::Rendering::makeAppViewportFactory(
+                              GeoPlatform::Rendering::appRendererBackendId(role),
                               std::make_shared<DocumentManagerReadView>(*document)))) {
         disconnect(stateConnection);
         if (auto failed = m_views.extract(id); failed) {

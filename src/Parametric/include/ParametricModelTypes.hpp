@@ -8,7 +8,7 @@
 #include <QString>
 #include <vector>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 struct CommandEnvelope {
     QString traceId;
@@ -71,4 +71,4 @@ struct TessellationOutput {
     QString strategy;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

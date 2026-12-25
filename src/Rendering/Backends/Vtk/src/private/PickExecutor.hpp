@@ -78,7 +78,7 @@ public:
     VtkPickResult execute(const std::vector<RendererPickContext>& contexts,
                        const QSize& windowSize,
                        const QPoint& screenPosition,
-                       GPlatform::Rendering::PickDetail detail,
+                       GeoPlatform::Rendering::PickDetail detail,
                        DBRenderAdapter* adapter);
 
     // 设置渲染窗口（硬件选择器需要）
@@ -94,7 +94,7 @@ private:
     VtkPickResult executePickOnRenderer(vtkRenderer* renderer,
                                      const QSize& size,
                                      const QPoint& screenPosition,
-                                     GPlatform::Rendering::PickDetail detail,
+                                     GeoPlatform::Rendering::PickDetail detail,
                                      DBRenderAdapter* adapter);
 
     // 🎪 具体Picker调用方法

@@ -1,7 +1,7 @@
 #pragma once
 #include "NotificationTypes.hpp"
 
-namespace GPlatform::Notifications {
+namespace GeoPlatform::Notifications {
 // GUI-thread synchronous submission port. A Qt submission is not a delivery receipt.
 class IDesktopNotificationBackend : public QObject {
     Q_OBJECT

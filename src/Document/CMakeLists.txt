@@ -45,8 +45,8 @@ target_link_libraries(Document PUBLIC
 
 set_target_properties(Document PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-gplatform_register_module(
+geoplatform_register_module(
     TARGET Document
     HEADER DocumentRegistration.hpp
-    FUNCTION GPlatform::Document::registerModule
+    FUNCTION GeoPlatform::Document::registerModule
 )

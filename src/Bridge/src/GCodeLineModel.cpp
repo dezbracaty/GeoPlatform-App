@@ -75,7 +75,7 @@ QString GCodeLineModel::lineText(int row) const {
     m_blocks.insert(block, lines.release());
     return text;
 }
-void GCodeLineModel::setPreview(std::shared_ptr<GPlatform::ToolpathPreviewDB> preview) {
+void GCodeLineModel::setPreview(std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview) {
     if (preview && m_preview.lock() == preview && m_generation == preview->getPreviewDataGeneration())
         return;
     if (const auto previous = m_preview.lock()) previous->setInspectedElementIndex(-1);
@@ -98,7 +98,7 @@ void GCodeLineModel::setPreview(std::shared_ptr<GPlatform::ToolpathPreviewDB> pr
     m_status = tr("This preview has no G-code source.");
     emit statusChanged();
 }
-void GCodeLineModel::install(std::shared_ptr<const GPlatform::GCodeSource> source) {
+void GCodeLineModel::install(std::shared_ptr<const GeoPlatform::GCodeSource> source) {
     beginResetModel();
     m_source = std::move(source);
     m_blocks.clear();
@@ -160,22 +160,22 @@ void GCodeLineModel::copyHighlightedLine() {
 bool GCodeLineModel::hasFiberRoute() const {
     const auto preview = m_preview.lock();
     return m_source && m_source->available() && preview && preview->getPreviewDataGeneration() == m_generation &&
-        bool(GPlatform::ToolpathPreviewUtils::inspectedFiberRoute(*preview));
+        bool(GeoPlatform::ToolpathPreviewUtils::inspectedFiberRoute(*preview));
 }
 
 void GCodeLineModel::navigateFiberEvent(bool depleted) {
     const auto preview = m_preview.lock();
     if (!m_source || !m_source->available() || !preview || preview->getPreviewDataGeneration() != m_generation) return;
-    const auto route = GPlatform::ToolpathPreviewUtils::inspectedFiberRoute(*preview);
+    const auto route = GeoPlatform::ToolpathPreviewUtils::inspectedFiberRoute(*preview);
     if (!route) return;
-    const auto kind = depleted ? GPlatform::ToolpathEventKind::FiberDepleted : GPlatform::ToolpathEventKind::FiberCut;
+    const auto kind = depleted ? GeoPlatform::ToolpathEventKind::FiberDepleted : GeoPlatform::ToolpathEventKind::FiberCut;
     const auto& elements = preview->inspectionElements();
     for (std::size_t i = 0; i < elements.size(); ++i) {
         const auto& element = elements[i];
-        if (element.kind != GPlatform::ToolpathPreviewDB::InspectionElement::Kind::Event || !preview->inspectionElementVisible(i)) continue;
+        if (element.kind != GeoPlatform::ToolpathPreviewDB::InspectionElement::Kind::Event || !preview->inspectionElementVisible(i)) continue;
         const auto& event = preview->getOptions()[element.index];
         if (event.kind != kind || event.fiberRoute != route) continue;
-        applyInspection(event.sourceCommandId, GPlatform::ToolpathPreviewUtils::fiberEventDescription(*preview, event), int(i));
+        applyInspection(event.sourceCommandId, GeoPlatform::ToolpathPreviewUtils::fiberEventDescription(*preview, event), int(i));
         emit navigationRequested();
         return;
     }

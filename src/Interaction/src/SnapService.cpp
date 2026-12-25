@@ -7,7 +7,7 @@
 #include <limits>
 #include <tuple>
 
-namespace GPlatform::Interaction {
+namespace GeoPlatform::Interaction {
     namespace {
         using Vec = Eigen::Vector3d;
         Vec vector(const Vector3& p) {
@@ -296,7 +296,7 @@ namespace GPlatform::Interaction {
             if (!target.db || !target.localToWorld.allFinite() ||
                 !target.localToWorld.row(3).isApprox(Transform::Matrix4::Identity().row(3)))
                 continue;
-            const auto geometry = target.db->snapGeometry();
+            const auto geometry = target.geometryOverride ? target.geometryOverride : target.db->snapGeometry();
             if (!geometry)
                 continue;
             const double worldScale = target.localToWorld.block<3, 3>(0, 0).colwise().norm().maxCoeff();
@@ -341,14 +341,21 @@ namespace GPlatform::Interaction {
                 const bool covered = hit.distance <= std::max(1.5, radius);
                 const bool same = previous && previous->geometry == geometry && previous->featureId == hit.featureId &&
                                   previous->sourceId == hit.sourceId && previous->instanceId == hit.instanceId;
-                if (same && hit.distance <= query.releasePixels + radius) {
+                const bool canRetain = same && hit.distance <= query.releasePixels + radius;
+                const bool pointPreferred = query.preferPoints && hit.kind == SnapFeatureKind::Point &&
+                    hit.distance <= query.pointAcquirePixels + (same ? query.releasePixels - query.acquirePixels : 0);
+                const bool canAcquire = hit.distance <= query.acquirePixels + radius;
+                if (!canRetain && !pointPreferred && !canAcquire)
+                    return;
+                if (query.acceptHit && !query.acceptHit(hit))
+                    return;
+                if (canRetain) {
                     retained = hit;
                     retainedCovered = covered;
                 }
-                if (query.preferPoints && hit.kind == SnapFeatureKind::Point &&
-                    hit.distance <= query.pointAcquirePixels + (same ? query.releasePixels-query.acquirePixels : 0))
+                if (pointPreferred)
                     nearbyPoints.push_back(hit);
-                if (hit.distance > query.acquirePixels + radius)
+                if (!canAcquire)
                     return;
                 bool better = !best;
                 if (best) {
@@ -443,4 +450,4 @@ namespace GPlatform::Interaction {
             return best;
         return retained ? retained : best;
     }
-} // namespace GPlatform::Interaction
+} // namespace GeoPlatform::Interaction

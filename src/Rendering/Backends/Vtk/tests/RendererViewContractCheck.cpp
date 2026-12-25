@@ -35,12 +35,12 @@ int fail(int code, const char* message) {
 }
 
 int checkAntialiasing(int argc, char** argv) {
-    using GPlatform::Rendering::RendererRole;
+    using GeoPlatform::Rendering::RendererRole;
     using Settings = VtkAntialiasingSettings;
 
     QTemporaryDir config;
     if (!config.isValid()) return fail(30, "Could not isolate render.ini");
-    qputenv("GPLATFORM_CONFIG_ROOT", config.path().toUtf8());
+    qputenv("GEOPLATFORM_CONFIG_ROOT", config.path().toUtf8());
     const auto ini = config.filePath("render.ini");
     {
         QSettings seed(ini, QSettings::IniFormat);
@@ -105,19 +105,19 @@ int checkAntialiasing(int argc, char** argv) {
 }
 
 class TestSecondBackendFactory final
-    : public GPlatform::Rendering::IRendererBackendFactory {
+    : public GeoPlatform::Rendering::IRendererBackendFactory {
 public:
-    GPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
+    GeoPlatform::Rendering::RendererBackendDescriptor descriptor() const override {
         return {
             QStringLiteral("bevy-test"),
             QStringLiteral("Bevy Test"),
-            {GPlatform::Rendering::GraphicsApi::OpenGL,
-             GPlatform::Rendering::GraphicsApi::Metal}
+            {GeoPlatform::Rendering::GraphicsApi::OpenGL,
+             GeoPlatform::Rendering::GraphicsApi::Metal}
         };
     }
 
-    std::shared_ptr<GPlatform::Rendering::IRendererSession> createSession(
-        const GPlatform::Rendering::RendererSessionCreateInfo&) const override {
+    std::shared_ptr<GeoPlatform::Rendering::IRendererSession> createSession(
+        const GeoPlatform::Rendering::RendererSessionCreateInfo&) const override {
         return {};
     }
 };
@@ -132,9 +132,9 @@ int main(int argc, char** argv) {
         return fail(36, "AA preferences were created before the GUI application");
     const RenderingContext authoredStyle;
     const RenderingContext prepareStyle = authoredStyle.withRendererRole(
-        GPlatform::Rendering::RendererRole::Prepare);
+        GeoPlatform::Rendering::RendererRole::Prepare);
     const RenderingContext previewStyle = authoredStyle.withRendererRole(
-        GPlatform::Rendering::RendererRole::Preview);
+        GeoPlatform::Rendering::RendererRole::Preview);
     if (authoredStyle.getMaterialOverride().opacity != -1.0f ||
         prepareStyle.getMaterialOverride().opacity != -1.0f ||
         previewStyle.getMaterialOverride().opacity != 0.25f) {
@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
 
     const RenderingContext previewWireframe =
         RenderingContext::createWireframeContext().withRendererRole(
-            GPlatform::Rendering::RendererRole::Preview);
+            GeoPlatform::Rendering::RendererRole::Preview);
     if (previewWireframe.getMode() != RenderingMode::WIREFRAME ||
         previewWireframe.getMaterialOverride().opacity != 0.25f) {
         return fail(21, "Preview role style did not compose with visual mode");
@@ -202,19 +202,19 @@ int main(int argc, char** argv) {
         return fail(6, "Transient view creation polluted Undo history");
     }
 
-    auto& graphicsRuntime = GPlatform::Rendering::GraphicsRuntime::instance();
-    if (!graphicsRuntime.configureApi(GPlatform::Rendering::GraphicsApi::OpenGL)) {
+    auto& graphicsRuntime = GeoPlatform::Rendering::GraphicsRuntime::instance();
+    if (!graphicsRuntime.configureApi(GeoPlatform::Rendering::GraphicsApi::OpenGL)) {
         return fail(10, "Failed to configure the renderer contract runtime");
     }
-    if (graphicsRuntime.configureApi(GPlatform::Rendering::GraphicsApi::Metal) ||
+    if (graphicsRuntime.configureApi(GeoPlatform::Rendering::GraphicsApi::Metal) ||
         !graphicsRuntime.bindDevice(
-            GPlatform::Rendering::GraphicsApi::OpenGL, 0x1234) ||
+            GeoPlatform::Rendering::GraphicsApi::OpenGL, 0x1234) ||
         graphicsRuntime.bindDevice(
-            GPlatform::Rendering::GraphicsApi::OpenGL, 0x5678)) {
+            GeoPlatform::Rendering::GraphicsApi::OpenGL, 0x5678)) {
         return fail(11, "GraphicsRuntime allowed an API or device replacement");
     }
-    auto& catalog = GPlatform::Rendering::RendererBackendCatalog::instance();
-    using namespace GPlatform::Rendering;
+    auto& catalog = GeoPlatform::Rendering::RendererBackendCatalog::instance();
+    using namespace GeoPlatform::Rendering;
     AppRendererSessionFactory backendFactory;
     RendererBackendDescriptor vtkDescriptor;
     registerVtkRendererBackend([&](RendererBackendDescriptor descriptor, AppRendererSessionFactory factory) {
@@ -235,10 +235,10 @@ int main(int argc, char** argv) {
         !vtkDescriptor.supports(GraphicsApi::OpenGL)) {
         return fail(13, "Renderer catalog did not provide the VTK factory");
     }
-    GPlatform::Rendering::RendererSessionCreateInfo createInfo;
+    GeoPlatform::Rendering::RendererSessionCreateInfo createInfo;
     createInfo.physicalSize = QSize(64, 64);
     createInfo.rendererContext.role =
-        GPlatform::Rendering::RendererRole::Prepare;
+        GeoPlatform::Rendering::RendererRole::Prepare;
     createInfo.rendererContext.windowId = firstWindow->getDBInstanceID();
     createInfo.rendererContext.cameraId = firstCamera->getDBInstanceID();
     createInfo.graphicsRuntime = graphicsRuntime.profile();
@@ -279,8 +279,8 @@ int main(int argc, char** argv) {
     if (!factory.registerDBSync(
         filteredType,
         [] { return std::shared_ptr<IDBSync>{}; },
-        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview,
-        [](const GPlatform::Rendering::RendererInstanceContext& context,
+        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview,
+        [](const GeoPlatform::Rendering::RendererInstanceContext& context,
            const std::shared_ptr<const AutoRegisterDB>& instance) {
             return instance && instance->getDBInstanceID() == context.cameraId;
         })) {
@@ -289,12 +289,12 @@ int main(int argc, char** argv) {
     if (factory.registerDBSync(
             filteredType,
             [] { return std::shared_ptr<IDBSync>{}; },
-            GPlatform::Rendering::RendererRoleSets::Realistic)) {
+            GeoPlatform::Rendering::RendererRoleSets::Realistic)) {
         return fail(18, "Duplicate DBSync registration was accepted");
     }
 
-    GPlatform::Rendering::RendererInstanceContext prepareContext;
-    prepareContext.role = GPlatform::Rendering::RendererRole::Prepare;
+    GeoPlatform::Rendering::RendererInstanceContext prepareContext;
+    prepareContext.role = GeoPlatform::Rendering::RendererRole::Prepare;
     prepareContext.windowId = firstWindow->getDBInstanceID();
     prepareContext.cameraId = firstCamera->getDBInstanceID();
     if (!factory.acceptsDBInstance(filteredType, prepareContext, firstCamera) ||
@@ -307,15 +307,15 @@ int main(int argc, char** argv) {
     if (!factory.registerDBSync(
         prepareOnlyType,
         [] { return std::shared_ptr<IDBSync>{}; },
-        GPlatform::Rendering::RendererRoleSets::Prepare)) {
+        GeoPlatform::Rendering::RendererRoleSets::Prepare)) {
         return fail(19, "Prepare-only DBSync registration was rejected");
     }
     if (!factory.hasDBSync(
-            prepareOnlyType, GPlatform::Rendering::RendererRole::Prepare) ||
+            prepareOnlyType, GeoPlatform::Rendering::RendererRole::Prepare) ||
         factory.hasDBSync(
-            prepareOnlyType, GPlatform::Rendering::RendererRole::Preview) ||
+            prepareOnlyType, GeoPlatform::Rendering::RendererRole::Preview) ||
         !factory.hasDBSync(
-            prepareOnlyType, GPlatform::Rendering::RendererRole::Compatibility)) {
+            prepareOnlyType, GeoPlatform::Rendering::RendererRole::Compatibility)) {
         return fail(9, "Renderer role mask filtering is incorrect");
     }
 

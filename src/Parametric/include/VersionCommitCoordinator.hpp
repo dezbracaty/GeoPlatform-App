@@ -4,7 +4,7 @@
 #include "ParametricModelRepository.hpp"
 #include "ParametricModelTypes.hpp"
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 class VersionCommitCoordinator {
 public:
@@ -31,4 +31,4 @@ private:
     ParametricModelRepository& m_repository;
 };
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

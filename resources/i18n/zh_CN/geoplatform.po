@@ -1,0 +1,6242 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_CN\n"
+
+msgid "%1 model(s) prepared"
+msgstr "已准备 %1 个模型"
+
+msgid "%1 tasks"
+msgstr "%1 个任务"
+
+msgid "%1% transferred"
+msgstr "已传输 %1%"
+
+msgid "%1% · %2 remaining"
+msgstr "%1% · 剩余 %2"
+
+msgid "Add a model to start the print workflow"
+msgstr "添加模型以开始打印流程"
+
+msgid "Dismiss"
+msgstr "关闭"
+
+msgid "G-code is ready"
+msgstr "G-code 已生成"
+
+msgid "No G-code generated"
+msgstr "尚未生成 G-code"
+
+msgid "No models on the build plate"
+msgstr "打印平台上没有模型"
+
+msgid "No printable models on the current plate"
+msgstr "当前盘没有可打印模型"
+
+msgid "No printable models on the current plate."
+msgstr "当前盘没有可打印模型。"
+
+msgid "Open printer details for more information"
+msgstr "打开打印机详情以查看更多信息"
+
+msgid "Pausing print"
+msgstr "正在暂停打印"
+
+msgid "Print Again"
+msgstr "再次打印"
+
+msgid "Print completed"
+msgstr "打印完成"
+
+msgid "Print failed"
+msgstr "打印失败"
+
+msgid "Print paused"
+msgstr "打印已暂停"
+
+msgid "Printer connection failed: %1"
+msgstr "打印机连接失败：%1"
+
+msgid "Printing Device · Connection Failed"
+msgstr "打印设备 · 连接失败"
+
+msgid "Ready for slicing"
+msgstr "可以开始切片"
+
+msgid "Resuming print"
+msgstr "正在恢复打印"
+
+msgid "Settings changed · Reslice required"
+msgstr "设置已更改 · 需要重新切片"
+
+msgid "Slice a model before exporting or printing"
+msgstr "请先切片，再导出或打印"
+
+msgid "Slicing configuration needs attention"
+msgstr "切片配置需要处理"
+
+msgid "Stopping print"
+msgstr "正在停止打印"
+
+msgid "Slicing failed"
+msgstr "切片失败"
+
+msgid "Task failed"
+msgstr "任务失败"
+
+msgid "The current output no longer matches the print settings"
+msgstr "当前输出与打印设置不再匹配"
+
+msgid "Transferring print job"
+msgstr "正在传输打印任务"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "View Details"
+msgstr "查看详情"
+
+msgid "Waiting for the printer to begin"
+msgstr "等待打印机开始任务"
+
+msgid "Waiting for the printer to pause"
+msgstr "等待打印机暂停"
+
+msgid "Waiting for the printer to resume"
+msgstr "等待打印机恢复"
+
+msgid "Waiting for the printer to stop"
+msgstr "等待打印机停止"
+
+msgid " times"
+msgstr " 次"
+
+msgid "%1 files selected"
+msgstr "已选择 %1 个文件"
+
+msgid "%1 has been saved to the model downloads folder"
+msgstr "%1 已保存到模型下载目录"
+
+msgid "%1 mm · %2 · %3"
+msgstr "%1 mm · %2 · %3"
+
+msgid "%1 model(s) on the build plate"
+msgstr "%1 个模型位于打印平台"
+
+msgid "%1 records"
+msgstr "%1 条记录"
+
+msgid "%1 results found"
+msgstr "找到 %1 个结果"
+
+msgid "%1 transactions"
+msgstr "%1 条事务"
+
+msgid "%1 · %2 mm"
+msgstr "%1 · %2 mm"
+
+msgid "%1. %2"
+msgstr "%1. %2"
+
+msgid "%1°C"
+msgstr "%1°C"
+
+msgid "%1°C / %2°C"
+msgstr "%1°C / %2°C"
+
+msgid "(%1 tasks)"
+msgstr "(%1 个任务)"
+
+msgid "2x2"
+msgstr "2x2"
+
+msgid "3D"
+msgstr "3D"
+
+msgid "3D Model Workshop"
+msgstr "3D 模型工坊"
+
+msgid "3D Models (*.stl *.obj *.glb *.gltf *.ply *.3ds *.dae *.fbx)"
+msgstr "3D 模型 (*.stl *.obj *.glb *.gltf *.ply *.3ds *.dae *.fbx)"
+
+msgid "3D Print"
+msgstr "3D 打印"
+
+msgid "3D Printing"
+msgstr "3D 打印"
+
+msgid "3D Printing Studio"
+msgstr "3D 打印工作室"
+
+msgid "A cute cartoon kitten with big eyes in a sitting pose"
+msgstr "一只可爱的卡通小猫，大眼睛，坐着的姿势"
+
+msgid "A humanoid sci-fi robot with a metallic finish and glowing blue eyes"
+msgstr "科幻机器人，人形，金属质感，蓝色发光眼睛"
+
+msgid "A medieval castle with towers and a moat"
+msgstr "中世纪风格的城堡，有塔楼和护城河"
+
+msgid "A proud Western dragon with spread wings and shimmering scales"
+msgstr "昂首挺胸的西方龙，张开翅膀，鳞片闪闪发光"
+
+msgid "AI Assistant"
+msgstr "AI 助手"
+
+msgid "AI Creation"
+msgstr "AI创作"
+
+msgid "AI Service"
+msgstr "AI 服务"
+
+msgid "AI is generating the model..."
+msgstr "AI正在生成模型..."
+
+msgid "AI is processing your request…"
+msgstr "AI 正在处理请求…"
+
+msgid "AI is responding"
+msgstr "AI 回复中"
+
+msgid "AI is responding…"
+msgstr "AI 正在回复…"
+
+msgid "AI not signed in · Click to sign in"
+msgstr "AI 未登录 · 点击登录"
+
+msgid "AI opened"
+msgstr "AI 已打开"
+
+msgid "AI signed in"
+msgstr "AI 已登录"
+
+msgid "AI signed in · %1"
+msgstr "AI 已登录 · %1"
+
+msgid "About"
+msgstr "关于"
+
+msgid "About %1 seconds remaining"
+msgstr "预计还需 %1 秒"
+
+msgid "About GeoPlatform"
+msgstr "关于 GeoPlatform"
+
+msgid "Acceleration"
+msgstr "加速度"
+
+msgid "Acceleration (mm/s²)"
+msgstr "加速度 (mm/s²)"
+
+msgid "Account"
+msgstr "账户"
+
+msgid "Accounts and Services"
+msgstr "账户与服务"
+
+msgid "Active Prints"
+msgstr "活动打印"
+
+msgid "Actual Image"
+msgstr "实际图像"
+
+msgid "Actual Result (playback)"
+msgstr "实际结果（回放时）"
+
+msgid "Actual Speed"
+msgstr "实际速度"
+
+msgid "Actual Speed (mm/s)"
+msgstr "实际速度 (mm/s)"
+
+msgid "Actual Volumetric Flow"
+msgstr "实际体积流量"
+
+msgid "Actual Volumetric Flow (mm³/s)"
+msgstr "实际体积流量 (mm³/s)"
+
+msgid "Add Model"
+msgstr "添加模型"
+
+msgid "Add a model to begin"
+msgstr "添加模型以开始准备"
+
+msgid "Add a model to run printability checks"
+msgstr "添加模型后执行可打印性检查"
+
+msgid "Advanced"
+msgstr "高级"
+
+msgid "Advanced Display Settings"
+msgstr "高级显示设置"
+
+msgid "After sign-in, AI chat uses your ChatGPT/Codex subscription through the local Codex App Server."
+msgstr "登录后，AI 对话通过本机 Codex App Server 使用你的 ChatGPT/Codex 订阅。"
+
+msgid "All"
+msgstr "所有"
+
+msgid "All Databases"
+msgstr "全部数据库"
+
+msgid "All Files (*)"
+msgstr "所有文件 (*)"
+
+msgid "All Sources"
+msgstr "全部来源"
+
+msgid "All Types"
+msgstr "全部类型"
+
+msgid "All files (*)"
+msgstr "所有文件 (*)"
+
+msgid "All models on the build plate"
+msgstr "切片平台上的所有模型"
+
+msgid "All printable models on all plates"
+msgstr "所有盘上的全部可打印模型"
+
+msgid "Ambient Light"
+msgstr "环境光"
+
+msgid "Apply Changes · %1 items"
+msgstr "应用操作 · %1 项"
+
+msgid "Applying will reload compatible process and filament presets"
+msgstr "应用后将重新加载兼容的工艺和耗材"
+
+msgid "Applying will update the current build plate"
+msgstr "应用后将更新当前打印板"
+
+msgid "Are you sure you want to exit the program?"
+msgstr "您确定要退出程序吗？"
+
+msgid "Ask AI or perform an action…"
+msgstr "询问 AI 或执行操作…"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Available"
+msgstr "可用"
+
+msgid "Available Devices"
+msgstr "可用设备"
+
+msgid "Available Printers"
+msgstr "可用打印机"
+
+msgid "Average FPS:"
+msgstr "平均帧率："
+
+msgid "Back to Print Configuration"
+msgstr "返回打印配置"
+
+msgid "Back to printing services"
+msgstr "返回打印服务"
+
+msgid "Background"
+msgstr "背景"
+
+msgid "Bed"
+msgstr "热床"
+
+msgid "Block Support"
+msgstr "阻挡支撑"
+
+msgid "Bottom Surface"
+msgstr "底面"
+
+msgid "Bridge"
+msgstr "桥接"
+
+msgid "Build Plate"
+msgstr "打印板"
+
+msgid "Build Plate Appearance"
+msgstr "打印床外观"
+
+msgid "Build Plate Color"
+msgstr "平台颜色"
+
+msgid "Build volume %1 × %2 × %3 mm"
+msgstr "打印空间 %1 × %2 × %3 mm"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Cancel Task"
+msgstr "取消任务"
+
+msgid "Cannot open the folder shortcut."
+msgstr "无法打开文件夹快捷方式。"
+
+msgid "Capture"
+msgstr "采集"
+
+msgid "Changes: %1"
+msgstr "变更数: %1"
+
+msgid "ChatGPT / Codex"
+msgstr "ChatGPT / Codex"
+
+msgid "ChatGPT account connected"
+msgstr "已连接 ChatGPT 账户"
+
+msgid "ChatGPT/Codex account connected"
+msgstr "ChatGPT/Codex 账户已连接"
+
+msgid "ChatGPT/Codex sign-in and OpenAI Platform API billing are separate."
+msgstr "ChatGPT/Codex 登录与 OpenAI Platform API 计费相互独立。"
+
+msgid "Check Again"
+msgstr "重新检查"
+
+msgid "Check that the application is fully installed, then restart it"
+msgstr "请检查应用安装是否完整，然后重新启动"
+
+msgid "Check your network and scan again"
+msgstr "检查网络环境后重新扫描"
+
+msgid "Checking Codex sign-in status"
+msgstr "正在检查 Codex 登录状态"
+
+msgid "Circle"
+msgstr "圆"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Clear All"
+msgstr "清空"
+
+msgid "Clear Conversation"
+msgstr "清空对话"
+
+msgid "Clear Search"
+msgstr "清除搜索"
+
+msgid "Click Scan Devices to find Flashforge printers"
+msgstr "点击扫描设备开始搜索 Flashforge 打印机"
+
+msgid "Click a transaction on the left to show its changes here."
+msgstr "点击左侧事务行即可弹出变更明细，同时这里会同步显示。"
+
+msgid "Click or drag to upload images"
+msgstr "点击或拖拽上传图片"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Cloud Device · %1"
+msgstr "云端设备 · %1"
+
+msgid "Cloud Devices"
+msgstr "云端设备"
+
+msgid "Coiled Dragon"
+msgstr "盘龙"
+
+msgid "Collapse AI Assistant"
+msgstr "收起 AI 助手"
+
+msgid "Color"
+msgstr "颜色"
+
+msgid "Commit"
+msgstr "提交"
+
+msgid "Comparison"
+msgstr "对比视图"
+
+msgid "Completed successfully (%1 steps)"
+msgstr "执行成功（%1 步）"
+
+msgid "Connect"
+msgstr "连接"
+
+msgid "Connect and Print"
+msgstr "连接并打印"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Connected to Flashforge service"
+msgstr "已连接 Flashforge 服务"
+
+msgid "Connecting"
+msgstr "正在连接"
+
+msgid "Connecting to physical printer"
+msgstr "正在连接实体打印机"
+
+msgid "Connection verification code (if required by the device)"
+msgstr "连接验证码（设备要求时填写）"
+
+msgid "Continue"
+msgstr "继续"
+
+msgid "Copy Verification Code"
+msgstr "复制验证码"
+
+msgid "Cost"
+msgstr "成本"
+
+msgid "Credentials are managed by Codex App Server"
+msgstr "凭据由 Codex App Server 管理"
+
+msgid "Current FPS:"
+msgstr "当前帧率："
+
+msgid "Current configuration applied"
+msgstr "当前配置已应用"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "Dashboard"
+msgstr "仪表板"
+
+msgid "Date Modified"
+msgstr "修改时间"
+
+msgid "Debugging Ready"
+msgstr "调试准备完成"
+
+msgid "Decorative Art"
+msgstr "艺术摆件"
+
+msgid "Default Build Plate"
+msgstr "默认打印板"
+
+msgid "Delete Model"
+msgstr "删除模型"
+
+msgid "Describe the 3D model you want to generate..."
+msgstr "描述您想要生成的 3D 模型..."
+
+msgid "Desktop"
+msgstr "桌面"
+
+msgid "Device scan failed"
+msgstr "设备扫描失败"
+
+msgid "Difference Image"
+msgstr "差异图像"
+
+msgid "Differences (marked in red)"
+msgstr "差异对比（红色标记）"
+
+msgid "Diffuse"
+msgstr "漫反射"
+
+msgid "Disable Manual Supports"
+msgstr "关闭手动支撑"
+
+msgid "Disconnect"
+msgstr "断开"
+
+msgid "Disconnected"
+msgstr "未连接"
+
+msgid "Discover models worth printing"
+msgstr "发现值得打印的好模型"
+
+msgid "Display Options"
+msgstr "显示选项"
+
+msgid "Display refresh rate settings"
+msgstr "显示刷新率设置"
+
+msgid "Document Monitor"
+msgstr "文档监听"
+
+msgid "Documents"
+msgstr "文档"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Download History"
+msgstr "下载记录"
+
+msgid "Download Model"
+msgstr "下载模型"
+
+msgid "Download completed"
+msgstr "下载完成"
+
+msgid "Download failed"
+msgstr "下载失败"
+
+msgid "Download started"
+msgstr "下载开始"
+
+msgid "Downloaded models will appear here"
+msgstr "已下载的模型将显示在这里"
+
+msgid "Downloading: %1"
+msgstr "正在下载：%1"
+
+msgid "Downloads"
+msgstr "下载"
+
+msgid "Drop to import a model file"
+msgstr "释放以导入模型文件"
+
+msgid "Drop to load a G-code file"
+msgstr "释放以加载 GCode 文件"
+
+msgid "Dropped:"
+msgstr "丢帧："
+
+msgid "Eastern Dragon"
+msgstr "东方神龙"
+
+msgid "Edge Width"
+msgstr "边缘线宽"
+
+msgid "Education"
+msgstr "教育"
+
+msgid "Enable Manual Supports"
+msgstr "开启手动支撑"
+
+msgid "Enforce Support"
+msgstr "强制支撑"
+
+msgid "Engineering Plate"
+msgstr "工程材料热床"
+
+msgid "Enter a description or upload reference images, and AI will generate multiple 3D model options"
+msgstr "输入文字描述或上传参考图片，AI 将为您生成多个 3D 模型方案"
+
+msgid "Enter a description or upload reference images, then click Generate to create a 3D model"
+msgstr "输入描述或上传参考图片，点击生成按钮开始创建3D模型"
+
+msgid "Enter folder path"
+msgstr "输入文件夹路径"
+
+msgid "Enter the following code on the verification page"
+msgstr "在验证页面输入下面的代码"
+
+msgid "Enter to send · Shift+Enter for a new line · Esc / Alt+I to collapse"
+msgstr "Enter 发送 · Shift+Enter 换行 · Esc / Alt+I 收起"
+
+msgid "Enter your password"
+msgstr "请输入密码"
+
+msgid "Enter your phone number or email"
+msgstr "请输入手机号或邮箱"
+
+msgid "Erase"
+msgstr "擦除"
+
+msgid "Erase all painting"
+msgstr "擦除所有涂绘"
+
+msgid "Expected Image"
+msgstr "期望图像"
+
+msgid "Expected Result (recording)"
+msgstr "期望结果（录制时）"
+
+msgid "Export"
+msgstr "导出"
+
+msgid "Export G-code"
+msgstr "导出 G-code"
+
+msgid "Export Slicing Job"
+msgstr "导出切片任务"
+
+msgid "Export failed: %1"
+msgstr "导出失败: %1"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Failed to apply build plate. Check the application log."
+msgstr "打印板应用失败，请检查程序日志"
+
+msgid "Failed to apply filament preset"
+msgstr "耗材预设应用失败"
+
+msgid "Failed to apply machine configuration. Check the application log."
+msgstr "机器配置应用失败，请检查程序日志"
+
+msgid "Failed to apply process preset"
+msgstr "工艺预设应用失败"
+
+msgid "Failed to create toolpath preview object"
+msgstr "创建刀路预览对象失败"
+
+msgid "Failed to load model"
+msgstr "模型加载失败"
+
+msgid "Fan Speed"
+msgstr "风扇速度"
+
+msgid "Fan Speed (%)"
+msgstr "风扇速度 (%)"
+
+msgid "Filament"
+msgstr "耗材丝"
+
+msgid "Filament %1"
+msgstr "耗材 %1"
+
+msgid "Filament Change"
+msgstr "耗材切换"
+
+msgid "Filament Preset"
+msgstr "耗材预设"
+
+msgid "Filament · "
+msgstr "耗材 · "
+
+msgid "File name"
+msgstr "文件名"
+
+msgid "Fill"
+msgstr "填充"
+
+msgid "Find inspiration in curated community models and bring downloads directly into your printing workflow."
+msgstr "从社区精选模型中寻找灵感，下载后直接进入你的打印工作流。"
+
+msgid "Fire Dragon"
+msgstr "火龙"
+
+msgid "Fit"
+msgstr "适配"
+
+msgid "Fit to View"
+msgstr "适应视图"
+
+msgid "Flashforge Account"
+msgstr "Flashforge 账号"
+
+msgid "Flashforge Printer"
+msgstr "Flashforge 打印机"
+
+msgid "Flashforge Printing Service"
+msgstr "Flashforge 打印服务"
+
+msgid "Flashforge account connected"
+msgstr "Flashforge 账号已连接"
+
+msgid "Flashforge sign-in required"
+msgstr "需要登录 Flashforge 账号"
+
+msgid "Flush"
+msgstr "冲刷"
+
+msgid "Focus"
+msgstr "聚焦"
+
+msgid "Follow Display"
+msgstr "跟随显示"
+
+msgid "For example: a cute pink cartoon rabbit with long ears in a sitting pose"
+msgstr "例如：一只可爱的卡通兔子，大耳朵，粉色，坐着的姿势"
+
+msgid "Format"
+msgstr "格式"
+
+msgid "Found %1 related models"
+msgstr "找到 %1 个相关模型"
+
+msgid "Frame Time:"
+msgstr "帧时间："
+
+msgid "Friendly Reminder"
+msgstr "友情提示"
+
+msgid "Friendly reminder"
+msgstr "友情提示"
+
+msgid "G-code (*.gcode)"
+msgstr "G-code (*.gcode)"
+
+msgid "G-code Files"
+msgstr "G-code 文件"
+
+msgid "G-code Ready"
+msgstr "GCode 就绪"
+
+msgid "G-code has been generated and can be exported or sent to a printer"
+msgstr "GCode 已生成，可以导出或发送到打印机"
+
+msgid "GeoPlatform"
+msgstr "GeoPlatform"
+
+msgid "GeoPlatform Account"
+msgstr "GeoPlatform 账户"
+
+msgid "GeoPlatform Community"
+msgstr "GeoPlatform 社区"
+
+msgid "GeoPlatform account service is not available yet"
+msgstr "GeoPlatform 账户服务尚未开放"
+
+msgid "Gap Fill"
+msgstr "缝隙填充"
+
+msgid "Gap Infill"
+msgstr "间隙填充"
+
+msgid "Gap area  %1"
+msgstr "间隙区域  %1"
+
+msgid "Generate Again"
+msgstr "重新生成"
+
+msgid "Generate Model"
+msgstr "生成模型"
+
+msgid "Generating..."
+msgstr "生成中..."
+
+msgid "Generation complete! Select a model to import:"
+msgstr "生成完成！请选择要导入的模型："
+
+msgid "Grid"
+msgstr "网格"
+
+msgid "Grid Spacing"
+msgstr "网格间距"
+
+msgid "Help"
+msgstr "帮助"
+
+msgid "Hide All"
+msgstr "全部隐藏"
+
+msgid "Hide Manual Support Debug Panel"
+msgstr "隐藏手动支撑调试面板"
+
+msgid "Hide Slice Settings"
+msgstr "隐藏切片设置"
+
+msgid "Hide Toolpath Legend"
+msgstr "隐藏路径图例"
+
+msgid "High-Tack Cool Plate"
+msgstr "高附着力冷板"
+
+msgid "Home"
+msgstr "归零"
+
+msgid "Ice Dragon"
+msgstr "冰龙"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "Image Reference"
+msgstr "图片参考"
+
+msgid "Import Local File"
+msgstr "导入本地"
+
+msgid "Import Model"
+msgstr "导入模型"
+
+msgid "Import Now"
+msgstr "一键导入"
+
+msgid "In Transaction"
+msgstr "事务中"
+
+msgid "Inner Wall"
+msgstr "内墙"
+
+msgid "Inspiration"
+msgstr "灵感提示"
+
+msgid "Internal Bridge"
+msgstr "内部桥接"
+
+msgid "Internal Solid Infill"
+msgstr "内部实心填充"
+
+msgid "Ironing"
+msgstr "熨烫"
+
+msgid "Jerk"
+msgstr "抖动"
+
+msgid "Jerk (mm/s)"
+msgstr "抖动 (mm/s)"
+
+msgid "Jobs Running"
+msgstr "运行中的任务"
+
+msgid "LAN Devices"
+msgstr "局域网设备"
+
+msgid "LAN · %1"
+msgstr "局域网 · %1"
+
+msgid "Layer %1"
+msgstr "第 %1 层"
+
+msgid "Layer %1 / %2 · Z %3"
+msgstr "第 %1 / %2 层 · Z %3"
+
+msgid "Layer %1/%2"
+msgstr "第 %1/%2 层"
+
+msgid "Layer Height"
+msgstr "层高"
+
+msgid "Layer Height %1"
+msgstr "层高 %1"
+
+msgid "Layer Height (mm)"
+msgstr "层高 (mm)"
+
+msgid "Layer Time"
+msgstr "层时间"
+
+msgid "Layer Time (log)"
+msgstr "层时间（对数）"
+
+msgid "Layer Time (s)"
+msgstr "层时间 (s)"
+
+msgid "Layers %1–%2"
+msgstr "第 %1–%2 层"
+
+msgid "Layout:"
+msgstr "布局："
+
+msgid "Left: Enforce  Right: Block  Shift+Left: Erase"
+msgstr "左键:Enforce  右键:Block  Shift+左键:Erase"
+
+msgid "License"
+msgstr "许可"
+
+msgid "Light"
+msgstr "浅色"
+
+msgid "Line Type"
+msgstr "线条类型"
+
+msgid "Line Width"
+msgstr "线宽"
+
+msgid "Line Width (mm)"
+msgstr "线宽 (mm)"
+
+msgid "Link and Connect"
+msgstr "绑定并连接"
+
+msgid "Linking"
+msgstr "正在绑定"
+
+msgid "Live Change Stream"
+msgstr "实时变更流"
+
+msgid "Live Changes"
+msgstr "实时变更"
+
+msgid "Live Print Visualization"
+msgstr "实时打印可视化"
+
+msgid "Loading model..."
+msgstr "正在加载模型..."
+
+msgid "Loading online models…"
+msgstr "正在加载在线模型…"
+
+msgid "Loading..."
+msgstr "加载中..."
+
+msgid "Locale"
+msgstr "语言"
+
+msgid "Machine"
+msgstr "机型"
+
+msgid "Machine settings cannot be changed while slicing"
+msgstr "切片任务运行期间不能修改机器配置"
+
+msgid "Make sure the printer is powered on and online, then scan again"
+msgstr "确认打印机已开机并联网，然后重新扫描"
+
+msgid "Manage your downloaded models"
+msgstr "管理已下载的模型"
+
+msgid "Manual"
+msgstr "手动"
+
+msgid "Manual Support Debug Data"
+msgstr "手动支撑调试数据"
+
+msgid "Manual Supports"
+msgstr "手动支撑"
+
+msgid "Material Usage"
+msgstr "材料使用"
+
+msgid "Maximize"
+msgstr "最大化"
+
+msgid "Medieval Dragon"
+msgstr "中世纪龙"
+
+msgid "Memory: -- MB"
+msgstr "内存：-- MB"
+
+msgid "Metalness"
+msgstr "金属度"
+
+msgid "Minimize"
+msgstr "最小化"
+
+msgid "Model"
+msgstr "模型"
+
+msgid "Model Center"
+msgstr "模型中心"
+
+msgid "Model Details"
+msgstr "模型详情"
+
+msgid "Model Overview"
+msgstr "模型简介"
+
+msgid "Model download failed: %1"
+msgstr "模型下载失败：%1"
+
+msgid "Model service request failed"
+msgstr "模型服务请求失败"
+
+msgid "Multi-View 3D Display"
+msgstr "多视图 3D 显示"
+
+msgid "Multiple Types"
+msgstr "多类型"
+
+msgid "My Models"
+msgstr "我的模型"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Navigation Pane Display Mode"
+msgstr "导航窗格显示模式"
+
+msgid "Night"
+msgstr "夜景"
+
+msgid "No Filament Selected"
+msgstr "未选择耗材"
+
+msgid "No Flashforge devices found"
+msgstr "未发现 Flashforge 设备"
+
+msgid "No G-code"
+msgstr "无 GCode"
+
+msgid "No G-code Yet"
+msgstr "尚无 GCode"
+
+msgid "No Models"
+msgstr "无模型"
+
+msgid "No Models Added"
+msgstr "未添加模型"
+
+msgid "No Process Selected"
+msgstr "未选择工艺"
+
+msgid "No Transaction Selected"
+msgstr "未选中事务"
+
+msgid "No build plates available"
+msgstr "暂无可用打印板"
+
+msgid "No downloaded models yet"
+msgstr "暂无已下载的模型"
+
+msgid "No machine profile loaded"
+msgstr "尚未加载机型配置"
+
+msgid "No matching data. Try changing model properties or filters."
+msgstr "没有匹配的数据。请尝试修改模型属性或调整筛选条件。"
+
+msgid "No matching models"
+msgstr "没有匹配的模型"
+
+msgid "No matching models found"
+msgstr "没有找到匹配的模型"
+
+msgid "No matching parameters found"
+msgstr "未找到匹配参数"
+
+msgid "No matching results"
+msgstr "无匹配结果"
+
+msgid "No nozzles are available for the current machine"
+msgstr "当前机型没有可用喷嘴"
+
+msgid "No parameters on this page"
+msgstr "当前页面暂无参数"
+
+msgid "No slicing machine presets available"
+msgstr "暂无可用的切片机器预设"
+
+msgid "No transactions yet. Perform an edit that creates a transaction first."
+msgstr "暂无事务。请先执行带事务的编辑操作。"
+
+msgid "Normal"
+msgstr "普通"
+
+msgid "Not Connected"
+msgstr "尚未接入"
+
+msgid "Not Selected"
+msgstr "未选择"
+
+msgid "Not Signed In"
+msgstr "未登录"
+
+msgid "Nozzle"
+msgstr "喷嘴"
+
+msgid "Nozzle %1 mm · Bed %2"
+msgstr "喷嘴 %1 mm · 热床 %2"
+
+msgid "OBJ Files (*.obj)"
+msgstr "OBJ 文件 (*.obj)"
+
+msgid "OK"
+msgstr "确定"
+
+msgid "Object Created"
+msgstr "对象创建"
+
+msgid "Object Deleted"
+msgstr "对象删除"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Ok"
+msgstr "确定"
+
+msgid "Old value: %1"
+msgstr "旧值: %1"
+
+msgid "Old value: %1    New value: %2"
+msgstr "旧值: %1    新值: %2"
+
+msgid "On overhangs only"
+msgstr "仅悬垂区域"
+
+msgid "Online Library"
+msgstr "在线库"
+
+msgid "Only WAN-mode devices need a linked Flashforge account"
+msgstr "只有 WAN 模式设备需要绑定 Flashforge 账号"
+
+msgid "Opacity"
+msgstr "不透明度"
+
+msgid "Open"
+msgstr "打开"
+
+msgid "Open AI Assistant (Alt+I)"
+msgstr "打开 AI 助手（Alt+I）"
+
+msgid "Open Accounts and Services"
+msgstr "打开账户与服务"
+
+msgid "Open Models Page"
+msgstr "访问模型页面"
+
+msgid "Open Verification Page"
+msgstr "打开验证页面"
+
+msgid "Open in Finder"
+msgstr "在访达中打开"
+
+msgid "Open in Separate Window"
+msgstr "在单独窗口中打开"
+
+msgid "Outer Wall"
+msgstr "外墙"
+
+msgid "Overhang Wall"
+msgstr "悬垂墙"
+
+msgid "PBR"
+msgstr "PBR"
+
+msgid "Page"
+msgstr "页面"
+
+msgid "Panels"
+msgstr "面板"
+
+msgid "Parameter schema not loaded"
+msgstr "未加载参数 schema"
+
+msgid "Parameters"
+msgstr "参数"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Pause Print"
+msgstr "暂停打印"
+
+msgid "Pause Toolpath Playback"
+msgstr "暂停刀路播放"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Pen size  %1 mm"
+msgstr "画笔大小  %1 mm"
+
+msgid "Perform"
+msgstr "执行"
+
+msgid "Performance Monitor"
+msgstr "性能监视器"
+
+msgid "Phone number or email"
+msgstr "手机号或邮箱"
+
+msgid "Phong"
+msgstr "Phong"
+
+msgid "Physical printer disconnected · Click to connect"
+msgstr "实体打印机未连接 · 点击连接"
+
+msgid "Physical printer: %1\nAddress: %2"
+msgstr "实体打印机：%1\n地址：%2"
+
+msgid "Pick something for your next print"
+msgstr "为你的下一次打印挑选"
+
+msgid "Pick-line layer synchronization (compatibility)"
+msgstr "拾取线层联动开关（兼容）"
+
+msgid "Play"
+msgstr "播放"
+
+msgid "Play toolpaths for all visible layers together"
+msgstr "同步播放所有可见层刀路"
+
+msgid "Popular Prints"
+msgstr "热门打印榜"
+
+msgid "Popular Searches"
+msgstr "热门搜索榜"
+
+msgid "Prepare"
+msgstr "准备"
+
+msgid "Press Alt+I to open or collapse anytime"
+msgstr "Alt+I 随时打开或收起"
+
+msgid "Pressure Advance"
+msgstr "压力提前"
+
+msgid "Preview"
+msgstr "预览"
+
+msgid "Preview Unavailable"
+msgstr "预览不可用"
+
+msgid "Realistic"
+msgstr "真实渲染"
+
+msgid "Primary Color"
+msgstr "主题色"
+
+msgid "Primary type: %1"
+msgstr "主类型: %1"
+
+msgid "Prime Tower"
+msgstr "擦料塔"
+
+msgid "Print Configuration"
+msgstr "打印配置"
+
+msgid "Print Configuration · %1"
+msgstr "打印配置 · %1"
+
+msgid "Print Job"
+msgstr "打印任务"
+
+msgid "Print Progress"
+msgstr "打印进度"
+
+msgid "Print Success"
+msgstr "打印成功"
+
+msgid "Print job failed"
+msgstr "打印任务失败"
+
+msgid "Print job in progress"
+msgstr "打印任务正在运行"
+
+msgid "Starting Print"
+msgstr "启动打印"
+
+msgid "Starting print…"
+msgstr "正在启动打印…"
+
+msgid "The slicing job is being transferred to the printer"
+msgstr "正在把切片任务传输到打印机"
+
+msgid "Transfer completed. Waiting for the printer to start the job"
+msgstr "传输已完成，正在等待打印机启动任务"
+
+msgid "Transferring"
+msgstr "传输中"
+
+msgid "Transferring · %1%"
+msgstr "传输中 · %1%"
+
+msgid "Printer Preset"
+msgstr "打印机预设"
+
+msgid "Printer linked"
+msgstr "打印机已绑定"
+
+msgid "Printer not linked"
+msgstr "打印机尚未绑定"
+
+msgid "Printer · "
+msgstr "打印机 · "
+
+msgid "Printers"
+msgstr "打印机"
+
+msgid "Printing"
+msgstr "打印中"
+
+msgid "Printing Device"
+msgstr "打印设备"
+
+msgid "Printing Device · %1"
+msgstr "打印设备 · %1"
+
+msgid "Printing Device · Connecting"
+msgstr "打印设备 · 正在连接"
+
+msgid "Printing Device · Disconnected"
+msgstr "打印设备 · 未连接"
+
+msgid "Printing Service"
+msgstr "打印服务"
+
+msgid "Printing device disconnected · Click to connect"
+msgstr "打印设备未连接 · 点击连接"
+
+msgid "Printing device service unavailable"
+msgstr "打印设备服务不可用"
+
+msgid "Printing paused"
+msgstr "打印已暂停"
+
+msgid "Process"
+msgstr "工艺"
+
+msgid "Process Preset"
+msgstr "工艺预设"
+
+msgid "Process · "
+msgstr "工艺 · "
+
+msgid "Processing request…"
+msgstr "正在处理请求…"
+
+msgid "Processing..."
+msgstr "正在处理..."
+
+msgid "Processing…"
+msgstr "正在处理…"
+
+msgid "Progress: "
+msgstr "进度："
+
+msgid "Property Changed"
+msgstr "属性变更"
+
+msgid "Property: %1    New value: %2"
+msgstr "属性: %1    新值: %2"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Raft"
+msgstr "筏层"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Ready to Slice"
+msgstr "可切片"
+
+msgid "Real-time Layer Analysis"
+msgstr "实时层分析"
+
+msgid "Recent Models"
+msgstr "最近的模型"
+
+msgid "Recommended"
+msgstr "推荐"
+
+msgid "Recommended Models"
+msgstr "模型推荐"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Refresh Rate"
+msgstr "刷新率"
+
+msgid "Remember last opened page"
+msgstr "记住上次打开的页面"
+
+msgid "Render Threads Active: 4"
+msgstr "渲染线程活动：4"
+
+msgid "Rendering Mode"
+msgstr "渲染模式"
+
+msgid "Requesting device code…"
+msgstr "正在申请 Device Code…"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Reset All Cameras"
+msgstr "重置所有相机"
+
+msgid "Reset Camera"
+msgstr "重置相机"
+
+msgid "Reset direction"
+msgstr "重置方向"
+
+msgid "Reset zoom to 100%"
+msgstr "重置缩放到 100%"
+
+msgid "Reslice"
+msgstr "重新切片"
+
+msgid "Restart QML Engine"
+msgstr "重启 QML 引擎"
+
+msgid "Restarting QML Engine..."
+msgstr "正在重启 QML 引擎..."
+
+msgid "Restore Current Preset"
+msgstr "恢复当前预设"
+
+msgid "Resume Printing"
+msgstr "继续打印"
+
+msgid "Retry"
+msgstr "重试"
+
+msgid "Roughness"
+msgstr "粗糙度"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "STL Files (*.stl)"
+msgstr "STL 文件 (*.stl)"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save File"
+msgstr "保存文件"
+
+msgid "Scan Again"
+msgstr "重新扫描"
+
+msgid "Scan Devices"
+msgstr "扫描设备"
+
+msgid "Scan for devices on the same LAN"
+msgstr "扫描同一局域网中的设备"
+
+msgid "Scanning"
+msgstr "扫描中"
+
+msgid "Scene Settings"
+msgstr "场景设置"
+
+msgid "Seam"
+msgstr "接缝"
+
+msgid "Search Parameters"
+msgstr "搜索参数"
+
+msgid "Search Results · %1 items"
+msgstr "搜索结果 · %1 项"
+
+msgid "Search menu..."
+msgstr "搜索菜单..."
+
+msgid "Search models, creators, or categories"
+msgstr "搜索模型、作者或分类"
+
+msgid "Search models, settings..."
+msgstr "搜索模型、设置..."
+
+msgid "Search models..."
+msgstr "搜索模型..."
+
+msgid "Search properties, types, or databases..."
+msgstr "搜索属性/类型/数据库..."
+
+msgid "Search..."
+msgstr "搜索..."
+
+msgid "Searching account devices and devices on the same LAN"
+msgstr "正在查询账号设备和同一局域网中的设备"
+
+msgid "Searching for printing devices"
+msgstr "正在查找打印设备"
+
+msgid "Section View"
+msgstr "剖切视图"
+
+msgid "Section view  %1%"
+msgstr "剖切视图  %1%"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Select Build Plate"
+msgstr "选择打印板"
+
+msgid "Select Export Format"
+msgstr "选择导出格式"
+
+msgid "Select File"
+msgstr "选择文件"
+
+msgid "Select Folder"
+msgstr "选择文件夹"
+
+msgid "Select Multiple Files"
+msgstr "选择多个文件"
+
+msgid "Select Printer"
+msgstr "选择打印机"
+
+msgid "Select a Physical Printer to Connect"
+msgstr "选择要连接的实体打印机"
+
+msgid "Select a model above to view details, then click Import Now"
+msgstr "点击上方模型查看详情，选中后点击一键导入"
+
+msgid "Select a transaction from the list first."
+msgstr "请先在事务列表里选择一条事务。"
+
+msgid "Selected Transaction Details"
+msgstr "选中事务详情"
+
+msgid "Send"
+msgstr "发送"
+
+msgid "Send to Printer"
+msgstr "发送打印"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Settings Page"
+msgstr "设置页面"
+
+msgid "Settings changed; reslicing is required"
+msgstr "设置已更改，需要重新切片"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "Show All"
+msgstr "全部显示"
+
+msgid "Show Bounding Box"
+msgstr "显示边界框"
+
+msgid "Show Candidate Surfaces (preview layer)"
+msgstr "显示候选面（预览层）"
+
+msgid "Show Debug Actor"
+msgstr "显示调试 Actor"
+
+msgid "Show Edges"
+msgstr "显示边缘"
+
+msgid "Show Final Surface Contours"
+msgstr "显示最终表面轮廓"
+
+msgid "Show Grid"
+msgstr "显示网格"
+
+msgid "Show Key Names"
+msgstr "显示键名"
+
+msgid "Show Manual Support Debug Panel"
+msgstr "显示手动支撑调试面板"
+
+msgid "Show Model Contact Surface"
+msgstr "显示模型接触面"
+
+msgid "Show Original Model"
+msgstr "显示原始模型"
+
+msgid "Show Pick-line Layer (ray/normal)"
+msgstr "显示拾取线层（射线/法线）"
+
+msgid "Show Projection Ring"
+msgstr "显示投影 ring"
+
+msgid "Show Slice Settings"
+msgstr "显示切片设置"
+
+msgid "Show Slicing Model"
+msgstr "显示切片模型"
+
+msgid "Show Toolpath Legend"
+msgstr "显示路径图例"
+
+msgid "Side by Side"
+msgstr "并排"
+
+msgid "Sign In"
+msgstr "登录"
+
+msgid "Sign In First"
+msgstr "先登录"
+
+msgid "Sign Out"
+msgstr "退出账号"
+
+msgid "Sign Out of AI Account"
+msgstr "退出 AI 账户"
+
+msgid "Sign in to Flashforge before connecting a WAN device"
+msgstr "请先登录 Flashforge 账号，再连接 WAN 设备"
+
+msgid "Sign in to access cloud devices; LAN devices do not require sign-in"
+msgstr "登录后可访问云端设备；局域网设备无需登录"
+
+msgid "Sign in to connect to cloud devices."
+msgstr "云端设备需要登录账号后才能连接。"
+
+msgid "Sign in to use AI Assistant"
+msgstr "登录后使用 AI 助手"
+
+msgid "Sign in to your Flashforge account first"
+msgstr "请先登录 Flashforge 账号"
+
+msgid "Sign in with ChatGPT/Codex"
+msgstr "使用 ChatGPT/Codex 登录"
+
+msgid "Sign in with a ChatGPT/Codex device code. Credentials are managed by Codex App Server."
+msgstr "通过 ChatGPT/Codex Device Code 登录，凭据由 Codex App Server 管理。"
+
+msgid "Sign-in failed"
+msgstr "登录失败"
+
+msgid "Signed In"
+msgstr "已登录"
+
+msgid "Signed in to Flashforge"
+msgstr "Flashforge 已登录"
+
+msgid "Signing in to Flashforge"
+msgstr "正在登录 Flashforge"
+
+msgid "Similarity: %1% (required: ≥%2%)"
+msgstr "相似度: %1% (要求: ≥%2%)"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Skirt"
+msgstr "裙边"
+
+msgid "Skybox Preset"
+msgstr "天空盒预设"
+
+msgid "Slice All"
+msgstr "切片所有"
+
+msgid "Slice Selected"
+msgstr "切片选中"
+
+msgid "Slice Settings"
+msgstr "切片设置"
+
+msgid "Slice selected models"
+msgstr "切片选中的模型"
+
+msgid "Sliced G-code 3MF (*.gcode.3mf)"
+msgstr "切片 G-code 3MF (*.gcode.3mf)"
+
+msgid "Slicing Job (Gcode.3MF)"
+msgstr "切片任务（Gcode.3MF）"
+
+msgid "Slicing Parameters"
+msgstr "切片参数"
+
+msgid "Slicing Parameters…"
+msgstr "切片参数…"
+
+msgid "Smart fill angle  %1°"
+msgstr "智能填充角度  %1°"
+
+msgid "Smooth Cool Plate"
+msgstr "光滑的低温打印床"
+
+msgid "Smooth High-Temperature Plate"
+msgstr "光面高温板"
+
+msgid "Smooth PEI Plate"
+msgstr "光面 PEI 板"
+
+msgid "Snap"
+msgstr "吸附"
+
+msgid "Solid Color"
+msgstr "纯色"
+
+msgid "Sort by Date"
+msgstr "按日期排序"
+
+msgid "Sort by Name"
+msgstr "按名称排序"
+
+msgid "Sort by Size"
+msgstr "按大小排序"
+
+msgid "Source"
+msgstr "来源"
+
+msgid "Sparse Infill"
+msgstr "稀疏填充"
+
+msgid "Specular Intensity"
+msgstr "镜面强度"
+
+msgid "Specular Reflection"
+msgstr "镜面反射"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Speed (mm/s)"
+msgstr "速度 (mm/s)"
+
+msgid "Sphere"
+msgstr "球"
+
+msgid "Square"
+msgstr "正方形"
+
+msgid "Stacked"
+msgstr "堆叠"
+
+msgid "Standard"
+msgstr "标准"
+
+msgid "Start New Print"
+msgstr "开始新打印"
+
+msgid "Start Slicing"
+msgstr "开始切片"
+
+msgid "Slice Current Plate"
+msgstr "切片当前盘"
+
+msgid "Starting device service"
+msgstr "正在启动设备服务"
+
+msgid "Starting print"
+msgstr "正在启动打印"
+
+msgid "Startup"
+msgstr "启动"
+
+msgid "Step %1 failed (%2): %3"
+msgstr "第 %1 步执行失败（%2）：%3"
+
+msgid "Step description: %1"
+msgstr "步骤描述: %1"
+
+msgid "Sticky on Top"
+msgstr "置顶"
+
+msgid "Sticky on Top cancelled"
+msgstr "取消置顶"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Subscription type: %1"
+msgstr "订阅类型：%1"
+
+msgid "Success"
+msgstr "成功"
+
+msgid "Success Rate"
+msgstr "成功率"
+
+msgid "Suggested Searches"
+msgstr "猜你想搜"
+
+msgid "Summary"
+msgstr "汇总"
+
+msgid "Sunset"
+msgstr "日落"
+
+msgid "Support"
+msgstr "支撑"
+
+msgid "Support Interface"
+msgstr "支撑接触面"
+
+msgid "Support Transition"
+msgstr "支撑过渡"
+
+msgid "Supports .gcode and .gco files"
+msgstr "支持 .gcode, .gco 格式"
+
+msgid "Supports .stl, .obj, .3mf, and other formats"
+msgstr "支持 .stl, .obj, .3mf 等格式"
+
+msgid "Supports JPG, PNG, and WebP (up to 4 images)"
+msgstr "支持 JPG, PNG, WebP（最多4张）"
+
+msgid "Switch the printer, process, and build plate here"
+msgstr "可在此切换打印机、工艺和打印板"
+
+msgid "Sync Views"
+msgstr "同步视图"
+
+msgid "Synchronize original model visibility"
+msgstr "同步原始模型可见性"
+
+msgid "System Event"
+msgstr "系统事件"
+
+msgid "Target:"
+msgstr "目标："
+
+msgid "Temp: "
+msgstr "温度："
+
+msgid "Temperature"
+msgstr "温度"
+
+msgid "Temperature (°C)"
+msgstr "温度 (°C)"
+
+msgid "Text Description"
+msgstr "文字描述"
+
+msgid "Textured Cool Plate"
+msgstr "纹理的低温打印床"
+
+msgid "Textured PEI Plate"
+msgstr "纹理PEI热床"
+
+msgid "The current build plate is unavailable"
+msgstr "当前打印板不可用"
+
+msgid "The current machine is unavailable"
+msgstr "当前机型不可用"
+
+msgid "The print job is paused. You can resume or stop it."
+msgstr "打印任务已暂停，可以继续或停止任务"
+
+msgid "The printer will connect automatically after it is linked."
+msgstr "绑定成功后将自动连接该打印机。"
+
+msgid "The program is already running. The parameter is ->"
+msgstr "程序已在运行。参数为 ->"
+
+msgid "The selected print output is unavailable: %1"
+msgstr "所选打印输出不可用：%1"
+
+msgid "The server returned invalid data"
+msgstr "服务器返回了无效的数据"
+
+msgid "Theme mode"
+msgstr "主题模式"
+
+msgid "There are no editable models to slice"
+msgstr "当前没有可编辑的切片模型"
+
+msgid "There are sliceable models on the build plate"
+msgstr "平台上存在可切片模型"
+
+msgid "There is no G-code to send"
+msgstr "当前没有可以发送的 GCode"
+
+msgid "This Week"
+msgstr "本周"
+
+msgid "This action requires a restart of the program to take effect, is it restarted?"
+msgstr "此操作需要重启程序才能生效，是否重启？"
+
+msgid "This folder is empty"
+msgstr "此文件夹为空"
+
+msgid "This printer is already linked"
+msgstr "该打印机已经绑定，不能重复绑定"
+
+msgid "This printer is not linked. Link and connect it first."
+msgstr "该打印机尚未绑定，请先绑定并连接"
+
+msgid "This transaction has no displayable changes."
+msgstr "该事务未记录到可展示的变更明细。"
+
+msgid "This verifies device ownership and establishes a connection."
+msgstr "将验证设备归属并建立连接。"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Toggle debug data visibility"
+msgstr "切换调试数据可见性"
+
+msgid "Toggle grid visibility"
+msgstr "切换网格可见性"
+
+msgid "Toggle original model visibility"
+msgstr "切换原始模型可见性"
+
+msgid "Toggle sliced model visibility"
+msgstr "切换切片模型可见性"
+
+msgid "Toggle snap to grid"
+msgstr "切换吸附到网格"
+
+msgid "Tool Call"
+msgstr "工具调用"
+
+msgid "Tool Change"
+msgstr "工具切换"
+
+msgid "Tool Parameters"
+msgstr "工具参数"
+
+msgid "Tool Type"
+msgstr "工具类型"
+
+msgid "Tool · %1"
+msgstr "工具 · %1"
+
+msgid "Toolpath Preview"
+msgstr "刀路预览"
+
+msgid "Top Surface"
+msgstr "顶面"
+
+msgid "Total"
+msgstr "总计"
+
+msgid "Total Objects: %1"
+msgstr "总对象数：%1"
+
+msgid "Total Time"
+msgstr "总时间"
+
+msgid "Transaction Changes"
+msgstr "事务变更明细"
+
+msgid "Transaction Committed"
+msgstr "事务提交"
+
+msgid "Transaction Debug"
+msgstr "事务调试"
+
+msgid "Transaction List"
+msgstr "事务列表"
+
+msgid "Transaction Monitor"
+msgstr "事务监听"
+
+msgid "Transaction Started"
+msgstr "事务开始"
+
+msgid "Transaction debug capture is disabled. Restart with --debug-transaction."
+msgstr "当前未启用事务调试采集。请用启动参数 --debug-transaction 重新启动应用。"
+
+msgid "Transferring slicing job"
+msgstr "正在传输切片任务"
+
+msgid "Travel"
+msgstr "空驶"
+
+msgid "Trending"
+msgstr "近期热门"
+
+msgid "Triangle"
+msgstr "三角形"
+
+msgid "Try a different search term"
+msgstr "尝试其他搜索词"
+
+msgid "Try different keywords"
+msgstr "尝试其他关键词"
+
+msgid "Try other keywords or recommended categories"
+msgstr "试试其他关键词或推荐分类"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "UI verification failed!"
+msgstr "UI 验证失败！"
+
+msgid "Unable to connect to device"
+msgstr "无法连接设备"
+
+msgid "Unable to create export file: %1"
+msgstr "无法创建导出文件：%1"
+
+msgid "Unable to link device"
+msgstr "无法绑定设备"
+
+msgid "Unable to load online models: %1"
+msgstr "无法加载在线模型：%1"
+
+msgid "Unable to read source print output: %1"
+msgstr "无法读取源打印输出：%1"
+
+msgid "Unable to replace export file: %1"
+msgstr "无法替换导出文件：%1"
+
+msgid "Undefined"
+msgstr "未定义"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Undo stack: %1  Redo stack: %2"
+msgstr "撤销栈: %1  重做栈: %2"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Unknown Type"
+msgstr "未知类型"
+
+msgid "Untitled Model"
+msgstr "未命名模型"
+
+msgid "Untitled Transaction"
+msgstr "未命名事务"
+
+msgid "Usage"
+msgstr "用量"
+
+msgid "Use your Codex subscription without storing an API key in the project"
+msgstr "使用 Codex 订阅能力，不需要在项目中保存 API Key"
+
+msgid "Useful Accessories"
+msgstr "实用配件"
+
+msgid "User"
+msgstr "用户"
+
+msgid "User Guide"
+msgstr "使用向导"
+
+msgid "VTK Ready"
+msgstr "VTK 就绪"
+
+msgid "Verification Failed - Step %1"
+msgstr "验证失败 - 步骤 %1"
+
+msgid "View"
+msgstr "视图"
+
+msgid "View %1"
+msgstr "视图 %1"
+
+msgid "View %1 - Focus Mode"
+msgstr "视图 %1 - 聚焦模式"
+
+msgid "View 1 - Standard"
+msgstr "视图 1 - 标准"
+
+msgid "View 2 - Wireframe"
+msgstr "视图 2 - 线框"
+
+msgid "View 3 - Simplified"
+msgstr "视图 3 - 简化"
+
+msgid "View 4 - Highlight"
+msgstr "视图 4 - 高亮"
+
+msgid "View Elements"
+msgstr "视图元素"
+
+msgid "View More Models"
+msgstr "查看更多模型"
+
+msgid "View Report"
+msgstr "查看报告"
+
+msgid "View User Guide"
+msgstr "启动界面向导"
+
+msgid "View elements, background, and build plate appearance"
+msgstr "视图元素、背景、打印床外观"
+
+msgid "Visible steps %1/%2"
+msgstr "可见步 %1/%2"
+
+msgid "Volumetric Flow"
+msgstr "体积流量"
+
+msgid "Volumetric Flow (mm³/s)"
+msgstr "体积流量 (mm³/s)"
+
+msgid "VoxelShare Creator"
+msgstr "VoxelShare 创作者"
+
+msgid "Waiting for Verification"
+msgstr "等待验证"
+
+msgid "Waiting for tool result…"
+msgstr "等待工具结果…"
+
+msgid "Waiting to Generate"
+msgstr "等待生成"
+
+msgid "Western Dragon"
+msgstr "西方巨龙"
+
+msgid "When enabled, the application will open to the last viewed page on startup"
+msgstr "启用后，应用程序将在启动时打开上次查看的页面"
+
+msgid "Will connect to %1 · %2"
+msgstr "将连接 %1 · %2"
+
+msgid "Wipe"
+msgstr "擦拭"
+
+msgid "Zoom in"
+msgstr "放大"
+
+msgid "Zoom out"
+msgstr "缩小"
+
+msgid "auto"
+msgstr "自动"
+
+msgid "compact"
+msgstr "紧凑"
+
+msgid "dark"
+msgstr "深色"
+
+msgid "light"
+msgstr "浅色"
+
+msgid "minimal"
+msgstr "最小化"
+
+msgid "open"
+msgstr "打开"
+
+msgid "system"
+msgstr "系统"
+
+msgid "top"
+msgstr "顶部"
+
+msgid "⏳"
+msgstr "⏳"
+
+msgid "✨"
+msgstr "✨"
+
+msgid "✨ AI-powered 3D Generation"
+msgstr "✨ AI 驱动的 3D 生成"
+
+msgid "💡 Tip: clear reference images produce better results"
+msgstr "💡 上传技巧：清晰的参考图片能获得更好的生成效果"
+
+msgid "%1 slots · %2"
+msgstr "%1 槽 · %2"
+
+msgid "%1 · %2"
+msgstr "%1 · %2"
+
+msgid "Add Slot"
+msgstr "添加槽位"
+
+msgid "Add filament slot"
+msgstr "添加耗材槽位"
+
+msgid "Edit filament %1 color"
+msgstr "编辑耗材 %1 的颜色"
+
+msgid "Filament %1 Color"
+msgstr "耗材 %1 颜色"
+
+msgid "Filament Configuration"
+msgstr "耗材配置"
+
+msgid "Filament slots"
+msgstr "耗材槽位"
+
+msgid "Filaments"
+msgstr "耗材"
+
+msgid "Machine-fixed · %1 nozzles"
+msgstr "机器固定 · %1 喷头"
+
+msgid "Model labels correspond to filament slots. Press 1–%1 to select a slot; Shift + left mouse erases."
+msgstr "模型标签与耗材槽位一一对应。按 1–%1 选择槽位；按住 Shift 并单击鼠标左键可擦除。"
+
+msgid "No filaments"
+msgstr "无耗材"
+
+msgid "Open filament configuration"
+msgstr "打开耗材配置"
+
+msgid "Select slot %1, %2"
+msgstr "选择 %1 号槽，%2"
+
+msgid "Slot %1 · %2"
+msgstr "%1 号槽 · %2"
+
+msgid "Slot %1 · %2\n%3"
+msgstr "%1 号槽 · %2\n%3"
+
+msgid "Variable slots · %1/%2 active"
+msgstr "可变槽位 · 已启用 %1/%2"
+
+msgid "%1 slots"
+msgstr "%1 槽"
+
+msgid "Paint Model"
+msgstr "模型涂色"
+
+msgid "Unpainted area"
+msgstr "未涂色区域"
+
+msgid "Tool type"
+msgstr "工具类型"
+
+msgid "Height range  %1 mm"
+msgstr "高度范围  %1 mm"
+
+msgid "Vertical"
+msgstr "垂直"
+
+msgid "Horizontal"
+msgstr "水平"
+
+msgid "Remap filaments"
+msgstr "重新映射耗材"
+
+msgid "Hide filament remapping"
+msgstr "隐藏耗材映射"
+
+msgid "📤"
+msgstr "📤"
+
+msgid "The selected nozzle is incompatible with the current process preset"
+msgstr "所选喷嘴与当前工艺预设不兼容"
+
+msgid "Generating supports and slicing model…"
+msgstr "正在生成支撑并切片模型…"
+
+msgid "The model exceeds the maximum build volume height. Adjust its size or orientation and retry."
+msgstr "模型超过最大成型高度，请调整尺寸或方向后重试。"
+
+msgid "Unable to connect to the selected printer"
+msgstr "无法连接到所选打印机"
+
+msgid "Connection Failed"
+msgstr "连接失败"
+
+msgid "Adventurer 5M Pro"
+msgstr "Adventurer 5M Pro"
+
+msgid "42 min"
+msgstr "42 分钟"
+
+msgid "Calibration_Cube.gcode.3mf"
+msgstr "Calibration_Cube.gcode.3mf"
+
+msgid "Printer stopped responding while processing the job"
+msgstr "打印机在处理任务时停止响应"
+
+msgid "Attention"
+msgstr "需要注意"
+
+msgid "Busy"
+msgstr "忙碌"
+
+msgid "Calibrating"
+msgstr "正在校准"
+
+msgid "Camera is available"
+msgstr "摄像头可用"
+
+msgid "Canceling"
+msgstr "正在取消"
+
+msgid "Completed"
+msgstr "已完成"
+
+msgid "Confirm"
+msgstr "确认"
+
+msgid "Device service unavailable"
+msgstr "设备服务不可用"
+
+msgid "Devices"
+msgstr "设备"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Flashforge account"
+msgstr "Flashforge 账户"
+
+msgid "Heating"
+msgstr "正在加热"
+
+msgid "Loading"
+msgstr "正在加载"
+
+msgid "Loading printer status"
+msgstr "正在加载打印机状态"
+
+msgid "Make sure the printer is powered on and on the same network"
+msgstr "请确保打印机已开机并处于同一网络"
+
+msgid "No devices found"
+msgstr "未找到设备"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Online and offline"
+msgstr "在线与离线设备"
+
+msgid "Online printers open directly. Offline printers show their last known information."
+msgstr "在线打印机可直接打开；离线打印机显示最后一次获取的信息。"
+
+msgid "Pausing"
+msgstr "正在暂停"
+
+msgid "Printer access code"
+msgstr "打印机访问码"
+
+msgid "Printer access required"
+msgstr "需要打印机访问权限"
+
+msgid "Printer details are unavailable"
+msgstr "暂时无法获取打印机详情"
+
+msgid "Printing Devices"
+msgstr "打印设备"
+
+msgid "Scan failed"
+msgstr "扫描失败"
+
+msgid "Searching for devices"
+msgstr "正在搜索设备"
+
+msgid "Select a printer"
+msgstr "选择一台打印机"
+
+msgid "Sign in to Flashforge"
+msgstr "登录 Flashforge"
+
+msgid "This printer does not report a camera stream"
+msgstr "该打印机未提供摄像头画面"
+
+msgid "Unable to load printer"
+msgstr "无法加载打印机"
+
+msgid "Video unavailable while the printer is offline"
+msgstr "打印机离线时无法查看视频"
+
+msgid "Printing device"
+msgstr "打印设备"
+
+msgid "%1 · Offline"
+msgstr "%1 · 离线"
+
+msgid "%1 · Access required"
+msgstr "%1 · 需要验证"
+
+msgid "Loading %1"
+msgstr "正在载入 %1"
+
+msgid "Nozzle %1° · Bed %2°"
+msgstr "喷嘴 %1° · 热床 %2°"
+
+msgid "Choose an online or offline printer"
+msgstr "选择在线或离线打印机"
+
+msgid "%1 is offline"
+msgstr "%1 已离线"
+
+msgid "%1 requires an access code"
+msgstr "%1 需要访问码"
+
+msgid "Loading printer details"
+msgstr "正在载入打印机详情"
+
+msgid "Printer: %1\nAddress: %2"
+msgstr "打印机：%1\n地址：%2"
+
+msgid "LAN"
+msgstr "局域网"
+
+msgid "Cloud"
+msgstr "云端"
+
+msgid "Video is unavailable for this printer"
+msgstr "该打印机暂无视频预览"
+
+msgid "Loading video preview"
+msgstr "正在载入视频预览"
+
+msgid "This video stream cannot be previewed here"
+msgstr "当前无法预览此视频流"
+
+msgid "Printer is idle and ready to receive a print job"
+msgstr "设备空闲，可接收打印任务"
+
+msgid "Timed out waiting for the camera stream"
+msgstr "等待摄像头视频流超时"
+
+msgid "Unable to open the camera stream"
+msgstr "无法打开摄像头视频流"
+
+msgid "The printer camera became unavailable"
+msgstr "打印机摄像头当前不可用"
+
+msgid "Opening camera stream"
+msgstr "正在打开摄像头视频流"
+
+msgid "Loading live video"
+msgstr "正在加载实时视频"
+
+msgid "This video stream cannot be played"
+msgstr "无法播放此视频流"
+
+msgid "Closing camera stream"
+msgstr "正在关闭摄像头视频流"
+
+msgid "Live video is stopped"
+msgstr "实时视频已停止"
+
+msgid "Continuous fiber"
+msgstr "连续纤维"
+
+msgid "Continuous Fiber Contour"
+msgstr "纤维轮廓"
+
+msgid "Continuous Fiber Infill"
+msgstr "纤维填充"
+
+msgid "Base material"
+msgstr "基材"
+
+msgid "Nozzle %1"
+msgstr "喷头 %1"
+
+msgid "Left nozzle"
+msgstr "左喷头"
+
+msgid "Right nozzle"
+msgstr "右喷头"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Swap left and right"
+msgstr "交换左右喷头"
+
+msgid "Fiber process motion"
+msgstr "纤维非沉积工艺运动"
+
+msgid "Hold %1 to highlight paths and inspect G-code"
+msgstr "按住 %1 高亮刀路并查看 G-code"
+
+msgid "Hold %1 to inspect paths"
+msgstr "按住 %1 查看刀路"
+
+msgid "Cursor snapping"
+msgstr "光标吸附"
+
+msgid "File"
+msgstr "文件"
+
+msgid "Compact"
+msgstr "简洁版"
+
+msgid "Collapse to compact toolbar"
+msgstr "收为简洁版"
+
+msgid "Expand wide toolbar"
+msgstr "展开宽版"
+
+msgid "Import…"
+msgstr "导入…"
+
+msgid "Import model or GCode file"
+msgstr "导入模型或 GCode 文件"
+
+msgid "Export STL"
+msgstr "导出 STL"
+
+msgid "Export selected model as STL"
+msgstr "将选中的模型导出为 STL"
+
+msgid "Save Project"
+msgstr "保存项目"
+
+msgid "Save current project"
+msgstr "保存当前项目"
+
+msgid "Open Project"
+msgstr "打开项目"
+
+msgid "Open existing project"
+msgstr "打开已有项目"
+
+msgid "Reset camera to default position"
+msgstr "将相机重置到默认位置"
+
+msgid "Zoom to Fit"
+msgstr "缩放至适合"
+
+msgid "Zoom camera to fit all objects (0)"
+msgstr "缩放视图以显示所有对象 (0)"
+
+msgid "Hide Grid"
+msgstr "隐藏网格"
+
+msgid "Show or hide print bed grid"
+msgstr "显示或隐藏打印平台网格"
+
+msgid "Hide Bounds"
+msgstr "隐藏边界框"
+
+msgid "Show Bounds"
+msgstr "显示边界框"
+
+msgid "Show or hide print volume"
+msgstr "显示或隐藏打印空间边界"
+
+msgid "Transform"
+msgstr "变换"
+
+msgid "Move"
+msgstr "移动"
+
+msgid "Move selected model (Alt+M)"
+msgstr "移动选中的模型 (Alt+M)"
+
+msgid "Rotate"
+msgstr "旋转"
+
+msgid "Rotate selected model (Alt+R)"
+msgstr "旋转选中的模型 (Alt+R)"
+
+msgid "Scale"
+msgstr "缩放"
+
+msgid "Scale selected model (Alt+S)"
+msgstr "缩放选中的模型 (Alt+S)"
+
+msgid "World coordinates"
+msgstr "世界坐标"
+
+msgid "Scale (%)"
+msgstr "比例 (%)"
+
+msgid "Size (mm)"
+msgstr "尺寸 (mm)"
+
+msgid "Uniform scale"
+msgstr "等比缩放"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Enter a valid value."
+msgstr "请输入有效的数值。"
+
+msgid "Mirror X"
+msgstr "沿 X 轴镜像"
+
+msgid "Mirror along X axis"
+msgstr "沿 X 轴镜像模型"
+
+msgid "Mirror Y"
+msgstr "沿 Y 轴镜像"
+
+msgid "Mirror along Y axis"
+msgstr "沿 Y 轴镜像模型"
+
+msgid "Mirror Z"
+msgstr "沿 Z 轴镜像"
+
+msgid "Mirror along Z axis"
+msgstr "沿 Z 轴镜像模型"
+
+msgid "Align to Bed"
+msgstr "贴合平台"
+
+msgid "Move selected models to bed surface (Z=0)"
+msgstr "将选中的模型移动到平台表面 (Z=0)"
+
+msgid "Center to Bed"
+msgstr "平台居中"
+
+msgid "Move selected models to bed center"
+msgstr "将选中的模型移动到平台中心"
+
+msgid "Smart Place"
+msgstr "智能放置"
+
+msgid "Align to bed and center automatically"
+msgstr "自动贴合平台并居中"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Auto Repair"
+msgstr "自动修复"
+
+msgid "Automatically repair mesh errors"
+msgstr "自动修复网格错误"
+
+msgid "Simplify Mesh"
+msgstr "简化网格"
+
+msgid "Reduce mesh polygon count"
+msgstr "减少网格面数"
+
+msgid "Analyze Mesh"
+msgstr "分析网格"
+
+msgid "Analyze mesh statistics"
+msgstr "分析网格统计信息"
+
+msgid "Measure"
+msgstr "测量"
+
+msgid "Measure dimensions"
+msgstr "测量尺寸"
+
+msgid "Cut"
+msgstr "切割"
+
+msgid "Cut model (C)"
+msgstr "切割模型 (C)"
+
+msgid "Paint colors on model surfaces"
+msgstr "在模型表面涂色"
+
+msgid "Split to Objects"
+msgstr "拆分为对象"
+
+msgid "Split model into objects"
+msgstr "将模型拆分为独立对象"
+
+msgid "Split to Parts"
+msgstr "拆分为零件"
+
+msgid "Split model into parts"
+msgstr "将模型拆分为零件"
+
+msgid "Merge"
+msgstr "合并"
+
+msgid "Merge selected models"
+msgstr "合并选中的模型"
+
+msgid "Slice"
+msgstr "切片"
+
+msgid "Lay Flat"
+msgstr "放平"
+
+msgid "Lay model flat on bed (F)"
+msgstr "将模型放平到平台上 (F)"
+
+msgid "Auto Support"
+msgstr "自动支撑"
+
+msgid "Automatically generate support structures"
+msgstr "自动生成支撑结构"
+
+msgid "Print Settings"
+msgstr "打印设置"
+
+msgid "Open print settings panel"
+msgstr "打开打印设置面板"
+
+msgid "Acknowledge"
+msgstr "确认"
+
+msgid "Connect to Send"
+msgstr "连接后发送"
+
+msgid "Printer operation unconfirmed"
+msgstr "打印机操作结果未确认"
+
+msgid "The operation may already have executed. Check the printer before acknowledging. Do not retry automatically."
+msgstr "操作可能已经执行。请检查打印机后再确认，不要自动重试。"
+
+msgid "The selected printer does not support an available preview format."
+msgstr "所选打印机不支持当前预览可导出的格式。"
+
+msgid "Transfer failed"
+msgstr "传输失败"
+
+msgid "Upload completed"
+msgstr "上传完成"
+
+msgid "I checked the printer. Acknowledge."
+msgstr "我已检查打印机，确认结果。"
+
+msgid "Refresh incomplete"
+msgstr "刷新未完成"
+
+msgid "Uploading: %1%"
+msgstr "正在上传：%1%"
+
+msgid "Level the bed before printing"
+msgstr "打印前调平热床"
+
+msgid "Send %1 to %2 (%3)?"
+msgstr "将 %1 发送到 %2（%3）？"
+
+msgid "The preview or printer changed. Cancel and send again to review the updated job."
+msgstr "预览或打印机已发生变化。请取消并重新发送，以检查更新后的任务。"
+
+msgid "Upload Only"
+msgstr "仅上传"
+
+msgid "Upload Only stores the file without starting the printer. Upload and Print starts printing after upload."
+msgstr "“仅上传”只保存文件，不启动打印。“上传并打印”会在上传后开始打印。"
+
+msgid "Upload and Print"
+msgstr "上传并打印"
+
+msgid "Connect to an idle printer before sending a file."
+msgstr "请先连接空闲的打印机，再发送文件。"
+
+msgid "Submission could not be confirmed. Check the printer before sending again."
+msgstr "无法确认提交结果。请检查打印机后再发送。"
+
+msgid "The connection was lost during submission. Check the printer before sending again."
+msgstr "提交期间连接中断。请检查打印机后再发送。"
+
+msgid "The destination filename does not match the selected format."
+msgstr "目标文件名与所选格式不匹配。"
+
+msgid "The file was sent, but printing could not be confirmed. Check the printer before sending again."
+msgstr "文件已发送，但无法确认是否开始打印。请检查打印机后再发送。"
+
+msgid "The print file content does not match the selected format."
+msgstr "打印文件内容与所选格式不匹配。"
+
+msgid "The print file is missing, unreadable, or does not match the selected format."
+msgstr "打印文件不存在、无法读取或与所选格式不匹配。"
+
+msgid "The selected printer does not support this file format."
+msgstr "所选打印机不支持此文件格式。"
+
+msgid "Use a filename without directories or control characters."
+msgstr "文件名不能包含目录路径或控制字符。"
+
+msgid "API key (optional on trusted networks)"
+msgstr "API 密钥（受信任网络中可不填）"
+
+msgid "Connect to Moonraker"
+msgstr "连接 Moonraker"
+
+msgid "Connection: %1"
+msgstr "连接类型：%1"
+
+msgid "Enter a printer IP address or HTTP(S) URL, with an optional port. HTTP is added if omitted. Use HTTPS on untrusted networks."
+msgstr "请输入打印机 IP 或 HTTP(S) 地址，可选填端口。未填写协议时自动补充 HTTP；不受信任的网络请使用 HTTPS。"
+
+msgid "Moonraker API key"
+msgstr "Moonraker API 密钥"
+
+msgid "The address and API key are kept only for this session. They are not saved to disk."
+msgstr "地址和 API 密钥仅在本次会话中保留，不保存到磁盘。"
+
+msgid "Use Flashforge"
+msgstr "使用 Flashforge"
+
+msgid "Command outcome is unknown. Check the printer before reconnecting."
+msgstr "无法确认指令执行结果。请检查打印机后再重新连接。"
+
+msgid "Enter an HTTP(S) Moonraker URL without credentials, query, or fragment, and a valid API key."
+msgstr "请输入不含账号密码、查询参数或片段的 Moonraker HTTP(S) 地址，以及有效的 API 密钥。"
+
+msgid "The selected printer does not support these print options."
+msgstr "所选打印机不支持这些打印选项。"
+
+msgid "Cannot snapshot the G-code file"
+msgstr "无法创建 G-code 文件快照"
+
+msgid "Cannot snapshot the G-code file, or the source changed"
+msgstr "无法创建 G-code 文件快照，或源文件已发生变化"
+
+msgid "File uploaded, but readiness could not be confirmed. Printing was not requested."
+msgstr "文件已上传，但无法确认打印机是否就绪，未请求开始打印。"
+
+msgid "Invalid Moonraker endpoint or API key"
+msgstr "Moonraker 地址或 API 密钥无效"
+
+msgid "Invalid print status"
+msgstr "打印状态数据无效"
+
+msgid "Invalid printer object list"
+msgstr "打印机对象列表无效"
+
+msgid "Klipper is not ready"
+msgstr "Klipper 尚未就绪"
+
+msgid "Klipper is not ready or returned invalid status"
+msgstr "Klipper 尚未就绪，或返回了无效状态"
+
+msgid "Klipper readiness status is unavailable"
+msgstr "无法获取 Klipper 就绪状态"
+
+msgid "Moonraker HTTP request failed. Check the printer before retrying."
+msgstr "Moonraker HTTP 请求失败，请检查打印机后再重试。"
+
+msgid "Moonraker authorization failed. Check the API key."
+msgstr "Moonraker 认证失败，请检查 API 密钥。"
+
+msgid "Moonraker camera is not supported"
+msgstr "暂不支持 Moonraker 摄像头"
+
+msgid "Moonraker submission is unavailable or unsupported"
+msgstr "当前无法提交 Moonraker 任务，或任务选项不受支持"
+
+msgid "Moonraker uses the configured API key, not a cloud account"
+msgstr "Moonraker 使用配置的 API 密钥，不使用云端账号"
+
+msgid "Print control is unavailable. Check the printer state."
+msgstr "打印控制不可用，请检查打印机状态。"
+
+msgid "Print control outcome is unknown"
+msgstr "无法确认打印控制指令的执行结果"
+
+msgid "Print start could not be confirmed"
+msgstr "无法确认是否开始打印"
+
+msgid "Upload outcome is unexpected. Check the printer before retrying."
+msgstr "上传结果异常，请检查打印机后再重试。"
+
+msgid "Continuous fiber resin infill"
+msgstr "基材补填"
+
+msgid "Resin infill"
+msgstr "基材补填"
+
+msgid "Resin infill density"
+msgstr "补填密度"
+
+msgid "Resin infill pattern"
+msgstr "补填图案"
+
+msgid "Resin infill direction"
+msgstr "补填方向"
+
+msgid "Resin infill rotation template"
+msgstr "补填层间旋转模板"
+
+msgid "Align resin infill to model"
+msgstr "补填方向跟随模型"
+
+msgid "Resin infill line width"
+msgstr "补填线宽"
+
+msgid "Resin infill line multiplier"
+msgstr "补填多线数量"
+
+msgid "Resin infill anchor length"
+msgstr "补填锚定长度"
+
+msgid "Maximum resin infill anchor length"
+msgstr "补填最大锚定长度"
+
+msgid "Resin infill speed"
+msgstr "补填速度"
+
+msgid "Resin infill acceleration"
+msgstr "补填加速度"
+
+msgid "Density of resin infill in the remaining internal area on fiber layers. Zero disables resin infill without disabling fiber."
+msgstr "铺纤层剩余内部区域的基材补填密度。设为 0 时关闭基材补填，但不关闭纤维铺设。"
+
+msgid "Fiber Mask"
+msgstr "纤维蒙版"
+
+msgid "Draw a region with separate fiber parameters"
+msgstr "绘制使用独立纤维参数的区域"
+
+msgid "Model: %1"
+msgstr "模型：%1"
+
+msgid "Hold Ctrl and drag the depth arrow, or enter a signed depth. Negative values reverse direction."
+msgstr "按住 Ctrl 拖动深度箭头或输入深度，负值表示反向延伸。"
+
+msgid "Drag masks to move them. Drag empty space to rotate the camera. Hold Ctrl to draw; Alt disables drawing snaps."
+msgstr "直接拖动蒙版即可移动，拖动空白处旋转镜头。按住 Ctrl 绘制，Alt 暂时关闭绘制吸附。"
+
+msgid "Box"
+msgstr "盒形"
+
+msgid "Cuboid"
+msgstr "长方体"
+
+msgid "Cylinder"
+msgstr "圆柱"
+
+msgid "New box mask"
+msgstr "新建长方体蒙版"
+
+msgid "New cylinder mask"
+msgstr "新建圆柱蒙版"
+
+msgid "Shape"
+msgstr "形状"
+
+msgid "Diameter"
+msgstr "直径"
+
+msgid "Save mask"
+msgstr "保存蒙版"
+
+msgid "Position and rotation"
+msgstr "位置和旋转"
+
+msgid "The initial height spans the model."
+msgstr "初始高度覆盖模型局部 Z 全高。"
+
+msgid "Drag from the center to set the diameter."
+msgstr "从圆心拖动以确定直径。"
+
+msgid "Drag in the viewport to set the dimensions."
+msgstr "在视口拖动以确定尺寸。"
+
+msgid "Click the first corner of the rectangle"
+msgstr "单击矩形起点"
+
+msgid "Click the opposite corner of the rectangle"
+msgstr "单击矩形对角点"
+
+msgid "Click to set the height, or enter a height"
+msgstr "单击上沿定高度，也可输入高度"
+
+msgid "Review the dimensions and save the mask"
+msgstr "核对尺寸后保存蒙版"
+
+msgid "Select the first corner of the rectangle."
+msgstr "选择矩形的第一个角点。"
+
+msgid "Width and length follow the opposite corner."
+msgstr "宽、长跟随对角点预览。"
+
+msgid "Click to set the height, or enter a height and press Enter."
+msgstr "单击上沿，或输入高度后按 Enter。"
+
+msgid "Adjust the dimensions before saving."
+msgstr "尺寸已确定，可在保存前微调。"
+
+msgid "Enter a valid positive width."
+msgstr "请输入大于零的有效宽度。"
+
+msgid "Enter a valid positive length."
+msgstr "请输入大于零的有效长度。"
+
+msgid "Enter a valid positive height."
+msgstr "请输入大于零的有效高度。"
+
+msgid "Center + height"
+msgstr "中心 + 高度"
+
+msgid "Start and end Z"
+msgstr "起止 Z"
+
+msgid "Model Z range"
+msgstr "模型 Z 范围"
+
+msgid "Start Z"
+msgstr "起始 Z"
+
+msgid "End Z"
+msgstr "结束 Z"
+
+msgid "End Z must be greater than start Z and define a valid height."
+msgstr "结束 Z 必须大于起始 Z，且高度须有效。"
+
+msgid "New"
+msgstr "新建"
+
+msgid "Snapped to model bounds"
+msgstr "已吸附到模型边界"
+
+msgid "Mask name"
+msgstr "蒙版名称"
+
+msgid "Width / diameter"
+msgstr "宽度 / 直径"
+
+msgid "Length"
+msgstr "长度"
+
+msgid "Height"
+msgstr "高度"
+
+msgid "Rotation X"
+msgstr "X 轴旋转"
+
+msgid "Rotation Y"
+msgstr "Y 轴旋转"
+
+msgid "Rotation Z"
+msgstr "Z 轴旋转"
+
+msgid "Signed depth"
+msgstr "延伸深度"
+
+msgid "Next"
+msgstr "下一步"
+
+msgid "Mask fiber parameters take priority over the model settings."
+msgstr "蒙版的纤维参数优先于模型设置。"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Visible"
+msgstr "显示"
+
+msgid "Select a model before creating a fiber mask."
+msgstr "请先选择一个模型，再创建纤维蒙版。"
+
+msgid "Cannot start the fiber mask tool."
+msgstr "无法启动纤维蒙版工具。"
+
+msgid "Fiber mask"
+msgstr "纤维蒙版"
+
+msgid "The source model is no longer available."
+msgstr "所属模型已不存在。"
+
+msgid "Finish drawing the mask before confirming."
+msgstr "请先完成蒙版绘制，再确认。"
+
+msgid "Mask geometry must have valid dimensions and a rigid local transform."
+msgstr "蒙版尺寸必须有效，局部变换只能包含平移和旋转。"
+
+msgid "The mask no longer belongs to this model."
+msgstr "蒙版已不属于当前模型。"
+
+msgid "Mask dimensions must be positive and finite."
+msgstr "蒙版尺寸必须是大于零的有效数值。"
+
+msgid "Cannot change mask visibility while another document operation is active."
+msgstr "其他文档操作进行中，无法更改蒙版显示状态。"
+
+msgid "Cannot delete the mask while another document operation is active."
+msgstr "其他文档操作进行中，无法删除蒙版。"
+
+msgid "Delete the selected mask from the mask editor."
+msgstr "请在蒙版编辑面板中删除选中的蒙版。"
+
+msgid "Restore inheritance"
+msgstr "恢复继承"
+
+msgid "Later masks override earlier masks"
+msgstr "后面的蒙版覆盖前面的蒙版"
+
+msgid "Cannot create another mask: coverage order is exhausted."
+msgstr "蒙版覆盖顺序已达上限，无法继续创建。"
+
+msgid "Rotate the view or enter dimensions: the drawing plane is edge-on."
+msgstr "绘制平面侧对镜头，请旋转视图或输入尺寸。"
+
+msgid "Rotate the view or enter a value: the axis faces the camera."
+msgstr "操作轴正对镜头，请旋转视图或输入数值。"
+
+msgid "Draw a non-zero footprint."
+msgstr "请绘制具有有效面积的底面。"
+
+msgid "Cannot attach the mask to its model."
+msgstr "无法将蒙版关联到所属模型。"
+
+msgid "Invalid fiber parameter."
+msgstr "纤维参数无效。"
+
+msgid "The viewport projection is unavailable."
+msgstr "无法取得当前视口的投影。"
+
+msgid "Drag the depth arrow or enter a depth value."
+msgstr "请拖动深度箭头或输入深度值。"
+
+msgid "Show section"
+msgstr "查看截面"
+
+msgid "Section height"
+msgstr "截面高度"
+
+msgid "Coverage preview"
+msgstr "区域覆盖预览"
+
+msgid "Fiber mask %1"
+msgstr "纤维蒙版 %1"
+
+msgid "Position and dimensions are in model coordinates."
+msgstr "位置和尺寸使用模型局部坐标。"
+
+msgid "Rotate the view: the drawing plane is edge-on or behind the camera."
+msgstr "请旋转视图：绘制平面侧对镜头或位于镜头后方。"
+
+msgid "Hold %1 and drag to draw a mask"
+msgstr "按住 %1，拖动绘制蒙版"
+
+msgid "Drag to draw a mask"
+msgstr "拖动绘制蒙版"
+
+msgid "Hold %1 and drag to draw a box"
+msgstr "按住 %1，拖动绘制长方体"
+
+msgid "Drag to draw a box"
+msgstr "拖动绘制长方体"
+
+msgid "Hold %1 and drag from the center"
+msgstr "按住 %1，从圆心拖动定直径"
+
+msgid "Drag from the center to set the diameter"
+msgstr "从圆心拖动定直径"
+
+msgid "Release to set the cylinder height"
+msgstr "松开鼠标，设置圆柱高度"
+
+msgid "Adjust the height, then save the mask"
+msgstr "调整圆柱高度，保存蒙版"
+
+msgid "Release the mouse to finish drawing"
+msgstr "松开鼠标完成绘制"
+
+msgid "Hold %1 to continue, or release to finish"
+msgstr "按住 %1 继续绘制，或松开鼠标完成"
+
+msgid "Esc to cancel"
+msgstr "Esc 取消"
+
+msgid "Cancel creation"
+msgstr "取消新建"
+
+msgid "Confirm to save the mask"
+msgstr "确认保存蒙版"
+
+msgid "Hold %1 and drag the depth arrow, or enter a signed depth"
+msgstr "按住 %1 拖动深度箭头，或输入带符号的深度"
+
+msgid "Hold %1 and click to place the copy."
+msgstr "按住 %1 并点击放置副本。"
+
+msgid "Drag the mask to move it, or hold Ctrl and drag in empty space to create another."
+msgstr "直接拖动蒙版即可移动，或按住 Ctrl 在空白处拖动创建下一个蒙版。"
+
+msgid "Save changes"
+msgstr "保存修改"
+
+msgid "Fiber masks"
+msgstr "纤维蒙版"
+
+msgid "%1 · %2 masks"
+msgstr "%1 · %2 个蒙版"
+
+msgid "No masks"
+msgstr "暂无蒙版"
+
+msgid "Position and dimensions"
+msgstr "位置和尺寸"
+
+msgid "Fiber parameters"
+msgstr "纤维参数"
+
+msgid "Unavailable with the current fiber options"
+msgstr "当前纤维选项下不可用"
+
+msgid "Cannot save the mask while another document operation is active."
+msgstr "其他文档操作正在进行，暂时无法保存蒙版。"
+
+msgid "3D View"
+msgstr "三维视图"
+
+msgid "Rotate, pan and zoom to inspect models on the build plate."
+msgstr "通过旋转、平移和缩放，查看打印平台上的模型。"
+
+msgid "Model Tools"
+msgstr "模型工具"
+
+msgid "Import models and use editing tools from this toolbar."
+msgstr "从左侧工具栏导入模型，并使用模型编辑工具。"
+
+msgid "Model Properties"
+msgstr "模型属性"
+
+msgid "Select a model, then open this panel to view and edit its properties."
+msgstr "选中模型后，打开此面板查看和编辑模型属性。"
+
+msgid "Adjust scene settings here. Use the guide button to repeat this tour."
+msgstr "在这里调整场景设置。需要时可再次点击向导按钮，重新查看引导。"
+msgid "Runtime information"
+msgstr "运行信息"
+
+msgid "Journal service"
+msgstr "Journal 服务"
+
+msgid "Listening"
+msgstr "正在监听"
+
+msgid "Not listening"
+msgstr "未监听"
+
+msgid "Not enabled"
+msgstr "未启用"
+
+msgid "Listen address"
+msgstr "监听地址"
+
+msgid "Copy address"
+msgstr "复制地址"
+
+msgid "Process ID"
+msgstr "进程 PID"
+
+msgid "Slicing completed. Preview unavailable: %1"
+msgstr "切片完成。预览不可用：%1"
+
+msgid "The G-code output can still be exported from the toolbar below."
+msgstr "仍可通过下方工具栏导出 G-code 文件。"
+
+msgid "G-code import warnings"
+msgstr "G-code 导入警告"
+
+msgid "Device unavailable"
+msgstr "设备不可用"
+
+msgid "Select printer"
+msgstr "选择打印机"
+
+msgid "Access required"
+msgstr "需要访问授权"
+
+msgid "Check settings"
+msgstr "检查参数"
+
+msgid "No models yet"
+msgstr "尚无模型"
+
+msgid "Reslice required"
+msgstr "需要重新切片"
+
+msgid "%1 model(s)"
+msgstr "%1 个模型"
+
+msgid "%1 mm · %2"
+msgstr "%1 mm · %2"
+
+msgid "Print Configuration: %1\nNozzle: %2 mm\nMaterials: %3\nProcess: %4"
+msgstr "打印配置：%1\n喷嘴：%2 mm\n材料：%3\n工艺：%4"
+
+msgid "Fit Scene"
+msgstr "适应场景"
+
+msgid "View Platform"
+msgstr "查看平台"
+
+msgid "AI Assistant ready. You can start chatting now."
+msgstr "AI 助手已就绪，现在可以开始对话。"
+
+msgid "Starting GeoPlatform…"
+msgstr "正在启动 GeoPlatform…"
+
+msgid "Reading configuration…"
+msgstr "正在读取配置…"
+
+msgid "Loading application modules…"
+msgstr "正在加载应用模块…"
+
+msgid "Preparing workspace services…"
+msgstr "正在准备工作区服务…"
+
+msgid "Creating workspace…"
+msgstr "正在创建工作区…"
+
+msgid "Loading printer and filament presets…"
+msgstr "正在加载打印机和耗材预设…"
+
+msgid "Initializing print platform…"
+msgstr "正在初始化打印平台…"
+
+msgid "Preparing 3D view…"
+msgstr "正在准备 3D 视图…"
+
+msgid "Opening toolpath preview…"
+msgstr "正在打开路径预览…"
+
+msgid "Opening realistic view…"
+msgstr "正在打开真实渲染…"
+
+msgid "View could not be opened"
+msgstr "无法打开视图"
+
+msgid "3D rendering stopped. Restart the application to try again."
+msgstr "3D 渲染已停止。请重新启动应用后再试。"
+
+msgid "Startup failed"
+msgstr "启动失败"
+
+msgid "Logs"
+msgstr "查看日志"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Exit"
+msgstr "退出"
+
+msgid "Startup is taking longer. See logs for details."
+msgstr "启动耗时较长，请查看日志了解详情。"
+
+msgid "Unexpected startup error"
+msgstr "发生意外的启动错误"
+
+msgid "Unknown preset error"
+msgstr "未知的预设错误"
+
+msgid "Cannot load the slicing presets"
+msgstr "无法加载切片预设"
+
+msgid "Cannot create the startup window"
+msgstr "无法创建启动窗口"
+
+msgid "Application is not ready (%1): %2"
+msgstr "应用尚未就绪（%1）：%2"
+
+msgid "Prepare view has no document identity"
+msgstr "准备视图缺少文档标识"
+
+msgid "Prepare view was destroyed during startup"
+msgstr "准备视图在启动过程中被销毁"
+
+msgid "Prepare view has no valid camera binding"
+msgstr "准备视图没有有效的相机关联"
+
+msgid "Printer, process or filament configuration is unavailable: %1"
+msgstr "打印机、工艺或耗材配置不可用：%1"
+
+msgid "Print platform initialization failed: %1"
+msgstr "打印平台初始化失败：%1"
+
+msgid "Timed out while creating the print workspace"
+msgstr "创建打印工作区超时"
+
+msgid "Timed out while waiting for the first visible frame"
+msgstr "等待首个可见帧超时"
+
+msgid "Cannot activate default interaction handlers"
+msgstr "无法启用默认交互处理器"
+
+msgid "Cannot load the application interface"
+msgstr "无法加载应用界面"
+
+msgid "Invalid Journal port"
+msgstr "Journal 端口无效"
+
+msgid "The application QML did not load"
+msgstr "应用 QML 界面未能加载"
+
+msgid "Invalid printable volume"
+msgstr "打印体积参数无效"
+
+msgid "Invalid print origin"
+msgstr "打印原点无效"
+
+msgid "Invalid printable polygon"
+msgstr "打印区域多边形无效"
+
+msgid "Invalid printable polygon coordinate"
+msgstr "打印区域多边形坐标无效"
+
+msgid "Printable polygon has no area"
+msgstr "打印区域多边形面积为零"
+
+msgid "Scene initialization requires an idle document"
+msgstr "场景初始化需要文档处于空闲状态"
+
+msgid "Print scene initialization is incomplete or does not match the machine"
+msgstr "打印场景初始化不完整，或与当前机型不匹配"
+
+msgid "Fiber infill diagnostics"
+msgstr "铺纤填充调试"
+
+msgid "Collected %1 fiber diagnostics. Click to display them. Cyan: original contour regions; red: candidate regions without fiber coverage; orange: rejected paths. Diagnostics are not printed."
+msgstr "已采集 %1 项铺纤诊断，点击显示。青色：原始轮廓区域；红色：候选轮廓未生成区域；橙色：被拒绝路径。诊断内容不会打印。"
+
+msgid "No fiber diagnostics to display. Uncovered regions compare existing candidate contours with final fiber coverage; regions without candidates are excluded."
+msgstr "没有可显示的铺纤诊断。未生成区域仅比较已有候选轮廓与最终纤维覆盖，不包含从未生成候选的部分。"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "Current: %1"
+msgstr "当前：%1"
+
+msgid "View details"
+msgstr "查看详情"
+
+msgid "OrcaSlicer returned the following errors:"
+msgstr "OrcaSlicer 返回以下错误："
+
+msgid "Current configuration: %1"
+msgstr "当前配置：%1"
+
+msgid "Go to settings"
+msgstr "跳转到设置"
+
+msgid "These slicing results are no longer valid. Please slice again."
+msgstr "这次切片结果已失效，请重新切片。"
+
+msgid "Dimensions"
+msgstr "模型尺寸"
+
+msgid "Position"
+msgstr "位置"
+
+msgid "Rotation"
+msgstr "旋转"
+
+msgid "Geometry"
+msgstr "几何统计"
+
+msgid "Parts"
+msgstr "部件"
+
+msgid "Vertices"
+msgstr "顶点"
+
+msgid "Triangles"
+msgstr "三角形"
+
+msgid "Change model appearance color"
+msgstr "修改模型外观颜色"
+
+msgid "Model Appearance Color"
+msgstr "模型外观颜色"
+
+msgid "%1 mm"
+msgstr "%1 mm"
+
+msgid "%1 · Disconnected"
+msgstr "%1 · 未连接"
+
+msgid "%1%"
+msgstr "%1%"
+
+msgid "%1% · %2"
+msgstr "%1% · %2"
+
+msgid "Address"
+msgstr "地址"
+
+msgid "Auxiliary"
+msgstr "辅助"
+
+msgid "Camera unavailable for this printer"
+msgstr "此设备不支持摄像头"
+
+msgid "Chamber light"
+msgstr "腔体照明"
+
+msgid "Check the printer before acknowledging an unknown operation outcome. Acknowledging will not resend the operation."
+msgstr "确认未知操作结果前，请先查看打印机的实际状态。确认不会重新发送操作。"
+
+msgid "Check the printer power and network, then refresh the device list."
+msgstr "请检查打印机电源和网络，然后刷新设备列表。"
+
+msgid "Command accepted. Waiting for device feedback."
+msgstr "指令已接收，等待设备反馈。"
+
+msgid "Command outcome is unknown. Check the printer before retrying."
+msgstr "指令执行结果未知，重试前请先查看打印机状态。"
+
+msgid "Connect to enable device controls."
+msgstr "连接设备后可使用控制功能。"
+
+msgid "Connect to read the current device status. Any print job on the printer continues while disconnected."
+msgstr "连接后可读取当前设备状态。断开连接后，打印机上的任务仍会继续。"
+
+msgid "Connection"
+msgstr "连接方式"
+
+msgid "Connection component available"
+msgstr "连接组件可用"
+
+msgid "Connection component unavailable"
+msgstr "连接组件不可用"
+
+msgid "Connection diagnostics"
+msgstr "连接诊断"
+
+msgid "Connection interrupted"
+msgstr "连接中断"
+
+msgid "Connection lost. Check the printer before retrying the operation."
+msgstr "连接已中断，重试操作前请先查看打印机状态。"
+
+msgid "Connection unavailable"
+msgstr "连接暂不可用"
+
+msgid "Controls are shown only when supported by the connected device."
+msgstr "仅显示已连接设备支持的控制项。"
+
+msgid "Cooling fan"
+msgstr "冷却风扇"
+
+msgid "Device access code"
+msgstr "设备访问码"
+
+msgid "Device controls"
+msgstr "设备控制"
+
+msgid "Device information"
+msgstr "设备信息"
+
+msgid "Device name"
+msgstr "设备名称"
+
+msgid "Disconnect from this device?"
+msgstr "断开与设备的连接？"
+
+msgid "Enter access code"
+msgstr "输入访问码"
+
+msgid "Enter the access code shown on your printer."
+msgstr "请输入打印机上显示的访问码。"
+
+msgid "Expand"
+msgstr "放大"
+
+msgid "Extrude"
+msgstr "挤出"
+
+msgid "Filament control is not supported by this device."
+msgstr "此设备不支持耗材控制。"
+
+msgid "Filament length (mm)"
+msgstr "进退料长度（mm）"
+
+msgid "Firmware"
+msgstr "固件版本"
+
+msgid "Flashforge connection unavailable"
+msgstr "Flashforge 连接暂不可用"
+
+msgid "Heat the nozzle to at least %1°C before extrusion. Use temperature control to set the target."
+msgstr "进退料前请先将喷嘴加热至至少 %1°C，可在温控中设置目标温度。"
+
+msgid "I checked the printer status"
+msgstr "我已查看打印机上的实际状态"
+
+msgid "Install the Flashforge connection component matching this application, then restart GeoPlatform. Other connection types remain available."
+msgstr "请安装与当前应用版本匹配的 Flashforge 连接组件，然后重启 GeoPlatform。其他连接方式仍可使用。"
+
+msgid "Install the connection component, or choose another connection type."
+msgstr "可安装连接组件，或选择其他连接方式。"
+
+msgid "Last known job · Status is stale"
+msgstr "上次任务 · 状态已过期"
+
+msgid "Live device status"
+msgstr "实时设备状态"
+
+msgid "Live video"
+msgstr "实时视频"
+
+msgid "Motion"
+msgstr "运动"
+
+msgid "Motion and extrusion are disabled while printing or when device status is uncertain."
+msgstr "打印中或设备状态不确定时，运动和进退料操作不可用。"
+
+msgid "Motion control is not supported by this device."
+msgstr "此设备不支持运动控制。"
+
+msgid "No active print job"
+msgstr "当前没有打印任务"
+
+msgid "No auxiliary controls are available for this device."
+msgstr "此设备没有可用的辅助控制项。"
+
+msgid "Nozzle %1°C"
+msgstr "喷嘴 %1°C"
+
+msgid "Only GeoPlatform will disconnect. Printing and heating on the printer will continue."
+msgstr "仅断开 GeoPlatform 的连接。打印机上的打印和加热会继续。"
+
+msgid "Open printing devices to configure a connection"
+msgstr "打开打印设备以配置连接"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Position unavailable"
+msgstr "位置暂不可用"
+
+msgid "Print formats"
+msgstr "打印格式"
+
+msgid "Reconnect"
+msgstr "重新连接"
+
+msgid "Refresh could not retrieve all devices. Check connection diagnostics."
+msgstr "刷新未能获取全部设备，请查看连接诊断。"
+
+msgid "Remaining %1"
+msgstr "剩余 %1"
+
+msgid "Restore"
+msgstr "恢复大小"
+
+msgid "Result unknown"
+msgstr "结果待确认"
+
+msgid "Retract"
+msgstr "回抽"
+
+msgid "Select an online printer to connect, or an offline printer to view its information."
+msgstr "选择在线设备可建立连接，选择离线设备可查看设备信息。"
+
+msgid "Send a sliced file from the bottom command bar."
+msgstr "可从底部操作栏发送已切片文件。"
+
+msgid "Sending command…"
+msgstr "正在发送指令…"
+
+msgid "Set"
+msgstr "设置"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Status is stale"
+msgstr "状态已过期"
+
+msgid "Step"
+msgstr "步长"
+
+msgid "Stop printing"
+msgstr "停止打印"
+
+msgid "Stop this print job?"
+msgstr "停止当前打印任务？"
+
+msgid "Target temperature"
+msgstr "目标温度"
+
+msgid "Temperature control is not supported by this device."
+msgstr "此设备不支持温控操作。"
+
+msgid "Temperature limits: nozzle %1°C, bed %2°C. Values update from the device."
+msgstr "温度上限：喷嘴 %1°C，热床 %2°C。数值根据设备反馈更新。"
+
+msgid "The current job will end and cannot be resumed after stopping."
+msgstr "停止后当前任务将结束，无法继续打印。"
+
+msgid "The device operation failed. See connection diagnostics for details."
+msgstr "设备操作失败，请查看连接诊断。"
+
+msgid "This connection type is unavailable. See connection settings or choose another connection type."
+msgstr "此连接方式暂不可用，请查看连接设置或选择其他连接方式。"
+
+msgid "This operation is unavailable or outside the device limits."
+msgstr "当前操作不可用，或参数超出设备允许范围。"
+
+msgid "Turn off heating"
+msgstr "关闭加热"
+
+msgid "Verify printer status"
+msgstr "核对打印机状态"
+
+msgid "X %1 · Y %2 · Z %3 mm"
+msgstr "X %1 · Y %2 · Z %3 mm"
+
+msgid "Live video is unavailable with this connection."
+msgstr "当前连接暂未提供视频。"
+
+msgctxt "PrinterDeviceControls"
+msgid "Target"
+msgstr "目标"
+
+msgid "Temperature control"
+msgstr "温控"
+
+msgid "Filament controls"
+msgstr "耗材"
+
+msgid "Material preheat"
+msgstr "材料预热"
+
+msgid "Disconnect device"
+msgstr "断开连接"
+
+msgid "Heat to 210°C"
+msgstr "加热至 210°C"
+
+msgid "Available controls"
+msgstr "可用能力"
+
+msgid "Unavailable"
+msgstr "不可用"
+
+msgid "Heat the nozzle to at least %1°C before loading or unloading filament."
+msgstr "请先将喷嘴加热至至少 %1°C，再执行进退料。"
+
+msgid "Filament length"
+msgstr "进退料长度"
+
+msgid "IP address"
+msgstr "IP 地址"
+
+msgid "Camera"
+msgstr "摄像头"
+
+msgid "None"
+msgstr "无"
+
+msgid ", "
+msgstr "、"
+
+msgid "Retry status"
+msgstr "重新读取状态"
+
+msgid "Cancel upload"
+msgstr "取消上传"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "Rendering"
+msgstr "渲染"
+
+msgid "Keep rendering when the app loses focus"
+msgstr "应用失去焦点时继续渲染"
+
+msgid "Anti-aliasing"
+msgstr "抗锯齿"
+
+msgid "Anti-aliasing type"
+msgstr "抗锯齿类型"
+
+msgid "MSAA sample count"
+msgstr "MSAA 倍数"
+
+msgid "Smooths edges in the Prepare and Preview viewports. The sample count applies to MSAA."
+msgstr "平滑准备和预览视口中的边缘。倍数仅用于 MSAA。"
+
+msgid "Last rendered mode — Prepare: %1 · Preview: %2"
+msgstr "最近绘制模式 — 准备：%1 · 预览：%2"
+
+msgid "Display sync compatibility"
+msgstr "兼容显示同步"
+
+msgid "Enable to restore native vertical sync. Takes effect after restarting the application."
+msgstr "开启后恢复原生垂直同步，重启应用后生效。"
+
+msgid "Waiting for viewport"
+msgstr "等待视口绘制"
+
+msgid "FXAA (depth peeling is enabled)"
+msgstr "FXAA（已启用深度剥离）"
+
+msgid "FXAA (requested MSAA sample count is unavailable)"
+msgstr "FXAA（所选 MSAA 倍数不可用）"
+
+msgid "FXAA (MSAA framebuffer or resolve is unavailable)"
+msgstr "FXAA（MSAA 帧缓冲区或解析不可用）"
+
+msgid "MSAA %1×"
+msgstr "MSAA %1×"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Desktop notifications"
+msgstr "桌面通知"
+
+msgid "Background desktop notifications"
+msgstr "后台桌面通知"
+
+msgid "Notify when slicing finishes or fails while the app is minimized or in the background. Visibility depends on system notification settings."
+msgstr "在程序最小化或切到后台时，提醒切片完成或失败。是否显示由系统通知设置决定。"
+
+msgid "System tray notifications are supported"
+msgstr "系统托盘支持通知"
+
+msgid "Desktop notifications are currently unavailable"
+msgstr "当前桌面通知不可用"
+
+msgid "Calibration"
+msgstr "校准"
+
+msgid "Expand panel"
+msgstr "展开面板"
+
+msgid "Collapse panel"
+msgstr "收起面板"
+
+msgid "Hide panel"
+msgstr "隐藏面板"
+
+msgid "Slicing printer"
+msgstr "切片机型"
+
+msgid "Edit preset"
+msgstr "编辑预设"
+
+msgid "Process preset"
+msgstr "工艺预设"
+
+msgid "The preset library does not support saving process presets yet"
+msgstr "当前预设库尚不支持另存工艺预设"
+
+msgid "Process parameters"
+msgstr "工艺参数"
+
+msgid "Model objects"
+msgstr "模型对象"
+
+msgid "Current plate"
+msgstr "当前平台"
+
+msgid "Display scope"
+msgstr "显示范围"
+
+msgid "Single plate"
+msgstr "单盘"
+
+msgid "All plates"
+msgstr "全部盘"
+
+msgid "Current print plate"
+msgstr "当前盘"
+
+msgid "Current plate thumbnail"
+msgstr "当前盘缩略图"
+
+msgid "Sliced"
+msgstr "已切片"
+
+msgid "G-code only"
+msgstr "已生成 G-code"
+
+msgid "Pending slice"
+msgstr "待切片"
+
+msgid "Slice failed"
+msgstr "切片失败"
+
+msgid "Out of date"
+msgstr "已过期"
+
+msgid "%1 · %2 layers"
+msgstr "%1 · %2 层"
+
+msgid "%1 · Current"
+msgstr "%1 · 当前"
+
+msgid "Plate %1 · G-code is ready"
+msgstr "第 %1 盘 · G-code 已生成"
+
+msgid "Plate %1"
+msgstr "打印盘 %1"
+
+msgid "Add Print Plate"
+msgstr "增加打印盘"
+
+msgid "Delete Print Plate"
+msgstr "删除打印盘"
+
+msgid "Auto Orient Models on This Plate"
+msgstr "自动摆向本盘模型"
+
+msgid "Lock Print Plate"
+msgstr "锁定打印盘"
+
+msgid "Unlock Print Plate"
+msgstr "解锁打印盘"
+
+msgid "Rename Print Plate"
+msgstr "重命名打印盘"
+
+msgid "Move Print Plate to Front"
+msgstr "移到最前"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "The print plate could not be renamed."
+msgstr "无法重命名打印盘。"
+
+msgid "Enter a print plate name."
+msgstr "请输入打印盘名称。"
+
+msgid "The print plate name contains an invalid character."
+msgstr "打印盘名称包含无效字符。"
+
+msgid "Wait for the current operation before renaming a print plate."
+msgstr "请等待当前操作完成后再重命名打印盘。"
+
+msgid "Select one model to edit its properties"
+msgstr "请选择一个模型以编辑属性"
+
+msgid "Select a model to view its properties"
+msgstr "选择模型以查看属性"
+
+msgid "Model material"
+msgstr "模型材料"
+
+msgid "Use project default material"
+msgstr "使用项目默认材料"
+
+msgid "Place on build plate"
+msgstr "贴合平台"
+
+msgid "Scale model"
+msgstr "缩放模型"
+
+msgid "Edit fiber mask"
+msgstr "编辑纤维屏蔽区"
+
+msgid "%1 settings modified"
+msgstr "已修改 %1 项"
+
+msgid " · Reslicing required"
+msgstr " · 需要重新切片"
+
+msgid "Process preset unchanged"
+msgstr "工艺预设未修改"
+
+msgid "Restore changes"
+msgstr "还原修改"
+
+msgid "Scene and help"
+msgstr "场景与帮助"
+
+msgid "Use the View menu to adjust scene, background, and build plate appearance. Find the guide and About in the Help menu. The print configuration panel can be expanded, collapsed, or hidden."
+msgstr "通过顶部视图菜单调整场景、背景和打印平台外观。操作引导与关于信息位于帮助菜单。打印配置浮窗可以展开、收起或隐藏。"
+
+msgid "Quality"
+msgstr "质量"
+
+msgid "Layer height"
+msgstr "层高"
+
+msgid "Line width"
+msgstr "线宽"
+
+msgid "Precision"
+msgstr "精度"
+
+msgid "Strength"
+msgstr "强度"
+
+msgid "Wall layers"
+msgstr "墙层"
+
+msgid "Top and bottom surfaces"
+msgstr "顶面与底面"
+
+msgid "Sparse infill"
+msgstr "稀疏填充"
+
+msgid "Printing speed"
+msgstr "打印速度"
+
+msgid "First layer"
+msgstr "首层"
+
+msgid "Contact interface"
+msgstr "接触面"
+
+msgid "Others"
+msgstr "其他"
+
+msgid "Build plate adhesion"
+msgstr "附着"
+
+msgid "Special modes"
+msgstr "特殊模式"
+
+msgid "Reinforced contours"
+msgstr "增强轮廓"
+
+msgid "Reinforced infill"
+msgstr "增强填充"
+
+msgid "Turns and spacing"
+msgstr "弯曲与间隔"
+
+msgid "Default line width"
+msgstr "默认线宽"
+
+msgid "Supported Files (*.stl *.gcode)"
+msgstr "支持的文件 (*.stl *.gcode)"
+
+msgid "GCode Files (*.gcode)"
+msgstr "GCode 文件 (*.gcode)"
+
+msgid "Supports .gcode files"
+msgstr "支持 .gcode 文件"
+
+msgid "Supports .stl files"
+msgstr "支持 .stl 文件"
+
+msgid "Unsupported file format: %1. Only STL (*.stl) and G-code (*.gcode) files are supported."
+msgstr "不支持的文件格式：%1。仅支持 STL (*.stl) 和 G-code (*.gcode) 文件。"
+
+msgid "Unsupported file format: %1. Only STL (*.stl) model files are supported."
+msgstr "不支持的文件格式：%1。仅支持 STL (*.stl) 模型文件。"
+
+msgid "Unsupported file format: %1. Only G-code (*.gcode) files are supported."
+msgstr "不支持的文件格式：%1。仅支持 G-code (*.gcode) 文件。"
+
+msgid "Create Cube"
+msgstr "创建立方体"
+
+msgid "Create a cube model"
+msgstr "创建立方体模型"
+
+msgid "Create Sphere"
+msgstr "创建球体"
+
+msgid "Create a sphere model"
+msgstr "创建球体模型"
+
+msgid "Create Cylinder"
+msgstr "创建圆柱"
+
+msgid "Create a cylinder model"
+msgstr "创建圆柱模型"
+
+msgid "Create Cone"
+msgstr "创建圆锥"
+
+msgid "Create a cone model"
+msgstr "创建圆锥模型"
+
+msgid "This is the whole 3D workspace. Rotate, pan and zoom to inspect models on the build plate. Enter or Space advances the guide; Escape closes it."
+msgstr "这里是完整的三维工作区。通过旋转、平移和缩放，查看打印平台上的模型。按回车键或空格键进入下一步，按 Esc 关闭向导。"
+
+msgid "This guide covers the viewport and toolbars in this floating window. Navigation, print tabs, print status and AI belong to the main window."
+msgstr "本向导介绍当前浮动窗口的三维视图和工具栏。导航、打印标签页、打印状态和 AI 助手位于主窗口。"
+
+msgid "Main Navigation"
+msgstr "主导航"
+
+msgid "Use this area to move between 3D Print, Model Center and Dashboard. Settings and About are in the navigation footer. Model Center contains library and model entries; Dashboard is an overview with some demonstration content. In top navigation, More contains entries that do not fit. The guide keeps your current main page."
+msgstr "在此切换三维打印、模型中心和仪表盘。设置和关于位于导航底部。模型中心提供模型库和模型相关入口，仪表盘展示概览及部分演示内容。使用顶部导航时，放不下的入口会收进“更多”。向导会保留您当前的主页面。"
+
+msgid "Prepare is where you import, select and edit models before slicing. The surrounding toolbars and print controls support this workflow."
+msgstr "在准备页面导入、选择和编辑模型，为切片做好准备。周围的工具栏和打印控件可帮助您完成这些操作。"
+
+msgid "Preview shows an existing slicing result so you can inspect layers and toolpaths before exporting or printing. Without a result it shows its empty state. The guide does not start slicing."
+msgstr "预览页面展示已有的切片结果，方便您在导出或打印前检查层和打印路径。没有结果时会显示空状态。向导不会启动切片。"
+
+msgid "Realistic View"
+msgstr "真实效果"
+
+msgid "This page displays the same models with the realistic renderer. Use it to inspect their appearance; it is another view of your models."
+msgstr "此页面通过真实效果渲染器展示同一组模型，方便您检查外观。它是当前模型的另一种视图。"
+
+msgid "Left Toolbar"
+msgstr "左侧工具栏"
+
+msgid "The five groups organize model preparation: File imports and manages files; View controls the camera and viewport; Transform adjusts placement and size; Edit contains model editing tools; Slice prepares slicing operations. Select a model when a tool requires one. Some entries are unavailable or not yet implemented; their actual enabled state applies."
+msgstr "模型准备工具分为五组：“文件”用于导入和管理文件；“视图”用于控制相机和三维视图；“变换”用于调整位置和尺寸；“编辑”提供模型编辑工具；“切片”提供切片相关操作。需要操作模型时，请先选中模型。部分功能暂不可用或尚未实现，请以控件实际的可用状态为准。"
+
+msgid "Print Configuration and Status"
+msgstr "打印配置与状态"
+
+msgid "This whole area connects the printing workflow: choose printer, material and process settings, check model readiness and slicing results, and see device, transfer and print-job status. The available controls follow the current state. Export or print requires a valid result and the appropriate printer connection; the guide sends no job."
+msgstr "此区域串联打印流程：选择打印机、材料和工艺，检查模型是否就绪及切片结果，并查看设备、传输和打印任务状态。控件会根据当前状态启用。导出或打印需要有效的切片结果，打印还需要相应的打印机连接。向导不会发送打印任务。"
+
+msgid "The top-right AI button or Alt+I opens this assistant. Ask questions or request application operations, then read responses and operation results here. Sign in through Accounts and Services before using it. The guide shows the whole panel and preserves your draft, history and any ongoing request; it sends no message."
+msgstr "点击右上角的 AI 按钮或按 Alt+I 打开助手。您可以提问或请求执行应用操作，并在此查看回复和操作结果。使用前请先在“账户与服务”中登录。向导会展示整个面板，并保留草稿、历史记录和正在进行的请求，不会发送消息。"
+
+msgid "Preparing the highlighted control…"
+msgstr "正在准备高亮显示的控件…"
+
+msgid "Finish or cancel the current fiber-region or cut edit before changing workspaces. The guide preserves your edit and does not switch this page."
+msgstr "切换工作区前，请先完成或取消当前的纤维区域编辑或切割编辑。向导会保留当前编辑，不会切换此页面。"
+
+msgid "This workspace is not ready in the guide's window."
+msgstr "当前向导窗口中的工作区尚未就绪。"
+
+msgid "This control cannot currently be shown: %1\nCheck its prerequisites, continue to the next step or close the guide."
+msgstr "暂时无法显示此控件：%1\n请检查其使用条件，或继续下一步、关闭向导。"
+
+msgid "The target is hidden, unavailable or has not finished opening."
+msgstr "目标控件已隐藏、不可用或尚未打开完成。"
+
+msgid "Finish"
+msgstr "完成"
+
+msgid "Previous"
+msgstr "上一步"
+
+msgid "Model dimensions may use different units"
+msgstr "模型尺寸可能存在单位差异"
+
+msgid "This STL has no unit information. Its volume suggests the coordinates may be in %1. Choose how to import it."
+msgstr "此 STL 文件没有单位信息。根据模型体积判断，其坐标可能以%1为单位。请选择导入方式。"
+
+msgid "Current size: %1"
+msgstr "当前尺寸：%1"
+
+msgid "Size after conversion: %1"
+msgstr "转换后尺寸：%1"
+
+msgid "Cancel import"
+msgstr "取消导入"
+
+msgid "Keep original size"
+msgstr "保留原尺寸"
+
+msgid "Convert to millimeters (×%1)"
+msgstr "转换为毫米（×%1）"
+
+msgid "Import scale must be finite and positive; unit must be auto, mm, m or in."
+msgstr "导入缩放比例必须为有限正数，单位必须为 auto、mm、m 或 in。"
+
+msgid "Model units need confirmation. Import again with unit set to mm, m or in."
+msgstr "模型单位需要确认。请将 unit 指定为 mm、m 或 in 后重新导入。"
+
+msgid "%1 × %2 × %3 mm"
+msgstr "%1 × %2 × %3 毫米"
+
+msgid "meters"
+msgstr "米"
+
+msgid "inches"
+msgstr "英寸"
+
+msgid "Cannot open the model unit confirmation dialog."
+msgstr "无法打开模型单位确认窗口。"
+
+msgid "Model import cancelled."
+msgstr "已取消模型导入。"
+
+msgid "The target print bed is no longer available."
+msgstr "目标打印平台已不可用。"
+
+msgid "Converted model coordinates are not finite."
+msgstr "转换后的模型坐标不是有限数值。"
+
+msgid "Journal recording"
+msgstr "Journal 录制中"
+
+msgid "Journal replaying — please do not interact"
+msgstr "Journal 回放中，请勿手动操作"
+
+msgid "Journal recording started"
+msgstr "Journal 已开始录制"
+
+msgid "Journal recording stopped"
+msgstr "Journal 已停止录制"
+
+msgid "Journal replay started"
+msgstr "Journal 已开始回放"
+
+msgid "Journal replay ended"
+msgstr "Journal 回放已结束"
+
+msgid "Setting not applied"
+msgstr "设置未生效"
+
+msgid "Settings cannot be changed while slicing. Wait for the current task to finish."
+msgstr "切片期间无法修改设置，请等待当前任务完成。"
+
+msgid "This setting is no longer available."
+msgstr "此设置当前不可用。"
+
+msgid "Invalid value."
+msgstr "参数值无效。"
+
+msgid "Open 3MF"
+msgstr "打开 3MF"
+
+msgid "Replace the current project?"
+msgstr "替换当前工程？"
+
+msgid "Open the complete project to restore its printer, settings and print plates, or import models using the current printer and process. Material slots are added when needed."
+msgstr "打开完整工程可恢复其中的打印机、参数和打印盘；导入模型时使用当前打印机与工艺，并按需增加耗材槽位。"
+
+msgid "The current models and print plates will be replaced with this project. The previous project's undo history will be cleared after the new project opens successfully."
+msgstr "当前模型和打印盘将被此工程替换。新工程成功打开后，将清除旧工程的撤销历史。"
+
+msgid "Import models"
+msgstr "导入模型"
+
+msgid "Open project"
+msgstr "打开工程"
+
+msgid "Replace and open"
+msgstr "替换并打开"
+
+msgid "%1× %2"
+msgstr "%1× %2"
+
+msgid "Project printer · %1"
+msgstr "工程打印机 · %1"
+
+msgid "%1 slot(s) · %2 · Edit…"
+msgstr "%1 个槽位 · %2 · 编辑…"
+
+msgid "Edit each filament preset and color"
+msgstr "编辑各耗材的预设和颜色"
+
+msgid "Unnamed printer"
+msgstr "未命名打印机"
+
+msgid "3MF Projects (*.3mf)"
+msgstr "3MF 工程 (*.3mf)"
+
+msgid "Supported Files (*.stl *.3mf *.gcode)"
+msgstr "支持的文件 (*.stl *.3mf *.gcode)"
+
+msgid "3MF Files (*.3mf)"
+msgstr "3MF 文件 (*.3mf)"
+
+msgid "Import STL"
+msgstr "导入 STL"
+
+msgid "Import File"
+msgstr "导入文件"
+
+msgid "Project import cancelled."
+msgstr "已取消工程导入。"
+
+msgid "A project import is already in progress."
+msgstr "正在导入工程，请等待当前操作完成。"
+
+msgid "The project file is not readable."
+msgstr "无法读取工程文件。"
+
+msgid "Choose whether to open this 3MF as a project or import its models."
+msgstr "请选择打开 3MF 工程，或仅导入其中的模型。"
+
+msgid "Project preparation failed."
+msgstr "工程读取准备失败。"
+
+msgid "The 3MF could not be prepared."
+msgstr "无法完成 3MF 读取准备。"
+
+msgid "This 3MF contains no editable models."
+msgstr "此 3MF 中没有可编辑的模型。"
+
+msgid "Confirm replacing the current project."
+msgstr "请确认是否替换当前工程。"
+
+msgid "The current configuration is unavailable."
+msgstr "当前配置不可用。"
+
+msgid "Project publication failed."
+msgstr "工程加载结果更新失败。"
+
+msgid "Choose a valid import mode."
+msgstr "请选择有效的导入方式。"
+
+msgid "3MF opened with unsupported settings omitted"
+msgstr "已忽略不支持的设置并打开 3MF"
+
+msgid "3MF opened with diagnostics"
+msgstr "3MF 已打开，请查看提示"
+
+msgid "3MF import"
+msgstr "3MF 导入"
+
+msgid "Unsupported file format: %1. Supported files: STL, 3MF and G-code."
+msgstr "不支持的文件格式：%1。支持 STL、3MF 和 G-code 文件。"
+
+msgid "Model import accepts STL or 3MF files."
+msgstr "模型导入支持 STL 或 3MF 文件。"
+
+msgid "Unable to apply tool mapping"
+msgstr "无法应用喷头映射"
+
+msgid "Unable to change filament color"
+msgstr "无法修改耗材颜色"
+
+msgid "The active filament configuration is unavailable"
+msgstr "当前耗材配置不可用"
+
+msgid "The 3MF file cannot be read."
+msgstr "无法读取此 3MF 文件。"
+
+msgid "The 3MF archive cannot be opened."
+msgstr "无法打开此 3MF 文件包。"
+
+msgid "This file is a sliced print job. Open it in G-code preview instead."
+msgstr "此文件是已切片的打印任务，请使用 G-code 预览打开。"
+
+msgid "The 3MF contains a missing or invalid model reference: %1"
+msgstr "3MF 中的模型引用缺失或无效：%1"
+
+msgid "This 3MF feature cannot be fully restored: %1"
+msgstr "无法完整恢复此 3MF 扩展功能：%1"
+
+msgid "This 3MF contains geometry without complete printer and process settings. Choose Import models instead."
+msgstr "此 3MF 仅含模型几何，没有完整的打印机和工艺配置。请选择“导入模型”。"
+
+msgid "This Prusa project can be imported as models with object settings. Choose Import models instead."
+msgstr "此 Prusa 工程可作为模型导入并保留对象参数。请选择“导入模型”。"
+
+msgid "Retired project setting: %1"
+msgstr "已废弃的工程设置：%1"
+
+msgid "Unsupported project setting: %1"
+msgstr "不支持的工程设置：%1"
+
+msgid "Omitted unsupported project setting: %1"
+msgstr "已忽略不支持的工程设置：%1"
+
+msgid "Project settings were converted using Orca compatibility rules."
+msgstr "已按 Orca 兼容规则转换工程设置。"
+
+msgid "Only FFF printer settings can be opened as a project."
+msgstr "目前仅支持打开使用 FFF 打印机的工程。"
+
+msgid "Confirm the import options to continue."
+msgstr "请确认导入选项后继续。"
+
+msgid "The incompatible legacy infill rotation setting was cleared."
+msgstr "已清除不兼容的旧版填充旋转设置。"
+
+msgid "The legacy prime tower settings were converted."
+msgstr "已转换旧版擦料塔设置。"
+
+msgid "Restored a missing printer setting: %1"
+msgstr "已补全缺失的打印机设置：%1"
+
+msgid "The legacy print plate layout was converted."
+msgstr "已转换旧版打印盘布局。"
+
+msgid "Imported model geometry and material assignments; source process settings were not applied."
+msgstr "已导入模型几何和材料归属，未应用源工艺参数。"
+
+msgid "The project contains an invalid setting: %1"
+msgstr "工程中的设置值无效：%1"
+
+msgid "The 3MF could not be read. Check that the file is complete and supported."
+msgstr "无法读取此 3MF，请检查文件是否完整，以及当前版本是否支持该文件。"
+
+msgid "The 3MF could not be prepared. The current project was kept."
+msgstr "3MF 读取准备失败，已保留当前工程。"
+
+msgid "The 3MF could not be added. The current project was kept."
+msgstr "无法导入此 3MF，已保留当前工程。"
+
+msgid "The import failed and the previous configuration could not be restored. Reopen the project before continuing."
+msgstr "导入失败，且无法恢复此前的配置。请重新打开工程后再继续。"
+
+msgid "The project was loaded, but some views could not be refreshed."
+msgstr "工程已加载，但部分视图未能刷新。"
+
+msgid "3MF diagnostic: %1"
+msgstr "3MF 诊断：%1"
+
+msgid "%1 unsupported settings were omitted. Review the project before printing."
+msgstr "已忽略 %1 项不支持的设置，请在打印前检查工程。"
+
+msgid "%1 additional diagnostics were recorded."
+msgstr "另有 %1 条诊断信息已记录。"
+
+msgid "Import models from this 3MF?"
+msgstr "导入此 3MF 中的模型？"
+
+msgid "This file cannot restore a complete project. You can import its models into the current project while keeping your printer and process settings."
+msgstr "此文件无法恢复完整工程。您可以将其中的模型导入当前工程，并保留现有打印机和工艺参数。"
+
+msgid "filePath is required"
+msgstr "请选择要导入的文件"
+
+msgid "Only local files can be imported"
+msgstr "只能导入本地文件"
+
+msgid "File not found: %1"
+msgstr "找不到文件：%1"
+
+msgid "Not a readable file: %1"
+msgstr "无法读取文件：%1"
+
+msgid "intent must be geometry or project"
+msgstr "请选择导入模型或打开工程"
+
+msgid "No active slicing configuration"
+msgstr "当前没有可用的切片配置"
+
+msgid "Toolpath Types"
+msgstr "刀路类型"
+
+msgid "Color by"
+msgstr "着色依据"
+
+msgid "Playback"
+msgstr "播放"
+
+msgid "Purpose: %1"
+msgstr "用途：%1"
+
+msgid "Expected: %1"
+msgstr "预期：%1"
+
+msgid "Data: %1 lines · %2 records · %3 ms\n%4"
+msgstr "数据：%1 行 · %2 条记录 · %3 毫秒\n%4"
+
+msgid "Import options"
+msgstr "导入选项"
+
+msgid "Yes"
+msgstr "是"
+
+msgid "No"
+msgstr "否"
+
+msgid "Clear the legacy OrcaSlicer 2.3.1-alpha infill rotation template?"
+msgstr "是否清除旧版 OrcaSlicer 2.3.1-alpha 的填充旋转模板？"
+
+msgid "The object may be in meters. Scale to millimetres?"
+msgstr "模型可能以米为单位，是否缩放为毫米？"
+
+msgid "The object may be in inches. Scale to millimetres?"
+msgstr "模型可能以英寸为单位，是否缩放为毫米？"
+
+msgid "Load objects positioned at multiple heights as one object with multiple parts?"
+msgstr "文件中的对象位于不同高度，是否作为一个含多个部件的对象加载？"
+
+msgid "Scale the oversized object down to fit the print bed?"
+msgstr "模型过大，是否缩小以适应打印盘？"
+
+msgid "This 3MF can only be imported as model geometry; its project settings were not applied."
+msgstr "此 3MF 只能导入模型几何，未应用其中的工程设置。"
+
+msgid "This 3MF was created with a newer version. Some features may not be fully compatible. Version: %1"
+msgstr "此 3MF 由更新版本创建，部分功能可能不完全兼容。文件版本：%1"
+
+msgid "This 3MF was created by Bambu Studio. Some settings or features may differ from OrcaSlicer. Version: %1"
+msgstr "此 3MF 由 Bambu Studio 创建，部分设置或功能可能与 OrcaSlicer 不同。文件版本：%1"
+
+msgid "Embedded presets were converted using Orca compatibility rules."
+msgstr "已按 Orca 兼容规则转换文件内嵌的预设。"
+
+msgid "This 3MF contains modified G-code or customized printer/filament presets. Review them before printing."
+msgstr "此 3MF 含有修改过的 G-code 或自定义打印机／耗材预设，请在打印前检查。"
+
+msgid "Objects with zero volume were removed: %1"
+msgstr "已移除体积为零的对象：%1"
+
+msgid "An oversized model was scaled down to avoid coordinate overflow: %1"
+msgstr "为避免坐标溢出，已缩小过大的模型：%1"
+
+msgid "The print plate G-code has no drawable preview. Plate: %1"
+msgstr "此打印盘的 G-code 没有可绘制的预览。打印盘：%1"
+
+msgid "The model references an invalid or unavailable filament slot: %1"
+msgstr "模型引用了无效或不可用的耗材槽：%1"
+
+msgid "An empty model volume was skipped: %1"
+msgstr "已跳过空模型部件：%1"
+
+msgid "The model material assignments could not be restored."
+msgstr "无法恢复模型的材料归属。"
+
+msgid "Save user preset"
+msgstr "保存用户预设"
+
+msgid "Save preset"
+msgstr "保存预设"
+
+msgid "Duplicate preset"
+msgstr "复制预设"
+
+msgid "Save as New Preset"
+msgstr "另存为新预设"
+
+msgid "Overwrite existing user preset"
+msgstr "覆盖已有的用户预设"
+
+msgid "Choose a different name for the new preset"
+msgstr "请为新预设输入不同的名称"
+
+msgid "Only a user preset can be saved in place"
+msgstr "只有用户预设可以直接保存"
+
+msgid "Confirm overwriting the existing user preset"
+msgstr "请确认覆盖已有的用户预设"
+
+msgid "The configuration changed before saving the preset"
+msgstr "当前配置已变化，请重新打开保存窗口"
+
+msgid "System profile files are read-only"
+msgstr "系统预设文件为只读"
+
+msgid "Transfer or discard changes"
+msgstr "转移或丢弃改动"
+
+msgid "You have unsaved changes in preset “%1”."
+msgstr "预设“%1”有未保存的改动。"
+
+msgid "Discard unsaved changes and use the target printer's preset."
+msgstr "放弃未保存的改动，使用目标机型的预设。"
+
+msgid "Apply transferable changes to the target printer."
+msgstr "将可转移的改动应用到目标机型。"
+
+msgid "Save the preset changes, then continue switching."
+msgstr "保存预设改动，然后继续切换。"
+
+msgid "Preset name"
+msgstr "预设名称"
+
+msgid "Invalid preset name"
+msgstr "预设名称无效"
+
+msgid "Overwriting a system profile is not allowed"
+msgstr "不能覆盖系统预设"
+
+msgid "Saving will overwrite this user preset."
+msgstr "保存后将覆盖这个用户预设。"
+
+msgid "Saving will overwrite this user preset, which is incompatible with the current printer."
+msgstr "保存后将覆盖这个与当前打印机不兼容的用户预设。"
+
+msgid "Changes tied to a different extruder configuration will be skipped during transfer."
+msgstr "转移时会跳过与不同喷头配置关联的改动。"
+
+msgid "Discard"
+msgstr "丢弃"
+
+msgid "Transfer"
+msgstr "转移"
+
+msgid "Could not switch printer"
+msgstr "无法切换打印机"
+
+msgid "Preset saved. Printer switch failed. %1"
+msgstr "预设已保存。打印机切换失败。%1"
+
+msgid "The configuration has changed. Choose the printer again."
+msgstr "当前配置已变化，请重新选择打印机。"
+
+msgid "Copy"
+msgstr "副本"
+
+msgid "Global process"
+msgstr "全局工艺"
+
+msgid "Back to model objects"
+msgstr "返回模型对象"
+
+msgid "Model parameters"
+msgstr "模型参数"
+
+msgid "Model parameters · %1"
+msgstr "模型参数 · %1"
+
+msgid "Modifier parameters · %1"
+msgstr "修改体参数 · %1"
+
+msgid "Modifier %1 · %2"
+msgstr "修改体 %1 · %2"
+
+msgid "Copies of the same object share these settings."
+msgstr "同一对象的副本共享这些设置。"
+
+msgid "Reslicing required"
+msgstr "需要重新切片"
+
+msgid "Search Results"
+msgstr "搜索结果"
+
+msgid "Inherited"
+msgstr "继承"
+
+msgid "Inherited value: %1"
+msgstr "继承值：%1"
+
+msgid "Keep this value as an override"
+msgstr "将当前值保留为局部覆盖"
+
+msgid "Wait for the current task to finish."
+msgstr "请等待当前任务完成。"
+
+msgid "Select a model or modifier to edit its slicing parameters."
+msgstr "请选择要编辑切片参数的模型或修改体。"
+
+msgid "No active slicing profile is available."
+msgstr "当前没有可用的切片配置。"
+
+msgid "Unknown slicing parameter."
+msgstr "未知的切片参数。"
+
+msgid "Invalid slicing parameter."
+msgstr "切片参数无效。"
+
+msgid "Model or modifier settings changed during slicing. Slice again."
+msgstr "切片过程中模型或修改体参数已变化，请重新切片。"
+
+msgid "Select whole model"
+msgstr "选择整个模型"
+
+msgid "Modifier parameters"
+msgstr "修改体参数"
+
+msgid "Modifier"
+msgstr "修改体"
+
+msgid "Position relative to model"
+msgstr "相对模型的位置"
+
+msgid "Modifier material"
+msgstr "修改体耗材"
+
+msgid "Inherited from model"
+msgstr "继承模型耗材"
+
+msgid "Changes apply to the selected model instance."
+msgstr "修改仅应用于当前模型实例。"
+
+msgid "Unable to isolate the selected model for editing."
+msgstr "无法为当前模型创建独立的编辑对象。"
+
+msgid "The selected modifier is no longer available."
+msgstr "所选修改体已不可用。"
+
+msgid "The selected model is no longer available."
+msgstr "所选模型已不可用。"
+
+msgid "Import Models…"
+msgstr "导入模型…"
+
+msgid "Open Project…"
+msgstr "打开工程…"
+
+msgid "Save Project As…"
+msgstr "项目另存为…"
+
+msgid "Export Selected Models"
+msgstr "导出选中模型"
+
+msgid "Export Current Plate"
+msgstr "导出当前盘"
+
+msgid "STL…"
+msgstr "STL 文件…"
+
+msgid "3MF…"
+msgstr "3MF 文件…"
+
+msgid "Export Owning Model"
+msgstr "导出所属模型"
+
+msgid "Individual STL Files…"
+msgstr "分别导出 STL 文件…"
+
+msgid "Export Models"
+msgstr "导出模型"
+
+msgid "Exporting models…"
+msgstr "正在导出模型…"
+
+msgid "Export models"
+msgstr "导出模型"
+
+msgid "Export complete"
+msgstr "导出完成"
+
+msgid "Export completed with warnings"
+msgstr "导出完成，存在警告"
+
+msgid "The export could not be started."
+msgstr "无法开始导出。"
+
+msgid "Export as STL…"
+msgstr "导出为 STL…"
+
+msgid "Export as 3MF…"
+msgstr "导出为 3MF…"
+
+msgid "Export as Single STL…"
+msgstr "导出为单个 STL…"
+
+msgid "Export as Separate STL Files…"
+msgstr "分别导出 STL…"
+
+msgid "Export Current Plate as STL…"
+msgstr "导出当前盘为 STL…"
+
+msgid "Export Current Plate as 3MF…"
+msgstr "导出当前盘为 3MF…"
+
+msgid "Export Owning Model as STL…"
+msgstr "导出所属模型为 STL…"
+
+msgid "Export Owning Model as 3MF…"
+msgstr "导出所属模型为 3MF…"
+
+msgid "%1 fiber test lines"
+msgstr "%1 根纤维试线"
+
+msgid "Fiber landing calibration"
+msgstr "纤维丝落点校准"
+
+msgid "Fiber temperature calibration"
+msgstr "纤维丝温度校准"
+
+msgid "Fiber calibration has no drawable preview."
+msgstr "纤维校准未生成可显示的预览。"
+
+msgid "View Parameters"
+msgstr "查看参数"
+
+msgid "Remove last filament slot"
+msgstr "删除最后一个可删除的耗材槽"
+
+msgid "View filament %1 parameters"
+msgstr "查看耗材槽 %1 的参数"
+
+msgid "Manage Filaments"
+msgstr "管理耗材"
+
+msgid "Printer Parameters"
+msgstr "打印机参数"
+
+msgid "Process Parameters"
+msgstr "工艺参数"
+
+msgid "Filament Parameters"
+msgstr "耗材参数"
+
+msgid "View Printer Parameters"
+msgstr "查看打印机参数"
+
+msgid "Search process parameters"
+msgstr "搜索工艺参数"
+
+msgid "Search filament parameters"
+msgstr "搜索当前耗材参数"
+
+msgid "Search printer parameters"
+msgstr "搜索打印机参数"
+
+msgid "Remove filament slot %1"
+msgstr "删除耗材槽 %1"
+
+msgid "Could not remove the filament slot"
+msgstr "无法删除耗材槽"
+
+msgid "Slot %1"
+msgstr "%1 号槽"
+
+msgid "Common parameters"
+msgstr "常用参数"
+
+msgid "Fixed slot"
+msgstr "固定 1 槽"
+
+msgid "The configuration has changed. Try removing the slot again."
+msgstr "配置已变化，请重新删除耗材槽。"
+
+msgid "Edit Filament Parameters"
+msgstr "编辑耗材参数"
+
+msgid "Project Filaments"
+msgstr "项目耗材"
+
+msgid "Edit filament %1 parameters"
+msgstr "编辑耗材槽 %1 的参数"
+
+msgid "Expand filament slots"
+msgstr "展开耗材条目"
+
+msgid "Collapse filament slots"
+msgstr "收起耗材条目"
+
+msgid "Value unavailable"
+msgstr "无法取得当前值"
+
+msgid "Shared · Read only"
+msgstr "共用参数 · 只读"
+
+msgid "Project color · Edit using the slot swatch"
+msgstr "项目色 · 可通过槽位色块修改"
+
+msgid "Read only"
+msgstr "只读"
+
+msgid "No explicit slot value"
+msgstr "槽位未设定此值"
+
+msgid "Project slot value"
+msgstr "项目槽位值"
+
+msgid "Changes apply to this project slot."
+msgstr "修改仅应用于当前项目槽位。"
+
+msgid "Correct the invalid filament values before saving."
+msgstr "请修正无效的耗材值后再保存。"
+
+msgid "Invalid value"
+msgstr "无效值"
+
+msgid "The configuration changed. Reopen the filament editor."
+msgstr "配置已变化，请重新打开耗材编辑器。"
+
+msgid "The configuration changed. Reopen the color picker."
+msgstr "配置已变化，请重新打开颜色选择器。"
+
+msgid "The filament changes could not be saved."
+msgstr "无法保存耗材修改。"
+
+msgid "The setting %1 cannot be edited."
+msgstr "无法编辑参数 %1。"
+
+msgid "Settings cannot be changed during the current task."
+msgstr "当前任务执行期间无法修改设置。"
+
+msgid "Enter one valid value for the filament slot"
+msgstr "请为此耗材槽输入一个有效值"
+
+msgid "This filament setting requires an explicit value"
+msgstr "此耗材参数需要明确设定一个值"
+
+msgid "Alt+I to open or collapse"
+msgstr "Alt+I 打开或收起"
+
+msgid "Clear conversation?"
+msgstr "清空对话？"
+
+msgid "This removes the current chat history."
+msgstr "这会清除当前聊天记录。"
+
+msgid "Cut Model"
+msgstr "切割模型"
+
+msgid "Cutting plane"
+msgstr "切割平面"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Planar"
+msgstr "平面"
+
+msgid "Build volume"
+msgstr "模型尺寸"
+
+msgid "Cut position"
+msgstr "切割位置"
+
+msgid "Flip cutting plane"
+msgstr "翻转切割平面"
+
+msgid "Reset cutting plane"
+msgstr "重置切割平面"
+
+msgid "Drag the plane or yellow handle to move it. Drag the red and green handles to rotate it; hold Shift to snap."
+msgstr "拖动切割平面或黄色手柄可移动平面，拖动红色或绿色手柄可旋转平面。按住 Shift 键可吸附。"
+
+msgid "Add connectors"
+msgstr "添加连接件"
+
+msgid "After cut"
+msgstr "切割后"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "How can I help?"
+msgstr "有什么可以帮你？"
+
+msgid "Ask about your model, review slicing settings, or request an action."
+msgstr "询问当前模型、查看切片参数，或请 AI 执行操作。"
+
+msgid "Review current slicing settings"
+msgstr "查看当前切片配置"
+
+msgid "Find and import a model"
+msgstr "查找并导入模型"
+
+msgid "What should I check before slicing?"
+msgstr "切片前需要检查哪些项目？"
+
+msgid "Generating reply…"
+msgstr "正在生成回复…"
+
+msgid "Preparing reply…"
+msgstr "正在准备回复…"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Stopped."
+msgstr "已停止。"
+
+msgid "Retry stopped request"
+msgstr "重试已停止的请求"
+
+msgid "↓ Back to latest"
+msgstr "↓ 回到最新"
+
+msgid "Ask about models, slicing settings, or request an action…"
+msgstr "问问当前模型、切片参数，或请 AI 执行操作…"
+
+msgid "Sign in to write a message"
+msgstr "登录后可输入消息"
+
+msgid "Enter to send · Shift+Enter for a new line"
+msgstr "Enter 发送 · Shift+Enter 换行"
+
+msgid "Sign in to start chatting"
+msgstr "登录后开始聊天"
+
+msgid "Connect your account to ask about slicing settings or perform actions in the workspace."
+msgstr "连接账号后，可以询问切片设置或在工作区执行操作。"
+
+msgid "Request failed"
+msgstr "请求失败"
+
+msgid "No error details were provided."
+msgstr "未提供错误详情。"
+
+msgid "This turn's operations"
+msgstr "本轮操作"
+
+msgid "Some operations failed"
+msgstr "部分操作失败"
+
+msgid "Waiting for tool results…"
+msgstr "等待工具返回…"
+
+msgid "Tool results received"
+msgstr "已收到工具结果"
+
+msgid "Tool result received"
+msgstr "已收到工具结果"
+
+msgid "Action details"
+msgstr "动作详情"
+
+msgid "Unassigned operation"
+msgstr "未归属的操作"
+
+msgid "No tool result"
+msgstr "未收到工具结果"
+
+msgid "Review available operations"
+msgstr "查看可用操作"
+
+msgid "Review operation instructions"
+msgstr "查看操作说明"
+
+msgid "Review instructions: %1"
+msgstr "查看操作说明：%1"
+
+msgid "Run workspace operation"
+msgstr "执行工作区操作"
+
+msgid "Query workspace data"
+msgstr "查询工作区数据"
+
+msgid "Update workspace data"
+msgstr "更新工作区数据"
+
+msgid "Operation result"
+msgstr "操作结果"
+
+msgid "Use workspace tool"
+msgstr "使用工作区工具"
+
+msgid "Waiting for result"
+msgstr "等待结果"
+
+msgid "No result received"
+msgstr "未收到结果"
+
+msgid "%1 completed"
+msgstr "%1 项已完成"
+
+msgid "%1 / %2 completed"
+msgstr "%1 / %2 已完成"
+
+msgid "Hide operation details"
+msgstr "收起操作详情"
+
+msgid "Show operation details"
+msgstr "查看操作详情"
+
+msgid "Waiting for operation results…"
+msgstr "正在等待操作结果…"
+
+msgid "Place on cut"
+msgstr "切割面放置到热床"
+
+msgid "Flip"
+msgstr "翻转"
+
+msgid "Upper part"
+msgstr "上半部分"
+
+msgid "Keep upper part"
+msgstr "保留上半部分"
+
+msgid "Place upper part on cut"
+msgstr "将上半部分的切割面放置到热床"
+
+msgid "Flip upper part"
+msgstr "翻转上半部分"
+
+msgid "Lower part"
+msgstr "下半部分"
+
+msgid "Keep lower part"
+msgstr "保留下半部分"
+
+msgid "Place lower part on cut"
+msgstr "将下半部分的切割面放置到热床"
+
+msgid "Flip lower part"
+msgstr "翻转下半部分"
+
+msgid "Cut to parts"
+msgstr "切割为零件"
+
+msgid "Grouping cut sides as parts is not available yet."
+msgstr "暂不支持将切割后的两部分保留为同一模型的独立零件。"
+
+msgid "Perform cut"
+msgstr "执行切割"
+
+msgid "%1 of %2 plates sliced."
+msgstr "%2 个盘中已完成 %1 个。"
+
+msgid "Cancelling plate slicing…"
+msgstr "正在取消切片…"
+
+msgid "Finish the current edit before slicing all plates."
+msgstr "请先结束当前编辑，再切片所有盘。"
+
+msgid "No printable models on any plate."
+msgstr "所有盘都没有可打印模型。"
+
+msgid "Preparing to slice all plates"
+msgstr "正在准备切片所有盘"
+
+msgid "Project or slice settings changed. Slicing stopped."
+msgstr "工程或切片设置已变更，已停止切片。"
+
+msgid "Skipped %1 empty or unprintable plates."
+msgstr "已跳过 %1 个空盘或无可打印模型的盘。"
+
+msgid "Slicing plate %1 (%2/%3)"
+msgstr "正在切片第 %1 盘（%2/%3）"
+
+msgid "Journal Replay"
+msgstr "Journal 回放"
+
+msgid "Stopping replay…"
+msgstr "正在终止回放…"
+
+msgid "Waiting for safe boundary…"
+msgstr "正在等待安全步骤边界…"
+
+msgid "Replaying"
+msgstr "正在回放"
+
+msgid "Replay progress"
+msgstr "回放进度"
+
+msgid "%1 / %2 steps"
+msgstr "%1 / %2 步"
+
+msgid "Current status"
+msgstr "当前状态"
+
+msgid "Remote step control"
+msgstr "远端单步控制"
+
+msgid "Next step"
+msgstr "下一步骤"
+
+msgid "Verifying checkpoint"
+msgstr "正在验证检查点"
+
+msgid "Waiting for signals"
+msgstr "当前等待信号"
+
+msgid "Current step"
+msgstr "当前步骤"
+
+msgid "Stopping this replay instance safely…"
+msgstr "正在安全停止当前回放实例…"
+
+msgid "Single Step"
+msgstr "单步"
+
+msgid "Stopping…"
+msgstr "终止中…"
+
+msgid "Terminate"
+msgstr "终止"
+
+msgid "Single stepping…"
+msgstr "正在单步执行…"
+
+msgid "Signal capture"
+msgstr "信号采集"
+
+msgid "End of Journal"
+msgstr "回放尾部检查"
+
+
+msgid "Journal Tutorial…"
+msgstr "Journal 操作演示…"
+
+msgid "Journal Tutorial"
+msgstr "Journal 操作演示"
+
+msgid "Journal Files (*.gpjournal)"
+msgstr "Journal 文件 (*.gpjournal)"
+
+msgid "Select an existing local Journal file."
+msgstr "请选择已有的本地 Journal 文件。"
+
+msgid "Tutorial playback ended"
+msgstr "操作演示已结束"
+
+msgid "Tutorial playback completed"
+msgstr "操作演示已完成"
+
+msgid "Manual control invalidates strict acceptance. Replay results: %1"
+msgstr "手动控制使严格验收失效。回放结果：%1"
+
+msgid "Tutorial results need review"
+msgstr "操作演示结果需复核"
+
+msgid "Operation Guide"
+msgstr "操作引导"
+
+msgid "Interactive Guide"
+msgstr "交互式引导"
+
+msgid "Learn by watching a demonstration"
+msgstr "观看演示，快速上手"
+
+msgid "Each lesson opens a separate workspace. Pause or step through at your own pace."
+msgstr "每个演示在独立工作区播放，可随时暂停或单步观看。"
+
+msgid "No demonstrations are available."
+msgstr "暂无可用演示。"
+
+msgid "The demonstration could not be opened."
+msgstr "无法打开操作演示。"
+
+msgid "Demonstration playing"
+msgstr "操作演示播放中"
+
+msgid "Demonstration ended"
+msgstr "操作演示已结束"
+
+msgid "Demonstration"
+msgstr "操作演示"
+
+msgid "Ready to continue"
+msgstr "准备继续播放"
+
+msgid "Watch the workspace"
+msgstr "请观看工作区"
+
+
+msgid "Preview completed %1"
+msgstr "预览已完成的%1"
+
+msgid "%1 · Record results"
+msgstr "%1 · 记录结果"
+
+msgid "Baseline: %1 → Suggested flow ratio: %2"
+msgstr "本轮基准：%1 → 建议流量比例：%2"
+
+msgid "Inherited from printer (%1 mm)"
+msgstr "继承打印机（%1 mm）"
+
+msgid "Apply to: Material slot %1 / %2\nCurrent value: %3"
+msgstr "应用位置：材料槽 %1 / %2\n当前值：%3"
+
+msgid "The print configuration changed. Reload it and review the parameters."
+msgstr "打印配置已改变，请重新载入配置后核对参数。"
+
+msgid "Calibration guide"
+msgstr "校准指南"
+
+msgid "Reload configuration"
+msgstr "重新载入配置"
+
+msgid "Prepare and slice"
+msgstr "准备并切片"
+
+msgid "Cornering value information"
+msgstr "转角数值提示"
+
+msgid "Temperature range information"
+msgstr "温度范围提示"
+
+msgid "Calibration · Prepare and slice"
+msgstr "校准 · 准备与切片"
+
+msgid "Model trimming or arrangement may need to finish its current step before cancellation."
+msgstr "模型裁剪或排盘可能需要完成当前步骤后才能响应取消。"
+
+msgid "Run the original calibration task one plate at a time and load each preview."
+msgstr "使用原版校准任务，逐盘处理并加载预览。"
+
+msgid "Back to parameters"
+msgstr "返回参数"
+
+msgid "Retry unfinished plates"
+msgstr "重试未完成盘"
+
+msgid "Cancelling…"
+msgstr "正在取消…"
+
+msgid "Cancel task"
+msgstr "取消任务"
+
+msgid "The current process configuration was updated. The process preset has yet to be saved."
+msgstr "当前工艺配置已更新，工艺预设尚未保存。"
+
+msgid "The current material configuration was updated. The material preset has yet to be saved."
+msgstr "当前材料配置已更新，材料预设尚未保存。"
+
+msgid "Observations saved. Use device settings to apply and save device parameters."
+msgstr "观察结果已保存。设备参数的应用与保存请在设备设置中处理。"
+
+msgid "Observations saved. Slicing parameters were left unchanged."
+msgstr "观察结果已保存，未自动修改切片参数。"
+
+msgid "After the test print, inspect the sample and enter the results."
+msgstr "完成试打印后，观察实物并填写结果。"
+
+msgid "X-axis result"
+msgstr "X 轴结果"
+
+msgid "Final flow ratio"
+msgstr "最终流量比例"
+
+msgid "Calibration result"
+msgstr "本次结果"
+
+msgid "Enter the value from the printed sample"
+msgstr "根据实物填写"
+
+msgid "Best sample label"
+msgstr "最佳样块标记"
+
+msgid "Selected test line label"
+msgstr "选中的试线标记"
+
+msgid "Select the printed sample with the smoothest top surface and most evenly joined lines."
+msgstr "请选择实物顶面最平整、线条连接均匀的样块。"
+
+msgid "Y-axis result"
+msgstr "Y 轴结果"
+
+msgid "Observation notes"
+msgstr "观察备注"
+
+msgid "Print quality, selected label or speed range"
+msgstr "实物表现、选中的标记或速度区间"
+
+msgid "This records your observations only. Device settings and slicing parameters stay unchanged."
+msgstr "本次仅记录观察，不自动写入设备或推断切片参数。"
+
+msgid "Also enable pressure advance for the current material"
+msgstr "同时启用当前材料的压力提前"
+
+msgid "Override the inherited retraction length for the current material"
+msgstr "覆盖当前材料继承的回抽长度"
+
+msgid "I completed the test print and inspected the sample"
+msgstr "已完成试打印，并检查实物"
+
+msgid "Also apply to the current process"
+msgstr "同时应用到当前工艺"
+
+msgid "The configuration changed. Recalibrate before applying the result."
+msgstr "配置已改变，请重新校准后采纳结果。"
+
+msgid "Skip applying"
+msgstr "暂不采纳"
+
+msgid "Save and apply"
+msgstr "保存并应用"
+
+msgid "Apply to current material"
+msgstr "应用到当前材料"
+
+msgid "Save observations"
+msgstr "保存观察记录"
+
+msgid "Continue fine-tuning"
+msgstr "继续精调"
+
+msgid "Go to parameter settings"
+msgstr "前往参数设置"
+
+msgid "Calibration preparation information"
+msgstr "校准准备提示"
+
+msgid "Build plate"
+msgstr "打印盘"
+
+msgid "Current plate sliced"
+msgstr "当前盘已切片"
+
+msgid "The configuration changed. Prepare the calibration again."
+msgstr "配置已改变，请重新准备校准。"
+
+msgid "Edit parameters…"
+msgstr "修改参数…"
+
+msgid "Record calibration results…"
+msgstr "记录校准结果…"
+
+msgid "Continue unfinished plates"
+msgstr "继续未完成盘"
+
+msgid "View preparation information"
+msgstr "查看准备提示"
+
+msgid "The current plate or slicing result changed. Export again."
+msgstr "当前打印盘或切片结果已经改变，请重新导出。"
+
+msgid "Pressure advance · PA Line"
+msgstr "压力提前 · PA Line"
+
+msgid "Pressure advance · PA Pattern"
+msgstr "压力提前 · PA Pattern"
+
+msgid "Pressure advance · PA Tower"
+msgstr "压力提前 · PA Tower"
+
+msgid "Flow ratio"
+msgstr "流量比例"
+
+msgid "Maximum volumetric flow"
+msgstr "最大体积流量"
+
+msgid "Retraction"
+msgstr "回抽"
+
+msgid "Input shaping · Frequency"
+msgstr "输入整形 · 频率"
+
+msgid "Input shaping · Damping"
+msgstr "输入整形 · 阻尼"
+
+msgid "Cornering"
+msgstr "转角"
+
+msgid "Tolerance test"
+msgstr "公差测试"
+
+msgid "Minimum fiber turn radius"
+msgstr "纤维丝最小转弯半径"
+
+msgid "Five-arm VFA fiber laydown speed"
+msgstr "五臂 VFA 铺纤速度"
+
+msgid "Fiber closed-loop joining"
+msgstr "纤维丝闭环对接"
+
+msgid "Fiber turn flow"
+msgstr "纤维丝转弯流量"
+
+msgid "This result is not yet available for fine-tuning."
+msgstr "本轮结果尚不可继续精调。"
+
+msgid "The configuration changed. Recalibrate."
+msgstr "配置已改变，请重新校准。"
+
+msgid "Wait for the running task to finish before editing parameters."
+msgstr "任务运行中，请等待完成后编辑参数。"
+
+msgid "Load the calibration parameters first."
+msgstr "请先载入校准参数。"
+
+msgid "Select a valid print configuration and open the Prepare workspace first."
+msgstr "请先选择有效的打印配置并打开准备工作区。"
+
+msgid "The target material no longer exists."
+msgstr "目标材料不存在。"
+
+msgid "Cancelling. Waiting for the current operation to finish…"
+msgstr "正在取消，等待当前操作结束…"
+
+msgid "Preparing calibration models and arranging plates…"
+msgstr "正在准备校准模型与排盘…"
+
+msgid "Loading build plate %1…"
+msgstr "正在加载打印盘 %1…"
+
+msgid "Slicing calibration task…"
+msgstr "正在切片校准任务…"
+
+msgid "The original preparation routine returned no usable plates."
+msgstr "原版准备逻辑没有返回可用打印盘。"
+
+msgid "Slicing build plate %1 / %2…"
+msgstr "正在切片打印盘 %1 / %2…"
+
+msgid "Build plate %1 / %2 · %3"
+msgstr "打印盘 %1 / %2 · %3"
+
+msgid "This build plate has not been sliced successfully."
+msgstr "该打印盘尚未切片成功。"
+
+msgid "Loading preview for build plate %1…"
+msgstr "正在加载打印盘 %1 的预览…"
+
+msgid "Calibration output is available without a toolpath preview."
+msgstr "校准输出可用，但没有工具路径预览。"
+
+msgid "The calibration task encountered an unknown error."
+msgstr "校准任务发生未知错误。"
+
+msgid "Build plate %1"
+msgstr "打印盘 %1"
+
+msgid "Failed to publish the calibration preview."
+msgstr "校准预览发布失败。"
+
+msgid "Calibration slicing complete"
+msgstr "校准切片完成"
+
+msgid "Calibration failed without detailed diagnostics."
+msgstr "校准失败，未返回详细诊断。"
+
+msgid "Calibration cancelled"
+msgstr "校准已取消"
+
+msgid "The configuration has changed. Prepare the calibration again."
+msgstr "配置已变更，请重新准备校准。"
+
+msgid "Calibration failed"
+msgstr "校准失败"
+
+msgid "Build plate %1:\n"
+msgstr "打印盘 %1：\n"
+
+msgid "Inspect the test print first."
+msgstr "请先检查试打印实物。"
+
+msgid "The material or print configuration changed. Recalibrate."
+msgstr "材料或打印配置已经改变，请重新校准。"
+
+msgid "Select a calibration sample from the current build plate."
+msgstr "请选择当前打印盘的校准样块。"
+
+msgid "Select a test line label from this build plate."
+msgstr "请选择本轮打印盘上的试线标记。"
+
+msgid "Enter your observations."
+msgstr "请填写观察结果。"
+
+msgid "Enter valid results for both the X and Y axes."
+msgstr "请填写有效的 X、Y 轴结果。"
+
+msgid "Enter a valid calibration result. Use a whole number for temperature."
+msgstr "请输入有效的校准结果，温度使用整数。"
+
+msgid "Confirm that pressure advance will be enabled for the current material before applying the PA value."
+msgstr "采纳 PA 值前，请确认启用当前材料的压力提前。"
+
+msgid "Confirm the override of the retraction length inherited by the current material."
+msgstr "请确认覆盖当前材料继承的回抽长度。"
+
+msgid "Could not create the calibration records folder."
+msgstr "无法创建校准记录目录。"
+
+msgid "Could not save calibration observations. The configuration was left unchanged."
+msgstr "校准观察记录保存失败，未修改配置。"
+
+msgid "The calibration value did not pass configuration validation."
+msgstr "校准值未通过配置校验。"
+
+msgid "The current configuration was updated, but the interface could not refresh. Reload the configuration. The preset has yet to be saved."
+msgstr "当前配置已更新，但界面刷新失败；请重新载入配置。预设尚未保存。"
+
+msgid "The current configuration was updated, but the record status could not be updated. The observations were retained. The preset has yet to be saved."
+msgstr "当前配置已更新，但记录状态更新失败；观察记录仍保留，预设尚未保存。"
+
+
+msgid "Fiber cut points"
+msgstr "切丝点"
+
+msgid "%1 cuts"
+msgstr "%1 次"
+
+msgid "Highlight fiber remaining after cut"
+msgstr "切丝后余丝高亮"
+
+msgid "Additional travel"
+msgstr "额外空走"
+
+msgid "%1 mm\n%2 segments"
+msgstr "%1 mm\n%2 段"
+
+msgid "Rejected fiber paths (debug)"
+msgstr "被拒绝的纤维路径（调试）"
+
+msgid "%1 candidate paths"
+msgstr "%1 条候选路径"
+
+msgid "Original contour regions (debug)"
+msgstr "原始轮廓区域（调试）"
+
+msgid "%1 regions (including holes)"
+msgstr "%1 个区域（包含孔洞）"
+
+msgid "Original contour candidates (debug)"
+msgstr "原始轮廓候选（调试）"
+
+msgid "%1 paths"
+msgstr "%1 条路径"
+
+msgid "Rounded contour candidates (debug)"
+msgstr "圆角后轮廓候选（调试）"
+
+msgid "Regions without contour candidates (debug)"
+msgstr "候选轮廓未生成区域（调试）"
+
+msgid "%1 unlaid regions (recorded by reason)"
+msgstr "%1 个未铺设区域（按原因记录）"
+
+msgid "Original contour candidate"
+msgstr "原始轮廓候选"
+
+msgid "Rounded contour candidate"
+msgstr "圆角后轮廓候选"
+
+msgid "Original contour region"
+msgstr "原始轮廓区域"
+
+msgid "Region without contour candidates"
+msgstr "候选轮廓未生成区域"
+
+msgid "Rejected fiber path"
+msgstr "被拒绝的纤维路径"
+
+msgid "%1 · No G-code command · Region %2/%3 · %4"
+msgstr "%1 · 无 G-code 命令 · 区域 %2/%3 · %4"
+
+msgid "A cut task is still running"
+msgstr "切割任务仍在运行"
+
+msgid "Select a valid mesh model"
+msgstr "请选择一个有效网格模型"
+
+msgid "Could not create the cutting plane control"
+msgstr "无法创建切割平面控件"
+
+msgid "Keep at least one of the upper and lower parts"
+msgstr "上部和下部至少保留一个"
+
+msgid "The model to cut is missing or has an invalid mesh"
+msgstr "切割目标已经不存在或网格无效"
+
+msgid "The model to cut has no usable triangles"
+msgstr "切割目标没有可处理的三角形"
+
+msgid "Invalid cutting plane transform"
+msgstr "切割平面变换无效"
+
+msgid "The model was removed before cutting finished"
+msgstr "切割完成前目标模型已被移除"
+
+msgid "Could not create the cut model objects"
+msgstr "无法创建切割后的模型对象"
+
+msgid "Select a valid model before using manual lay on face"
+msgstr "请选择一个有效模型后再使用手动贴面"
+
+msgid "Could not pause model dragging to start manual lay on face"
+msgstr "无法暂停模型拖动，手动贴面未启动"
+
+msgid "No flat face is large enough"
+msgstr "没有面积足够的可贴合平面"
+
+msgid "Parsing %1..."
+msgstr "正在解析 %1..."
+
+msgid "Parsing the G-code file..."
+msgstr "正在解析 GCode 文件..."
+
+msgid "Creating the toolpath preview..."
+msgstr "正在创建刀路预览..."
+
+msgid "Finishing..."
+msgstr "正在完成..."
+
+msgid "Loading complete"
+msgstr "加载完成"
+
+msgid "Loading %1..."
+msgstr "正在加载 %1..."
+
+msgid "Loading the G-code file..."
+msgstr "正在加载 GCode 文件..."
+
+msgid "Importing %1..."
+msgstr "正在导入 %1..."
+
+msgid "Importing models..."
+msgstr "正在导入模型..."
+
+msgid "Reading %1..."
+msgstr "正在读取 %1..."
+
+msgid "Loaded %1 vertices, %2 faces"
+msgstr "已加载 %1 顶点, %2 面"
+
+msgid "Creating models..."
+msgstr "正在创建模型..."
+
+msgid "Creating model objects..."
+msgstr "正在创建模型对象..."
+
+msgid "Import complete"
+msgstr "导入完成"
+
+msgid "Building support regions..."
+msgstr "正在构建支撑区域..."
+
+msgid "Sampling support regions..."
+msgstr "正在采样支撑区域..."
+
+msgid "Support region geometry complete"
+msgstr "支撑区域几何已完成"
+
+msgid "Generating contact surfaces..."
+msgstr "正在生成接触面..."
+
+msgid "Calculating final support regions..."
+msgstr "正在计算最终支撑区域..."
+
+msgid "Calculating support regions..."
+msgstr "正在计算支撑区域..."
+
+msgid "Support region calculation complete"
+msgstr "支撑区域计算完成"
+
+msgid "Loading the printer model..."
+msgstr "正在加载打印机模型..."
+
+msgid "Screenshot saved to: %1"
+msgstr "截图已保存到: %1"
+
+msgid "Screenshot captured"
+msgstr "截图成功"
+
+msgid "Screenshot failed"
+msgstr "截图失败"
+
+msgid "Could not save the screenshot. Check your permissions."
+msgstr "无法保存截图，请检查权限设置"
+
+msgid "Cancelling slicing. Waiting for the current operation to finish…"
+msgstr "正在取消切片，等待当前操作结束…"
+
+msgid "Slicing %1 with manual supports..."
+msgstr "正在使用手动支撑切片 %1..."
+
+msgid "Slicing %1..."
+msgstr "正在切片 %1..."
+
+msgid "Slicing %1 (%2/%3)..."
+msgstr "正在切片 %1 (%2/%3)..."
+
+msgid "Slicing %1 models on the plate..."
+msgstr "正在整板切片 %1 个模型..."
+
+msgid "Capturing the slicing geometry..."
+msgstr "正在生成切片几何快照..."
+
+msgid "Slicing with libslicer..."
+msgstr "执行 libslicer 切片..."
+
+msgid "Creating the visualization..."
+msgstr "创建可视化..."
+
+msgid "Slicing complete"
+msgstr "切片完成"
+
+msgid "Slicing is complete. Return to the application to view the results."
+msgstr "切片结果已生成，可返回程序查看。"
+
+# Calibration diagnostics with runtime parameters
+msgid "Loop calibration samples do not fit in one column"
+msgstr "样本无法在打印区域内排成一列，请缩小范围或增大步进。"
+
+msgid "Loop radius must be between %1 and %2 mm for this configuration"
+msgstr "当前配置允许的半径范围为 %1–%2 mm。"
+
+msgid "Minimum fiber trial spacing: %1. Leave room for recessed labels and fiber."
+msgstr "试线中心距至少需要 %1，请给凹字和纤维留出间隔。"
+
+msgid "Fiber heater temperature limits: %1"
+msgstr "纤维喷头温度范围：%1"
+
+msgid "Enter a valid number: %1"
+msgstr "请输入有效数值：%1"
+
+msgid "Select a valid option: %1"
+msgstr "请选择有效选项：%1"
+
+msgid "Enter integers separated by commas: %1"
+msgstr "请使用整数与英文逗号填写：%1"
+
+
+msgid "Create Basic Models"
+msgstr "创建基础模型"
+
+msgid "Cube"
+msgstr "立方体"
+
+msgid "Add Sphere"
+msgstr "球体"
+
+msgid "Add Cylinder"
+msgstr "圆柱体"
+
+msgid "Cone"
+msgstr "圆锥体"
+
+msgid "Reset View"
+msgstr "重置视角"
+
+msgid "Save Screenshot"
+msgstr "截图保存"
+
+msgid "Clear All Models"
+msgstr "清除所有模型"
+
+msgid "Move Model"
+msgstr "移动模型"
+
+msgid "Rotate Model"
+msgstr "旋转模型"
+
+msgid "Scale Model"
+msgstr "缩放模型"
+
+msgid "Copy Model"
+msgstr "复制模型"
+
+msgid "Paste Model"
+msgstr "粘贴模型"
+
+msgid "Focus on Model"
+msgstr "聚焦到模型"
+
+msgid "Align Models"
+msgstr "对齐模型"
+
+msgid "Group Models"
+msgstr "组合模型"
+
+msgid "Copy Selection"
+msgstr "复制选中"
+
+msgid "Delete Selection"
+msgstr "删除选中"
+
+msgid "Focus on Selection"
+msgstr "聚焦到选中"
+
+msgid "Return to Normal Mode"
+msgstr "返回正常模式"
+
+msgid "Preview Layers"
+msgstr "预览层级"
+
+msgid "Slicing Settings"
+msgstr "切片设置"
+
+msgid "Batch Slice"
+msgstr "批量切片"
+
+msgid "Split Model"
+msgstr "分割模型"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Merge Models"
+msgstr "合并模型"
+
+msgid "Generate Supports Automatically"
+msgstr "自动生成支撑"
+
+msgid "Generate Automatically"
+msgstr "自动生成"
+
+msgid "Add Supports Manually"
+msgstr "手动添加支撑"
+
+msgid "Remove All Supports"
+msgstr "移除所有支撑"
+
+msgid "Batch Generate Automatically"
+msgstr "批量自动生成"
+
+msgid "Play Animation"
+msgstr "播放动画"
+
+msgid "View Layer by Layer"
+msgstr "逐层查看"
+
+msgid "Show Travel Paths"
+msgstr "显示移动路径"
+
+msgid "Play All"
+msgstr "全部播放"
+
+
+msgid "Set Build Plate Width"
+msgstr "设置打印床宽度"
+
+msgid "Set Build Plate Depth"
+msgstr "设置打印床深度"
+
+msgid "Set Platform Thickness"
+msgstr "设置平台厚度"
+
+msgid "Set Printable Height"
+msgstr "设置可打印高度"
+
+msgid "Toggle Grid Visibility"
+msgstr "切换网格显示"
+
+msgid "Set Grid Spacing"
+msgstr "设置网格间距"
+
+msgid "Set Grid Color"
+msgstr "设置网格颜色"
+
+msgid "Toggle Boundary Visibility"
+msgstr "切换边界显示"
+
+msgid "Set Boundary Color"
+msgstr "设置边界颜色"
+
+msgid "Set Platform Color"
+msgstr "设置平台颜色"
+
+msgid "Set Metalness"
+msgstr "设置金属度"
+
+msgid "Set Roughness"
+msgstr "设置粗糙度"
+
+msgid "Set Transparency"
+msgstr "设置透明度"
+
+msgid "Apply Material Preset"
+msgstr "应用材质预设"
+
+msgid "Set Rendering Mode"
+msgstr "设置渲染模式"
+
+msgid "Set Ambient Light Coefficient"
+msgstr "设置环境光系数"
+
+msgid "Set Diffuse Reflection Coefficient"
+msgstr "设置漫反射系数"
+
+msgid "Set Specular Reflection Coefficient"
+msgstr "设置镜面反射系数"
+
+msgid "Set Specular Reflection Intensity"
+msgstr "设置镜面反射强度"
+
+msgid "Set Ambient Light Color"
+msgstr "设置环境光颜色"
+
+msgid "Set Specular Reflection Color"
+msgstr "设置镜面反射颜色"
+
+msgid "Toggle Edge Visibility"
+msgstr "切换边缘可见性"
+
+msgid "Set Edge Color"
+msgstr "设置边缘颜色"
+
+msgid "Set Line Width"
+msgstr "设置线宽"
+
+
+msgid "1. Input model slices"
+msgstr "1. 输入模型切层"
+
+msgid "Show the oriented slice contours used by the support algorithm."
+msgstr "显示支撑算法实际读取的定向切层轮廓。"
+
+msgid "The contours should align with the model. The plane normal must follow the belt manufacturing direction N."
+msgstr "轮廓应与模型重合，层面法向必须是 Belt 制造方向 N。"
+
+msgid "2. Overhang regions"
+msgstr "2. 过悬区域"
+
+msgid "Show the raw overhangs and the geometric union on each layer."
+msgstr "显示检测器原始悬垂以及同层几何并集。"
+
+msgid "Retain the raw measurements. Merge duplicate regions on each layer before sampling contacts."
+msgstr "原始事实永久保留；同一物理区域在同层必须并集去重后才能进入接触采样。"
+
+msgid "3. Raw contact sampling"
+msgstr "3. 原始接触采样"
+
+msgid "Sample the union of overhang regions on each layer at the configured spacing. Overlay the inset safety core for inspection."
+msgstr "在同层并集后的完整过悬区域中按配置间距采样，并叠加显示内缩安全核作为诊断证据。"
+
+msgid "Samples must lie inside the merged overhang. Retain thin regions even if no complete inset core can be formed."
+msgstr "采样点必须位于并集后的过悬区域内；薄区域即使无法形成完整内缩核也不能被静默丢弃。"
+
+msgid "4. Effective contacts"
+msgstr "4. 有效接触点"
+
+msgid "Join continuous overhangs on adjacent slices into surface components and select effective contacts at the configured spacing."
+msgstr "把相邻切层上的连续悬垂区域连接成表面分量，并按配置接触间距选择有效接触。"
+
+msgid "Retain all raw samples and map them to effective contacts. Each mapping must stay on a connected surface and within the configured spacing radius."
+msgstr "原始采样必须全部保留并显式映射到有效接触；映射不得跨越不连续表面，距离不得超过配置间距半径。"
+
+msgid "5. Root projection"
+msgstr "5. 根投影"
+
+msgid "Project each effective contact onto the belt plane at world Z=0 along world −Z."
+msgstr "沿世界 -Z 把每个有效接触点投影到世界带面 Z=0。"
+
+msgid "Each line starts at a contact point and ends at Z=0 with the same world X and Y coordinates."
+msgstr "每条线起于接触点、止于 Z=0，世界 X/Y 必须保持不变。"
+
+msgid "6. Reachable corridors by layer"
+msgstr "6. 逐层可达走廊"
+
+msgid "Show the U intervals and U/V regions reachable at each layer given the branch angle and model clearance constraints."
+msgstr "显示分支在侧向角和模型避让约束下逐层仍可到达的 U 区间与 U/V 区域。"
+
+msgid "Expand the previous layer by the allowable branch angle and subtract actual obstructions from the current layer. Preserve the full boundary and avoid enumerating fixed roots."
+msgstr "每个可达集合必须来自上一层按侧向角预算扩张后减去本层真实阻挡；禁止固定根点穷举或有损简化权威边界。"
+
+msgid "7. Route reachability"
+msgstr "7. 路径可达性"
+
+msgid "Show model obstructions and the backtracked route for each contact."
+msgstr "显示模型阻挡区间以及每个接触点的路径回溯结果。"
+
+msgid "Prefer vertical trunks. A branch's angle to world Z must stay within the configured limit. Record the failure layer for every unreachable route."
+msgstr "主干优先保持世界竖直；树枝相对世界 Z 的倾角不得超过配置分支角，不可达路径必须记录具体失败层。"
+
+msgid "8. Merged tree topology"
+msgstr "8. 合并后树拓扑"
+
+msgid "Show simplified branches within the corridors, stable joins, and trunks that reach the belt."
+msgstr "显示走廊内简化后的分支、稳定合并点和真正到达带面的根干。"
+
+msgid "Each rooted trunk starts at world Z=0 and grows toward world +Z. Adjacent branches merge only after their sections overlap on three consecutive layers. Merged children stop generating separate roots."
+msgstr "每条落床根干必须从世界 Z=0 沿世界 +Z 生长；相邻分支只在连续三层截面重叠后合并，合并后的子分支不得继续各自生成根。"
+
+msgid "9. Tapered support skeleton"
+msgstr "9. 锥台骨架"
+
+msgid "Show the centerlines and end sections of the rectangular tapered supports used in the next stage."
+msgstr "显示后续解析矩形锥台的中心线和端部截面。"
+
+msgid "Sections grow monotonically from contact to root. Rooted trunks prefer world Z. Upper branches shift only as needed for clearance and merging."
+msgstr "截面从接触端向根部单调增大，落地主干优先沿世界 Z 生长，只有上部树枝为避障和合并发生必要偏移。"
+
+msgid "10. Sections by layer"
+msgstr "10. 逐层截面"
+
+msgid "Intersect the analytic tapered supports with each actual 45° layer plane."
+msgstr "把解析锥台与每一个真实 45° 层面求交。"
+
+msgid "Center each section on its skeleton and clip it to world Z ≥ 0. Actual supports must cover reachable witness points. In build-plate-only mode, record each enclosed point that cannot reach the belt and keep its support outside the model."
+msgstr "每个截面应围绕对应骨架中心并裁到世界 Z>=0；可达见证点必须被实际支撑覆盖；build-plate-only 下被模型封闭而无法落地的点必须逐点保留排除证据，不得穿模补齐。"
+
+msgid "11. Toolpath inputs"
+msgstr "11. 路径生成输入"
+
+msgid "Show the root line, regular regions, contact regions, and fill paths generated from those contact regions."
+msgstr "显示根线、普通区、接触区以及由接触区实际生成的填充路径。"
+
+msgid "The first nonempty input must be a single open root line. Interface fill paths must cover their regions. Retain the audit data."
+msgstr "首个非空输入只能是一条开放根线；接口必须生成覆盖区域的真实填充路径，不能只有闭合轮廓；审计数据永久保留。"
+
+msgid "12. Final support toolpaths"
+msgstr "12. 最终支撑路径"
+
+msgid "Show the root line, trunk, and interface extrusion paths written to SupportLayer."
+msgstr "显示真正安装到 SupportLayer 的根线、树干和接口挤出路径。"
+
+msgid "The first layer must consist of one open path at world Z=0. Each later extrusion footprint must connect to the previous physical layer, an anchored path on the same layer, or the belt. Verify connectivity using actual paths."
+msgstr "首层必须只有一条世界 Z=0 的开放路径；后续每个真实挤出足迹必须连接前一物理层、同层已落地路径或世界带面，不得用计划区域代替真实路径证明连通。"
+
+msgid "Guided demonstrations"
+msgstr "操作演示"
+
+msgid "Illustrated guides"
+msgstr "图文教程"
+
+msgid "Play demonstration"
+msgstr "播放演示"
+
+msgid "Interface overview"
+msgstr "界面说明"
+
+msgid "Find common tools and print settings by area."
+msgstr "按区域查找常用工具和打印设置。"
+
+msgid "Prepare workspace"
+msgstr "准备页工作区"
+
+msgid "Place models in Prepare, inspect toolpaths in Preview, and check their appearance in Realistic View."
+msgstr "在「准备」摆放模型，在「预览」检查走线，在「真实渲染」查看外观。"
+
+msgid "Add a model, or select one to use tools such as Move and Rotate."
+msgstr "添加模型，或选中模型后使用移动、旋转等工具。"
+
+msgid "Slicing Settings and Plate Status"
+msgstr "右侧设置和底部状态"
+
+msgid "Check the printer, material and process preset, and see whether the current build plate is ready."
+msgstr "查看机型、耗材与工艺预设，确认当前打印板状态。"
+
+msgid "Tutorial playing"
+msgstr "教程回放中"
+
+msgid "The demonstration did not complete."
+msgstr "演示未完成。"
+
+msgid "Demonstration complete"
+msgstr "演示完成"
+
+msgid "Press any key or click anywhere to return"
+msgstr "按任意键或点击任意位置返回"
+
+msgid "Search tutorials"
+msgstr "搜索教程"
+
+msgid "Clear search"
+msgstr "清空搜索"
+
+msgid "No tutorials match your search."
+msgstr "没有符合搜索条件的教程。"
+
+msgid "All tutorials"
+msgstr "全部"
+
+msgid "Tutorial catalog"
+msgstr "教程目录"
+
+msgid "All topics"
+msgstr "全部主题"
+
+msgid "All difficulties"
+msgstr "全部难度"
+
+msgid "Beginner"
+msgstr "初级"
+
+msgid "Intermediate"
+msgstr "中级"
+
+msgid "Search tutorials or features"
+msgstr "搜索教程或功能"
+
+msgid "No tutorials found"
+msgstr "没有匹配的教程"
+
+msgid "Not recorded"
+msgstr "尚未录制"
+
+msgid "New mask"
+msgstr "新建蒙版"
+
+msgid "Copy mask"
+msgstr "复制"
+
+msgid "Expand mask list"
+msgstr "展开蒙版列表"
+
+msgid "Collapse mask list"
+msgstr "收起蒙版列表"
+
+msgid "%1 masks"
+msgstr "%1 个蒙版"
+
+msgid "Show mask"
+msgstr "显示蒙版"
+
+msgid "Hide mask"
+msgstr "隐藏蒙版"
+
+msgid "Move earlier"
+msgstr "上移蒙版"
+
+msgid "Move later"
+msgstr "下移蒙版"
+
+msgid "Locate"
+msgstr "定位"
+
+msgid "Cancel changes"
+msgstr "取消修改"
+
+msgid "Mask dimensions"
+msgstr "尺寸"
+
+msgid "Model coordinates"
+msgstr "模型局部坐标"
+
+msgid "W"
+msgstr "宽"
+
+msgid "L"
+msgstr "长"
+
+msgid "H"
+msgstr "高"
+
+msgid "On"
+msgstr "开启"
+
+msgid "Mask %1 · %2"
+msgstr "蒙版 %1 · %2"
+
+msgid "Local override"
+msgstr "局部覆盖"
+
+msgid "Unsaved changes"
+msgstr "未保存修改"
+
+msgid "When fiber contours are off, related parameters are unavailable."
+msgstr "纤维轮廓关闭后，相关参数不可用。"
+
+msgid "Section height / mm"
+msgstr "截面高度 / mm"
+
+msgid "Gray: model · Yellow: mask coverage"
+msgstr "灰色：模型 · 黄色：蒙版覆盖范围"
+
+msgid "No section at this height"
+msgstr "当前高度无截面"
+
+msgid "Cannot change mask order while another document operation is active."
+msgstr "其他文档操作进行中，无法调整蒙版顺序。"
+
+msgid "Search printer models"
+msgstr "搜索机型"
+
+msgid "Search process presets"
+msgstr "搜索工艺预设"
+
+msgid "Search filaments"
+msgstr "搜索耗材"
+
+msgid "Search nozzles"
+msgstr "搜索喷嘴"
+
+msgid "Search build plates"
+msgstr "搜索打印板"
+
+msgid "Search filament slots"
+msgstr "搜索耗材槽"
+
+msgid "Front"
+msgstr "前"
+
+msgid "Back"
+msgstr "后"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Top"
+msgstr "顶"
+
+msgid "Bottom"
+msgstr "底"
+
+msgid "Face"
+msgstr "面"
+
+msgid "Edge"
+msgstr "边"
+
+msgid "Corner"
+msgstr "角"

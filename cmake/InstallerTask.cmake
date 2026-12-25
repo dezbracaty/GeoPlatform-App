@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 set(script "${PACKAGE_DIRECTORY}/InstallerScript.iss")
-set(task_key "$ENV{GPLATFORM_CI_TASK_KEY}")
+set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 if(NOT task_key)
     execute_process(COMMAND "${ISCC}" "${script}" COMMAND_ERROR_IS_FATAL ANY)
     return()
@@ -39,4 +39,4 @@ file(SHA256 "${installer}" digest)
 file(WRITE "${receipt}.tmp"
     "{\"task_key\":\"${task_key}\",\"installer\":\"${name}.exe\",\"sha256\":\"${digest}\"}\n")
 file(RENAME "${receipt}.tmp" "${receipt}")
-message(STATUS "GPLATFORM_TASK_RESULT=${receipt}")
+message(STATUS "GEOPLATFORM_TASK_RESULT=${receipt}")

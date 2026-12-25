@@ -12,13 +12,13 @@
       "generator": "Ninja",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": true,
-        "GPLATFORM_BUILD_TESTS": false,
-        "GPLATFORM_LOCAL_REGRESSION": false,
-        "GPLATFORM_SDK_ONLY": false,
-        "GPLATFORM_BUILD_INSTALLER": false,
-        "GPLATFORM_UNIVERSAL_BUILD": false,
-        "GPLATFORM_BUILD_ORCA_NATIVE_PROBES": false,
-        "GPLATFORM_BUILD_SDK_CHECKS": false
+        "GEOPLATFORM_BUILD_TESTS": false,
+        "GEOPLATFORM_LOCAL_REGRESSION": false,
+        "GEOPLATFORM_SDK_ONLY": false,
+        "GEOPLATFORM_BUILD_INSTALLER": false,
+        "GEOPLATFORM_UNIVERSAL_BUILD": false,
+        "GEOPLATFORM_BUILD_ORCA_NATIVE_PROBES": false,
+        "GEOPLATFORM_BUILD_SDK_CHECKS": false
       }
     },
     {
@@ -42,7 +42,7 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-Release",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "release"
+        "GEOPLATFORM_PRESET": "release"
       }
     },
     {
@@ -50,7 +50,7 @@
       "inherits": "debug-config",
       "binaryDir": "${sourceDir}/build-Debug",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "debug"
+        "GEOPLATFORM_PRESET": "debug"
       }
     },
     {
@@ -58,8 +58,8 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-arm64-Release",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "release-arm64",
-        "GPLATFORM_TARGET_ARCH": "arm64"
+        "GEOPLATFORM_PRESET": "release-arm64",
+        "GEOPLATFORM_TARGET_ARCH": "arm64"
       },
       "condition": {
         "type": "inList",
@@ -74,8 +74,8 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-x86_64-Release",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "release-x86_64",
-        "GPLATFORM_TARGET_ARCH": "x86_64"
+        "GEOPLATFORM_PRESET": "release-x86_64",
+        "GEOPLATFORM_TARGET_ARCH": "x86_64"
       },
       "condition": {
         "type": "inList",
@@ -90,10 +90,10 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-installer",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "installer",
-        "GPLATFORM_BUILD_INSTALLER": true,
-        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
-        "GPLATFORM_TARGET_ARCH": ""
+        "GEOPLATFORM_PRESET": "installer",
+        "GEOPLATFORM_BUILD_INSTALLER": true,
+        "GEOPLATFORM_SDK_ROOT": "$env{GEOPLATFORM_SDK_ROOT}",
+        "GEOPLATFORM_TARGET_ARCH": ""
       },
       "condition": {
         "type": "inList",
@@ -109,10 +109,10 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-installer-arm64",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "installer-arm64",
-        "GPLATFORM_BUILD_INSTALLER": true,
-        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
-        "GPLATFORM_TARGET_ARCH": "arm64"
+        "GEOPLATFORM_PRESET": "installer-arm64",
+        "GEOPLATFORM_BUILD_INSTALLER": true,
+        "GEOPLATFORM_SDK_ROOT": "$env{GEOPLATFORM_SDK_ROOT}",
+        "GEOPLATFORM_TARGET_ARCH": "arm64"
       },
       "condition": {
         "type": "inList",
@@ -127,10 +127,10 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-installer-x86_64",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "installer-x86_64",
-        "GPLATFORM_BUILD_INSTALLER": true,
-        "GPLATFORM_SDK_ROOT": "$env{GPLATFORM_SDK_ROOT}",
-        "GPLATFORM_TARGET_ARCH": "x86_64"
+        "GEOPLATFORM_PRESET": "installer-x86_64",
+        "GEOPLATFORM_BUILD_INSTALLER": true,
+        "GEOPLATFORM_SDK_ROOT": "$env{GEOPLATFORM_SDK_ROOT}",
+        "GEOPLATFORM_TARGET_ARCH": "x86_64"
       },
       "condition": {
         "type": "inList",
@@ -145,11 +145,11 @@
       "inherits": "release-config",
       "binaryDir": "${sourceDir}/build-regression",
       "cacheVariables": {
-        "GPLATFORM_PRESET": "regression",
-        "GPLATFORM_BUILD_TESTS": true,
-        "GPLATFORM_LOCAL_REGRESSION": true,
-        "GPLATFORM_TARGET_ARCH": "",
-        "GPLATFORM_TEST_ASSETS_SHA": "$env{GPLATFORM_TEST_ASSETS_SHA}"
+        "GEOPLATFORM_PRESET": "regression",
+        "GEOPLATFORM_BUILD_TESTS": true,
+        "GEOPLATFORM_LOCAL_REGRESSION": true,
+        "GEOPLATFORM_TARGET_ARCH": "",
+        "GEOPLATFORM_TEST_ASSETS_SHA": "$env{GEOPLATFORM_TEST_ASSETS_SHA}"
       },
       "condition": {
         "type": "inList",
@@ -166,21 +166,21 @@
       "name": "release",
       "configurePreset": "release",
       "targets": [
-        "GPlatform"
+        "GeoPlatform"
       ]
     },
     {
       "name": "debug",
       "configurePreset": "debug",
       "targets": [
-        "GPlatform"
+        "GeoPlatform"
       ]
     },
     {
       "name": "release-arm64",
       "configurePreset": "release-arm64",
       "targets": [
-        "GPlatform"
+        "GeoPlatform"
       ],
       "condition": {
         "type": "inList",
@@ -194,7 +194,7 @@
       "name": "release-x86_64",
       "configurePreset": "release-x86_64",
       "targets": [
-        "GPlatform"
+        "GeoPlatform"
       ],
       "condition": {
         "type": "inList",
@@ -208,7 +208,7 @@
       "name": "installer",
       "configurePreset": "installer",
       "targets": [
-        "GPlatform_installer"
+        "GeoPlatform_installer"
       ],
       "condition": {
         "type": "inList",
@@ -223,7 +223,7 @@
       "name": "installer-arm64",
       "configurePreset": "installer-arm64",
       "targets": [
-        "GPlatform_installer"
+        "GeoPlatform_installer"
       ],
       "condition": {
         "type": "inList",
@@ -237,7 +237,7 @@
       "name": "installer-x86_64",
       "configurePreset": "installer-x86_64",
       "targets": [
-        "GPlatform_installer"
+        "GeoPlatform_installer"
       ],
       "condition": {
         "type": "inList",
@@ -274,7 +274,7 @@
         ]
       },
       "targets": [
-        "GPlatform_regression"
+        "GeoPlatform_regression"
       ]
     }
   ],
@@ -298,7 +298,7 @@
       },
       "filter": {
         "exclude": {
-          "name": "^GPlatformJournalRegression$"
+          "name": "^GeoPlatformJournalRegression$"
         }
       }
     },
@@ -321,7 +321,7 @@
       },
       "filter": {
         "include": {
-          "name": "^GPlatformJournalRegression$"
+          "name": "^GeoPlatformJournalRegression$"
         }
       }
     }

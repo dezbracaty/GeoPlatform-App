@@ -17,7 +17,7 @@
 namespace {
 
 constexpr auto kPillarsEnvironmentUri =
-    "builtin://gplatform/showcase/pillars-2k";
+    "builtin://geoplatform/showcase/pillars-2k";
 constexpr auto kPillarsEnvironmentResource =
     ":/startup-tests/renderers/pillars_2k.hdr";
 
@@ -72,33 +72,26 @@ void SkyboxDBSync::initialize(
 void SkyboxDBSync::cleanup(const DBInstanceID& id) {
     LOG_DEBUG("SkyboxDBSync::cleanup - Removing skybox for ID: {}", id.getValue());
 
-    if (m_renderThread) {
-        // 获取 GEOMETRY 层的渲染器
-        auto geometryRenderer = rendererForLayer(RenderLayer::GEOMETRY);
+    const auto lightingRenderer = m_renderThread
+        ? rendererForLayer(RenderLayer::GEOMETRY)
+        : m_vtkRenderer;
 
-        auto self = shared_from_this();
-        dispatchRenderCommand([self, geometryRenderer](auto*, auto*) {
-            if (self->m_skybox && self->m_vtkRenderer) {
-                self->m_vtkRenderer->RemoveActor(self->m_skybox);
+    dispatchVTKOperation([this, lightingRenderer]() {
+        if (m_skybox && m_vtkRenderer) {
+            m_vtkRenderer->RemoveActor(m_skybox);
+        }
+        if (lightingRenderer && m_environmentTexture &&
+            lightingRenderer->GetEnvironmentTexture() == m_environmentTexture) {
+            lightingRenderer->UseImageBasedLightingOff();
+            lightingRenderer->SetEnvironmentTexture(nullptr);
+        }
 
-                // 禁用 BACKGROUND 层 IBL
-                self->m_vtkRenderer->UseImageBasedLightingOff();
-                self->m_vtkRenderer->SetEnvironmentTexture(nullptr);
-            }
-
-            // 禁用 GEOMETRY 层 IBL
-            if (geometryRenderer && geometryRenderer != self->m_vtkRenderer) {
-                geometryRenderer->UseImageBasedLightingOff();
-                geometryRenderer->SetEnvironmentTexture(nullptr);
-            }
-
-            self->m_skybox = nullptr;
-            self->m_environmentTexture = nullptr;
-            self->m_hdrImage = nullptr;
-            self->m_backgroundTexture = nullptr;
-            self->m_backgroundImage = nullptr;
-        });
-    }
+        m_skybox = nullptr;
+        m_environmentTexture = nullptr;
+        m_hdrImage = nullptr;
+        m_backgroundTexture = nullptr;
+        m_backgroundImage = nullptr;
+    });
 }
 
 void SkyboxDBSync::update(
@@ -364,7 +357,7 @@ void SkyboxDBSync::updateHdrBackground() {
     const auto& legacyPath = skyboxDB->getHdrTexturePath();
     const std::string sourcePath = configuredPath.empty() ? legacyPath : configuredPath;
     const std::string backgroundKey(
-        GPlatform::Rendering::resolveStudioBackgroundResource(sourcePath, darkTheme()));
+        GeoPlatform::Rendering::resolveStudioBackgroundResource(sourcePath, darkTheme()));
     if ((m_appliedBackgroundKey && *m_appliedBackgroundKey == backgroundKey) ||
         m_failedBackgroundKeys.contains(backgroundKey)) {
         return;
@@ -407,7 +400,7 @@ void SkyboxDBSync::updateHdrBackground() {
     texture->MipmapOn();
     texture->SetInputData(image);
 
-    // Keep the HDR image and both renderers' IBL texture unchanged. Only a
+    // Keep the HDR image and the lighting renderer's IBL texture unchanged. Only a
     // successfully decoded visible background replaces the current texture.
     m_skybox->SetTexture(texture);
     m_backgroundTexture = texture;
@@ -516,59 +509,51 @@ void SkyboxDBSync::updateSkyboxColors() {
 }
 
 void SkyboxDBSync::updateIBLSettings() {
-    auto skyboxDB = documentDB<SkyboxDB>(m_id);
-    if (!skyboxDB) return;
-
-    if (!m_vtkRenderer) {
+    const auto skyboxDB = documentDB<SkyboxDB>(m_id);
+    if (!skyboxDB || !m_vtkRenderer) {
         return;
     }
 
-    // 获取 GEOMETRY 层的渲染器（PBR 材质物体在这一层）
-    auto geometryRenderer = m_renderThread
+    // Standalone callers supply a single renderer for both the actor and IBL.
+    const auto lightingRenderer = m_renderThread
         ? rendererForLayer(RenderLayer::GEOMETRY)
-        : vtkSmartPointer<vtkRenderer>{};
+        : m_vtkRenderer;
 
-    dispatchVTKOperation([this, skyboxDB, geometryRenderer]() {
+    dispatchVTKOperation([this, skyboxDB, lightingRenderer]() {
+        if (m_vtkRenderer != lightingRenderer) {
+            // The background actor samples its own texture directly.
+            m_vtkRenderer->UseImageBasedLightingOff();
+            if (m_vtkRenderer->GetEnvironmentTexture()) {
+                m_vtkRenderer->SetEnvironmentTexture(nullptr);
+            }
+            LOG_DEBUG("SkyboxDBSync: IBL disabled on BACKGROUND layer");
+        }
+
+        if (!lightingRenderer) {
+            return;
+        }
+
         if (skyboxDB->getUseImageBasedLighting() && m_environmentTexture) {
             const bool isSrgb =
-                skyboxDB->getPresetTypeEnum() !=
-                SkyboxDB::PresetType::HDR_TEXTURE;
-            // 🔑 关键修复：同时为 BACKGROUND 和 GEOMETRY 层启用 IBL
-            // PBR 材质（如镜面金属）需要 IBL 来渲染环境反射
-
-            // 1. BACKGROUND 层（天空盒所在层）
-            m_vtkRenderer->SetEnvironmentTexture(m_environmentTexture, isSrgb);
-            m_vtkRenderer->UseImageBasedLightingOn();
-            m_vtkRenderer->SetEnvironmentUp(0, 0, 1);
-            m_vtkRenderer->SetEnvironmentRight(1, 0, 0);
-            if (auto* glRenderer = vtkOpenGLRenderer::SafeDownCast(m_vtkRenderer)) {
+                skyboxDB->getPresetTypeEnum() != SkyboxDB::PresetType::HDR_TEXTURE;
+            lightingRenderer->SetEnvironmentTexture(m_environmentTexture, isSrgb);
+            lightingRenderer->UseImageBasedLightingOn();
+            lightingRenderer->SetEnvironmentUp(0, 0, 1);
+            lightingRenderer->SetEnvironmentRight(1, 0, 0);
+            if (auto* glRenderer = vtkOpenGLRenderer::SafeDownCast(lightingRenderer)) {
                 glRenderer->SetUseSphericalHarmonics(false);
             }
-
-            // 2. GEOMETRY 层（PrintBed、模型等 PBR 物体所在层）
-            if (geometryRenderer && geometryRenderer != m_vtkRenderer) {
-                geometryRenderer->SetEnvironmentTexture(
-                    m_environmentTexture, isSrgb);
-                geometryRenderer->UseImageBasedLightingOn();
-                geometryRenderer->SetEnvironmentUp(0, 0, 1);
-                geometryRenderer->SetEnvironmentRight(1, 0, 0);
-                if (auto* glRenderer = vtkOpenGLRenderer::SafeDownCast(geometryRenderer)) {
-                    glRenderer->SetUseSphericalHarmonics(false);
-                }
-                LOG_INFO("✅ SkyboxDBSync: IBL enabled on GEOMETRY layer for PBR materials");
+            if (m_renderThread) {
+                LOG_INFO("SkyboxDBSync: IBL enabled on GEOMETRY layer for PBR materials; "
+                         "BACKGROUND IBL={}, environment texture={}",
+                         m_vtkRenderer->GetUseImageBasedLighting(),
+                         m_vtkRenderer->GetEnvironmentTexture() != nullptr);
             }
-
-            LOG_DEBUG("SkyboxDBSync: IBL enabled on BACKGROUND layer");
         } else {
-            // 禁用 IBL（两个层都要禁用）
-            m_vtkRenderer->UseImageBasedLightingOff();
-            m_vtkRenderer->SetEnvironmentTexture(nullptr);
-
-            if (geometryRenderer && geometryRenderer != m_vtkRenderer) {
-                geometryRenderer->UseImageBasedLightingOff();
-                geometryRenderer->SetEnvironmentTexture(nullptr);
+            lightingRenderer->UseImageBasedLightingOff();
+            if (lightingRenderer->GetEnvironmentTexture()) {
+                lightingRenderer->SetEnvironmentTexture(nullptr);
             }
-
             LOG_DEBUG("SkyboxDBSync: IBL disabled");
         }
     });
@@ -735,4 +720,4 @@ void SkyboxDBSync::dispatchVTKOperation(std::function<void()> operation) {
 
 // 静态注册
 REGISTER_VTK_DBSYNC(AppDBTypes::SKYBOX_DB, SkyboxDBSync,
-                        GPlatform::Rendering::RendererRoleSets::PrepareAndPreview)
+                        GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview)

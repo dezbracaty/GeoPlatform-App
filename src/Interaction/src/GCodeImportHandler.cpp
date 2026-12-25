@@ -26,10 +26,10 @@ REGISTER_INTERACTION_ACTION(GCodeImportHandler, "load_gcode_file")
 
 GCodeImportHandler::GCodeImportHandler(QObject* parent)
     : StandardBackgroundHandler(parent),
-      m_parseWatcher(std::make_unique<QFutureWatcher<GPlatform::PreparedToolpathPreview>>()),
+      m_parseWatcher(std::make_unique<QFutureWatcher<GeoPlatform::PreparedToolpathPreview>>()),
       m_cancelRequested(std::make_shared<std::atomic_bool>(false)) {
     connect(m_parseWatcher.get(),
-            &QFutureWatcher<GPlatform::PreparedToolpathPreview>::finished,
+            &QFutureWatcher<GeoPlatform::PreparedToolpathPreview>::finished,
             this,
             &GCodeImportHandler::onParseFinished);
 }
@@ -128,12 +128,12 @@ bool GCodeImportHandler::onInitialize() {
     }
 
     // Pin a managed input before the deferred start can release the old result.
-    m_pendingOutput = std::make_shared<GPlatform::SliceOutputRecord>();
+    m_pendingOutput = std::make_shared<GeoPlatform::SliceOutputRecord>();
     m_pendingOutput->setArtifacts(m_filePath, false, {}, false, {},
         [bridge](const QString& path) { return bridge->findOutputLease(path); });
     m_publicationEpoch = bridge->beginOutputTask();
     m_pendingOutput->name = m_name;
-    m_pendingOutput->sourceScope = GPlatform::ToolpathPreviewSourceScope::ImportedGCode;
+    m_pendingOutput->sourceScope = GeoPlatform::ToolpathPreviewSourceScope::ImportedGCode;
 
     // 发送开始信号
     emit importProgress(0, QString("Starting import of %1").arg(m_name));
@@ -154,16 +154,18 @@ const QHash<QString, QVariantMap>& GCodeImportHandler::aiDescriptorTable() const
         QVariantList{"filepath"}
     };
 
-    static const QHash<QString, QVariantMap> table = {
-        {"load_gcode_file", makeDescriptor(
+    static const QHash<QString, QVariantMap> table = [&] {
+        auto descriptor = makeDescriptor(
             "load_gcode_file",
             "Import GCode",
             "Load a local .gcode file from allowed paths.",
             "write",
             gcodeSchema,
             {"import", "gcode", "slicing"}
-        )}
-    };
+        );
+        descriptor.insert("async", true);
+        return QHash<QString, QVariantMap>{{"load_gcode_file", descriptor}};
+    }();
     return table;
 }
 
@@ -180,7 +182,7 @@ void GCodeImportHandler::onBackgroundStarted() {
 
     // 更新进度：开始加载
     updateTaskProgress(0.05f);
-    updateTaskDescription(QString("正在解析 %1...").arg(m_name));
+    updateTaskDescription(tr("Parsing %1...").arg(m_name));
 
     // 延迟 300ms 后开始解析，让进度条有时间显示
     const auto epoch = m_publicationEpoch;
@@ -202,7 +204,7 @@ void GCodeImportHandler::onBackgroundStarted() {
 
 void GCodeImportHandler::parseGCodeInBackground() {
     updateTaskProgress(0.1f);
-    updateTaskDescription(QStringLiteral("正在解析 GCode 文件..."));
+    updateTaskDescription(tr("Parsing the G-code file..."));
     emit importProgress(10, QStringLiteral("Parsing GCode file..."));
 
     const std::string filePath = m_filePath.toStdString();
@@ -221,17 +223,17 @@ void GCodeImportHandler::parseGCodeInBackground() {
         callbacks.progress_details = [handler, cancelRequested, epoch, bridge](const libslicer::SliceProgress& status) {
             if (!handler || cancelRequested->load() || !bridge->acceptsPublication(epoch)) return;
             const float progress = status.progress;
-            const QString description = GPlatform::describeSlicingProgress(status);
+            const QString description = GeoPlatform::describeSlicingProgress(status);
             QMetaObject::invokeMethod(handler, [handler, cancelRequested, epoch, bridge, progress, description] {
                 if (!handler || cancelRequested->load() || !bridge->acceptsPublication(epoch) ||
                     handler->getState() != State::Background) return;
                 handler->updateTaskProgress(progress); handler->updateTaskDescription(description);
             }, Qt::QueuedConnection);
         };
-        return GPlatform::prepareImportedToolpath(QString::fromStdString(filePath),
+        return GeoPlatform::prepareImportedToolpath(QString::fromStdString(filePath),
             [&](const std::string& source) {
                 libslicer::GCodePreviewRequest request; request.gcode_path = source;
-                return GPlatform::SlicingBackend::instance().loadGCodePreview(request, callbacks);
+                return GeoPlatform::SlicingBackend::instance().loadGCodePreview(request, callbacks);
             }, callbacks.is_cancelled);
     });
     m_parsePending = true;
@@ -280,7 +282,7 @@ void GCodeImportHandler::onParseFinished() {
     LOG_INFO("GCode parsed by libslicer: {} layers, {} render segments",
              m_layerCount, m_segmentCount);
     updateTaskProgress(0.7f);
-    updateTaskDescription(QStringLiteral("正在创建刀路预览..."));
+    updateTaskDescription(tr("Creating the toolpath preview..."));
     emit importProgress(70, QStringLiteral("Creating toolpath preview..."));
     try { createToolpathPreviewDB(); }
     catch (const std::exception& error) {
@@ -298,18 +300,18 @@ void GCodeImportHandler::createToolpathPreviewDB() {
     const auto beds = document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB);
     for (const auto& bed : beds) if (bed) { m_pendingOutput->printBedId = bed->getDBInstanceID(); break; }
     m_pendingOutput->stats = m_prepared.data.stats;
-    auto published = GPlatform::publishToolpathResult(m_pendingOutput, std::move(m_prepared), m_publicationEpoch);
+    auto published = GeoPlatform::publishToolpathResult(m_pendingOutput, std::move(m_prepared), m_publicationEpoch);
     m_success = published.accepted;
     if (!m_success) { m_errorMessage = published.error; m_pendingOutput.reset(); requestResumeFromBackground(); return; }
     m_createdObjectId = QString::fromStdString(published.preview->getDBInstanceID().toString());
     m_acceptedOutput = SlicingPreviewBridge::instance()->currentOutput();
     m_completionEpoch = SlicingPreviewBridge::instance()->publicationEpoch();
     m_pendingOutput.reset();
-    updateTaskProgress(0.95f); updateTaskDescription(QStringLiteral("正在完成..."));
+    updateTaskProgress(0.95f); updateTaskDescription(tr("Finishing..."));
     QTimer::singleShot(0, this, [this]() { requestResumeFromBackground(); });
 }
 
-void GCodeImportHandler::onBackgroundCompleted() {
+ActionState GCodeImportHandler::onBackgroundCompleted() {
     LOG_INFO("GCode import background task completed");
 
     auto* bridge = SlicingPreviewBridge::instance();
@@ -323,7 +325,7 @@ void GCodeImportHandler::onBackgroundCompleted() {
     if (m_success) {
         // 更新进度：完成
         updateTaskProgress(1.0f);
-        updateTaskDescription(QString("加载完成"));
+        updateTaskDescription(tr("Loading complete"));
         emit importProgress(100, "Import completed successfully");
         if (!accepted->warnings.isEmpty())
             NotificationManager::instance()->showWarning(tr("G-code import warnings"), accepted->warnings.join(QStringLiteral("\n")));
@@ -340,6 +342,7 @@ void GCodeImportHandler::onBackgroundCompleted() {
             m_context->setError(ActionErrorCode::Internal, m_errorMessage);
         }
     }
+    return ActionState::FinishedAndExit;
 }
 
 void GCodeImportHandler::onCleanup() {
@@ -356,6 +359,7 @@ void GCodeImportHandler::onCleanup() {
 QVariant GCodeImportHandler::getCompletionResult() const {
     QVariantMap result;
     result["success"] = m_success;
+    result["cancelled"] = m_cancelled;
     result["objectId"] = m_createdObjectId;
     result["errorMessage"] = m_errorMessage;
     result["layerCount"] = m_layerCount;

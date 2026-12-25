@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace GPlatform {
+namespace GeoPlatform {
 
 /**
  * 切片配置数据库
@@ -101,4 +101,4 @@ protected:
     void initializeProperties() override;
 };
 
-} // namespace GPlatform
+} // namespace GeoPlatform

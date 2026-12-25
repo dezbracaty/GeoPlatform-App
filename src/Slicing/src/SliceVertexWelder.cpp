@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace GPlatform {
+namespace GeoPlatform {
 namespace {
 
 std::uint32_t floatBits(float value) noexcept {
@@ -67,4 +67,4 @@ SliceVertexWelder::Key SliceVertexWelder::keyFor(
     return {floatBits(vertex.x), floatBits(vertex.y), floatBits(vertex.z)};
 }
 
-} // namespace GPlatform
+} // namespace GeoPlatform

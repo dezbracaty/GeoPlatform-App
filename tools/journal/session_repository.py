@@ -56,14 +56,14 @@ class JournalSessionRepository:
 
     @staticmethod
     def default_paths(application):
-        """Offline GPlatform defaults; journal.paths overrides these after connection."""
+        """Offline GeoPlatform defaults; journal.paths overrides these after connection."""
         if sys.platform == "darwin":
             data = Path.home() / "Library/Application Support"
         elif sys.platform.startswith("win"):
             data = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
         else:
             data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-        return {"recordings": data / "GPlatform/GPlatform/Journal/recordings",
+        return {"recordings": data / "GeoPlatform/GeoPlatform/Journal/recordings",
                 "playbacks": Path(application).resolve().parent / "Journal/playbacks"}
 
     def set_paths(self, recordings, playbacks):

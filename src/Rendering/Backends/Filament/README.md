@@ -1,6 +1,6 @@
 # RendererBackendFilament
 
-App-owned Google Filament renderer backend for GPlatform. The full source host
+App-owned Google Filament renderer backend for GeoPlatform. The full source host
 and the standalone App compile this same provider when enabled. The SDK
 supplies the renderer-neutral contract and shared environment images.
 

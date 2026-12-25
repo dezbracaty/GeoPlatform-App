@@ -16,7 +16,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace GPlatform::Parametric {
+namespace GeoPlatform::Parametric {
 
 VersionCommitCoordinator::VersionCommitCoordinator(ParametricModelRepository& repository)
     : m_repository(repository) {
@@ -195,4 +195,4 @@ std::vector<ModelPositionUtil::ExistingObject> VersionCommitCoordinator::collect
     return objects;
 }
 
-} // namespace GPlatform::Parametric
+} // namespace GeoPlatform::Parametric

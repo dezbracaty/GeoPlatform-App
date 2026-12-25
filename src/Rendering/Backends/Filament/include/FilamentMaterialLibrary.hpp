@@ -11,7 +11,7 @@ class MaterialInstance;
 class Texture;
 }
 
-namespace GPlatform::Rendering {
+namespace GeoPlatform::Rendering {
 
 class FilamentMaterialLibrary final {
 public:
@@ -66,4 +66,4 @@ private:
     filament::Material* m_texturedUnlit{nullptr};
 };
 
-} // namespace GPlatform::Rendering
+} // namespace GeoPlatform::Rendering

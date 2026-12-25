@@ -24,10 +24,11 @@ public:
         return environment == QStringLiteral("normal");
     }
 
-    void onEnter(std::shared_ptr<ActionContext>) override {
+    ActionState onEnter(std::shared_ptr<ActionContext>) override {
         ++enterCount;
         presentationVisible = true;
         setActive(true);
+        return ActionState::FinishedAndKeepActive;
     }
 
     void onExit() override {
