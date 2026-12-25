@@ -40,10 +40,8 @@ REGISTER_INTERACTION_ACTION(
 #include <QJsonDocument>
 #include <QMetaObject>
 #include <QPointer>
-#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
-#include <QtConcurrent>
 
 #include <vtkCellArray.h>
 #include <vtkCleanPolyData.h>
@@ -262,22 +260,18 @@ std::optional<QVariantMap> UnifiedModelImportHandler::getAIDescriptor(const QStr
 void UnifiedModelImportHandler::onBackgroundStarted() {
     LOG_INFO("Background import started for: {}", m_filePath.toStdString());
 
-    // 更新进度：开始加载
-    updateTaskProgress(0.05f);
-    updateTaskDescription(tr("Loading %1...").arg(m_name));
-
-    // 延迟 300ms 后开始加载，让进度条有时间显示
-    QTimer::singleShot(300, this, [this]() {
-        loadModelInBackground();
-    });
+    updateTaskDescription(tr("Reading %1...").arg(m_name));
+    // Let the action finish suspending before reading or requesting resume.
+    const std::weak_ptr<ActionContext> invocation = m_context;
+    QMetaObject::invokeMethod(this, [this, invocation]() {
+        if (const auto context = invocation.lock();
+            context && context == m_context && getState() == State::Background) {
+            loadModelInBackground();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void UnifiedModelImportHandler::loadModelInBackground() {
-    // 更新进度：正在读取文件
-    updateTaskProgress(0.15f);
-    updateTaskDescription(tr("Reading %1...").arg(m_name));
-    emit importProgress(15, "Loading file...");
-
     if (m_isGlbImport) {
         m_glbLoadResult = GlbDBImporter{}.importFile(
             m_filePath.toStdString(), m_scale);
@@ -308,39 +302,12 @@ void UnifiedModelImportHandler::loadModelInBackground() {
     }
 
     if (m_loadResult.success) {
-        // 更新进度：模型加载完成（延迟让进度可见）
-        QTimer::singleShot(400, this, [this]() {
-            updateTaskProgress(0.5f);
-            updateTaskDescription(tr("Loaded %1 vertices, %2 faces")
-                                       .arg(m_loadResult.vertexCount)
-                                       .arg(m_loadResult.faceCount));
-            emit importProgress(50, QString("Loaded %1 vertices, %2 faces")
-                                       .arg(m_loadResult.vertexCount)
-                                       .arg(m_loadResult.faceCount));
-            LOG_INFO("Model loaded successfully: {} vertices, {} faces",
-                     m_loadResult.vertexCount, m_loadResult.faceCount);
-
-            // 再延迟后更新进度
-            QTimer::singleShot(400, this, [this]() {
-                updateTaskProgress(0.7f);
-                updateTaskDescription(tr("Creating models..."));
-                emit importProgress(70, "Creating model...");
-
-                // 最后延迟后请求返回前台
-                QTimer::singleShot(300, this, [this]() {
-                    updateTaskProgress(0.85f);
-                    updateTaskDescription(tr("Creating model objects..."));
-                    requestResumeFromBackground();
-                });
-            });
-        });
+        LOG_INFO("Model loaded successfully: {} vertices, {} faces",
+                 m_loadResult.vertexCount, m_loadResult.faceCount);
     } else {
         LOG_ERROR("Failed to load model: {}", m_loadResult.errorMessage.toStdString());
-        // 即使失败也要请求返回前台
-        QTimer::singleShot(100, this, [this]() {
-            requestResumeFromBackground();
-        });
     }
+    requestResumeFromBackground();
 }
 
 ActionState UnifiedModelImportHandler::onBackgroundCompleted() {
@@ -362,16 +329,11 @@ ActionState UnifiedModelImportHandler::onBackgroundCompleted() {
                 return m_unitDialog ? ActionState::Pending : ActionState::FinishedAndExit;
             }
         }
-        // 更新进度：正在创建对象
-        updateTaskProgress(0.95f);
         updateTaskDescription(tr("Creating model objects..."));
 
         createModelFromResult();
 
         if (!m_createdObjectId.isEmpty()) {
-            // 更新进度：完成
-            updateTaskProgress(1.0f);
-            updateTaskDescription(tr("Import complete"));
             emit importProgress(100, "Import completed successfully");
             emit importCompleted(m_createdObjectId, true);
             LOG_INFO("Model imported successfully with ID: {}",

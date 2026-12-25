@@ -45,11 +45,18 @@ ContentDialog {
             spacing: PrintWorkspaceStyle.space12
             Label { Layout.fillWidth: true; text: dialog.fileName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
             Label { Layout.fillWidth: true; text: dialog.siteName; textFormat: Text.PlainText; elide: Text.ElideMiddle }
-            ProgressBar {
+            Label {
+                visible: dialog.hasProgress
+                text: Math.round(downloadProgress.boundedFraction * 100) + "%"
+                color: Theme.res.textFillColorSecondary
+            }
+            TaskProgressBar {
+                id: downloadProgress
                 objectName: "external.download.progress"
                 Layout.fillWidth: true
                 visible: dialog.hasProgress
-                value: dialog.downloadItem ? dialog.downloadItem.progress : 0
+                fraction: dialog.downloadItem ? dialog.downloadItem.progress : 0
+                progressKey: dialog.visible && dialog.hasProgress ? dialog.requestId : ""
             }
         }
     }

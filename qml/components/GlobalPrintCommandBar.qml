@@ -364,7 +364,7 @@ PanelSurface {
                     waiting: true
                     dark: root.SmoothUI.dark
                     active: root.taskBusy
-                    animate: root.playWait && !root.taskHasProgress
+                    animate: root.playWait
                     staticFrame: !!Window.window && Window.window.journalScreenshotFrame
                 }
 
@@ -398,14 +398,13 @@ PanelSurface {
                         font: Typography.caption
                     }
 
-                    ProgressBar {
+                    TaskProgressBar {
                         objectName: "printTaskProgress"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 5
                         visible: root.taskHasProgress
-                        from: 0
-                        to: 1
-                        value: Math.max(0, Math.min(1, root.taskProgress))
+                        fraction: root.taskProgress
+                        progressKey: TaskStateNotifier.currentTask
                     }
                 }
 
@@ -620,11 +619,8 @@ PanelSurface {
                 Icon {
                     Layout.preferredWidth: 16
                     Layout.preferredHeight: 16
-                    source: root.transferringMode
-                            ? FluentIcons.graph_Upload
-                            : (root.pausedMode
-                               ? FluentIcons.graph_Pause
-                               : FluentIcons.graph_Print)
+                    visible: !root.transferringMode
+                    source: root.pausedMode ? FluentIcons.graph_Pause : FluentIcons.graph_Print
                     color: root.pausedMode
                            ? root.SmoothUI.theme.res.systemFillColorCaution
                            : Theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
@@ -634,10 +630,10 @@ PanelSurface {
                     objectName: "printerStartMotion"
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
-                    visible: root.startingMode
+                    visible: root.transferringMode || root.startingMode
                     waiting: true
                     dark: root.SmoothUI.dark
-                    active: root.startingMode
+                    active: visible
                     animate: root.playWait
                     staticFrame: !!Window.window && Window.window.journalScreenshotFrame
                 }
@@ -681,12 +677,12 @@ PanelSurface {
                         }
                     }
 
-                    ProgressBar {
+                    TaskProgressBar {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 5
-                        from: 0
-                        to: 1
-                        value: Math.max(0, Math.min(1, root.workflowProgress))
+                        fraction: root.workflowProgress
+                        progressKey: root.startingMode ? "" : root.transferringMode
+                            ? "upload:" + root.currentJobName : "print:" + root.currentJobName
                         visible: !root.startingMode
                     }
                 }

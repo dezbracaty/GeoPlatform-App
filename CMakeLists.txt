@@ -91,6 +91,7 @@ set(QML_FILES
     qml/startup/StartupLoadingContent.qml
     qml/startup/LoadingGlyph.qml
     qml/components/LoftMotion.qml
+    qml/components/TaskProgressBar.qml
     qml/pages/DashboardPage.qml
     qml/pages/ModelCenterPage.qml
     qml/pages/ModelLibraryPage.qml
