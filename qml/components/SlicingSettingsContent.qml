@@ -1235,7 +1235,6 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    rightPadding: root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0
                     ScrollBar.horizontal.policy: root.singleColumnDetail ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
                     ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
@@ -1245,7 +1244,9 @@ Item {
                     }
 
                     ColumnLayout {
-                        width: schemaScrollView.availableWidth
+                        // Keep the gutter inside the Flickable's wheel target.
+                        width: Math.max(0, schemaScrollView.availableWidth
+                                        - (root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0))
                         spacing: 10
 
                         Repeater {
@@ -1561,7 +1562,7 @@ Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
         leftPadding: root.compactPanel ? 16 : 0
-        rightPadding: root.singleColumnDetail ? PrintWorkspaceStyle.space12 : leftPadding
+        rightPadding: root.singleColumnDetail ? 0 : leftPadding
         clip: root.singleColumnDetail
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -1569,6 +1570,8 @@ Item {
 
         ListView {
             id: resultsList
+            readonly property real rowWidth: Math.max(0, width
+                                                      - (root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0))
             model: searchView.visible ? root.searchItems : []
             currentIndex: -1
             cacheBuffer: 64
@@ -1578,7 +1581,7 @@ Item {
             Component {
                 id: emptySearchLabel
                 Label {
-                    width: resultsList.width
+                    width: resultsList.rowWidth
                     padding: 12
                     text: qsTr("No matching parameters found")
                     font: Typography.caption
@@ -1591,7 +1594,7 @@ Item {
                 id: resultItem
                 required property var modelData
                 readonly property var row: modelData.row
-                width: ListView.view.width
+                width: resultsList.rowWidth
                 // Reserve space while the visible editors incubate across frames.
                 height: item ? item.implicitHeight : (root.compactPanel ? 35 : 44)
                 asynchronous: true

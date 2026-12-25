@@ -257,6 +257,7 @@ FramelessWindow {
         anchors.fill: parent
         z: tutorialPlaybackCover.z
         active: false
+        visible: active
         focus: active
         sourceComponent: JournalTutorialCompletion {
             onDismissed: Qt.callLater(function() { ExternalOpenService.closeTutorialPlayback() })
