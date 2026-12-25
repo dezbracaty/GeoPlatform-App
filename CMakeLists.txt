@@ -154,6 +154,7 @@ set(QML_FILES
     qml/components/AppSurface.qml
     qml/components/FiberMaskCreationGuide.qml
     qml/components/ToolbarSurface.qml
+    qml/components/PrintToolbar.qml
     qml/components/PopoverSurface.qml
     qml/components/PrintPopoverHeader.qml
     qml/components/AppPopup.qml

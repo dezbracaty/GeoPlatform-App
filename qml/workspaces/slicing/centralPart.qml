@@ -658,190 +658,78 @@ Item {
         }
     }
 
-    // Left Print Toolbar（简化版，移除打印床控制）
-    DraggablePanel {
+    PrintToolbar {
         id: leftPrintToolbar
-        property real toolbarContentHeight: 0
-        showDragHandle: false
+        objectName: "slicing.preview.toolbar.left"
 
-        height: toolbarContentHeight + 16
+        PrintToolbar.Tool {
+            toolbar: leftPrintToolbar
+            objectName: "slicing.preview.resetCamera"
+            icon.name: FluentIcons.graph_Refresh
+            groupLabel: qsTr("Reset")
+            tooltip: qsTr("Reset Camera")
 
-        width: PrintWorkspaceStyle.toolbarWidth
-        x: 16
-        y: Math.max(70, (parent.height - height) / 2)  // Center but not too close to top
+            onClicked: {
+                if (centralFragment.ordinaryPreview)
+                    centralFragment.fitVisiblePlates()
+                else
+                    ActionManager.triggerAction("camera.reset", {})
+            }
+        }
 
-        contentItem: Component {
-            Item {
-                anchors.fill: parent
+        PrintToolbar.Divider {}
 
-                Column {
-                    id: toolbarColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.topMargin: 8
-                    anchors.bottomMargin: 8
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    spacing: 4
+        PrintToolbar.Tool {
+            toolbar: leftPrintToolbar
+            buttonObjectName: "slicing.preview.togglePanel"
+            icon.name: FluentIcons.graph_Color
+            groupLabel: qsTr("Panels")
+            checked: pathLegendVisible && !SlicingPreviewBridge.previewPanelFolded
+            tooltip: SlicingPreviewBridge.previewPanelFolded ? qsTr("Expand panel") : qsTr("Collapse panel")
 
-                    Component.onCompleted: {
-                        leftPrintToolbar.toolbarContentHeight = implicitHeight
-                    }
+            onClicked: {
+                SlicingPreviewBridge.previewInspectorOpen = true
+                SlicingPreviewBridge.setPreviewPanelVisible(true)
+                SlicingPreviewBridge.togglePreviewPanelFolded()
+            }
+        }
 
-                    onImplicitHeightChanged: {
-                        leftPrintToolbar.toolbarContentHeight = implicitHeight
-                    }
+        PrintToolbar.Divider {}
 
-                    // View Controls
-                    Label {
-                        visible: false
-                        color: Theme.res.textFillColorSecondary
-                        font: Typography.caption
-                        height: 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("View")
-                        verticalAlignment: Text.AlignVCenter
-                        width: parent.width
-                    }
+        PrintToolbar.Tool {
+            toolbar: leftPrintToolbar
+            objectName: "slicing.preview.manualSupport"
+            icon.name: FluentIcons.graph_Print
+            groupLabel: qsTr("Support")
+            enabled: !TaskStateNotifier.isBusy
+                     && (manualSupportActive || SlicingPreviewBridge.currentModelId >= 0)
+            checked: manualSupportActive
+            tooltip: manualSupportActive
+                ? qsTr("Disable Manual Supports")
+                : (SlicingPreviewBridge.currentModelId >= 0
+                   ? qsTr("Enable Manual Supports")
+                   : qsTr("There are no editable models to slice"))
 
-                    // Reset camera button
-                    IconButton {
-                        icon.height: 20
-                        icon.name: FluentIcons.graph_Refresh
-                        icon.width: 20
-                        implicitHeight: PrintWorkspaceStyle.toolbarButtonSize
-                        implicitWidth: PrintWorkspaceStyle.toolbarButtonSize
-                        radius: 6
+            onClicked: setManualSupportEnabled(!manualSupportActive)
+        }
 
-                        onClicked: {
-                            if (centralFragment.ordinaryPreview)
-                                centralFragment.fitVisiblePlates()
-                            else
-                                ActionManager.triggerAction("camera.reset", {})
-                        }
+        PrintToolbar.Tool {
+            toolbar: leftPrintToolbar
+            objectName: "slicing.preview.manualSupportDebug"
+            icon.name: FluentIcons.graph_Settings
+            groupLabel: qsTr("Debug")
+            visible: manualSupportActive
+            checked: manualSupportDebugPanelVisible
+            tooltip: manualSupportDebugPanelVisible
+                ? qsTr("Hide Manual Support Debug Panel")
+                : qsTr("Show Manual Support Debug Panel")
 
-                        ToolTip {
-                            delay: Theme.tooltipDelay
-                            text: qsTr("Reset Camera")
-                            visible: parent.hovered
-                        }
-                    }
-
-                    // Separator
-                    Rectangle {
-                        color: Theme.res.dividerStrokeColorDefault
-                        height: 1
-                        width: parent.width
-                    }
-
-                    // Panel Controls
-                    Label {
-                        visible: false
-                        color: Theme.res.textFillColorSecondary
-                        font: Typography.caption
-                        height: 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("Panels")
-                        verticalAlignment: Text.AlignVCenter
-                        width: parent.width
-                    }
-
-                    IconButton {
-                        objectName: "slicing.preview.togglePanel"
-                        icon.height: 20
-                        icon.name: FluentIcons.graph_Color
-                        icon.width: 20
-                        enabled: true
-                        highlighted: pathLegendVisible && !SlicingPreviewBridge.previewPanelFolded
-                        implicitHeight: PrintWorkspaceStyle.toolbarButtonSize
-                        implicitWidth: PrintWorkspaceStyle.toolbarButtonSize
-                        radius: 6
-
-                        onClicked: {
-                            SlicingPreviewBridge.previewInspectorOpen = true
-                            SlicingPreviewBridge.setPreviewPanelVisible(true)
-                            SlicingPreviewBridge.togglePreviewPanelFolded()
-                        }
-
-                        ToolTip {
-                            delay: Theme.tooltipDelay
-                            text: SlicingPreviewBridge.previewPanelFolded ? qsTr("Expand panel") : qsTr("Collapse panel")
-                            visible: parent.hovered
-                        }
-                    }
-
-                    Rectangle {
-                        color: Theme.res.dividerStrokeColorDefault
-                        height: 1
-                        width: parent.width
-                    }
-
-                    Label {
-                        visible: false
-                        color: Theme.res.textFillColorSecondary
-                        font: Typography.caption
-                        height: 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("Manual")
-                        verticalAlignment: Text.AlignVCenter
-                        width: parent.width
-                    }
-
-                    IconButton {
-                        icon.height: 20
-                        icon.name: FluentIcons.graph_Print
-                        icon.width: 20
-                        enabled: !TaskStateNotifier.isBusy
-                                 && (manualSupportActive || SlicingPreviewBridge.currentModelId >= 0)
-                        highlighted: manualSupportActive
-                        implicitHeight: PrintWorkspaceStyle.toolbarButtonSize
-                        implicitWidth: PrintWorkspaceStyle.toolbarButtonSize
-                        radius: 6
-
-                        onClicked: {
-                            setManualSupportEnabled(!manualSupportActive);
-                        }
-
-                        ToolTip {
-                            delay: Theme.tooltipDelay
-                            text: manualSupportActive
-                                  ? qsTr("Disable Manual Supports")
-                                  : (SlicingPreviewBridge.currentModelId >= 0
-                                     ? qsTr("Enable Manual Supports")
-                                     : qsTr("There are no editable models to slice"))
-                            visible: parent.hovered
-                        }
-                    }
-
-                    IconButton {
-                        icon.height: 20
-                        icon.name: FluentIcons.graph_Settings
-                        icon.width: 20
-                        enabled: manualSupportActive
-                        highlighted: manualSupportDebugPanelVisible
-                        implicitHeight: manualSupportActive ? PrintWorkspaceStyle.toolbarButtonSize : 0
-                        implicitWidth: manualSupportActive ? PrintWorkspaceStyle.toolbarButtonSize : 0
-                        radius: 6
-                        visible: manualSupportActive
-
-                        onClicked: {
-                            manualSupportDebugPanelVisible = !manualSupportDebugPanelVisible;
-                            if (manualSupportDebugPanelVisible && !manualSupportPanelVisible) {
-                                manualSupportPanelVisible = true;
-                            }
-                            if (manualSupportDebugPanelVisible) {
-                                Qt.callLater(placeManualSupportDebugPanel);
-                            }
-                        }
-
-                        ToolTip {
-                            delay: Theme.tooltipDelay
-                            text: manualSupportDebugPanelVisible ? qsTr("Hide Manual Support Debug Panel") : qsTr("Show Manual Support Debug Panel")
-                            visible: parent.hovered
-                        }
-                    }
-                }
+            onClicked: {
+                manualSupportDebugPanelVisible = !manualSupportDebugPanelVisible
+                if (manualSupportDebugPanelVisible && !manualSupportPanelVisible)
+                    manualSupportPanelVisible = true
+                if (manualSupportDebugPanelVisible)
+                    Qt.callLater(placeManualSupportDebugPanel)
             }
         }
     }

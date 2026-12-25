@@ -183,9 +183,6 @@ Item {
     LeftPrintToolbar {
         id: leftPrintToolbar
         objectName: "print.toolbar.left"
-        x: PrintWorkspaceStyle.space12
-        y: Math.max(70, (parent.height - height) / 2)
-        z: 10
 
         // 传递 gridVisible 和 showBedBounds 属性
         gridVisible: centralFragment.gridVisible

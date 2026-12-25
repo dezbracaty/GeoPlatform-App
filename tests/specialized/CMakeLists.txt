@@ -403,6 +403,7 @@ set(_toolbar_locale_qml)
 foreach(_file IN ITEMS
         workspaces/normal/components/LeftPrintToolbar.qml
         components/HoverExpandableButton.qml
+        components/PrintToolbar.qml
         components/ToolbarSurface.qml
         components/PopoverSurface.qml
         components/AppSurface.qml)

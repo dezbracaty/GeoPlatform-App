@@ -12,6 +12,8 @@ Item {
     // 公共属性
     property alias icon: mainButton.icon
     property alias checked: mainButton.checked
+    property alias buttonObjectName: mainButton.objectName
+    signal clicked()
     property string tooltip: ""
     property string groupLabel: ""
     property bool compactPresentation: false
@@ -88,6 +90,10 @@ Item {
     // 主按钮
     IconButton {
         id: mainButton
+        readonly property real groupSidePadding: Math.max(text.length > 0 ? Theme.space8 : 0,
+            (width - icon.width - (text.length > 0
+                ? spacing + Math.ceil(groupLabelMetrics.advanceWidth) : 0)
+                - (indicator.visible ? indicator.width + Theme.space4 : 0)) / 2)
         objectName: root.objectName.length > 0 ? root.objectName + ".button" : ""
         anchors.fill: parent
         implicitWidth: root.groupLabel.length > 0 ? root.implicitWidth
@@ -99,6 +105,8 @@ Item {
         backgroundColor: {
             if (highlighted)
                 return Theme.checkedInputColor(mainButton, accentColor, SmoothUI.dark)
+            if (enabled && root.groupLabel.length > 0 && down)
+                return SmoothUI.theme.res.subtleFillColorTertiary
             if (enabled && root.emphasizeExpanded
                     && (root.connectedMenu ? root.popupRequested : expandPopup.visible))
                 return root.expandedBackgroundColor
@@ -115,9 +123,9 @@ Item {
         text: root.showGroupLabel ? root.groupLabel : ""
         font: root.groupLabel.length > 0 ? Typography.bodyLarge : Typography.body
         spacing: root.groupLabel.length > 0 ? Theme.space8 : Theme.contentSpacing
-        leftPadding: root.groupLabel.length > 0 ? Theme.space8 : horizontalPadding
-        rightPadding: root.groupLabel.length > 0 ? indicator.anchors.rightMargin + indicator.width + Theme.space4
-                                                  : horizontalPadding
+        leftPadding: root.groupLabel.length > 0 ? groupSidePadding : horizontalPadding
+        rightPadding: indicator.visible ? indicator.anchors.rightMargin + indicator.width + Theme.space4
+            : leftPadding
 
         contentItem: IconLabel {
             spacing: mainButton.spacing
@@ -148,15 +156,17 @@ Item {
 
         // Keep explicit activation available for keyboard and touch input.
         onClicked: {
-            root.openMenu(true)
+            if (root.expandItems.length > 0)
+                root.openMenu(true)
+            else
+                root.clicked()
         }
 
         Icon {
             id: indicator
             objectName: root.objectName.length > 0 ? root.objectName + ".indicator" : ""
             anchors.right: parent.right
-            anchors.rightMargin: root.groupLabel.length > 0
-                ? Math.min(Theme.space8, Math.max(3, mainButton.width - 41)) : 3
+            anchors.rightMargin: root.groupLabel.length > 0 ? mainButton.groupSidePadding : 3
             anchors.verticalCenter: parent.verticalCenter
             width: 8
             height: 8
@@ -184,7 +194,8 @@ Item {
 
         // 工具提示
         ToolTip {
-            visible: root.isButtonHovered && root.tooltip !== ""
+            visible: (root.expandItems.length === 0 ? mainButton.hovered : root.isButtonHovered)
+                     && root.tooltip !== ""
                      && (root.compactPresentation || !expandPopup.visible)
             text: root.tooltip
             x: root.compactPresentation ? mainButton.width + 6 : (mainButton.width - implicitWidth) / 2
@@ -216,7 +227,7 @@ Item {
     }
 
     onIsButtonHoveredChanged: {
-        if (!enabled)
+        if (!enabled || expandItems.length === 0)
             return
         if (isButtonHovered) {
             hideTimer.stop()
@@ -292,7 +303,10 @@ Item {
         leftInset: root.connectedMenu ? 6 : 0
         modal: false
         focus: false
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        // The connected disclosure button is the popup parent. A press on it
+        // must reach the button without dismissing the popup before release.
+        closePolicy: Popup.CloseOnEscape | (root.connectedMenu
+            ? Popup.CloseOnPressOutsideParent : Popup.CloseOnPressOutside)
 
         onAboutToHide: {
             if (root.connectedMenu) {

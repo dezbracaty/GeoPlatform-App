@@ -504,6 +504,9 @@ msgstr "仪表板"
 msgid "Date Modified"
 msgstr "修改时间"
 
+msgid "Debug"
+msgstr "调试"
+
 msgid "Debugging Ready"
 msgstr "调试准备完成"
 
