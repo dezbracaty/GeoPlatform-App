@@ -93,6 +93,13 @@ Menu readMenu(QObject* root) {
             "          typeof item.action, String(item.action), item.enabled];"
             "}))").toString().toUtf8()).array();
         require(!rows.isEmpty(), "No menu actions in " + groupId);
+        if (name == "file") {
+            const QStringList expected{"print.toolbar.file.import", "print.toolbar.file.saveProject",
+                                       "print.toolbar.file.saveProjectAs"};
+            QStringList actual;
+            for (const auto& value : rows) actual.append(value.toArray()[0].toString());
+            require(actual == expected, "Unexpected File toolbar items or order");
+        }
         QHash<QString, int> iconOccurrences;
         for (const auto& value : rows) {
             const auto row = value.toArray();
@@ -149,26 +156,31 @@ void compareLocales(const Menu& english, const Menu& chinese) {
 void checkStartupMenu(const Menu& menu, bool chinese) {
     struct ExpectedEntry {
         const char* id;
-        const char* text;
-        const char* tooltip;
+        QString text;
+        QString tooltip;
         const char* shortcut = "";
     };
     const ExpectedEntry entries[] = {
         {"print.toolbar.edit.paint", "Paint Model", "Paint colors on model surfaces"},
         {"print.toolbar.slice.all", "Slice All", "All printable models on all plates"},
         {"print.toolbar.slice/Ctrl+Shift+L", "Slice Selected", "Slice selected models", "Ctrl+Shift+L"},
-        {"print.toolbar.file.exportSelectedStl", "Export STL", "Export selected model as STL"},
+        {"print.toolbar.file.import", QStringLiteral("Import\u2026"), "Import model or GCode file"},
         {"print.toolbar.file.saveProject", "Save Project", "Save current project"},
-        {"print.toolbar.file.openProject", "Open 3MF", "Open 3MF"},
+        {"print.toolbar.file.saveProjectAs", QStringLiteral("Save Project As\u2026"), QStringLiteral("Save Project As\u2026")},
     };
     for (const auto& entry : entries) {
         const auto actual = menu.constFind(entry.id);
         require(actual != menu.cend(), QString("Missing toolbar action ") + entry.id);
-        const auto text = chinese ? translated(entry.text) : QString::fromLatin1(entry.text);
-        const auto tooltip = chinese ? translated(entry.tooltip) : QString::fromLatin1(entry.tooltip);
+        const auto text = chinese ? translated(entry.text) : entry.text;
+        const auto tooltip = chinese ? translated(entry.tooltip) : entry.tooltip;
         require(actual->text == text && actual->tooltip == tooltip && actual->shortcut == entry.shortcut,
                 QString("Unexpected startup label, tooltip or shortcut for ") + entry.id);
     }
+    const auto& saveAs = menu["print.toolbar.file.saveProjectAs"];
+    if (chinese)
+        require(saveAs.text == QStringLiteral("\u9879\u76ee\u53e6\u5b58\u4e3a\u2026"), "Incorrect Chinese Save Project As label");
+    require(menu["print.toolbar.file.import"].enabled && !menu["print.toolbar.file.saveProject"].enabled &&
+            !saveAs.enabled, "Only Import should be enabled in an empty project");
     if (!chinese)
         for (const auto& entry : menu)
             for (const auto& field : {entry.text, entry.tooltip})

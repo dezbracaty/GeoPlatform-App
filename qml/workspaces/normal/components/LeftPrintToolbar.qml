@@ -150,16 +150,6 @@ ToolbarSurface {
                         }
                     },
                     {
-                        targetName: "print.toolbar.file.exportSelectedStl",
-                        icon: FluentIcons.graph_Export,
-                        text: qsTr("Export STL"),
-                        tooltip: qsTr("Export selected model as STL"),
-                        enabled: ModelFileController.canExportSelection,
-                        action: function() {
-                            Global.starter.exportModels("selection", "stl", false, false);
-                        }
-                    },
-                    {
                         targetName: "print.toolbar.file.saveProject",
                         icon: FluentIcons.graph_Save,
                         text: qsTr("Save Project"),
@@ -170,13 +160,13 @@ ToolbarSurface {
                         }
                     },
                     {
-                        targetName: "print.toolbar.file.openProject",
-                        icon: FluentIcons.graph_FolderOpen,
-                        text: qsTr("Open 3MF"),
-                        tooltip: qsTr("Open 3MF"),
-                        enabled: true,
+                        targetName: "print.toolbar.file.saveProjectAs",
+                        icon: FluentIcons.graph_SaveAs,
+                        text: qsTr("Save Project As…"),
+                        tooltip: qsTr("Save Project As…"),
+                        enabled: ModelFileController.canSaveProject,
                         action: function() {
-                            Global.starter.chooseThreeMf({});
+                            Global.starter.exportModels("project", "3mf", false, true);
                         }
                     }
                 ]

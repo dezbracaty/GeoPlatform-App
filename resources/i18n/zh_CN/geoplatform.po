@@ -4672,7 +4672,7 @@ msgid "Open Project…"
 msgstr "打开工程…"
 
 msgid "Save Project As…"
-msgstr "工程另存为…"
+msgstr "项目另存为…"
 
 msgid "Export Selected Models"
 msgstr "导出选中模型"
