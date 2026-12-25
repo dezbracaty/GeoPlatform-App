@@ -19,6 +19,7 @@ namespace GeoPlatform::Interaction {
         DBInstanceID instanceId{};
         Transform::Matrix4 localToWorld{Transform::Matrix4::Identity()};
         std::function<bool(std::size_t, const SnapFeature&)> eligible;
+        SnapGeometryPtr geometryOverride;
     };
 
     struct SnapConstraint {
@@ -74,6 +75,8 @@ namespace GeoPlatform::Interaction {
         // Optional operation policy: prefer authored points near a path endpoint.
         bool preferPoints{false};
         double pointAcquirePixels{6};
+        // Optional visibility test for candidates within the pointer aperture.
+        std::function<bool(const SnapResult&)> acceptHit;
     };
 
 } // namespace GeoPlatform::Interaction

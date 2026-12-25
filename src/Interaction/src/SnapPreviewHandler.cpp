@@ -50,7 +50,8 @@ namespace GeoPlatform::Interaction {
         cursorOwner = this;
     }
     void SnapPreviewHandler::show(DBInstanceID viewId, const SnapPointerQuery& query, const std::vector<SnapTarget>& targets,
-                                  const std::optional<SnapResult>& result, QWindow* cursorWindow) {
+                                  const std::optional<SnapResult>& result, QWindow* cursorWindow,
+                                  std::optional<Vector3> landing) {
         if (!viewId.isValid() || !query.projection.isValid() || (!result && !m_showCursor)) {
             clear();
             return;
@@ -85,6 +86,11 @@ namespace GeoPlatform::Interaction {
                 add(hit.displayStart, hit.displayEnd);
             }
             center = query.projection.screenFromWorld(hit.worldPosition);
+            if (landing) {
+                const auto screen = query.projection.screenFromWorld(*landing);
+                if (std::hypot(screen.x - center.x, screen.y - center.y) > 5)
+                    add(hit.worldPosition, *landing);
+            }
         }
         if (m_showCursor) {
             // Display the operation cursor at the snapped position; raw input stays

@@ -5,6 +5,7 @@
 #include <AutoRegisterDB.hpp>
 #include <Geometry.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -26,6 +27,12 @@ private:
     struct Version;
 
 public:
+    using VertexId = std::uint32_t;
+    struct SnapIndices {
+        std::vector<VertexId> points;
+        std::vector<std::array<VertexId, 2>> edges;
+    };
+
     class ReadHandle final {
     public:
         ReadHandle() = default;
@@ -34,6 +41,8 @@ public:
             return static_cast<bool>(m_version);
         }
         const vtkPolyData& polyData() const noexcept;
+        const SnapIndices& snapIndices() const noexcept;
+        Vector3 vertex(VertexId id) const;
         std::uint64_t revision() const noexcept { return m_revision; }
 
     private:

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 // Authored by the owning DB, in its local coordinate system. A feature ID
@@ -43,6 +44,7 @@ struct SnapGeometry {
     std::vector<std::uint32_t> indices;
     std::vector<std::uint32_t> infiniteLines;
     void buildIndex();
+    static std::optional<std::shared_ptr<const SnapGeometry>> prepare(SnapGeometry geometry);
 };
 
 using SnapGeometryPtr = std::shared_ptr<const SnapGeometry>;

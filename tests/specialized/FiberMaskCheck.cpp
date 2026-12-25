@@ -35,6 +35,8 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <vtkCubeSource.h>
@@ -368,6 +370,110 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         dispatch.onMouseMoveEvent(MouseInputEvent{
             std::uint64_t(window->getDBInstanceID().getValue()), &hoverEvent});
     };
+    if (name == "cube") {
+        const auto mesh = graph.instance->parts().front()->geometry()->read();
+        require(mesh.snapIndices().points.size() == 8 && mesh.snapIndices().edges.size() == 12,
+                "Cube snapping kept triangulation diagonals or duplicate vertices");
+        const auto lower = graph.instance->worldBounds().min;
+        const auto upper = graph.instance->worldBounds().max;
+        const auto corner = screen(window, {lower.x, lower.y, upper.z});
+        const auto edge = screen(window, {upper.x, (lower.y + upper.y) / 2, upper.z});
+        const auto viewId = window->getDBInstanceID().getValue();
+        auto* router = ViewportInputRouter::getInstance();
+        const auto hoverAt = [&](QPointF p, Qt::KeyboardModifiers mods = {}) {
+            router->pushMouseEvent(viewId, "move", Qt::NoButton, Qt::NoButton, {}, mods, false,
+                                   p.x(), p.y(), p.x(), p.y(), p.x(), p.y());
+        };
+        const auto alt = [&](bool down) {
+            router->pushKeyEvent(viewId, false, 1, false, Qt::Key_Alt, Qt::NoModifier,
+                                 0, {}, down ? 0 : 1);
+        };
+        hoverAt(corner + QPointF(2, 2));
+        alt(true);
+        QElapsedTimer timer;
+        timer.start();
+        while (!bridge->state().value("snapped").toBool() && timer.elapsed() < 5000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        require(bridge->state().value("snapped").toBool(), "Stationary Alt press missed the corner");
+        alt(false);
+        require(!bridge->state().value("snapped").toBool(), "Stationary Alt release retained a snap");
+        alt(true);
+        click(corner + QPointF(2, 2), Qt::AltModifier);
+        hoverAt(edge, Qt::AltModifier);
+        const auto draft = bridge->state();
+        require(draft.value("snapped").toBool() &&
+                    std::abs(draft.value("width").toDouble() - (upper.x - lower.x)) < .001 &&
+                    std::abs(draft.value("length").toDouble() - (upper.y - lower.y) / 2) < .001,
+                "Edge midpoint did not preview dimensions from the snapped corner");
+        click(edge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 2 &&
+                    !bridge->state().value("snapped").toBool() &&
+                    bridge->state().value("width") == draft.value("width") &&
+                    bridge->state().value("length") == draft.value("length"),
+                "Locking B changed its snap preview or retained it into C");
+        bridge->request("cancelNew");
+        bridge->request("new");
+
+        CameraNavigationController::setPreset(CameraPresetView::Isometric, camera);
+        const Vector3 sourceCorner{lower.x, lower.y, upper.z};
+        const Vector3 sourceEdge{upper.x, (lower.y + upper.y) / 2, upper.z};
+        const auto tiltedCorner = screen(window, sourceCorner);
+        const auto landingCorner = screen(window, lower);
+        require(std::hypot(tiltedCorner.x() - landingCorner.x(),
+                           tiltedCorner.y() - landingCorner.y()) > 12,
+                "Tilted fixture did not separate the rendered corner from the landing");
+        hoverAt(tiltedCorner);
+        alt(true);
+        timer.restart();
+        while (!bridge->state().value("snapped").toBool() && timer.elapsed() < 5000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        require(bridge->state().value("snapped").toBool(),
+                "Tilted A did not snap to the visible source corner");
+        click(tiltedCorner, Qt::AltModifier);
+        const auto tiltedEdge = screen(window, sourceEdge);
+        hoverAt(tiltedEdge, Qt::AltModifier);
+        const auto tiltedDraft = bridge->state();
+        require(tiltedDraft.value("snapped").toBool() &&
+                    std::abs(tiltedDraft.value("width").toDouble() - (upper.x - lower.x)) < .001 &&
+                    std::abs(tiltedDraft.value("length").toDouble() - (upper.y - lower.y) / 2) < .001,
+                "Tilted B did not project the visible edge hit to the drawing plane");
+        click(tiltedEdge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 2 &&
+                    bridge->state().value("width") == tiltedDraft.value("width") &&
+                    bridge->state().value("length") == tiltedDraft.value("length"),
+                "Tilted B click differed from its projected preview");
+        const auto heightPoint = screen(window, sourceCorner);
+        hoverAt(heightPoint);
+        alt(true);
+        const auto cornerHeight = bridge->state();
+        require(cornerHeight.value("snapped").toBool() &&
+                    std::abs(cornerHeight.value("height").toDouble() - (upper.z - lower.z)) < .001,
+                "Stationary C Alt press missed the source corner height");
+        alt(false);
+        require(!bridge->state().value("snapped").toBool(),
+                "Stationary C Alt release retained the corner");
+        const auto heightEdge = screen(window, sourceEdge);
+        hoverAt(heightEdge, Qt::AltModifier);
+        const auto edgeHeight = bridge->state();
+        require(edgeHeight.value("snapped").toBool() &&
+                    std::abs(edgeHeight.value("height").toDouble() - (upper.z - lower.z)) < .001 &&
+                    edgeHeight.value("width") == tiltedDraft.value("width") &&
+                    edgeHeight.value("length") == tiltedDraft.value("length"),
+                "C edge snap changed the locked footprint or used the wrong height");
+        click(heightEdge, Qt::AltModifier);
+        require(bridge->state().value("stage").toInt() == 3 &&
+                    !bridge->state().value("snapped").toBool() &&
+                    bridge->state().value("height") == edgeHeight.value("height") &&
+                    bridge->state().value("width") == edgeHeight.value("width") &&
+                    bridge->state().value("length") == edgeHeight.value("length"),
+                "C click did not lock its preview dimensions or clear the feedback");
+        bridge->request("cancelNew");
+        bridge->request("new");
+    }
     click(freePoint);
     click(freePoint);
     require(bridge->state().value("creating").toBool() &&

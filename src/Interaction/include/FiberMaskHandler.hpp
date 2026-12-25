@@ -9,6 +9,8 @@
 #include <libslicer/Config.hpp>
 #include <QVariantMap>
 #include <QSet>
+#include <QFutureWatcher>
+#include <ModelGeometryDB.hpp>
 #include <map>
 
 class ModelInstanceDB;
@@ -62,14 +64,23 @@ private:
     QString parameterError() const;
     Vector3 snap(Vector3 modelPoint, const GeoPlatform::Interaction::SnapConstraint&,
                  Qt::KeyboardModifiers);
-    std::optional<Vector3> planePoint(const QPoint&);
+    std::optional<Vector3> planePoint(const QPointF&);
+    std::optional<Vector3> planePoint(const QPointF&, const ViewportProjectionSnapshot&);
+    bool boxSnapActive() const;
+    void prepareBoxSnap();
+    void resetBoxSnap();
+    void clearBoxSnapFeedback();
+    void refreshBoxPointer(const QPointF&, Qt::KeyboardModifiers);
+    bool handleBoxAlt(QKeyEvent*);
+    std::optional<Vector3> snapBoxPoint(const QPointF&, const ViewportProjectionSnapshot&,
+                                        Qt::KeyboardModifiers, std::optional<Vector3> heightBase = {});
     std::optional<Vector3> placementPoint(const QPoint&, Qt::KeyboardModifiers);
     void refreshPointer(Qt::KeyboardModifiers);
-    std::optional<float> axisParameter(const QPoint&, Vector3 origin, Vector3 axis);
+    std::optional<float> axisParameter(const QPointF&, Vector3 origin, Vector3 axis);
     void updatePointer(const QPoint&, Qt::KeyboardModifiers);
-    std::optional<Vector3> updateBoxPointer(const QPoint&);
+    std::optional<Vector3> updateBoxPointer(const QPointF&, Qt::KeyboardModifiers);
     Vector3 boxOppositeCorner(Vector3 dimensions) const;
-    void pickBoxPoint(const QPoint&);
+    void pickBoxPoint(const QPointF&, Qt::KeyboardModifiers);
     void clearBoxGuides();
     QString boxDimensionError() const;
     void updateFromFootprint(Vector3 end);
@@ -113,6 +124,25 @@ private:
     GeoPlatform::Interaction::SnapService m_snapService;
     std::vector<GeoPlatform::Interaction::SnapTarget> m_targets;
     std::optional<GeoPlatform::Interaction::SnapResult> m_snapResult;
+    struct SnapPart {
+        DBInstanceID partId, geometryId;
+        ModelGeometryDB::ReadHandle mesh;
+        Transform::Matrix4 partToModel;
+        bool operator==(const SnapPart& rhs) const {
+            return partId == rhs.partId && geometryId == rhs.geometryId &&
+                   mesh.revision() == rhs.mesh.revision() && partToModel == rhs.partToModel;
+        }
+    };
+    struct BoxSnapSnapshot {
+        std::uint64_t generation{};
+        SnapGeometryPtr geometry;
+    };
+    std::vector<SnapPart> m_boxSnapParts;
+    std::uint64_t m_boxSnapGeneration{};
+    bool m_boxSnapPending{false}, m_boxSnapBuilding{false};
+    BoxSnapSnapshot m_boxSnap;
+    Qt::KeyboardModifiers m_boxModifiers{};
+    QFutureWatcher<BoxSnapSnapshot> m_boxSnapWatcher;
     std::optional<libslicer::Config> m_config;
     std::string m_savedParameterOverrides{"{}"};
     std::vector<libslicer::SettingItem> m_parameterItems;

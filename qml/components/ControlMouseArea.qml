@@ -51,6 +51,10 @@ MouseArea {
     Keys.onReleased: function (event) {
         pushKeyEvent(event, 1);
     }
+    onActiveFocusChanged: {
+        if (!activeFocus && rendererItem && rendererItem.viewId)
+            ViewportInputRouter.pushViewportFocusLost(rendererItem.viewId);
+    }
     onEntered: {
         parent.focus = true;
         root.focus = true;
