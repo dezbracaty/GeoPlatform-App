@@ -75,6 +75,7 @@ class SlicingPreviewBridge : public bridge::BridgeBase {
 
 public:
     std::shared_ptr<const GeoPlatform::SliceOutputRecord> currentOutput() const;
+    Q_INVOKABLE QVariantList supportEditSources() const;
     std::uint64_t publicationEpoch() const { return m_publicationEpoch.load(); }
     std::uint64_t beginOutputTask();
     void queueDocumentRecheck(const std::vector<DBInstanceID>& models = {});

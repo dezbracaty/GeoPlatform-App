@@ -17,6 +17,7 @@ PrintToolbar {
     disclosureGroups: guideGroups
     densityButtonName: "print.toolbar.density.button"
 
+    signal manualSupportRequested()
     signal analyzeMeshRequested()
 
     // ==================== File 分组 ====================
@@ -343,6 +344,14 @@ PrintToolbar {
                 action: function() {
                     ModelColorPaintBridge.enterSelectedModel()
                 }
+            },
+            {
+                targetName: "print.toolbar.edit.manualSupport",
+                icon: FluentIcons.graph_Print,
+                text: qsTr("Paint Supports"),
+                enabled: SelectionBridge.selectionCount === 1 && !TaskStateNotifier.isBusy
+                         && !SlicingHandlerBridge.manualSupportActive,
+                action: function() { leftPrintToolbar.manualSupportRequested() }
             },
             {
                 icon: FluentIcons.graph_Split20,

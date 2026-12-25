@@ -682,10 +682,6 @@ bool SlicingHandler::resolveResliceTargets(
         return false;
     }
     m_slicePrintBedId = instance->getParentPrintBedDBId();
-    m_useManualSupportMeshForSlice =
-        SlicingHandlerBridge::instance()
-            ->manualSupportHasCommittedMesh(
-                m_sliceSourceModelId.getValue());
     targets.push_back(QString::fromStdString(
         m_sliceSourceModelId.toString()));
     LOG_INFO(
@@ -1083,7 +1079,8 @@ void SlicingHandler::performSlice() {
             const DBInstanceID id(session->sources[index].modelId);
             m_pendingOutput->sourceModelIds.push_back(id);
             snapshot.push_back({id, session->request.objects[index].transform,
-                                session->sources[index].geometryRevision});
+                                session->sources[index].geometryRevision,
+                                session->sources[index].surfaceAnnotations});
         }
     }
     m_pendingOutput->printBedId = m_slicePrintBedId;

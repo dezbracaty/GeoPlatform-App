@@ -701,16 +701,15 @@ Item {
             objectName: "slicing.preview.manualSupport"
             icon.name: FluentIcons.graph_Print
             groupLabel: qsTr("Support")
-            enabled: !TaskStateNotifier.isBusy
-                     && (manualSupportActive || SlicingPreviewBridge.currentModelId >= 0)
-            checked: manualSupportActive
-            tooltip: manualSupportActive
-                ? qsTr("Disable Manual Supports")
-                : (SlicingPreviewBridge.currentModelId >= 0
-                   ? qsTr("Enable Manual Supports")
-                   : qsTr("There are no editable models to slice"))
-
-            onClicked: setManualSupportEnabled(!manualSupportActive)
+            enabled: !TaskStateNotifier.isBusy && !CalibrationBridge.previewActive
+            tooltip: qsTr("Edit supports in Prepare")
+            onClicked: {
+                supportSourceMenu.sources = SlicingPreviewBridge.supportEditSources()
+                if (supportSourceMenu.sources.length === 1)
+                    ActionManager.triggerAction("support.manual.selectSource", {modelId: supportSourceMenu.sources[0].id})
+                else if (supportSourceMenu.sources.length > 1)
+                    supportSourceMenu.popup()
+            }
         }
 
         PrintToolbar.Tool {
@@ -731,6 +730,21 @@ Item {
                 if (manualSupportDebugPanelVisible)
                     Qt.callLater(placeManualSupportDebugPanel)
             }
+        }
+    }
+
+    Controls.Menu {
+        id: supportSourceMenu
+        property var sources: []
+        Instantiator {
+            model: supportSourceMenu.sources
+            delegate: Controls.MenuItem {
+                required property var modelData
+                text: modelData.name
+                onTriggered: ActionManager.triggerAction("support.manual.selectSource", {modelId: modelData.id})
+            }
+            onObjectAdded: (index, item) => supportSourceMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => supportSourceMenu.removeItem(item)
         }
     }
 

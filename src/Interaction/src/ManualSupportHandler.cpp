@@ -3,7 +3,7 @@
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(
-    ManualSupportHandler, "support.manual.enter", "support.manual.leave")
+    ManualSupportHandler, "support.manual.enter", "support.manual.leave", "support.manual.selectSource")
 #include "ActionHandlerRegistry.hpp"
 #include "ActionManager.hpp"
 #include "InteractionRuntime.hpp"
@@ -14,6 +14,10 @@ REGISTER_INTERACTION_ACTION(
 #include "DebugActorDB.hpp"
 #include "ManualSupportDB.hpp"
 #include "ManualSupportRelations.hpp"
+#include "ModelMeshSnapshot.hpp"
+#include "SelectionBridge.hpp"
+#include <libslicer/Library.hpp>
+#include <QKeyEvent>
 #include "SurfaceBrushProjection.hpp"
 #include "OrcaIndexedMeshBuilder.hpp"
 #include "TransactionManager.hpp"
@@ -1370,9 +1374,33 @@ ActionState ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context
 
     const QString actionCode = getActionCode();
 
+    if (actionCode == "support.manual.selectSource") {
+        auto* preview = SlicingPreviewBridge::instance();
+        const auto output = preview->currentOutput();
+        auto* document = DocumentManager::instance();
+        const auto target = parseTargetModelId(getParam("modelId"));
+        if (!output || !output->isModelSlice() ||
+            std::find(output->sourceModelIds.begin(), output->sourceModelIds.end(), target) ==
+                output->sourceModelIds.end())
+            return ActionState::FinishedAndExit;
+        const auto model = document->getDB<ModelInstanceDB>(target);
+        if (model && model->getParentPrintBedDBId() == output->printBedId) {
+            ActionManager::getInstance()->triggerAction("plate.activate",
+                {{"printBedId", model->getParentPrintBedDBId().toQString()}});
+            EnvironmentSwitchHandler::switchEnvironment("normal");
+            SelectionBridge::instance()->setSelectedObjects({target});
+        }
+        return ActionState::FinishedAndExit;
+    }
     if (actionCode == "support.manual.enter") {
+        if (getParam("prepare", false).toBool()) return enterNativePaint();
         return handleEnterAction();
     } else if (actionCode == "support.manual.leave") {
+        if (m_nativePaint) {
+            if (getParam("apply", false).toBool() && !applyNativePaint())
+                return ActionState::FinishedAndKeepActive;
+            return ActionState::FinishedAndExit;
+        }
         handleLeaveAction();
         return ActionState::FinishedAndExit;
     } else {
@@ -1384,7 +1412,21 @@ ActionState ManualSupportHandler::onEnter(std::shared_ptr<ActionContext> context
 }
 
 void ManualSupportHandler::onExit() {
-    const bool hadSession = (m_state != State::Inactive);
+    const bool hadSession = (m_state != State::Inactive) && !m_nativePaint;
+    m_state = State::Inactive;
+    if (!m_nativeParts.empty()) {
+        TransientUpdateGuard transientUpdate;
+        for (const auto& [id, part] : m_nativeParts) {
+            for (const auto& actor : part.overlayActors) {
+                if (actor) DocumentManager::instance()->unregisterDBInstance(actor->getDBInstanceID());
+            }
+        }
+        m_nativeParts.clear();
+    }
+    m_nativeStrokeChanged = false;
+    m_nativePart = INVALID_DB_ID;
+    m_nativeView = INVALID_DB_ID;
+    m_nativePaint = false;
 
     ++m_gestureSequence;
     cancelPendingToolPicks();
@@ -1415,7 +1457,6 @@ void ManualSupportHandler::onExit() {
     m_lastAppliedSupportStateBlob.clear();
     m_contactDiagnostics = SupportContactDiagnostics{};
     clearDebugLayers();
-    m_state = State::Inactive;
 
     if (m_debugActor) {
         m_debugActor->setVisible(false);
@@ -1468,7 +1509,7 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     }
 
     const DBInstanceID sourceView(inputViewId());
-    if (sourceView == INVALID_DB_ID ||
+    if ((m_nativePaint && sourceView != m_nativeView) || sourceView == INVALID_DB_ID ||
         !interactionPickService().supportsFeature(
             sourceView, GeoPlatform::Rendering::PickFeature::Primitive)) {
         clearManualCursor();
@@ -1484,8 +1525,10 @@ bool ManualSupportHandler::onMousePressEvent(QMouseEvent* event) {
     m_isPointerDown = true;
     m_state = State::Drawing;
     resetCurrentStroke();
-    m_selectionStateBeforeStroke = m_orcaScaffold.snapshot_state();
-    m_hasSelectionStateBeforeStroke = true;
+    if (!m_nativePaint) {
+        m_selectionStateBeforeStroke = m_orcaScaffold.snapshot_state();
+        m_hasSelectionStateBeforeStroke = true;
+    }
     m_revisionBeforeStroke = m_manualSupportDB ? m_manualSupportDB->getRevision() : -1;
 
     ++m_gestureSequence;
@@ -1743,6 +1786,10 @@ bool ManualSupportHandler::sourceMatches(const ScaffoldSource& source, bool requ
 }
 
 void ManualSupportHandler::handleSettledPose() {
+    if (m_nativePaint) {
+        if (m_state != State::Inactive && !nativePaintSourceCurrent()) emit requestExit();
+        return;
+    }
     if (m_state == State::Inactive || !m_scaffoldSource ||
         TransactionManager::instance().isInTransaction()) return;
     const bool posePending = std::exchange(m_poseCheckPending, false);
@@ -2014,6 +2061,7 @@ void ManualSupportHandler::handleLeaveAction() {
 bool ManualSupportHandler::applySettingsCommand(const QVariantMap& settings, QString* errorMessage) {
     Q_UNUSED(errorMessage)
 
+    if (m_nativePaint && m_state == State::Drawing) abortPendingStroke();
     const int previousOverhangThresholdDeg = m_overhangThresholdDeg;
     applySettingsFromParams(settings);
     m_orcaScaffold.set_cursor_radius(static_cast<float>(m_brushSizeMm));
@@ -2042,7 +2090,7 @@ bool ManualSupportHandler::applySettingsCommand(const QVariantMap& settings, QSt
     const bool thresholdChanged =
         settings.contains("overhangThresholdDeg") &&
         previousOverhangThresholdDeg != m_overhangThresholdDeg;
-    if (thresholdChanged) {
+    if (thresholdChanged && !m_nativePaint) {
         clearAllStrokes();
         m_baseSelectionState.clear();
         m_hasBaseSelectionState = false;
@@ -2052,6 +2100,7 @@ bool ManualSupportHandler::applySettingsCommand(const QVariantMap& settings, QSt
         (void)persistSupportStateSnapshot(true, "Manual Support Overhang Threshold");
     }
 
+    if (m_nativePaint) configureNativeBrush();
     return true;
 }
 
@@ -2805,6 +2854,16 @@ bool ManualSupportHandler::applyDebugVisibilityCommand(const QVariantMap& visibi
 }
 
 bool ManualSupportHandler::clearStrokesCommand(QString* errorMessage) {
+    if (m_nativePaint) {
+        abortPendingStroke(false);
+        for (auto& [id, part] : m_nativeParts) {
+            if (part.overlayLeaves == 0) continue;
+            auto& scaffold = id == m_nativePart ? m_orcaScaffold : part.scaffold;
+            scaffold.restore_state_snapshot({});
+            publishNativePaint(id, part);
+        }
+        return true;
+    }
     Q_UNUSED(errorMessage)
 
     resetCurrentStroke();
@@ -3056,8 +3115,24 @@ bool ManualSupportHandler::beginStrokeFromPick(
     const PickResult& pick,
     const QPoint& screenPos,
     Qt::KeyboardModifiers modifiers) {
+    if (m_nativePaint) {
+        if (!pick.partId || !m_nativeParts.count(*pick.partId) || !nativePaintSourceCurrent())
+            return false;
+        if (m_nativePart != *pick.partId) {
+            if (m_nativePart.isValid())
+                std::swap(m_orcaScaffold, m_nativeParts.at(m_nativePart).scaffold);
+            m_nativePart = *pick.partId;
+            std::swap(m_orcaScaffold, m_nativeParts.at(m_nativePart).scaffold);
+        }
+        configureNativeBrush();
+    }
     if (!appendPointFromPickResult(pick, screenPos, false)) {
         return false;
+    }
+
+    if (m_nativePaint) {
+        m_selectionStateBeforeStroke = m_orcaScaffold.snapshot_state();
+        m_hasSelectionStateBeforeStroke = true;
     }
 
     ManualSupportOrcaScaffold::MouseInput input;
@@ -3073,7 +3148,9 @@ bool ManualSupportHandler::beginStrokeFromPick(
     m_scaffoldPointerDown = true;
     LOG_DEBUG("ManualSupportHandler::beginStrokeFromPick selected={} raycastFacet={}",
               selected ? "true" : "false", m_orcaScaffold.raycast_cache().facetId);
-    if (selected) {
+    if (m_nativePaint) {
+        publishNativeStrokeChange();
+    } else if (selected) {
         refreshSelectionDebugSnapshot();
         updateDebugSelectionLayer(false);
     }
@@ -3105,6 +3182,7 @@ void ManualSupportHandler::moveStrokeFromPick(
         m_orcaScaffold.set_cursor_radius(projectedRadiusWorld);
     }
     m_orcaScaffold.on_mouse_dragging(input);
+    if (m_nativePaint) publishNativeStrokeChange();
 }
 
 void ManualSupportHandler::finishStrokeFromPick(
@@ -3122,10 +3200,15 @@ void ManualSupportHandler::finishStrokeFromPick(
     input.shiftDown = modifiers.testFlag(Qt::ShiftModifier);
     input.altDown = modifiers.testFlag(Qt::AltModifier);
     input.controlDown = modifiers.testFlag(Qt::ControlModifier);
-    const bool committedSelection = m_orcaScaffold.on_mouse_left_up(input);
-    LOG_DEBUG("ManualSupportHandler::finishStrokeFromPick committedSelection={} raycastFacet={}",
-              committedSelection ? "true" : "false", m_orcaScaffold.raycast_cache().facetId);
-    if (committedSelection) {
+    if (m_nativePaint) {
+        // The draft is already published. Native annotations are serialized on apply.
+        m_orcaScaffold.reset_session();
+        if (m_nativeStrokeChanged) {
+            LOG_INFO("Native support stroke: part={} leaves={}", m_nativePart.getValue(),
+                     m_nativeParts.at(m_nativePart).overlayLeaves);
+        }
+        m_nativeStrokeChanged = false;
+    } else if (m_orcaScaffold.on_mouse_left_up(input)) {
         const auto currentSelectionState = m_orcaScaffold.snapshot_state();
         if (m_hasSelectionStateBeforeStroke &&
             !selection_state_equals(m_selectionStateBeforeStroke, currentSelectionState)) {
@@ -3148,7 +3231,12 @@ void ManualSupportHandler::finishStrokeFromPick(
     m_state = State::Ready;
 }
 
-void ManualSupportHandler::abortPendingStroke() {
+void ManualSupportHandler::abortPendingStroke(bool restoreNativeDraft) {
+    if (m_nativePaint && restoreNativeDraft && m_hasSelectionStateBeforeStroke) {
+        m_orcaScaffold.restore_state_snapshot(m_selectionStateBeforeStroke);
+        if (m_nativeStrokeChanged) publishNativePaint(m_nativePart, m_nativeParts.at(m_nativePart));
+    }
+    m_nativeStrokeChanged = false;
     ++m_gestureSequence;
     cancelPendingToolPicks();
     m_isPointerDown = false;
@@ -3181,6 +3269,10 @@ bool ManualSupportHandler::appendPointFromPickResult(
     const PickResult& pick,
     const QPoint& expectedScreenPos,
     bool enforceDistanceCheck) {
+    if (m_nativePaint && pick.partId != std::optional<DBInstanceID>(m_nativePart)) {
+        m_orcaScaffold.update_external_hit({});
+        return false;
+    }
     if (!pick.objectId.isValid() || !pick.partId ||
         !pick.partId->isValid() || !pick.primitiveIndex ||
         !pick.worldPosition) {
@@ -3266,7 +3358,7 @@ bool ManualSupportHandler::appendPointFromPickResult(
     m_orcaScaffold.update_external_hit(hit);
     LOG_DEBUG("ManualSupportHandler::appendPointFromPick external hit updated: mesh={} facet={} screen=({}, {})",
               hit.meshId, hit.facetId, hit.screenPos.x(), hit.screenPos.y());
-    updateDebugPickLayer(point, cameraPos);
+    if (!m_nativePaint) updateDebugPickLayer(point, cameraPos);
 
     return true;
 }
@@ -3711,4 +3803,249 @@ void ManualSupportHandler::clearDebugLayers() {
     m_contactDiagnostics = SupportContactDiagnostics{};
     syncContactDiagnosticsToBridge();
     m_mergedSurfaceOutlineDirty = false;
+}
+
+ActionState ManualSupportHandler::enterNativePaint() {
+    const auto fail = [this](const QString& message) {
+        m_context->setError(ActionErrorCode::InvalidParams, message);
+        return ActionState::FinishedAndExit;
+    };
+    m_targetModelId = parseTargetModelId(getParam("modelId"));
+    m_nativeView = parseTargetModelId(getParam("viewId"));
+    auto* document = DocumentManager::instance();
+    const auto model = document->getDB<ModelInstanceDB>(m_targetModelId);
+    const auto bedId = parseTargetModelId(getParam("printBedId"));
+    if (!model || !model->getPrintable() || !bedId.isValid() ||
+        SelectionBridge::instance()->getSelectedIds() != std::vector<DBInstanceID>{m_targetModelId} ||
+        model->getParentPrintBedDBId() != bedId ||
+        ActionManager::getInstance()->currentEnvironment() != "normal" ||
+        !interactionPickService().supportsFeature(m_nativeView, GeoPlatform::Rendering::PickFeature::Primitive))
+        return fail(tr("Select one printable model on the active plate."));
+
+    m_nativePaint = true;
+    m_switchEnvironmentOnStart = false;
+    m_partPrimitiveToScaffoldFacet.clear();
+    auto source = std::make_shared<ScaffoldSource>();
+    source->model = model;
+    source->object = model->object();
+    source->bedId = bedId;
+    source->bed = document->getDB<PrintBedDB>(bedId);
+    if (!source->bed || !source->object) return fail(tr("The model or plate is unavailable."));
+    try {
+        source->offset = PrintBedPlacementUtil::sceneOffset(*source->bed);
+        source->groundZ = source->offset.z + source->bed->getOrigin().z;
+        source->localPose = model->getTransform();
+        source->localPose.translate(source->offset * -1.f);
+        for (const auto& part : model->parts()) {
+            const auto geometry = part->geometry();
+            const auto read = geometry ? geometry->read() : ModelGeometryDB::ReadHandle{};
+            source->parts.push_back({part, geometry, part->getLocalTransform(),
+                                     geometry ? geometry->revision() : 0, part->getRole()});
+            if (part->getRole() != int(ModelPartRole::Model)) continue;
+            libslicer::SliceVolumeInput mesh;
+            std::string error;
+            if (!ModelMeshSnapshot::appendGeometry(read, &mesh, {}, &error))
+                return fail(QString::fromStdString(error));
+            const auto fingerprint = ModelMeshSnapshot::topologyFingerprint(read, &error);
+            if (!fingerprint) return fail(QString::fromStdString(error));
+            const auto world = (model->getTransformMatrix() * part->getLocalTransform().getMatrix()).eval();
+            const float determinant = world.block<3, 3>(0, 0).determinant();
+            if (!world.allFinite() || !std::isfinite(determinant) || determinant == 0.f)
+                return fail(tr("The model transform is invalid."));
+            std::vector<QVector3D> vertices;
+            std::vector<std::array<int, 3>> triangles;
+            std::vector<QVector3D> normals;
+            for (const auto& vertex : mesh.vertices) {
+                const auto point = transform_point_with_matrix({vertex.x, vertex.y, vertex.z}, world);
+                vertices.emplace_back(point.x, point.y, point.z);
+            }
+            const auto id = part->getDBInstanceID();
+            for (const auto& face : mesh.triangles) {
+                const auto index = static_cast<int>(triangles.size());
+                m_partPrimitiveToScaffoldFacet.emplace(std::make_pair(id.getValue(), std::uint64_t(index)), index);
+                triangles.push_back({int(face.vertex_a), int(face.vertex_b), int(face.vertex_c)});
+                const auto& a = vertices[face.vertex_a];
+                const auto& b = vertices[face.vertex_b];
+                const auto& c = vertices[face.vertex_c];
+                normals.push_back(QVector3D::crossProduct(b - a, c - a).normalized() *
+                                  (determinant < 0.f ? -1.f : 1.f));
+            }
+            auto& paint = m_nativeParts[id];
+            paint.part = part;
+            paint.fingerprint = *fingerprint;
+            paint.triangleCount = static_cast<int>(triangles.size());
+            paint.originalAnnotations = part->getSurfaceAnnotations();
+            if (!paint.originalAnnotations.empty() &&
+                (part->getAnnotationsTopologyFingerprint() != *fingerprint ||
+                 part->getAnnotationsSourceTriangleCount() != paint.triangleCount))
+                return fail(tr("Saved surface annotations do not match this model."));
+            const auto annotations = libslicer::decode_project_part_semantics(
+                part->getProjectSemantics(), paint.originalAnnotations);
+            for (const auto& root : annotations.support_facets.roots)
+                paint.original.trianglesToSplit.push_back({int(root.triangle_index), int(root.bitstream_start_index)});
+            for (const auto bit : annotations.support_facets.bitstream)
+                paint.original.bitstream.push_back(bit != 0);
+            paint.original.update_used_states();
+            paint.scaffold.load_mesh(vertices, triangles, {}, normals);
+            paint.scaffold.restore_state_snapshot(paint.original);
+            paint.original = paint.scaffold.snapshot_state();
+        }
+    } catch (const std::exception& error) {
+        return fail(QString::fromUtf8(error.what()));
+    }
+    if (m_nativeParts.empty()) return fail(tr("The model has no paintable parts."));
+    m_scaffoldSource = std::move(source);
+    auto* bridge = SlicingHandlerBridge::instance();
+    m_overhangThresholdDeg = resolve_manual_support_overhang_threshold_deg();
+    m_modelInputSuspended = ActionManager::getInstance()->triggerAction("modelInteraction.suspendSelectionInput");
+    if (!m_modelInputSuspended) return fail(tr("Could not suspend model selection."));
+    m_interactionViewId = m_nativeView;
+    m_state = State::Ready;
+    applySettingsCommand(getParams(), nullptr);
+    for (auto& [id, part] : m_nativeParts) {
+        if (!part.original.trianglesToSplit.empty()) publishNativePaint(id, part);
+    }
+    bridge->setManualSupportActive(true);
+    LOG_INFO("Native support paint entered for instance {} with {} parts",
+             m_targetModelId.getValue(), m_nativeParts.size());
+    return ActionState::FinishedAndKeepActive;
+}
+
+bool ManualSupportHandler::nativePaintSourceCurrent() const {
+    if (!m_scaffoldSource || !sourceMatches(*m_scaffoldSource, true)) return false;
+    return std::all_of(m_nativeParts.begin(), m_nativeParts.end(), [](const auto& entry) {
+        const auto& paint = entry.second;
+        return paint.part->getSurfaceAnnotations() == paint.originalAnnotations;
+    });
+}
+
+void ManualSupportHandler::configureNativeBrush() {
+    m_orcaScaffold.set_cursor_radius(static_cast<float>(m_brushSizeMm));
+    m_orcaScaffold.set_cursor_type(
+        m_brushShape == "sphere" ? ManualSupportOrcaScaffold::CursorType::Sphere :
+        m_brushShape == "square" ? ManualSupportOrcaScaffold::CursorType::Square :
+        m_brushShape == "triangle" ? ManualSupportOrcaScaffold::CursorType::Triangle :
+        ManualSupportOrcaScaffold::CursorType::Circle);
+    using Paint = ManualSupportOrcaScaffold::PaintState;
+    const auto mode = m_paintMode == "block" ? ManualSupportOrcaScaffold::label(Paint::Blocker) :
+        m_paintMode == "erase" ? ManualSupportOrcaScaffold::NoLabel :
+        ManualSupportOrcaScaffold::label(Paint::Enforcer);
+    m_orcaScaffold.set_active_paint_state(mode);
+    m_orcaScaffold.set_triangle_splitting_enabled(true);
+    syncScaffoldOverhangFilter();
+}
+
+void ManualSupportHandler::publishNativeStrokeChange() {
+    if (!m_orcaScaffold.take_stroke_label_change()) return;
+    m_nativeStrokeChanged = true;
+    publishNativePaint(m_nativePart, m_nativeParts.at(m_nativePart));
+}
+
+void ManualSupportHandler::publishNativePaint(DBInstanceID id, NativePaintPart& part) {
+    using Clock = std::chrono::steady_clock;
+    const bool timing = support_pick_timing_enabled();
+    const auto started = timing ? Clock::now() : Clock::time_point{};
+    const auto& scaffold = id == m_nativePart ? m_orcaScaffold : part.scaffold;
+    const auto leaves = scaffold.collect_leaf_triangles();
+    const auto collected = timing ? Clock::now() : Clock::time_point{};
+    std::array<vtkSmartPointer<vtkPoints>, 2> points;
+    std::array<vtkSmartPointer<vtkCellArray>, 2> cells;
+    using Paint = ManualSupportOrcaScaffold::PaintState;
+    for (const auto& leaf : leaves) {
+        if (leaf.state != ManualSupportOrcaScaffold::label(Paint::Enforcer) &&
+            leaf.state != ManualSupportOrcaScaffold::label(Paint::Blocker)) continue;
+        const std::size_t color = leaf.state == ManualSupportOrcaScaffold::label(Paint::Enforcer) ? 0 : 1;
+        if (!points[color]) {
+            points[color] = vtkSmartPointer<vtkPoints>::New();
+            cells[color] = vtkSmartPointer<vtkCellArray>::New();
+        }
+        const auto normal = QVector3D::normal(leaf.vertices[0], leaf.vertices[1], leaf.vertices[2]);
+        vtkIdType ids[3];
+        for (int corner = 0; corner < 3; ++corner) {
+            const auto vertex = leaf.vertices[corner] + normal * 0.025f;
+            ids[corner] = points[color]->InsertNextPoint(vertex.x(), vertex.y(), vertex.z());
+        }
+        cells[color]->InsertNextCell(3, ids);
+    }
+
+    TransientUpdateGuard transientUpdate;
+    const std::array<Vector3, 2> colors{Vector3(0.45f, 0.82f, 1.0f), Vector3(1.0f, 0.45f, 0.15f)};
+    const std::array<float, 2> opacities{0.45f, 0.8f};
+    std::array<vtkIdType, 2> counts{};
+    for (std::size_t color = 0; color < part.overlayActors.size(); ++color) {
+        auto& actor = part.overlayActors[color];
+        if (!cells[color]) {
+            if (actor && actor->isVisible()) {
+                actor->setVisible(false);
+                actor->setGeometry(create_empty_polydata());
+            }
+            continue;
+        }
+        if (!actor) {
+            actor = trans::TransDB::create<DebugActorDB>();
+            actor->setPickable(false);
+            actor->setDragable(false);
+            configure_debug_actor_surface_material(actor, colors[color], opacities[color]);
+        }
+        auto mesh = vtkSmartPointer<vtkPolyData>::New();
+        mesh->SetPoints(points[color]);
+        mesh->SetPolys(cells[color]);
+        actor->setGeometry(mesh);
+        actor->setVisible(true);
+        counts[color] = cells[color]->GetNumberOfCells();
+    }
+    part.overlayLeaves = leaves.size();
+    ++part.overlayGeneration;
+    if (timing) {
+        LOG_INFO("[SUPPORT OVERLAY] part={} generation={} enforce={} block={} collect_us={} pack_publish_us={}",
+                 id.getValue(), part.overlayGeneration, counts[0], counts[1],
+                 std::chrono::duration_cast<std::chrono::microseconds>(collected - started).count(),
+                 std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - collected).count());
+    }
+}
+
+bool ManualSupportHandler::applyNativePaint() {
+    if (!nativePaintSourceCurrent() || m_state == State::Drawing) {
+        m_context->setError(ActionErrorCode::InvalidParams, tr("Finish the stroke or reopen the support tool after model changes."));
+        return false;
+    }
+    std::vector<std::pair<const NativePaintPart*, std::string>> edits;
+    try {
+        for (const auto& [id, paint] : m_nativeParts) {
+            const auto& scaffold = id == m_nativePart ? m_orcaScaffold : paint.scaffold;
+            const auto snapshot = scaffold.snapshot_state();
+            if (selection_state_equals(snapshot, paint.original)) continue;
+            auto annotations = libslicer::decode_project_part_semantics(
+                paint.part->getProjectSemantics(), paint.originalAnnotations);
+            annotations.support_facets = {};
+            for (const auto& root : snapshot.trianglesToSplit)
+                annotations.support_facets.roots.push_back({unsigned(root.triangleIdx), unsigned(root.bitstreamStartIdx)});
+            for (const auto bit : snapshot.bitstream)
+                annotations.support_facets.bitstream.push_back(bit ? 1 : 0);
+            edits.emplace_back(&paint, libslicer::encode_project_part_annotations(annotations));
+        }
+    } catch (const std::exception& error) {
+        m_context->setError(ActionErrorCode::InvalidParams, QString::fromUtf8(error.what()));
+        return false;
+    }
+    if (edits.empty()) return true;
+    // Exit checks during the transaction must not treat our own writes as conflicts.
+    m_state = State::Inactive;
+    TransactionGuard transaction("Paint Manual Supports");
+    for (const auto& [paint, annotations] : edits) {
+        paint->part->setAnnotationsTopologyFingerprint(paint->fingerprint);
+        paint->part->setAnnotationsSourceTriangleCount(paint->triangleCount);
+        paint->part->setSurfaceAnnotations(annotations);
+    }
+    transaction.commit();
+    LOG_INFO("Native support paint committed {} shared parts", edits.size());
+    return true;
+}
+
+bool ManualSupportHandler::onKeyPressEvent(QKeyEvent* event) {
+    if (m_nativePaint && event && event->key() == Qt::Key_Escape) {
+        emit requestExit();
+        return true;
+    }
+    return StandardActionHandler::onKeyPressEvent(event);
 }

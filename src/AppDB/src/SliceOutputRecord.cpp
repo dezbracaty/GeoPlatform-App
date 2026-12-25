@@ -1,3 +1,4 @@
+#include "ModelPartDB.hpp"
 #include "SliceOutputRecord.hpp"
 #include <QFile>
 #include <QFileInfo>
@@ -86,6 +87,13 @@ bool SliceOutputRecord::matchesSourceTransforms() const {
         const auto model = document->getDB<ModelInstanceDB>(source.modelId);
         if (!model || model->getParentPrintBedDBId() != printBedId) return false;
         if (source.geometryRevision && model->geometryRevision() != source.geometryRevision) return false;
+        if (source.surfaceAnnotations) {
+            const auto parts = model->parts();
+            if (parts.size() != source.surfaceAnnotations->size()) return false;
+            for (std::size_t index = 0; index < parts.size(); ++index)
+                if (!parts[index] || parts[index]->getSurfaceAnnotations() != (*source.surfaceAnnotations)[index])
+                    return false;
+        }
         try {
             const auto live = PrintBedPlacementUtil::instancePlateMatrix(*model);
             if (!live.allFinite()) return false;
