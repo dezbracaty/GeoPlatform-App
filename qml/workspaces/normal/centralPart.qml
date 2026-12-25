@@ -331,6 +331,10 @@ Item {
     QuickActionMenu {
         id: quickActionMenu
 
+        objectName: "prepareQuickActionMenu"
+        parent: centralFragment.guideOverlay
+        compact: true
+
         // 当前菜单组 - 由 QuickActionController.getMenuGroupForContext() 返回
         property var currentMenuGroup: null
 
@@ -363,8 +367,7 @@ Item {
             quickActionMenu.refreshMenuItems()
 
             // 设置弹出位置，并把触发字符作为初始搜索文本原子化地打开。
-            quickActionMenu.x = x
-            quickActionMenu.y = y
+            quickActionMenu.openingPoint = centralFragment.mapToItem(quickActionMenu.parent, x, y)
             quickActionMenu.openWithQuery(initialText)
         }
     }

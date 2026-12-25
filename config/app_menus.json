@@ -62,7 +62,7 @@
         "NoSelection": {
           "description": "无选择上下文菜单",
           "items": [
-            {"text": "Import Models…", "iconSource": "graph_Import", "actionCode": "model.import.choose", "enabled": true},
+            {"text": "Import Models…", "translate": true, "iconSource": "graph_Import", "actionCode": "model.import.choose", "enabled": true},
             {"text": "Export Current Plate as STL…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.stl.choose", "enabled": true},
             {"text": "Export Current Plate as 3MF…", "translate": true, "iconSource": "graph_Export", "actionCode": "model.export.plate.3mf.choose", "enabled": true},
             {"separator": true},
