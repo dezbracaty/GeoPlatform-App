@@ -260,8 +260,8 @@ void VtkRendererSession::acknowledgeFrameAcquired(FrameId frameId) {
         m_impl->renderThread->onFrameAcquired();
 }
 
-bool VtkRendererSession::acknowledgeFramePresented(FrameId frameId) {
-    return m_impl && m_impl->exchange->ackPresented(frameId);
+bool VtkRendererSession::acknowledgeFrameOutput(FrameId frameId) {
+    return m_impl && m_impl->exchange->acknowledgeOutput(frameId);
 }
 
 void VtkRendererSession::discardFrame(FrameId frameId) {

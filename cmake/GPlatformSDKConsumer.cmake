@@ -47,8 +47,8 @@ string(JSON _sdk_renderer_abi ERROR_VARIABLE _sdk_renderer_abi_error
 if(_sdk_renderer_abi_error)
     set(_sdk_renderer_abi "legacy (unversioned)")
 endif()
-if(NOT _sdk_renderer_abi STREQUAL "2")
-    message(FATAL_ERROR "This App requires renderer ABI 2; ${_sdk_slot} provides ${_sdk_renderer_abi}. Use a paired SDK.")
+if(NOT _sdk_renderer_abi STREQUAL "3")
+    message(FATAL_ERROR "This App requires renderer ABI 3; ${_sdk_slot} provides ${_sdk_renderer_abi}. Use a paired SDK.")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/source_inputs.py" verify

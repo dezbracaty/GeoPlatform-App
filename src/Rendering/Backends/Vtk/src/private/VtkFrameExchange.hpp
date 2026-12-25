@@ -115,7 +115,7 @@ public:
         s->installed = true;
         return true;
     }
-    bool ackPresented(FrameId id) {
+    bool acknowledgeOutput(FrameId id) {
         std::lock_guard lock(m_mutex);
         auto* s = find(id);
         if (!s || s->state != State::Acquired || !s->installed ||

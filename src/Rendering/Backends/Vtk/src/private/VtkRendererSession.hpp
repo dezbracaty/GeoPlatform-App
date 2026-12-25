@@ -32,7 +32,7 @@ public:
     void setFramePolicy(FramePolicy policy) override;
     std::optional<PresentableFrame> tryAcquireReadyFrame() override;
     void acknowledgeFrameAcquired(FrameId frameId) override;
-    bool acknowledgeFramePresented(FrameId frameId) override;
+    bool acknowledgeFrameOutput(FrameId frameId) override;
     void discardFrame(FrameId frameId) override;
     void releaseFrame(const FrameRelease& release) override;
     bool requiresConsumerCompletion() const noexcept override;
