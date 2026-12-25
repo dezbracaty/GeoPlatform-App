@@ -10,7 +10,7 @@
 #include <vector>
 
 class AutoRegisterDB;
-struct DocumentChange;
+namespace GeoPlatform::Document { struct DocumentChange; }
 
 namespace GeoPlatform::Rendering {
 
@@ -39,7 +39,7 @@ public:
 
     // Configure during registration, before creating sessions. Runs on the
     // document's notification thread for properties only. Empty forwards all.
-    using PropertyChangeFilter = std::function<bool(const DocumentChange&)>;
+    using PropertyChangeFilter = std::function<bool(const Document::DocumentChange&)>;
     void setPropertyChangeFilter(PropertyChangeFilter filter);
     PropertyChangeFilter propertyChangeFilter() const;
 

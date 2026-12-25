@@ -1420,7 +1420,7 @@ int run(int argc, char** argv) {
         if (names) bed->setPlateName({});
         else bed->setLocked(false);
     }
-    document->notifyChange(bed.get(), ChangeType::PROPERTY_CHANGED);
+    document->notifyPropertyChanged(bed.get());
     for (auto& view : views) {
         view.session->setSuspended(false);
         view.session->requestRender();

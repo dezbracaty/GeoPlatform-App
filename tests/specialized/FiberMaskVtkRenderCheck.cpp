@@ -55,7 +55,7 @@ public:
     trans::TypeID getTypeID() const override { return type; }
 
     void sampleAfterUpdate(int state) {
-        notifyChange(ChangeType::PROPERTY_CHANGED, "Sample." + std::to_string(state));
+        notifyPropertyChanged("Sample." + std::to_string(state));
     }
 };
 

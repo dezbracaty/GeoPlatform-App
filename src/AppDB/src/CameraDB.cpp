@@ -477,7 +477,7 @@ void CameraDB::handlePropertyChanged(const std::string& propertyName, bool updat
     publishRenderState();
 
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
+        docManager->notifyPropertyChanged(this, propertyName);
     }
 
     if (updateClippingPlanes) {
@@ -501,7 +501,7 @@ void CameraDB::updateClippingPlanesFromCurrentScene(bool force) {
 
 void CameraDB::notifyCameraStateChanged() {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, "CameraState");
+        docManager->notifyPropertyChanged(this, "CameraState");
     }
 }
 

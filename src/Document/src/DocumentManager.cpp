@@ -1,955 +1,144 @@
 #include <DocumentManager.hpp>
+
 #include <AppDBTypes.hpp>
-#include <UndoRedoManager.hpp>
-#include <ChainUpdateSystem.hpp>
-#include <DBRelationRegistry.hpp>
+#include <Foundation/Log.h>
+#include <TransactionManager.hpp>
 
-#include "transdb.h"
-#include "Foundation/Log.h"
-#include <sstream>
-#include <random>
-#include <cmath>
-#include <algorithm>
-#include <any>
+#include <mutex>
+#include <utility>
 
-// 静态成员初始化
-DocumentManager* DocumentManager::s_instance = nullptr;
+using GeoPlatform::Document::BaseDocument;
 
 DocumentManager* DocumentManager::instance() {
-    if (!s_instance) {
-        s_instance = new DocumentManager();
-    }
-    return s_instance;
+    static auto* const document = new DocumentManager();
+    return document;
 }
 
-DocumentManager::DocumentManager()
-    : m_debugMode(false), m_lastProcessTime(std::chrono::steady_clock::now()), m_activeWindowId(INVALID_DB_ID) {
-    // 依赖反转：把自己注册为 BaseDB 的文档注册表实现，供 AutoRegisterDB 经端口调用
+DocumentManager::DocumentManager() {
+    // Subscribe before App observers so they see the new active window when a
+    // deletion (including history replay) reaches them.
+    m_windowSubscription = m_document.subscribe(
+        [this](const ChangeNotification& change) { updateActiveWindowAfterRemoval(change); });
+    m_undoRedoManager = new UndoRedoManager(m_document);
     setDocumentRegistry(this);
-
-    // 初始化 UndoRedoManager (friend class can access protected constructor)
-    m_undoRedoManager = new UndoRedoManager();
-
-    // 设置事务完成回调
-    TransactionManager::instance().onTransactionCommitted =
-        [this](const TransactionManager::Transaction&) { onTransactionCompleted(); };
-
-    // 设置对象生命周期回调
-    TransactionManager::instance().setObjectLifecycleCallback(
-        [this](const trans::DBInstanceID& id, trans::TypeID dbType, bool shouldCreate,
-               std::shared_ptr<trans::TransDB> cachedObject) {
-            if (shouldCreate) {
-                // 重新创建对象（redo 创建操作或 undo 删除操作）
-                if (cachedObject) {
-                    // 有缓存对象：直接使用（适用于 redo 创建 和 undo 删除）
-                    LOG_DEBUG("[DocumentManager] Using cached object, ID: {}", id.getValue());
-                    restoreObject(id, dbType, cachedObject);
-                } else {
-                    // 没有缓存对象：这种情况不应该发生
-                    LOG_ERROR("[DocumentManager] No cached object for recreation, ID: {}", id.getValue());
-                    // 这是一个严重错误，对象应该总是被缓存
-                }
-            } else {
-                // 删除对象（undo 创建操作或 redo 删除操作）
-                DBInstanceID documentId(id.getValue());
-                m_applyingTransactionLifecycle = true;
-                bool unregisterResult = unregisterDBInstanceInternal(documentId, false, true);
-                m_applyingTransactionLifecycle = false;
-            }
-        });
-
-    TransactionManager::instance().setOwnershipReplayHandler(
-        [this](const trans::DBInstanceID& parentId,
-               const trans::DBInstanceID& childId,
-               const std::string& relationName, bool shouldAttach) {
-            m_applyingOwnershipTransaction = true;
-            if (shouldAttach) {
-                attachOwnedChildInternal(
-                    DBInstanceID(parentId.getValue()),
-                    DBInstanceID(childId.getValue()), relationName, false);
-            } else {
-                detachOwnedChildInternal(
-                    DBInstanceID(childId.getValue()), false);
-            }
-            m_applyingOwnershipTransaction = false;
-        });
-
-    TransactionManager::instance().setDependencyRelationReplayHandler(
-        [this](const trans::DBInstanceID& sourceId, const trans::DBInstanceID& targetId,
-               const std::string& relationName, bool shouldAttach) {
-            m_applyingDependencyRelationTransaction = true;
-            if (shouldAttach) {
-                attachDependencyRelationInternal(DBInstanceID(sourceId.getValue()),
-                                                 DBInstanceID(targetId.getValue()),
-                                                 relationName,
-                                                 false);
-            } else {
-                detachDependencyRelationInternal(DBInstanceID(sourceId.getValue()),
-                                                 DBInstanceID(targetId.getValue()),
-                                                 relationName,
-                                                 false,
-                                                 DBRelationDetachReason::UndoRedo);
-            }
-            m_applyingDependencyRelationTransaction = false;
-        });
 }
 
 DocumentManager::~DocumentManager() {
-    // Clean up UndoRedoManager (friend class can access protected destructor)
+    if (documentRegistry() == this) setDocumentRegistry(nullptr);
+    m_document.unsubscribe(m_windowSubscription);
     delete m_undoRedoManager;
 }
 
-void DocumentManager::notifyChange(void* object, ChangeType changeType,
-                                   const std::string& fieldName) {
-    notifyChange(object, changeType, fieldName, ListenerErrors::Propagate);
+void DocumentManager::notifyPropertyChanged(AutoRegisterDB* object, const std::string& fieldName) {
+    if (object) m_document.notifyPropertyChanged(object->getDBInstanceID(), *object, fieldName);
 }
 
-void DocumentManager::notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object,
-                                                               const std::string& fieldName) {
-    notifyChange(object, ChangeType::PROPERTY_CHANGED, fieldName, ListenerErrors::Isolate);
+void DocumentManager::notifyDerivedPropertyChanged(AutoRegisterDB* object, const std::string& fieldName) {
+    if (object) m_document.notifyDerivedPropertyChanged(object->getDBInstanceID(), *object, fieldName);
 }
 
-void DocumentManager::notifyChange(void* object, ChangeType changeType,
-                                   const std::string& fieldName, ListenerErrors listenerErrors) {
-    if (isInBatchMode()) {
-        auto* dbObject = static_cast<AutoRegisterDB*>(object);
-        if (!dbObject) return;
-        {
-            std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
-            const auto instance = m_allDBInstances.find(dbObject->getDBInstanceID());
-            if (instance == m_allDBInstances.end() || instance->second.dbInstance.get() != dbObject) return;
-            m_pendingChanges.push_back({instance->second.dbInstance, changeType, fieldName, listenerErrors});
-        }
-
-        if (m_debugMode) {
-            LOG_DEBUG("DocumentManager: Batched change {} for field {}",
-                      changeTypeToString(changeType).toStdString(), fieldName);
-        }
-    } else {
-        // 即时模式：立即处理
-        processChange(object, changeType, fieldName, listenerErrors);
-    }
-}
-
-void DocumentManager::transWithChange(AutoRegisterDB* dbObject, const std::string& field,
-                                      ChangeType changeType) {
-    if (!dbObject)
-        return;
-
-    // 在事务中记录变化
-    // 无论是否在事务中，都通知变化
-    // TransactionManager会自动处理事务内的变化记录
-    notifyChange(dbObject, changeType, field);
-}
-
-void DocumentManager::setDebugMode(bool enabled) {
-    m_debugMode = enabled;
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Debug mode {}", enabled ? "enabled" : "disabled");
+void DocumentManager::notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object, const std::string& fieldName) {
+    if (object) {
+        m_document.notifyPropertyChanged(object->getDBInstanceID(), *object, fieldName,
+                                         BaseDocument::ListenerErrors::Isolate);
     }
 }
 
 void DocumentManager::flushPendingChanges() {
-    processBatchChanges();
+    m_document.flushPendingChanges();
 }
 
-DBInstanceID DocumentManager::registerDBInstance(std::shared_ptr<AutoRegisterDB> instance,
-                                                 trans::TypeID dbType) {
-    if (!instance) {
-        return INVALID_DB_ID;
-    }
+DBInstanceID DocumentManager::registerDBInstance(std::shared_ptr<AutoRegisterDB> instance, trans::TypeID dbType,
+                                                  bool recordCreation) {
+    if (!instance) return DBInstanceID{};
 
-    std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
-
-    DBInstanceID id = instance->getDBInstanceID();
-
-    // 检查是否已存在
-    if (m_allDBInstances.find(id) != m_allDBInstances.end()) {
-        return id; // 已存在，直接返回
-    }
-
-    // 创建实例信息
-    DBInstanceInfo info(instance, dbType);
-    info.displayName = instance->getDisplayName();
-
-    m_allDBInstances[id] = info;
-
-    lock.unlock();
-
-    rebuildRelationsFromReferenceFields();
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Registered DB instance {} type {}",
-                  id.getValue(), typeIdToString(dbType).toStdString());
-    }
-
-    // 通知监听器
-    ChangeNotification notification(id, dbType, ChangeType::OBJECT_CREATED);
-    notifyListeners(notification);
-
-
-    return id;
-}
-
-std::shared_ptr<AutoRegisterDB> DocumentManager::getDBInstance(const DBInstanceID& id) const {
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-    auto it = m_allDBInstances.find(id);
-    if (it != m_allDBInstances.end()) {
-        return it->second.dbInstance;
-    }
-    return nullptr;
-}
-
-std::vector<std::shared_ptr<AutoRegisterDB>>
-    DocumentManager::getDBInstancesByType(trans::TypeID dbType) const {
-    std::vector<std::shared_ptr<AutoRegisterDB>> result;
-
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-    for (const auto& [id, info] : m_allDBInstances) {
-        if (dbType == trans::TypeID{} || info.dbType == dbType) {
-            result.push_back(info.dbInstance);
-        }
-    }
-
-    return result;
+    const auto id = instance->getDBInstanceID();
+    const auto history = recordCreation ? BaseDocument::CreationHistory::Record : BaseDocument::CreationHistory::Skip;
+    return m_document.registerObject(id, dbType, std::move(instance), history) ? id : DBInstanceID{};
 }
 
 bool DocumentManager::unregisterDBInstance(const DBInstanceID& id) {
-    return unregisterDBInstanceInternal(id, !m_applyingTransactionLifecycle, true);
+    return m_document.removeObject(id);
 }
 
-bool DocumentManager::unregisterDBInstanceInternal(const DBInstanceID& id,
-                                                  bool recordTransaction,
-                                                  bool cascadeOwnedChildren) {
-    const DBInstanceID previousOwner = getOwner(id);
-    if (cascadeOwnedChildren) {
-        const auto ownershipEdges = getOwnershipEdges();
-        for (const auto& edge : ownershipEdges) {
-            if (edge.parentId != id) {
-                continue;
-            }
-
-            const trans::TypeID parentType = getDBInstanceType(edge.parentId);
-            const trans::TypeID childType = getDBInstanceType(edge.childId);
-            const auto rule = DBRelationRegistry::instance().findOwnershipRule(
-                parentType,
-                childType,
-                edge.relationName);
-            const bool shouldCascade =
-                !rule.has_value() ||
-                rule->deletePolicy == DBRelationDeletePolicy::CascadeDelete;
-
-            if (shouldCascade) {
-                unregisterDBInstanceInternal(edge.childId, recordTransaction, true);
-            } else {
-                detachOwnedChildInternal(edge.childId, recordTransaction);
-            }
-        }
-    }
-
-    detachOwnedChildInternal(id, recordTransaction);
-    detachDependencyRelationsForInstance(id, recordTransaction);
-
-    std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
-
-    auto it = m_allDBInstances.find(id);
-    if (it == m_allDBInstances.end()) {
-        return false;
-    }
-
-    // 保存实例信息（在 erase 之前）
-    auto instance = it->second.dbInstance;
-    trans::TypeID dbType = it->second.dbType;
-
-    // 移除实例
-    m_allDBInstances.erase(it);
-    // A rollback may end without draining the queue. Drop its references to
-    // the removed instance while the unregister call still owns it.
-    m_pendingChanges.erase(
-        std::remove_if(m_pendingChanges.begin(), m_pendingChanges.end(),
-                       [&](const PendingChange& change) { return change.object == instance; }),
-        m_pendingChanges.end());
-
-    DBInstanceID replacementActiveWindow = m_activeWindowId;
-    const bool removedActiveWindow =
-        dbType == AppDBTypes::WINDOW_DB && m_activeWindowId == id;
-    if (removedActiveWindow) {
-        replacementActiveWindow = INVALID_DB_ID;
-        for (const auto& [candidateId, candidateInfo] : m_allDBInstances) {
-            if (candidateInfo.dbType == AppDBTypes::WINDOW_DB) {
-                replacementActiveWindow = candidateId;
-                break;
-            }
-        }
-        m_activeWindowId = replacementActiveWindow;
-    }
-
-    lock.unlock();
-
-    if (removedActiveWindow) {
-        LOG_INFO("DocumentManager: Active window {} removed, replacement is {}",
-                 id.getValue(), replacementActiveWindow.getValue());
-        notifyActiveWindowListeners(id, replacementActiveWindow);
-    }
-
-    if (recordTransaction && TransactionManager::instance().isInTransaction()) {
-        TransactionManager::instance().recordObjectDeletion(
-            std::static_pointer_cast<trans::TransDB>(instance),
-            trans::DBInstanceID(id.getValue()),
-            dbType);
-    }
-
-    // 清理 ChainUpdateSystem 中的依赖关系
-    // 必须在通知监听器之前清理，避免级联更新访问已删除的对象
-    ChainUpdateSystem::instance().cleanupDependencies(id);
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Unregistered DB instance {}", id.getValue());
-    }
-
-    // 通知监听器
-    ChangeNotification notification(id, dbType, ChangeType::OBJECT_DELETED);
-    notification.ownerId = previousOwner;
-    notifyListeners(notification);
-
-
-    return true;
+std::shared_ptr<AutoRegisterDB> DocumentManager::getDBInstance(const DBInstanceID& id) const {
+    return getDB<AutoRegisterDB>(id);
 }
 
-std::vector<DBInstanceID> DocumentManager::getAllDBInstanceIds(trans::TypeID dbType) const {
-    std::vector<DBInstanceID> result;
-
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-    for (const auto& [id, info] : m_allDBInstances) {
-        if (dbType == trans::TypeID{} || info.dbType == dbType) {
-            result.push_back(id);
-        }
+std::vector<std::shared_ptr<AutoRegisterDB>> DocumentManager::getDBInstancesByType(trans::TypeID dbType) const {
+    const auto objects = m_document.getObjects(dbType);
+    std::vector<std::shared_ptr<AutoRegisterDB>> result;
+    result.reserve(objects.size());
+    for (const auto& object : objects) {
+        result.emplace_back(std::static_pointer_cast<AutoRegisterDB>(object));
     }
-
     return result;
 }
 
+std::vector<DBInstanceID> DocumentManager::getAllDBInstanceIds(trans::TypeID dbType) const {
+    return m_document.objectIds(dbType);
+}
+
 trans::TypeID DocumentManager::getDBInstanceType(const DBInstanceID& id) const {
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-    auto it = m_allDBInstances.find(id);
-    if (it != m_allDBInstances.end()) {
-        return it->second.dbType;
-    }
-    return trans::TypeID{};
+    return m_document.objectType(id);
 }
 
-bool DocumentManager::registerOwnershipRelation(
-    trans::TypeID parentType,
-    trans::TypeID childType,
-    const std::string& relationName,
-    bool many,
-    DBRelationDeletePolicy deletePolicy) {
-    if (parentType == trans::TypeID{} || childType == trans::TypeID{} ||
-        relationName.empty()) {
-        LOG_WARN(
-            "DocumentManager::registerOwnershipRelation - invalid ownership declaration");
-        return false;
-    }
-
-    std::unique_lock<std::shared_mutex> lock(m_ownershipMutex);
-    for (const auto& declaration : m_ownershipDeclarations) {
-        if (declaration.parentType != parentType ||
-            declaration.childType != childType ||
-            declaration.relationName != relationName) {
-            continue;
-        }
-        if (declaration.many == many &&
-            declaration.deletePolicy == deletePolicy) {
-            return true;
-        }
-        LOG_ERROR(
-            "DocumentManager::registerOwnershipRelation - conflicting ownership declaration");
-        return false;
-    }
-
-    if (!DBRelationRegistry::instance().registerOwnership(
-            parentType, childType, relationName, many, deletePolicy)) {
-        return false;
-    }
-    m_ownershipDeclarations.push_back({
-        parentType, childType, relationName, many, deletePolicy});
-    return true;
+bool DocumentManager::registerOwnershipRelation(trans::TypeID parentType, trans::TypeID childType,
+                                                const std::string& relationName, bool many,
+                                                DBRelationDeletePolicy deletePolicy) {
+    return m_document.registerOwnershipRule(parentType, childType, relationName, many, deletePolicy);
 }
 
-bool DocumentManager::ownershipRelationAllowed(trans::TypeID parentType,
-                                               trans::TypeID childType,
-                                               const std::string& relationName) const {
-    return std::any_of(
-        m_ownershipDeclarations.begin(), m_ownershipDeclarations.end(),
-        [parentType, childType, &relationName](const auto& declaration) {
-            return declaration.parentType == parentType &&
-                declaration.childType == childType &&
-                declaration.relationName == relationName;
-        });
+bool DocumentManager::registerDependencyRule(trans::TypeID sourceType, trans::TypeID targetType,
+                                             const std::string& relationName, const std::string& ruleName,
+                                             std::set<std::string> watchedProperties, DBRelationUpdateFunction update,
+                                             DBRelationAttachFunction attach, DBRelationDetachFunction detach) {
+    return m_document.registerDependencyRule(sourceType, targetType, relationName, ruleName,
+                                             std::move(watchedProperties), std::move(update),
+                                             std::move(attach), std::move(detach));
 }
 
-bool DocumentManager::ownershipWouldCreateCycle(const DBInstanceID& parentId,
-                                                const DBInstanceID& childId) const {
-    DBInstanceID current = parentId;
-    while (current.isValid()) {
-        if (current == childId) {
-            return true;
-        }
-        auto it = m_ownerByChild.find(current);
-        if (it == m_ownerByChild.end()) {
-            break;
-        }
-        current = it->second.parentId;
-    }
-    return false;
+bool DocumentManager::registerDependencyReference(trans::TypeID targetType, const std::string& fieldName,
+                                                  trans::TypeID sourceType, const std::string& relationName) {
+    return m_document.registerDependencyReference(targetType, fieldName, sourceType, relationName);
 }
 
-bool DocumentManager::attachOwnedChild(
-    const DBInstanceID& parentId,
-    const DBInstanceID& childId,
-    const std::string& relationName) {
-    return attachOwnedChildInternal(
-        parentId, childId, relationName,
-        !m_applyingOwnershipTransaction);
+bool DocumentManager::attachOwnedChild(const DBInstanceID& parentId, const DBInstanceID& childId,
+                                       const std::string& relationName) {
+    return m_document.attachOwnedChild(parentId, childId, relationName);
 }
 
 bool DocumentManager::detachOwnedChild(const DBInstanceID& childId) {
-    return detachOwnedChildInternal(
-        childId, !m_applyingOwnershipTransaction);
-}
-
-bool DocumentManager::attachOwnedChildInternal(const DBInstanceID& parentId,
-                                               const DBInstanceID& childId,
-                                               const std::string& relationName,
-                                               bool recordTransaction) {
-    if (!parentId.isValid() || !childId.isValid() || parentId == childId || relationName.empty()) {
-        LOG_WARN("DocumentManager::attachOwnedChild - invalid edge parent={} child={} relation='{}'",
-                 parentId.getValue(), childId.getValue(), relationName);
-        return false;
-    }
-
-    const trans::TypeID parentType = getDBInstanceType(parentId);
-    const trans::TypeID childType = getDBInstanceType(childId);
-
-    std::unique_lock<std::shared_mutex> lock(m_ownershipMutex);
-    if (!ownershipRelationAllowed(parentType, childType, relationName)) {
-        LOG_WARN("DocumentManager::attachOwnedChild - relation not declared: parentType={} childType={} relation='{}'",
-                 parentType.getValue(), childType.getValue(), relationName);
-        return false;
-    }
-    if (ownershipWouldCreateCycle(parentId, childId)) {
-        LOG_ERROR("DocumentManager::attachOwnedChild - ownership cycle rejected parent={} child={}",
-                  parentId.getValue(), childId.getValue());
-        return false;
-    }
-
-    auto existingOwnerIt = m_ownerByChild.find(childId);
-    if (existingOwnerIt != m_ownerByChild.end()) {
-        if (existingOwnerIt->second.parentId == parentId &&
-            existingOwnerIt->second.relationName == relationName) {
-            return true;
-        }
-        LOG_WARN("DocumentManager::attachOwnedChild - child {} already owned by {}",
-                 childId.getValue(), existingOwnerIt->second.parentId.getValue());
-        return false;
-    }
-
-    const auto declaration = std::find_if(
-        m_ownershipDeclarations.begin(), m_ownershipDeclarations.end(),
-        [parentType, childType, &relationName](const auto& candidate) {
-            return candidate.parentType == parentType &&
-                candidate.childType == childType &&
-                candidate.relationName == relationName;
-        });
-    if (declaration != m_ownershipDeclarations.end() && !declaration->many) {
-        const auto parentIt = m_ownedChildren.find(parentId);
-        if (parentIt != m_ownedChildren.end()) {
-            for (const auto& edge : parentIt->second) {
-                if (edge.relationName != relationName) continue;
-                LOG_WARN("DocumentManager::attachOwnedChild - single relation '{}' already has child",
-                         relationName);
-                return false;
-            }
-        }
-    }
-
-    OwnershipEdge edge{parentId, childId, relationName};
-    m_ownedChildren[parentId].push_back(edge);
-    m_ownerByChild[childId] = edge;
-    lock.unlock();
-
-    if (recordTransaction &&
-        TransactionManager::instance().isInTransaction()) {
-        TransactionManager::instance().recordOwnershipChange(
-            trans::DBInstanceID(parentId.getValue()),
-            trans::DBInstanceID(childId.getValue()), relationName, true);
-    }
-
-    LOG_DEBUG("DocumentManager::attachOwnedChild - {} owns {} via '{}'",
-              parentId.getValue(), childId.getValue(), relationName);
-    if (const auto parent = getDBInstance(parentId)) {
-        notifyChange(
-            parent.get(), ChangeType::PROPERTY_CHANGED, relationName);
-    }
-    return true;
-}
-
-bool DocumentManager::detachOwnedChildInternal(const DBInstanceID& childId, bool recordTransaction) {
-    if (!childId.isValid()) {
-        return false;
-    }
-
-    std::unique_lock<std::shared_mutex> lock(m_ownershipMutex);
-    auto ownerIt = m_ownerByChild.find(childId);
-    if (ownerIt == m_ownerByChild.end()) {
-        return false;
-    }
-
-    const OwnershipEdge edge = ownerIt->second;
-    m_ownerByChild.erase(ownerIt);
-
-    auto childrenIt = m_ownedChildren.find(edge.parentId);
-    if (childrenIt != m_ownedChildren.end()) {
-        auto& children = childrenIt->second;
-        children.erase(std::remove_if(children.begin(), children.end(),
-                                      [&childId](const OwnershipEdge& candidate) {
-                                          return candidate.childId == childId;
-                                      }),
-                       children.end());
-        if (children.empty()) {
-            m_ownedChildren.erase(childrenIt);
-        }
-    }
-    lock.unlock();
-
-    if (recordTransaction &&
-        TransactionManager::instance().isInTransaction()) {
-        TransactionManager::instance().recordOwnershipChange(
-            trans::DBInstanceID(edge.parentId.getValue()),
-            trans::DBInstanceID(edge.childId.getValue()),
-            edge.relationName, false);
-    }
-
-    clearParentReferenceForDetachedOwnership(edge, recordTransaction);
-
-    if (const auto parent = getDBInstance(edge.parentId)) {
-        notifyChange(
-            parent.get(), ChangeType::PROPERTY_CHANGED,
-            edge.relationName);
-    }
-
-    LOG_DEBUG("DocumentManager::detachOwnedChild - detached child {} from parent {} relation '{}'",
-              childId.getValue(), edge.parentId.getValue(), edge.relationName);
-    return true;
+    return m_document.detachOwnedChild(childId);
 }
 
 DBInstanceID DocumentManager::getOwner(const DBInstanceID& childId) const {
-    std::shared_lock<std::shared_mutex> lock(m_ownershipMutex);
-    auto it = m_ownerByChild.find(childId);
-    return it == m_ownerByChild.end() ? DBInstanceID() : it->second.parentId;
+    return m_document.getOwner(childId);
 }
 
 std::vector<DBInstanceID> DocumentManager::getOwnedChildren(const DBInstanceID& parentId,
                                                            const std::string& relationName) const {
-    std::vector<DBInstanceID> result;
-    std::shared_lock<std::shared_mutex> lock(m_ownershipMutex);
-    auto it = m_ownedChildren.find(parentId);
-    if (it == m_ownedChildren.end()) {
-        return result;
-    }
-    for (const auto& edge : it->second) {
-        if (relationName.empty() || edge.relationName == relationName) {
-            result.push_back(edge.childId);
-        }
-    }
-    return result;
+    return m_document.getOwnedChildren(parentId, relationName);
 }
 
 std::vector<DocumentManager::OwnershipEdge> DocumentManager::getOwnershipEdges() const {
-    std::vector<OwnershipEdge> result;
-    std::shared_lock<std::shared_mutex> lock(m_ownershipMutex);
-    for (const auto& [parentId, edges] : m_ownedChildren) {
-        (void)parentId;
-        result.insert(result.end(), edges.begin(), edges.end());
-    }
-    return result;
-}
-
-bool DocumentManager::attachDependencyRelation(const DBInstanceID& sourceId,
-                                               const DBInstanceID& targetId,
-                                               const std::string& relationName) {
-    return attachDependencyRelationInternal(
-        sourceId,
-        targetId,
-        relationName,
-        !m_applyingDependencyRelationTransaction);
-}
-
-bool DocumentManager::attachDependencyRelationInternal(const DBInstanceID& sourceId,
-                                                       const DBInstanceID& targetId,
-                                                       const std::string& relationName,
-                                                       bool recordTransaction) {
-    if (!sourceId.isValid() || !targetId.isValid() || sourceId == targetId || relationName.empty()) {
-        LOG_WARN("DocumentManager::attachDependencyRelation - invalid edge source={} target={} relation='{}'",
-                 sourceId.getValue(), targetId.getValue(), relationName);
-        return false;
-    }
-
-    const trans::TypeID sourceType = getDBInstanceType(sourceId);
-    const trans::TypeID targetType = getDBInstanceType(targetId);
-    const auto rules = DBRelationRegistry::instance().findDependencyRules(sourceType, targetType, relationName);
-    if (rules.empty()) {
-        LOG_WARN("DocumentManager::attachDependencyRelation - relation not declared: sourceType={} targetType={} relation='{}'",
-                 sourceType.getValue(), targetType.getValue(), relationName);
-        return false;
-    }
-
-    {
-        std::unique_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-        auto& edges = m_dependencyRelationsBySource[sourceId];
-        const auto existing = std::find_if(edges.begin(), edges.end(), [&](const DependencyRelationEdge& edge) {
-            return edge.targetId == targetId && edge.relationName == relationName;
-        });
-        if (existing != edges.end()) {
-            return true;
-        }
-        edges.push_back(DependencyRelationEdge{sourceId, targetId, relationName});
-    }
-
-    if (!ChainUpdateSystem::instance().attachDependencyFromRelation(sourceId, targetId, relationName)) {
-        std::unique_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-        auto sourceIt = m_dependencyRelationsBySource.find(sourceId);
-        if (sourceIt != m_dependencyRelationsBySource.end()) {
-            auto& edges = sourceIt->second;
-            edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DependencyRelationEdge& edge) {
-                            return edge.targetId == targetId && edge.relationName == relationName;
-                        }),
-                        edges.end());
-            if (edges.empty()) {
-                m_dependencyRelationsBySource.erase(sourceIt);
-            }
-        }
-        return false;
-    }
-
-    if (recordTransaction && TransactionManager::instance().isInTransaction()) {
-        TransactionManager::instance().recordDependencyRelationChange(
-            trans::DBInstanceID(sourceId.getValue()),
-            trans::DBInstanceID(targetId.getValue()),
-            relationName,
-            true);
-    }
-
-    return true;
-}
-
-bool DocumentManager::detachDependencyRelation(const DBInstanceID& sourceId,
-                                               const DBInstanceID& targetId,
-                                               const std::string& relationName) {
-    return detachDependencyRelationInternal(
-        sourceId,
-        targetId,
-        relationName,
-        !m_applyingDependencyRelationTransaction);
-}
-
-bool DocumentManager::detachDependencyRelationInternal(const DBInstanceID& sourceId,
-                                                       const DBInstanceID& targetId,
-                                                       const std::string& relationName,
-                                                       bool recordTransaction,
-                                                       DBRelationDetachReason reason) {
-    if (!sourceId.isValid() || !targetId.isValid() || relationName.empty()) {
-        return false;
-    }
-
-    bool removed = false;
-    {
-        std::unique_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-        auto sourceIt = m_dependencyRelationsBySource.find(sourceId);
-        if (sourceIt == m_dependencyRelationsBySource.end()) {
-            return false;
-        }
-        auto& edges = sourceIt->second;
-        const auto oldSize = edges.size();
-        edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DependencyRelationEdge& edge) {
-                        return edge.targetId == targetId && edge.relationName == relationName;
-                    }),
-                    edges.end());
-        removed = edges.size() != oldSize;
-        if (edges.empty()) {
-            m_dependencyRelationsBySource.erase(sourceIt);
-        }
-    }
-
-    if (!removed) {
-        return false;
-    }
-
-    ChainUpdateSystem::instance().detachDependencyFromRelation(sourceId, targetId, relationName, reason);
-
-    if (recordTransaction && TransactionManager::instance().isInTransaction()) {
-        TransactionManager::instance().recordDependencyRelationChange(
-            trans::DBInstanceID(sourceId.getValue()),
-            trans::DBInstanceID(targetId.getValue()),
-            relationName,
-            false);
-    }
-
-    return true;
+    return m_document.getOwnershipEdges();
 }
 
 std::vector<DocumentManager::DependencyRelationEdge> DocumentManager::getDependencyRelationEdges() const {
-    std::vector<DependencyRelationEdge> result;
-    std::shared_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-    for (const auto& [sourceId, edges] : m_dependencyRelationsBySource) {
-        (void)sourceId;
-        result.insert(result.end(), edges.begin(), edges.end());
-    }
-    return result;
-}
-
-DBInstanceID DocumentManager::findDependencyReferenceSource(
-    trans::TypeID sourceType, const DBInstanceID& targetId,
-    const std::string& relationName) const {
-    std::shared_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-    for (const auto& [sourceId, edges] : m_dependencyRelationsBySource) {
-        if (sourceType != getDBInstanceType(sourceId)) {
-            continue;
-        }
-        for (const auto& edge : edges) {
-            if (edge.targetId == targetId &&
-                edge.relationName == relationName) {
-                return sourceId;
-            }
-        }
-    }
-    return DBInstanceID{};
-}
-
-DBInstanceID DocumentManager::relationReferenceValue(
-    AutoRegisterDB* object, const std::string& fieldName) const {
-    if (!object || fieldName.empty()) return DBInstanceID{};
-    const std::any value = object->getPropertyByName(fieldName);
-    if (!value.has_value()) return DBInstanceID{};
-    try {
-        if (value.type() == typeid(DBInstanceID)) {
-            return std::any_cast<DBInstanceID>(value);
-        }
-        if (value.type() == typeid(uint64_t)) {
-            return DBInstanceID(static_cast<DBInstanceID::ValueType>(
-                std::any_cast<uint64_t>(value)));
-        }
-        if (value.type() == typeid(int)) {
-            return DBInstanceID(static_cast<DBInstanceID::ValueType>(
-                std::any_cast<int>(value)));
-        }
-    } catch (const std::bad_any_cast&) {
-    }
-    return DBInstanceID{};
-}
-
-std::vector<DBInstanceID> DocumentManager::findDependencyReferenceSources(
-    trans::TypeID sourceType, const DBInstanceID& targetId, const std::string& relationName) const {
-    std::vector<DBInstanceID> result;
-    std::shared_lock<std::shared_mutex> lock(m_dependencyRelationMutex);
-    for (const auto& [sourceId, edges] : m_dependencyRelationsBySource) {
-        if (getDBInstanceType(sourceId) != sourceType) continue;
-        for (const auto& edge : edges)
-            if (edge.targetId == targetId && edge.relationName == relationName)
-                result.push_back(sourceId);
-    }
-    return result;
-}
-
-std::vector<DBInstanceID> DocumentManager::relationReferenceValues(
-    AutoRegisterDB* object, const std::string& fieldName) const {
-    if (!object) return {};
-    const auto value = object->getPropertyByName(fieldName);
-    if (const auto* ids = std::any_cast<std::vector<DBInstanceID>>(&value)) {
-        auto result = *ids;
-        result.erase(std::remove_if(result.begin(), result.end(),
-            [](auto id) { return !id.isValid(); }), result.end());
-        std::sort(result.begin(), result.end());
-        result.erase(std::unique(result.begin(), result.end()), result.end());
-        return result;
-    }
-    const auto id = relationReferenceValue(object, fieldName);
-    return id.isValid() ? std::vector<DBInstanceID>{id} : std::vector<DBInstanceID>{};
-}
-
-void DocumentManager::reconcileRelationReference(
-    AutoRegisterDB* childObject, const std::string& fieldName,
-    bool recordTransaction) {
-    if (!childObject || fieldName.empty()) return;
-    const auto rule = DBRelationRegistry::instance().findRelationReferenceRule(
-        childObject->getTypeID(), fieldName);
-    if (!rule) return;
-
-    const DBInstanceID childId = childObject->getDBInstanceID();
-    if (!rule->ownsChild) {
-        const auto desired = relationReferenceValues(childObject, fieldName);
-        const auto current = findDependencyReferenceSources(rule->parentType, childId, rule->relationName);
-        for (const auto id : current)
-            if (std::find(desired.begin(), desired.end(), id) == desired.end())
-                detachDependencyRelationInternal(id, childId, rule->relationName,
-                    recordTransaction, DBRelationDetachReason::ExplicitDetach);
-        for (const auto id : desired)
-            if (getDBInstanceType(id) == rule->parentType)
-                attachDependencyRelationInternal(id, childId, rule->relationName, recordTransaction);
-        return;
-    }
-    const DBInstanceID desiredParentId =
-        relationReferenceValue(childObject, fieldName);
-    const DBInstanceID currentParentId = rule->ownsChild
-        ? getOwner(childId)
-        : findDependencyReferenceSource(
-              rule->parentType, childId, rule->relationName);
-
-    if (currentParentId == desiredParentId) {
-        if (desiredParentId.isValid() && rule->attachesDependency) {
-            attachDependencyRelationInternal(
-                desiredParentId, childId, rule->relationName,
-                recordTransaction);
-        }
-        return;
-    }
-
-    if (currentParentId.isValid()) {
-        if (rule->attachesDependency) {
-            detachDependencyRelationInternal(
-                currentParentId, childId, rule->relationName,
-                recordTransaction, DBRelationDetachReason::ExplicitDetach);
-        }
-        if (rule->ownsChild) {
-            detachOwnedChildInternal(childId, recordTransaction);
-        }
-    }
-    if (!desiredParentId.isValid()) return;
-
-    const trans::TypeID desiredParentType = getDBInstanceType(desiredParentId);
-    if (rule->parentType != desiredParentType) {
-        LOG_WARN("DocumentManager::reconcileRelationReference - field '{}' points to invalid parent type child={} parent={} expectedType={} actualType={}",
-                 fieldName, childId.getValue(), desiredParentId.getValue(),
-                 rule->parentType.getValue(),
-                 desiredParentType.getValue());
-        return;
-    }
-    if (rule->ownsChild &&
-        !attachOwnedChildInternal(
-            desiredParentId, childId, rule->relationName,
-            recordTransaction)) {
-        return;
-    }
-    if (rule->attachesDependency) {
-        attachDependencyRelationInternal(
-            desiredParentId, childId, rule->relationName,
-            recordTransaction);
-    }
-}
-
-void DocumentManager::clearParentReferenceForDetachedOwnership(
-    const OwnershipEdge& edge, bool recordTransaction) {
-    const auto childObject = getDBInstance(edge.childId);
-    if (!childObject) return;
-    for (const auto& rule :
-         DBRelationRegistry::instance().relationReferenceRules()) {
-        if (rule.childType != childObject->getTypeID() ||
-            !rule.ownsChild ||
-            rule.parentType != getDBInstanceType(edge.parentId) ||
-            rule.relationName != edge.relationName ||
-            relationReferenceValue(childObject.get(), rule.fieldName) !=
-                edge.parentId) {
-            continue;
-        }
-        const auto prop = childObject->findExistingPropByName(rule.fieldName);
-        if (!prop) continue;
-        if (recordTransaction) {
-            childObject->setPropertyAny(*prop, std::any(DBInstanceID{}));
-        } else {
-            childObject->setPropertyImpl(*prop, std::any(DBInstanceID{}));
-        }
-    }
+    return m_document.getDependencyRelationEdges();
 }
 
 void DocumentManager::rebuildRelationsFromReferenceFields() {
-    const auto referenceRules = DBRelationRegistry::instance().relationReferenceRules();
-    if (referenceRules.empty()) {
-        return;
-    }
-
-    std::vector<std::shared_ptr<AutoRegisterDB>> instances;
-    {
-        std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-        instances.reserve(m_allDBInstances.size());
-        for (const auto& [id, info] : m_allDBInstances) {
-            (void)id;
-            if (info.dbInstance) {
-                instances.push_back(info.dbInstance);
-            }
-        }
-    }
-
-    for (const auto& instance : instances) {
-        for (const auto& rule : referenceRules) {
-            if (instance && instance->getTypeID() == rule.childType) {
-                reconcileRelationReference(
-                    instance.get(), rule.fieldName, false);
-            }
-        }
-    }
+    m_document.rebuildRelationsFromReferenceFields();
 }
-
-void DocumentManager::detachDependencyRelationsForInstance(const DBInstanceID& id, bool recordTransaction) {
-    const auto edges = getDependencyRelationEdges();
-    for (const auto& edge : edges) {
-        if (edge.sourceId == id || edge.targetId == id) {
-            const auto reason = edge.sourceId == id
-                ? DBRelationDetachReason::SourceDeleted
-                : DBRelationDetachReason::TargetDeleted;
-            detachDependencyRelationInternal(edge.sourceId, edge.targetId, edge.relationName, recordTransaction, reason);
-        }
-    }
-}
-
-void DocumentManager::onTransactionChanged(const DBInstanceID& id, const ChangeInfo& change) {
-    // 处理事务变化
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Transaction change for {} type {} field {}",
-                  id.getValue(), changeTypeToString(change.type).toStdString(), change.fieldName);
-    }
-
-    // 创建通知
-    trans::TypeID dbType = getDBInstanceType(id);
-    ChangeNotification notification(id, dbType, change.type);
-    notification.propertyName = change.fieldName;
-    notifyListeners(notification);
-}
-
-// === 简化的变更监听器实现 ===
 
 DocumentManager::ListenerID DocumentManager::addChangeListener(ChangeListener listener) {
-    if (!listener) {
-        return 0;
-    }
-
-    std::unique_lock<std::shared_mutex> lock(m_listenerMutex);
-    ListenerID id = ++m_nextListenerId;
-    m_changeListeners[id] = listener;
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Added change listener {}", id);
-    }
-
-    return id;
+    return m_document.subscribe(std::move(listener));
 }
 
 void DocumentManager::removeChangeListener(ListenerID id) {
-    std::unique_lock<std::shared_mutex> lock(m_listenerMutex);
-    m_changeListeners.erase(id);
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Removed change listener {}", id);
-    }
+    m_document.unsubscribe(id);
 }
 
 DocumentManager::ListenerID DocumentManager::addActiveWindowListener(
@@ -958,14 +147,14 @@ DocumentManager::ListenerID DocumentManager::addActiveWindowListener(
         return 0;
     }
 
-    std::unique_lock<std::shared_mutex> lock(m_listenerMutex);
-    const ListenerID id = ++m_nextListenerId;
+    std::unique_lock<std::shared_mutex> lock(m_activeWindowListenerMutex);
+    const ListenerID id = ++m_nextActiveWindowListenerId;
     m_activeWindowListeners[id] = std::move(listener);
     return id;
 }
 
 void DocumentManager::removeActiveWindowListener(ListenerID id) {
-    std::unique_lock<std::shared_mutex> lock(m_listenerMutex);
+    std::unique_lock<std::shared_mutex> lock(m_activeWindowListenerMutex);
     m_activeWindowListeners.erase(id);
 }
 
@@ -974,7 +163,7 @@ void DocumentManager::notifyActiveWindowListeners(
     const DBInstanceID& newWindowId) {
     std::vector<ActiveWindowListener> listeners;
     {
-        std::shared_lock<std::shared_mutex> lock(m_listenerMutex);
+        std::shared_lock<std::shared_mutex> lock(m_activeWindowListenerMutex);
         listeners.reserve(m_activeWindowListeners.size());
         for (const auto& [id, listener] : m_activeWindowListeners) {
             (void)id;
@@ -989,155 +178,21 @@ void DocumentManager::notifyActiveWindowListeners(
     }
 }
 
-void DocumentManager::notifyListeners(const ChangeNotification& notification) {
-    notifyListeners(notification, ListenerErrors::Propagate);
-}
+void DocumentManager::updateActiveWindowAfterRemoval(const ChangeNotification& change) {
+    if (change.changeType != ChangeType::OBJECT_DELETED || change.dbType != AppDBTypes::WINDOW_DB) return;
 
-void DocumentManager::notifyListeners(const ChangeNotification& notification,
-                                      ListenerErrors listenerErrors) {
-    std::vector<std::pair<ListenerID, ChangeListener>> listeners;
+    DBInstanceID replacement;
     {
-        std::shared_lock<std::shared_mutex> lock(m_listenerMutex);
-        listeners.reserve(m_changeListeners.size());
-        for (const auto& [id, listener] : m_changeListeners) {
-            if (listener) {
-                listeners.emplace_back(id, listener);
-            } else {
-                LOG_WARN("DocumentManager::notifyListeners - Listener {} is null!", id);
-            }
-        }
+        std::unique_lock lock(m_windowMutex);
+        if (change.id != m_activeWindowId) return;
+        const auto windows = m_document.objectIds(AppDBTypes::WINDOW_DB);
+        if (!windows.empty()) replacement = windows.front();
+        m_activeWindowId = replacement;
     }
-
-    // Never hold the registry lock while invoking application code. A
-    // concrete relationship may emit a targeted parent invalidation here.
-    for (const auto& [id, listener] : listeners) {
-        if (listenerErrors == ListenerErrors::Propagate) {
-            listener(notification);
-            continue;
-        }
-        try {
-            listener(notification);
-        } catch (const std::exception& error) {
-            LOG_WARN("DocumentManager: Listener {} failed for object {} property '{}': {}",
-                     id, notification.id.getValue(), notification.propertyName, error.what());
-        } catch (...) {
-            LOG_WARN("DocumentManager: Listener {} failed for object {} property '{}'",
-                     id, notification.id.getValue(), notification.propertyName);
-        }
-    }
+    LOG_INFO("DocumentManager: Active window {} removed, replacement is {}",
+             change.id.getValue(), replacement.getValue());
+    notifyActiveWindowListeners(change.id, replacement);
 }
-
-void DocumentManager::onTransactionCompleted() {
-    size_t drainCount = 0;
-    while (drainCount < 32 && processBatchChanges()) {
-        ++drainCount;
-    }
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
-    if (drainCount == 32 && !m_pendingChanges.empty()) {
-        LOG_WARN("DocumentManager::onTransactionCompleted - pending change drain limit reached, remaining={}",
-                 m_pendingChanges.size());
-    }
-}
-
-bool DocumentManager::isInBatchMode() const {
-    // 如果启用了强制立即通知，则不使用批处理模式
-    if (ImmediateNotifyGuard::isForceImmediate()) {
-        return false;
-    }
-
-    // 否则按照事务状态决定是否批处理
-    return TransactionManager::instance().isInTransaction();
-}
-
-void DocumentManager::processChange(void* object, ChangeType changeType,
-                                    const std::string& fieldName) {
-    processChange(object, changeType, fieldName, ListenerErrors::Propagate);
-}
-
-void DocumentManager::processChange(void* object, ChangeType changeType,
-                                    const std::string& fieldName, ListenerErrors listenerErrors) {
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Processing change {} field: {}",
-                  changeTypeToString(changeType).toStdString(), fieldName);
-    }
-
-    // 获取DB实例信息并通知监听器
-    if (auto* dbObject = static_cast<AutoRegisterDB*>(object)) {
-        DBInstanceID instanceId = dbObject->getDBInstanceID();
-        trans::TypeID dbType = dbObject->getTypeID();
-
-        if (changeType == ChangeType::PROPERTY_CHANGED) {
-            DerivedUpdateGuard guard;
-            reconcileRelationReference(dbObject, fieldName, true);
-        }
-
-        // 创建通知
-        ChangeNotification notification(instanceId, dbType, changeType);
-        notification.propertyName = fieldName;
-
-        // 通知所有监听器
-        notifyListeners(notification, listenerErrors);
-
-        // 触发级联更新系统
-        ChainUpdateSystem::instance().triggerUpdate(instanceId, changeType, fieldName);
-
-    } else {
-        LOG_ERROR("DocumentManager::processChange - object is not AutoRegisterDB! object: {}",
-                  static_cast<void*>(object));
-    }
-}
-
-bool DocumentManager::processBatchChanges() {
-    std::vector<PendingChange> pendingChanges;
-    {
-        std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
-        if (m_pendingChanges.empty()) return false;
-        pendingChanges.swap(m_pendingChanges);
-    }
-
-    if (m_debugMode) {
-        LOG_DEBUG("DocumentManager: Processing batch changes, count: {}", pendingChanges.size());
-    }
-
-    for (auto& change : pendingChanges) {
-        // Release each queue reference after dispatch, including changes made
-        // obsolete by rollback or deletion.
-        const auto object = std::move(change.object);
-        if (getDBInstance(object->getDBInstanceID()) == object) {
-            processChange(object.get(), change.changeType, change.fieldName, change.listenerErrors);
-        }
-    }
-
-    m_lastProcessTime = std::chrono::steady_clock::now();
-    return true;
-}
-
-std::string DocumentManager::getObjectId(void* object) const {
-    // 尝试将对象转换为AutoRegisterDB
-    AutoRegisterDB* dbObject = static_cast<AutoRegisterDB*>(object);
-    if (dbObject) {
-        return dbObject->getDBInstanceID().toString();
-    }
-
-    // 如果不是AutoRegisterDB，使用指针地址作为ID
-    std::ostringstream oss;
-    oss << "ptr_" << object;
-    return oss.str();
-}
-
-DBInstanceID DocumentManager::generateUniqueId() const {
-    return DBInstanceID::generate();
-}
-
-trans::TypeID DocumentManager::detectDBType(AutoRegisterDB* instance) const {
-    if (instance) {
-        return instance->getTypeID();
-    }
-    return trans::TypeID{};
-}
-
-// ===== 工具方法实现 =====
 
 void DocumentManager::clearAllGeometry() {
     TransactionManager::instance().beginTransaction("Clear All Geometry");
@@ -1155,26 +210,6 @@ void DocumentManager::clearAllGeometry() {
 
     TransactionManager::instance().commitTransaction();
 }
-
-void DocumentManager::restoreObject(const trans::DBInstanceID& id, trans::TypeID dbType,
-                                    std::shared_ptr<trans::TransDB> object) {
-    LOG_DEBUG("[DocumentManager::restoreObject] Restoring cached object - ID: {}, Type: {}",
-              id.getValue(), dbType.getValue());
-
-    // 尝试转换为 AutoRegisterDB
-    auto autoRegDB = std::dynamic_pointer_cast<AutoRegisterDB>(object);
-    if (!autoRegDB) {
-        LOG_ERROR("[DocumentManager::restoreObject] Failed to cast to AutoRegisterDB");
-        return;
-    }
-
-    // 直接注册缓存的对象
-    registerDBInstance(autoRegDB, dbType);
-}
-
-// recreateObject 方法已删除 - 现在使用缓存对象和 restoreObject() 方法
-
-// ===== 撤销/重做功能实现 =====
 
 bool DocumentManager::undo() {
     return m_undoRedoManager && m_undoRedoManager->undo();
@@ -1195,11 +230,10 @@ bool DocumentManager::canRedo() const {
 bool DocumentManager::setActiveWindow(const DBInstanceID& windowId) {
     DBInstanceID oldActiveId = INVALID_DB_ID;
     {
-        std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
+        std::unique_lock<std::shared_mutex> lock(m_windowMutex);
 
         // 验证窗口存在
-        auto it = m_allDBInstances.find(windowId);
-        if (it == m_allDBInstances.end() || it->second.dbType != AppDBTypes::WINDOW_DB) {
+        if (m_document.objectType(windowId) != AppDBTypes::WINDOW_DB) {
             LOG_ERROR("DocumentManager::setActiveWindow - Window ID {} not found", windowId.getValue());
             return false;
         }
@@ -1218,7 +252,7 @@ bool DocumentManager::setActiveWindow(const DBInstanceID& windowId) {
 }
 
 DBInstanceID DocumentManager::getActiveWindowId() const {
-    std::shared_lock<std::shared_mutex> lock(m_instancesMutex);
+    std::shared_lock<std::shared_mutex> lock(m_windowMutex);
     return m_activeWindowId;
 }
 
@@ -1230,10 +264,10 @@ void DocumentManager::registerHandlerToWindow(std::weak_ptr<void> handler, const
         return;
     }
 
-    std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
+    std::unique_lock<std::shared_mutex> lock(m_windowMutex);
 
     // 验证窗口存在
-    if (m_allDBInstances.find(windowId) == m_allDBInstances.end()) {
+    if (!m_document.getObject(windowId)) {
         LOG_ERROR("DocumentManager::registerHandlerToWindow - Window ID {} not found", windowId.getValue());
         return;
     }
@@ -1252,7 +286,7 @@ void DocumentManager::unregisterHandlerFromWindow(std::weak_ptr<void> handler) {
         return;
     }
 
-    std::unique_lock<std::shared_mutex> lock(m_instancesMutex);
+    std::unique_lock<std::shared_mutex> lock(m_windowMutex);
     void* handlerAddress = handlerPtr.get();
 
     auto it = m_handlerToWindow.find(handlerAddress);

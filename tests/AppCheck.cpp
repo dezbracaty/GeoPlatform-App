@@ -73,12 +73,9 @@
 #include <map>
 #include <set>
 #include <tuple>
-#include <ChainUpdateSystem.hpp>
-#include <DBRelationRegistry.hpp>
 #include <string_view>
 #include "ModelWidgetRelations.hpp"
 #include <SelectionBoxWidgetDB.hpp>
-#include "ModelGraphRelations.hpp"
 #include "ModelSurfaceColorDB.hpp"
 #include <DBCopyService.hpp>
 #include <QString>
@@ -1790,10 +1787,7 @@ void checkManualSupportPlateReplay(bool highPoly) {
     auto* document = DocumentManager::instance();
     auto* history = document->getUndoRedoManager();
     registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto makeBed = [](float left, float width) {
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(width);
@@ -2075,9 +2069,7 @@ void checkPreviewPlates(const QTemporaryDir& fixture) {
     using namespace GeoPlatform::Rendering;
     auto* document = DocumentManager::instance();
     auto* bridge = SlicingPreviewBridge::instance();
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     definition->setWidth(200);
     definition->setHeight(200);
@@ -2177,10 +2169,7 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
     auto* bridge = SlicingPreviewBridge::instance();
     auto* history = document->getUndoRedoManager();
     registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto makeBed = [](float left, float width, const Vector3& origin) {
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(width);
@@ -2346,10 +2335,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
     auto* preview = SlicingPreviewBridge::instance();
     auto* actions = ActionManager::getInstance();
     registerSharedActionHandler<ProjectControlHandler>({"plate.delete"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     ModelWidgetRelations::registerRelations();
 
     const auto makeBed = [](float left, float width, Vector3 origin) {
@@ -2622,9 +2608,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     auto& history = TransactionManager::instance();
     const auto* action = rename ? "plate.rename" : "plate.toggle_lock";
     registerSharedActionHandler<ProjectControlHandler>({action});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     const auto active = trans::TransDB::create<PrintBedDB>();
     const auto target = trans::TransDB::create<PrintBedDB>();
@@ -3177,7 +3161,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
         std::dynamic_pointer_cast<SlicingConfigDB>(configs.front());
     config->setActivePrintBedDBId(otherId);
 
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const Vector3 a{0, 0, 0}, b{30, 0, 0}, c{0, 24, 0}, d{0, 0, 10};
     const std::vector<GeomTriangle> mesh{{a,c,b}, {a,b,d}, {a,d,c}, {b,c,d}};
     ModelGraphUtil::InstanceCreateInfo info;
@@ -5539,10 +5523,6 @@ int checkPlateName() {
 
 int run(int argc, char** argv) {
     auto* document = DocumentManager::instance();
-    auto& chain = ChainUpdateSystem::instance();
-    auto& registry = DBRelationRegistry::instance();
-    registry.clear();
-    chain.clear();
     TransactionManager::instance().clear();
     GeoPlatform::DBRelations::registerModule();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
@@ -5800,10 +5780,6 @@ ActorDB::BoundingBox transformedVertexBounds(
 
 int bounds() {
     auto* document = DocumentManager::instance();
-    auto& chain = ChainUpdateSystem::instance();
-    auto& registry = DBRelationRegistry::instance();
-    registry.clear();
-    chain.clear();
     TransactionManager::instance().clear();
     GeoPlatform::DBRelations::registerModule();
 
@@ -5916,12 +5892,8 @@ int fail(const char* message) {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& registry = DBRelationRegistry::instance();
-    auto& chain = ChainUpdateSystem::instance();
     auto& transactions = TransactionManager::instance();
 
-    registry.clear();
-    chain.clear();
     transactions.clear();
     GeoPlatform::DBRelations::registerModule();
 
@@ -6119,9 +6091,7 @@ std::shared_ptr<const IndexedTriangleMesh> triangle() {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& registry = DBRelationRegistry::instance();
     auto& transactions = TransactionManager::instance();
-    registry.clear();
     transactions.clear();
     GeoPlatform::DBRelations::registerModule();
 

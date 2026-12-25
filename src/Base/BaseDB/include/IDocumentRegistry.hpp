@@ -4,8 +4,7 @@
 #include <string>
 
 #include "BaseID.hpp"
-#include "ChangeTypes.hpp"
-#include "SystemTypes.hpp"
+#include <TransDBTypes.hpp>
 
 class AutoRegisterDB;
 
@@ -15,14 +14,9 @@ public:
     virtual ~IDocumentRegistry() = default;
 
     virtual DBInstanceID registerDBInstance(std::shared_ptr<AutoRegisterDB> instance,
-                                            trans::TypeID dbType) = 0;
+                                            trans::TypeID dbType, bool recordCreation = false) = 0;
     virtual bool unregisterDBInstance(const DBInstanceID& id) = 0;
-    virtual void notifyChange(void* object,
-                              ChangeType changeType,
-                              const std::string& fieldName) = 0;
-    virtual void transWithChange(AutoRegisterDB* dbObject,
-                                 const std::string& field,
-                                 ChangeType changeType) = 0;
+    virtual void notifyPropertyChanged(AutoRegisterDB* object, const std::string& fieldName) = 0;
 };
 
 IDocumentRegistry* documentRegistry();

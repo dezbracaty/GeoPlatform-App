@@ -243,7 +243,7 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
         before = first.observed.frame;
         first.db->setPlatePreview({Scope::Single, bedAId, DBInstanceID{}});
         first.db->setPlatePreview({Scope::Single, bedAId, lowerId});
-        document.notifyChange(first.db.get(), ChangeType::PROPERTY_CHANGED);
+        document.notifyPropertyChanged(first.db.get());
         {
             ImmediateNotifyGuard immediate;
             TransactionGuard remove("Remove lower Toolpath");

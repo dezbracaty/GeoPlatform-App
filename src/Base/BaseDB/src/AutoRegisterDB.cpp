@@ -262,25 +262,12 @@ void AutoRegisterDB::recordTempCreation(const DBInstanceID& id) {
 }
 
 void AutoRegisterDB::notifyPropertyChanged(const trans::Prop& prop) {
-    // 注意：不要在这里调用 backupProperty
-    // 因为 FIELD_VALUE 宏已经在 setter 中调用了 backupProperty
-    // 这里只负责通知
-
-    // 通知DocumentManager变化
-    if (auto* docManager = documentRegistry()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, prop.name());
-    }
+    notifyPropertyChanged(prop.name());
 }
 
-void AutoRegisterDB::notifyChange(ChangeType changeType, const std::string& fieldName) {
+void AutoRegisterDB::notifyPropertyChanged(const std::string& fieldName) {
     if (auto* docManager = documentRegistry()) {
-        docManager->notifyChange(this, changeType, fieldName);
-    }
-}
-
-void AutoRegisterDB::transWithChange(const std::string& field, ChangeType changeType) {
-    if (auto* docManager = documentRegistry()) {
-        docManager->transWithChange(this, field, changeType);
+        docManager->notifyPropertyChanged(this, fieldName);
     }
 }
 
@@ -304,13 +291,6 @@ void AutoRegisterDB::onCreated() {
     if (shouldAutoRegister()) {
         autoRegisterToDocumentManager();
         recordTempCreation(m_dbInstanceId);
-
-        auto sharedThis = std::static_pointer_cast<trans::TransDB>(shared_from_this());
-        trans::DBInstanceID transId(m_dbInstanceId.getValue());
-        const auto typeId = getTypeID();
-
-        TransactionManager::instance().recordObjectCreation(
-            sharedThis, transId, typeId);
     }
 
     // 5. 所有初始化完成后的钩子
@@ -323,7 +303,7 @@ void AutoRegisterDB::autoRegisterToDocumentManager() {
         auto self = std::static_pointer_cast<AutoRegisterDB>(shared_from_this());
 
         // 注册到 DocumentManager
-        m_dbInstanceId = docManager->registerDBInstance(self, getTypeID());
+        m_dbInstanceId = docManager->registerDBInstance(self, getTypeID(), true);
         if (m_dbInstanceId == INVALID_DB_ID) {
             LOG_ERROR("Failed to register DB instance (TypeID: {}) to DocumentManager - object will operate in unmanaged mode", getTypeID().getValue());
             // 注意：对象仍然可以使用，只是不会被DocumentManager管理（没有通知、同步等）
@@ -338,12 +318,6 @@ void AutoRegisterDB::unregisterFromDocumentManager() {
     }
 }
 void AutoRegisterDB::setPropertyImpl(const trans::Prop& prop, const std::any& value) {
-
-    // 首先调用基类的实现来设置属性值
     trans::TransDB::setPropertyImpl(prop, value);
-
-    // 发送通知
-    if (auto* docManager = documentRegistry()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, prop.name());
-    }
+    notifyPropertyChanged(prop);
 }

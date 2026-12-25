@@ -2,8 +2,11 @@
 #include "ActionHandlerRegistry.hpp"
 #include "AppInfo.h"
 #include "CameraBridge.hpp"
+#include "CameraDB.hpp"
 #include "DBPropertyBridge.hpp"
-#include "DBRelationRegistry.hpp"
+#include "DocumentManager.hpp"
+#include "PrintBedDB.hpp"
+#include "PrintBedTemplateDB.hpp"
 
 #include <QCoreApplication>
 #include <QMetaProperty>
@@ -14,6 +17,15 @@
 #include <iostream>
 
 namespace {
+
+class RetiredCameraWidget : public AutoRegisterDB {
+public:
+    explicit RetiredCameraWidget(trans::TypeID type) : m_type(type) {}
+    trans::TypeID getTypeID() const override { return m_type; }
+
+private:
+    trans::TypeID m_type;
+};
 
 bool require(bool condition, const char* message) {
     if (!condition) {
@@ -87,9 +99,16 @@ int main(int argc, char* argv[]) {
         valid &= require(index >= 0 && !cameraBridge.property(index).isWritable(),
                          "Camera state must remain readable and read-only from QML");
     }
+    auto* document = DocumentManager::instance();
+    const auto camera = trans::TransDB::create<CameraDB>();
     for (const auto type : {trans::TypeID{201}, trans::TypeID{202}}) {
-        valid &= require(!DBRelationRegistry::instance().findRelationReferenceRule(type, "LinkedCameraID"),
-                         "Retired viewport widget camera reference is still registered");
+        const auto widget = trans::TransDB::create<RetiredCameraWidget>(type);
+        const auto id = widget->getDBInstanceID();
+        widget->setProperty(trans::Prop("RetiredCameraWidget", "LinkedCameraID"), camera->getDBInstanceID());
+        const auto edges = document->getDependencyRelationEdges();
+        valid &= require(!document->getOwner(id).isValid() &&
+                         std::none_of(edges.begin(), edges.end(), [&](const auto& edge) { return edge.targetId == id; }),
+                         "Retired viewport widget camera reference created a relation");
     }
 
     valid &= require(qmlTypeId("GeoPlatform", 1, 0, "AppInfo") >= 0,
@@ -101,9 +120,13 @@ int main(int argc, char* argv[]) {
     valid &= require(qmlTypeId("GeoPlatform", 1, 0, "DBPropertyBridge") >= 0,
                      "Bridge QML registration is missing");
 
-    valid &= require(
-        !DBRelationRegistry::instance().relationReferenceRules().empty(),
-        "DB relation registrations were not composed");
+    const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
+    const auto bed = trans::TransDB::create<PrintBedDB>();
+    bed->setTemplateDBId(definition->getDBInstanceID());
+    const auto edges = document->getDependencyRelationEdges();
+    valid &= require(std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
+        return edge.sourceId == definition->getDBInstanceID() && edge.targetId == bed->getDBInstanceID();
+    }), "Print-bed template reference did not create its dependency");
 
     const QMetaObject& appInfo = AppInfo::staticMetaObject;
     const int localeIndex = appInfo.indexOfProperty("locale");

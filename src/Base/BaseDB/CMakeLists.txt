@@ -37,7 +37,6 @@ set(BASEDB_SOURCES
     src/SnapGeometry.cpp
     src/AutoRegisterDB.cpp
     src/IDocumentRegistry.cpp
-    src/ImmediateNotifyGuard.cpp
     src/Transaction.cpp
     src/Transform.cpp
 )
@@ -58,6 +57,7 @@ target_include_directories(BaseDB
 # Link required libraries
 target_link_libraries(BaseDB
     PUBLIC
+        BaseDocument
         BaseTypes
         Foundation
         Qt6::Core

@@ -1,6 +1,6 @@
 #include <ModelGraphUtil.hpp>
 #include <AppDBTypes.hpp>
-#include <ModelGraphRelations.hpp>
+#include <DBRelationsRegistration.hpp>
 #include <ModelInstanceDB.hpp>
 #include <vtkCubeSource.h>
 #include <vtkSphereSource.h>
@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName("GeoPlatformTests");
     QCoreApplication::setApplicationName("PrimitivePickCheck");
     Log::setup(argv, QStringLiteral("PrimitivePickCheck"));
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     auto cubeSource = vtkSmartPointer<vtkCubeSource>::New();
     cubeSource->SetXLength(2);
     cubeSource->SetYLength(2);

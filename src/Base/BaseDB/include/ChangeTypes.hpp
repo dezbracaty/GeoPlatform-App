@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BaseID.hpp"
+#include <BaseDocument/DocumentChange.hpp>
 #include "SystemTypes.hpp"
 #include <QString>
 #include <QVariant>
@@ -8,17 +9,7 @@
 #include <string>
 #include <vector>
 
-/**
- * @brief 变化类型枚举（简化版 - Phase 1）
- *
- * 将原有的 13 种变化类型简化为 3 种核心类型。
- */
-enum class ChangeType : uint32_t {
-    UNKNOWN = 0,
-    OBJECT_CREATED = 1,   // 对象创建
-    OBJECT_DELETED = 2,   // 对象删除
-    PROPERTY_CHANGED = 10 // 属性变化
-};
+using GeoPlatform::Document::ChangeType;
 
 /**
  * @brief 变化信息结构

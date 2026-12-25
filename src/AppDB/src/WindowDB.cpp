@@ -115,7 +115,7 @@ void WindowDB::setPlatePreview(const PlatePreview& preview) {
         if (m_platePreview == preview) return;
         m_platePreview = preview;
     }
-    notifyChange(ChangeType::PROPERTY_CHANGED, PlatePreviewChanged);
+    notifyPropertyChanged(PlatePreviewChanged);
 }
 
 std::shared_ptr<CameraDB> WindowDB::getCamera() const {

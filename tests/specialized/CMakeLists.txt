@@ -152,8 +152,8 @@ target_compile_features(EnvironmentSceneIsolationCheck PRIVATE cxx_std_17)
 target_link_libraries(EnvironmentSceneIsolationCheck PRIVATE
     Interaction
     Document
-    DBRelations
 )
+geoplatform_link_registered_modules(EnvironmentSceneIsolationCheck DBRelations)
 add_test(NAME EnvironmentSceneIsolationCheck COMMAND EnvironmentSceneIsolationCheck)
 
 add_executable(UserGuideTourCheck UserGuideTourCheck.cpp)
@@ -219,7 +219,8 @@ add_test(NAME SnapFrameworkCheck COMMAND SnapFrameworkCheck)
 
 add_executable(ViewportCameraGestureCheck ViewportCameraGestureCheck.cpp)
 target_compile_features(ViewportCameraGestureCheck PRIVATE cxx_std_17)
-target_link_libraries(ViewportCameraGestureCheck PRIVATE Interaction Utils DBRelations)
+target_link_libraries(ViewportCameraGestureCheck PRIVATE Interaction Utils)
+geoplatform_link_registered_modules(ViewportCameraGestureCheck DBRelations)
 add_test(NAME ViewportCameraGestureCheck COMMAND ViewportCameraGestureCheck)
 add_test(NAME WorkspaceCameraProjectionCheck COMMAND ViewportCameraGestureCheck --projection)
 

@@ -454,15 +454,15 @@ void ActorDB::invalidateWorldBounds() {
 
 void ActorDB::notifyPropertyChange(const std::string& propertyName) {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
+        docManager->notifyPropertyChanged(this, propertyName);
     }
 }
 
 void ActorDB::notifyGeometryChange(const std::string& propertyName) {
     invalidateWorldBounds();
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, "WorldBounds");
+        docManager->notifyPropertyChanged(this, propertyName);
+        docManager->notifyPropertyChanged(this, "WorldBounds");
     }
 }
 
@@ -472,7 +472,7 @@ void ActorDB::notifyGeometryChange(const trans::Prop& prop) {
 
 void ActorDB::notifyMaterialChange(const std::string& propertyName) {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
+        docManager->notifyPropertyChanged(this, propertyName);
     }
 }
 
@@ -482,13 +482,13 @@ void ActorDB::notifyMaterialChange(const trans::Prop& prop) {
 
 void ActorDB::notifyVisibilityChange() {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, "Visible");
+        docManager->notifyPropertyChanged(this, "Visible");
     }
 }
 
 void ActorDB::notifyHoveredPartChange() {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, "HoveredPart");
+        docManager->notifyPropertyChanged(this, "HoveredPart");
     }
 }
 

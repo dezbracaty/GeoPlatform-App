@@ -43,7 +43,7 @@ void WidgetDB::setPropertyImpl(const trans::Prop& prop, const std::any& value) {
 void WidgetDB::notifyWidgetChange(const std::string& propertyName) {
     // 通知DocumentManager属性变化
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
+        docManager->notifyPropertyChanged(this, propertyName);
     }
 
     LOG_DEBUG("Widget property '{}' changed", propertyName);

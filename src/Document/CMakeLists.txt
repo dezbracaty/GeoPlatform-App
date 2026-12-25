@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(Document)
 
-# Document registry, undo/redo, and DB relation engine.
-# Dependency direction: AppDB -> Document -> BaseDB -> Foundation.
+# App document adapters and window/QML integration.
 if(APPLE)
     set(CMAKE_CXX_STANDARD 17)
 else()
@@ -17,9 +16,6 @@ add_library(Document STATIC
     src/TempDBScope.cpp
     src/DBCopyService.cpp
     src/UndoRedoManager.cpp
-    src/DBRelationRegistry.cpp
-    src/DependencyRuleUpdater.cpp
-    src/ChainUpdateSystem.cpp
     src/DocumentRegistration.cpp
     include/DocumentManager.hpp
     include/DocumentManagerReadView.hpp
@@ -27,10 +23,6 @@ add_library(Document STATIC
     include/DBCopyService.hpp
     include/UndoRedoManager.hpp
     include/DBRelationTypes.hpp
-    include/DBRelationRegistry.hpp
-    include/ChainUpdater.hpp
-    include/DependencyRuleUpdater.hpp
-    include/ChainUpdateSystem.hpp
     include/DocumentRegistration.hpp
 )
 
@@ -39,6 +31,7 @@ target_include_directories(Document PUBLIC
 )
 
 target_link_libraries(Document PUBLIC
+    BaseDocument
     Foundation::QmlRegistration
     BaseDB
 )

@@ -17,13 +17,7 @@
  * Backends use generic type IDs for discovery, relationship lookup and change
  * subscription. Concrete type registration belongs to the application.
  */
-struct DocumentChange {
-    DBInstanceID id;
-    trans::TypeID dbType{};
-    ChangeType changeType{ChangeType::UNKNOWN};
-    std::string propertyName;
-    DBInstanceID ownerId;
-};
+using GeoPlatform::Document::DocumentChange;
 
 class IDocumentReadView {
 public:

@@ -42,20 +42,7 @@ std::vector<DBInstanceID> DocumentManagerReadView::getOwnedChildren(
 
 IDocumentReadView::SubscriptionId DocumentManagerReadView::subscribe(
     ChangeCallback callback) {
-    if (!callback) {
-        return 0;
-    }
-
-    return m_document.addChangeListener(
-        [callback = std::move(callback)](
-            const DocumentManager::ChangeNotification& notification) {
-            callback(DocumentChange{
-                notification.id,
-                notification.dbType,
-                notification.changeType,
-                notification.propertyName,
-                notification.ownerId});
-        });
+    return m_document.addChangeListener(std::move(callback));
 }
 
 void DocumentManagerReadView::unsubscribe(SubscriptionId id) {

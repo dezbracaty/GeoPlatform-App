@@ -1,9 +1,7 @@
-#include "ModelGraphRelations.hpp"
+#include "DBRelationsRegistration.hpp"
 #include <AppDBTypes.hpp>
 
-#include "DBRelationsRegistration.hpp"
 #include <ActorDB.hpp>
-#include <DBRelationRegistry.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
 #include <ModelPartDB.hpp>
@@ -13,8 +11,8 @@ namespace {
 void invalidateDependencyTarget(DBRelationUpdateContext& context) {
     if (auto* document = DocumentManager::instance()) {
         if (const auto target = document->getDBInstance(context.targetId)) {
-            document->notifyChange(
-                target.get(), ChangeType::PROPERTY_CHANGED,
+            document->notifyPropertyChanged(
+                target.get(),
                 context.relationName);
         }
     }
@@ -23,8 +21,8 @@ void invalidateDependencyTarget(DBRelationUpdateContext& context) {
 void invalidateAttachedDependencyTarget(DBRelationAttachContext& context) {
     if (auto* document = DocumentManager::instance()) {
         if (const auto target = document->getDBInstance(context.targetId)) {
-            document->notifyChange(
-                target.get(), ChangeType::PROPERTY_CHANGED,
+            document->notifyPropertyChanged(
+                target.get(),
                 context.relationName);
         }
     }
@@ -33,8 +31,8 @@ void invalidateAttachedDependencyTarget(DBRelationAttachContext& context) {
 void invalidateDetachedDependencyTarget(DBRelationDetachContext& context) {
     if (auto* document = DocumentManager::instance()) {
         if (const auto target = document->getDBInstance(context.targetId)) {
-            document->notifyChange(
-                target.get(), ChangeType::PROPERTY_CHANGED,
+            document->notifyPropertyChanged(
+                target.get(),
                 context.relationName);
         }
     }
@@ -54,8 +52,8 @@ void observeOwnedModelChanges(DocumentManager* document) {
                 DBInstanceID id, const char* relationName) {
                 const auto target = current->getDBInstance(id);
                 if (target) {
-                    current->notifyChange(
-                        target.get(), ChangeType::PROPERTY_CHANGED,
+                    current->notifyDerivedPropertyChanged(
+                        target.get(),
                         relationName);
                 }
             };
@@ -94,13 +92,9 @@ void observeOwnedModelChanges(DocumentManager* document) {
         });
 }
 
-} // namespace
-
-namespace ModelGraphRelations {
-void registerRelations() {
+void registerModelGraphRelations() {
     auto* document = DocumentManager::instance();
     if (!document) return;
-    auto& registry = DBRelationRegistry::instance();
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_PART_DB,
         ModelPartDB::kObjectRelation, true,
@@ -126,18 +120,19 @@ void registerRelations() {
     // SlicingConfig is shared reference data rather than an owned child. The
     // Instance stores the single reference ID; the live dependency is derived
     // from that field and projects palette changes back onto the Instance.
-    registry.registerDependency(
+    document->registerDependencyRule(
         AppDBTypes::SLICING_CONFIG_DB, AppDBTypes::MODEL_INSTANCE_DB,
         ModelInstanceDB::kSlicingConfigRelation,
         "slicing-config-invalidates-instance", {},
         invalidateDependencyTarget,
         invalidateAttachedDependencyTarget,
         invalidateDetachedDependencyTarget);
-    registry.registerDependencyReference(
+    document->registerDependencyReference(
         AppDBTypes::MODEL_INSTANCE_DB, "SlicingConfigDBId",
         AppDBTypes::SLICING_CONFIG_DB,
         ModelInstanceDB::kSlicingConfigRelation);
 }
-}
 
-REGISTER_DB_RELATIONS(ModelGraphRelations::registerRelations())
+} // namespace
+
+REGISTER_DB_RELATIONS(registerModelGraphRelations())

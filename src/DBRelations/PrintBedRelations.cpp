@@ -2,7 +2,6 @@
 #include <AppDBTypes.hpp>
 #include "DBRelationsRegistration.hpp"
 
-#include <DBRelationRegistry.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
 #include <PrintBedCollisionDetector.hpp>
@@ -132,14 +131,13 @@ void initializeBedProjection(DBRelationAttachContext& context) {
 void registerRelations() {
     auto* document = DocumentManager::instance();
 
-    DBRelationRegistry::instance().registerDependencyReference(
+    document->registerDependencyReference(
         AppDBTypes::PRINT_BED_DB,
         "TemplateDBId",
         AppDBTypes::PRINT_BED_TEMPLATE_DB,
         TemplateRelation);
 
-    auto& registry = DBRelationRegistry::instance();
-    registry.registerDependency(
+    document->registerDependencyRule(
         AppDBTypes::PRINT_BED_TEMPLATE_DB,
         AppDBTypes::PRINT_BED_DB,
         TemplateRelation,
@@ -148,7 +146,7 @@ void registerRelations() {
         invalidateBedProjection,
         initializeBedProjection);
 
-    registry.registerDependency(
+    document->registerDependencyRule(
         AppDBTypes::PRINT_BED_DB, AppDBTypes::SLICING_CONFIG_DB,
         "project.activePrintBed", "active-print-bed-reference", {},
         [](DBRelationUpdateContext&) {},
@@ -157,8 +155,8 @@ void registerRelations() {
             if (config && !config->getActivePrintBedDBId().isValid())
                 config->setActivePrintBedDBId(context.sourceId);
             if (const auto bed = context.sourceAs<PrintBedDB>())
-                DocumentManager::instance()->notifyChange(
-                    bed.get(), ChangeType::PROPERTY_CHANGED, PrintBedDB::kActivePlateAppearance);
+                DocumentManager::instance()->notifyPropertyChanged(
+                    bed.get(), PrintBedDB::kActivePlateAppearance);
         },
         [](DBRelationDetachContext& context) {
             const auto config = context.targetAs<GeoPlatform::SlicingConfigDB>();
@@ -167,11 +165,11 @@ void registerRelations() {
                 config->setActivePrintBedDBId(DBInstanceID{});
             if (context.reason == DBRelationDetachReason::ExplicitDetach) {
                 if (const auto bed = context.sourceAs<PrintBedDB>())
-                    DocumentManager::instance()->notifyChange(
-                        bed.get(), ChangeType::PROPERTY_CHANGED, PrintBedDB::kActivePlateAppearance);
+                    DocumentManager::instance()->notifyPropertyChanged(
+                        bed.get(), PrintBedDB::kActivePlateAppearance);
             }
         });
-    registry.registerDependencyReference(
+    document->registerDependencyReference(
         AppDBTypes::SLICING_CONFIG_DB, "ActivePrintBedDBId",
         AppDBTypes::PRINT_BED_DB, "project.activePrintBed");
     observeOwnedModelPlacement(document);

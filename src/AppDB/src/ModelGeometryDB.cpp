@@ -433,7 +433,7 @@ bool ModelGeometryDB::replacePolyData(
         m_runtime->currentVersion = std::move(published);
         ++m_runtime->revision;
     }
-    notifyChange(ChangeType::PROPERTY_CHANGED, "Geometry");
+    notifyPropertyChanged("Geometry");
     return true;
 }
 
@@ -524,7 +524,7 @@ void ModelGeometryDB::applyVersion(std::shared_ptr<const Version> version) {
         m_runtime->currentVersion = std::move(version);
         ++m_runtime->revision;
     }
-    notifyChange(ChangeType::PROPERTY_CHANGED, "Geometry");
+    notifyPropertyChanged("Geometry");
 }
 
 bool ModelGeometryDB::isValid() const {

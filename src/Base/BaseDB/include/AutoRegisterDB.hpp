@@ -249,19 +249,7 @@ protected:
      */
     void notifyPropertyChanged(const trans::Prop& prop);
 
-    /**
-     * @brief 通知对象变化
-     * @param changeType 变化类型
-     * @param fieldName 字段名（可选）
-     */
-    void notifyChange(ChangeType changeType, const std::string& fieldName = "");
-
-    /**
-     * @brief 在事务中标记变化
-     * @param field 字段名
-     * @param changeType 变化类型
-     */
-    void transWithChange(const std::string& field, ChangeType changeType);
+    void notifyPropertyChanged(const std::string& fieldName);
 
 private:
     friend class DocumentLoadGuard;

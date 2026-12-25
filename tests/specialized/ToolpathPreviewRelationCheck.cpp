@@ -1,11 +1,9 @@
 #include "DBRelationsRegistration.hpp"
 #include "ToolpathPreviewRelations.hpp"
 
-#include <ChainUpdateSystem.hpp>
 #include <DBCopyService.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <ModelInstanceDB.hpp>
-#include <DBRelationRegistry.hpp>
 #include <DocumentManager.hpp>
 #include <ToolpathPreviewDB.hpp>
 #include <PrintBedDB.hpp>
@@ -30,13 +28,9 @@ int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
 
     auto* document = DocumentManager::instance();
-    auto& registry = DBRelationRegistry::instance();
-    auto& chain = ChainUpdateSystem::instance();
     auto& transactions = TransactionManager::instance();
     if (!document) return fail("document manager is unavailable");
 
-    registry.clear();
-    chain.clear();
     transactions.clear();
     GeoPlatform::DBRelations::registerModule();
 

@@ -6,26 +6,31 @@
 #include <ModelGeometryDB.hpp>
 #include <ModelInstanceDB.hpp>
 #include <ModelObjectDB.hpp>
+#include <ModelPartDB.hpp>
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
 #include <TransactionManager.hpp>
 #include <DBRelationsRegistration.hpp>
-#include <ModelGraphRelations.hpp>
 #include <PrintBedRelations.hpp>
 #include <Foundation/Log.h>
 #include <QCoreApplication>
 #include <QFile>
+#include <QScopeGuard>
 #include <QTemporaryDir>
+#include <vtkCellArray.h>
 #include <vtkCleanPolyData.h>
 #include <vtkFeatureEdges.h>
 #include <vtkMassProperties.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkPolyData.h>
 
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -43,15 +48,93 @@ auto create(const QString& shape, QVariantMap params = {}) {
     handler.onExit();
     return context;
 }
+
+void checkOwnedModelForwarding(DocumentManager& document) {
+    auto& history = TransactionManager::instance();
+    DBInstanceID geometryId;
+    std::shared_ptr<PrintBedTemplateDB> unrelated;
+    bool startNext = false;
+    const auto interleaver = document.addChangeListener([&](const auto& change) {
+        if (!startNext || change.id != geometryId || change.changeType != ChangeType::PROPERTY_CHANGED ||
+            change.propertyName != "Geometry") return;
+        startNext = false;
+        history.beginTransaction("Independent bed edit");
+        unrelated->setWidth(31);
+        document.notifyPropertyChanged(unrelated.get(), "IndependentHint");
+    });
+    const auto removeInterleaver = qScopeGuard([&] { document.removeChangeListener(interleaver); });
+    GeoPlatform::DBRelations::registerModule();
+    const auto object = trans::TransDB::create<ModelObjectDB>();
+    const auto part = trans::TransDB::create<ModelPartDB>();
+    const auto geometry = trans::TransDB::create<ModelGeometryDB>();
+    const auto instance = trans::TransDB::create<ModelInstanceDB>();
+    unrelated = trans::TransDB::create<PrintBedTemplateDB>();
+    unrelated->setWidth(20);
+    geometryId = geometry->getDBInstanceID();
+    const auto objectId = object->getDBInstanceID();
+    const auto partId = part->getDBInstanceID();
+    const auto instanceId = instance->getDBInstanceID();
+    require(document.attachOwnedChild(objectId, partId, ModelPartDB::kObjectRelation) &&
+            document.attachOwnedChild(partId, geometryId, ModelPartDB::kGeometryRelation) &&
+            document.attachOwnedChild(objectId, instanceId, ModelInstanceDB::kObjectRelation),
+            "Could not attach the ownership forwarding fixture");
+
+    std::vector<DBInstanceID> chain;
+    std::vector<std::string> nextEvents;
+    const auto observer = document.addChangeListener([&](const auto& change) {
+        if (change.changeType != ChangeType::PROPERTY_CHANGED) return;
+        if ((change.id == partId && change.propertyName == ModelPartDB::kGeometryRelation) ||
+            (change.id == objectId && change.propertyName == ModelPartDB::kObjectRelation) ||
+            (change.id == instanceId && change.propertyName == ModelInstanceDB::kObjectRelation)) {
+            chain.push_back(change.id);
+        }
+        if (change.id == unrelated->getDBInstanceID()) nextEvents.push_back(change.propertyName);
+    });
+    const auto removeObserver = qScopeGuard([&] { document.removeChangeListener(observer); });
+    for (const bool commitNext : {false, true}) {
+        history.clear();
+        chain.clear();
+        nextEvents.clear();
+        startNext = true;
+        {
+            vtkNew<vtkPoints> points;
+            points->InsertNextPoint(0, 0, 0);
+            points->InsertNextPoint(commitNext ? 2 : 1, 0, 0);
+            points->InsertNextPoint(0, 1, 0);
+            vtkNew<vtkCellArray> polygons;
+            const vtkIdType triangle[] = {0, 1, 2};
+            polygons->InsertNextCell(3, triangle);
+            vtkNew<vtkPolyData> mesh;
+            mesh->SetPoints(points);
+            mesh->SetPolys(polygons);
+            TransactionGuard first("Edit geometry");
+            require(geometry->replacePolyData(mesh), "Could not publish geometry for the forwarding fixture");
+            first.commit();
+        }
+        const std::vector expectedChain{partId, objectId, instanceId};
+        require(history.isInTransaction() && chain == expectedChain && nextEvents.empty(),
+                "ModelGraphRelations lost an invalidation or published the independent edit early");
+        if (commitNext) history.commitTransaction();
+        else history.rollbackTransaction();
+        const auto expectedNext = commitNext ? std::vector<std::string>{"Width", "IndependentHint"}
+                                             : std::vector<std::string>{"Width"};
+        require(chain == expectedChain && nextEvents == expectedNext && unrelated->getWidth() == (commitNext ? 31 : 20) &&
+                history.getUndoStackSize() == (commitNext ? 2 : 1),
+                "The independent edit disturbed the committed ownership notifications or history");
+    }
+    document.unregisterDBInstance(objectId);
+    document.unregisterDBInstance(unrelated->getDBInstanceID());
+    history.clear();
+    std::cout << "PASS production Geometry -> Part -> Object -> Instance forwarding with independent commit and rollback\n";
+}
 }
 
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     Log::setup(argv, "ModelCreationCheck");
     try {
-        ModelGraphRelations::registerRelations();
-        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
         auto* document = DocumentManager::instance();
+        checkOwnedModelForwarding(*document);
         auto& history = TransactionManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(220);

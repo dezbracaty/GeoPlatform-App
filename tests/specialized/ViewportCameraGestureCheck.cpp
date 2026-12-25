@@ -3,7 +3,7 @@
 #include <ActionManager.hpp>
 #include <CameraDB.hpp>
 #include <CameraUtil.hpp>
-#include <ModelGraphRelations.hpp>
+#include <DBRelationsRegistration.hpp>
 #include "TestModelGraphFixture.hpp"
 #include <DocumentManager.hpp>
 #include <PanRotateBGHandler.hpp>
@@ -106,7 +106,7 @@ int checkWorkspaceProjection() {
     }
     // Import fitting has its own position calculation; exercising only the
     // orbit setter would miss the original startup camera divergence.
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto framingGraph = createTestBoxModel({110.0f, 110.0f, 50.0f}, {220.0f, 220.0f, 100.0f});
     const auto framingCube = framingGraph.instance;
     CameraUtil::smartFitCamera(authoringCamera);

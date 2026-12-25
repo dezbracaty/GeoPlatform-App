@@ -1,119 +1,12 @@
 #pragma once
 
-#include <BaseID.hpp>
-#include <ChangeTypes.hpp>
-#include <SystemTypes.hpp>
-#include <functional>
-#include <memory>
-#include <set>
-#include <string>
+#include <BaseDocument/DocumentRelations.hpp>
 
-class AutoRegisterDB;
-
-enum class DBRelationDeletePolicy {
-    DetachChild,
-    CascadeDelete
-};
-
-enum class DBRelationDetachReason {
-    ExplicitDetach,
-    SourceDeleted,
-    TargetDeleted,
-    UndoRedo
-};
-
-struct DBRelationUpdateContext {
-    DBInstanceID sourceId;
-    DBInstanceID targetId;
-    std::shared_ptr<AutoRegisterDB> source;
-    std::shared_ptr<AutoRegisterDB> target;
-    ChangeType changeType = ChangeType::UNKNOWN;
-    std::string propertyName;
-    std::string relationName;
-    std::string ruleName;
-
-    template <typename T>
-    std::shared_ptr<T> sourceAs() const {
-        return std::dynamic_pointer_cast<T>(source);
-    }
-
-    template <typename T>
-    std::shared_ptr<T> targetAs() const {
-        return std::dynamic_pointer_cast<T>(target);
-    }
-};
-
-using DBRelationUpdateFunction = std::function<void(DBRelationUpdateContext&)>;
-
-struct DBRelationAttachContext {
-    DBInstanceID sourceId;
-    DBInstanceID targetId;
-    std::shared_ptr<AutoRegisterDB> source;
-    std::shared_ptr<AutoRegisterDB> target;
-    std::string relationName;
-    std::string ruleName;
-
-    template <typename T>
-    std::shared_ptr<T> sourceAs() const {
-        return std::dynamic_pointer_cast<T>(source);
-    }
-
-    template <typename T>
-    std::shared_ptr<T> targetAs() const {
-        return std::dynamic_pointer_cast<T>(target);
-    }
-};
-
-using DBRelationAttachFunction = std::function<void(DBRelationAttachContext&)>;
-
-struct DBRelationDetachContext {
-    DBInstanceID sourceId;
-    DBInstanceID targetId;
-    std::shared_ptr<AutoRegisterDB> source;
-    std::shared_ptr<AutoRegisterDB> target;
-    std::string relationName;
-    std::string ruleName;
-    DBRelationDetachReason reason = DBRelationDetachReason::ExplicitDetach;
-
-    template <typename T>
-    std::shared_ptr<T> sourceAs() const {
-        return std::dynamic_pointer_cast<T>(source);
-    }
-
-    template <typename T>
-    std::shared_ptr<T> targetAs() const {
-        return std::dynamic_pointer_cast<T>(target);
-    }
-};
-
-using DBRelationDetachFunction = std::function<void(DBRelationDetachContext&)>;
-
-struct DBOwnershipRule {
-    uint64_t id = 0;
-    trans::TypeID parentType = {};
-    trans::TypeID childType = {};
-    std::string relationName;
-    bool many = true;
-    DBRelationDeletePolicy deletePolicy = DBRelationDeletePolicy::DetachChild;
-};
-
-struct DBRelationReferenceRule {
-    trans::TypeID childType = {};
-    std::string fieldName;
-    trans::TypeID parentType = {};
-    std::string relationName;
-    bool ownsChild = true;
-    bool attachesDependency = true;
-};
-
-struct DBDependencyRule {
-    uint64_t id = 0;
-    trans::TypeID sourceType = {};
-    trans::TypeID targetType = {};
-    std::string relationName;
-    std::string ruleName;
-    std::set<std::string> watchedProperties;
-    DBRelationUpdateFunction update;
-    DBRelationAttachFunction attach;
-    DBRelationDetachFunction detach;
-};
+using GeoPlatform::Document::DBRelationAttachContext;
+using GeoPlatform::Document::DBRelationAttachFunction;
+using GeoPlatform::Document::DBRelationDeletePolicy;
+using GeoPlatform::Document::DBRelationDetachContext;
+using GeoPlatform::Document::DBRelationDetachFunction;
+using GeoPlatform::Document::DBRelationDetachReason;
+using GeoPlatform::Document::DBRelationUpdateContext;
+using GeoPlatform::Document::DBRelationUpdateFunction;

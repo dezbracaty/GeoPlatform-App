@@ -1,5 +1,4 @@
 #include "DBRelationsRegistration.hpp"
-#include "ModelGraphRelations.hpp"
 
 namespace GeoPlatform::DBRelations {
 
@@ -9,7 +8,6 @@ ModuleRegistrationList& moduleRegistrations() {
 }
 
 void registerModule() {
-    ModelGraphRelations::registerRelations();
     moduleRegistrations().execute();
 }
 
