@@ -141,6 +141,7 @@ set(QML_FILES
     qml/components/PresetSearchComboBox.qml
     qml/components/FloatingPrintConfiguration.qml
     qml/components/SlicingSettingsContent.qml
+    qml/components/SettingsDetailPopup.qml
     qml/components/ToolpathGCodePanel.qml
     qml/components/ToolpathPreviewLegendPanel.qml
     qml/components/ToolpathPreviewSummaryContent.qml

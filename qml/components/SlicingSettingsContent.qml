@@ -19,6 +19,7 @@ Item {
     // still renders its own title bar by default.
     property bool embedded: false
     property bool compactPanel: false
+    property bool singleColumnDetail: false
     property bool scopedWorkspace: false
     property int focusedFilamentSlot: -1
     property var focusedFilament: null
@@ -1234,8 +1235,14 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+                    rightPadding: root.singleColumnDetail ? PrintWorkspaceStyle.space12 : 0
+                    ScrollBar.horizontal.policy: root.singleColumnDetail ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
                     ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+                    Binding on contentWidth {
+                        when: root.singleColumnDetail
+                        value: schemaScrollView.availableWidth
+                    }
 
                     ColumnLayout {
                         width: schemaScrollView.availableWidth
@@ -1251,14 +1258,18 @@ Item {
                                 title: root.localizedSchemaText(modelData.title, sectionId)
 
                                 Repeater {
+                                    id: modelDataRepeater
                                     model: modelData.rows || []
 
                                     delegate: SettingRow {
                                         id: settingRowDelegate
+                                        required property int index
                                         required property var modelData
 
                                         title: root.localizedSchemaText(modelData.label, modelData.key || "")
                                         paramKey: modelData.key || ""
+                                        unit: modelData.unit || ""
+                                        showRowDivider: root.singleColumnDetail && index + 1 < modelDataRepeater.count
                                         autoInit: modelData.autoInit === undefined ? true : !!modelData.autoInit
                                         schemaEnabled: modelData.enabled === undefined ? true : !!modelData.enabled
                                         configRevision: root.schemaRevisionToken
@@ -1550,7 +1561,8 @@ Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
         leftPadding: root.compactPanel ? 16 : 0
-        rightPadding: leftPadding
+        rightPadding: root.singleColumnDetail ? PrintWorkspaceStyle.space12 : leftPadding
+        clip: root.singleColumnDetail
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ScrollBar.vertical.policy: ScrollBar.AsNeeded
@@ -1618,6 +1630,7 @@ Item {
                                 ? "editor." : "sliceSettingSearchEditor_")
                             title: root.localizedSchemaText(resultItem.row.label, resultItem.row.key)
                             paramKey: resultItem.row.key
+                            unit: resultItem.row.unit || ""
                             presetTab: resultItem.row.tab
                             autoInit: false
                             schemaEnabled: resultItem.row.enabled === undefined || !!resultItem.row.enabled
@@ -1659,12 +1672,25 @@ Item {
         Layout.topMargin: (root.compactPanel ? 12 : 0) + (searchGroup ? 4 : 0)
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
-        color: "transparent"
-        radius: 0
-        border.width: 0
+        color: root.singleColumnDetail ? PrintWorkspaceStyle.surface(root.SmoothUI.dark) : "transparent"
+        radius: root.singleColumnDetail ? PrintWorkspaceStyle.controlRadius : 0
+        border.width: root.singleColumnDetail ? 1 : 0
+        border.color: root.SmoothUI.theme.res.dividerStrokeColorDefault
         implicitHeight: sectionLayout.implicitHeight + (headerOnly
-            ? (root.compactPanel ? (searchGroup ? 16 : 12) : 16)
-            : (root.compactPanel ? 0 : 12))
+            ? (root.compactPanel ? (searchGroup ? 16 : 12) : root.singleColumnDetail ? 12 : 16)
+            : (root.compactPanel ? 0 : root.singleColumnDetail ? 14 : 12))
+
+        Rectangle {
+            visible: root.singleColumnDetail
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: sectionCard.border.width
+            height: sectionDivider.y + sectionLayout.y - y
+            topLeftRadius: sectionCard.radius
+            topRightRadius: sectionCard.radius
+            color: PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
+        }
 
         ColumnLayout {
             id: sectionLayout
@@ -1673,8 +1699,8 @@ Item {
             anchors.rightMargin: root.compactPanel ? 0 : 10
             anchors.topMargin: root.compactPanel ? (sectionCard.headerOnly
                 ? (sectionCard.searchGroup ? 16 : 12) : 0) : 8
-            anchors.bottomMargin: root.compactPanel || sectionCard.headerOnly ? 0 : 8
-            spacing: root.compactPanel ? 0 : 6
+            anchors.bottomMargin: root.compactPanel || sectionCard.headerOnly ? 0 : root.singleColumnDetail ? 6 : 8
+            spacing: root.compactPanel ? 0 : root.singleColumnDetail ? 5 : 6
 
             RowLayout {
                 Layout.fillWidth: true
@@ -1690,11 +1716,13 @@ Item {
                           ? Qt.font({family: root.compactCaptionFont.family,
                                      pixelSize: sectionCard.searchGroup ? Theme.captionFontSize : root.compactCaptionFont.pixelSize,
                                      weight: Font.DemiBold})
-                          : Typography.bodyStrong
+                          : root.singleColumnDetail
+                              ? Qt.font({family: Typography.caption.family, pixelSize: Theme.captionFontSize, weight: Font.DemiBold})
+                              : Typography.bodyStrong
                     color: root.compactPanel && !sectionCard.searchGroup
                            ? root.SmoothUI.theme.res.textFillColorSecondary
                            : root.SmoothUI.theme.res.textFillColorPrimary
-                    wrapMode: sectionCard.contextTitle.length > 0 ? Text.Wrap : Text.NoWrap
+                    wrapMode: root.singleColumnDetail || sectionCard.contextTitle.length > 0 ? Text.Wrap : Text.NoWrap
                 }
 
                 Label {
@@ -1712,8 +1740,11 @@ Item {
             }
 
             Rectangle {
+                id: sectionDivider
                 visible: !root.compactPanel
                 Layout.fillWidth: true
+                Layout.leftMargin: root.singleColumnDetail ? 1 - sectionLayout.anchors.leftMargin : 0
+                Layout.rightMargin: root.singleColumnDetail ? 1 - sectionLayout.anchors.rightMargin : 0
                 Layout.preferredHeight: 1
                 color: root.SmoothUI.theme.res.dividerStrokeColorDefault
             }
@@ -1739,6 +1770,8 @@ Item {
         id: settingRow
 
         property string title: ""
+        property string unit: ""
+        property bool showRowDivider: false
         property var localSetting: null
         property bool searchResult: false
         property string presetTab: root.currentSchemaTab
@@ -1768,7 +1801,8 @@ Item {
         Layout.fillWidth: true
         Layout.preferredHeight: visible ? implicitHeight : 0
         Layout.maximumHeight: visible ? 16777215 : 0
-        implicitHeight: visible ? Math.max(root.compactPanel ? 35 : 44, settingLayout.implicitHeight) : 0
+        implicitHeight: visible ? Math.max(root.compactPanel || root.singleColumnDetail ? 35 : 44,
+                                            settingLayout.implicitHeight + (root.singleColumnDetail ? 6 : 0)) : 0
         opacity: schemaEnabled ? 1.0 : 0.55
 
         function comboModelValue(combo, index) {
@@ -2165,20 +2199,32 @@ Item {
             color: Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.10)
         }
 
+        Rectangle {
+            visible: settingRow.showRowDivider
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: root.SmoothUI.theme.res.dividerStrokeColorDefault
+        }
+
         GridLayout {
             id: settingLayout
             anchors.fill: parent
+            anchors.topMargin: root.singleColumnDetail ? 3 : 0
+            anchors.bottomMargin: anchors.topMargin
             columns: settingRow.multilineControl ? 1 : (root.localMode && settingRow.localSetting ? 3 : 2)
             columnSpacing: 8
             rowSpacing: settingRow.multilineControl ? 6 : 0
 
             ColumnLayout {
                 Layout.minimumWidth: 0
-                Layout.fillWidth: root.compactPanel || settingRow.multilineControl
-                Layout.preferredWidth: root.compactPanel || settingRow.multilineControl
+                Layout.fillWidth: root.compactPanel || root.singleColumnDetail || settingRow.multilineControl
+                Layout.preferredWidth: Layout.fillWidth
                                        ? -1
                                        : Math.max(140, Math.min(180, root.width * 0.24))
-                Layout.alignment: root.compactPanel && !settingRow.multilineControl ? Qt.AlignVCenter : Qt.AlignTop
+                Layout.alignment: (root.compactPanel || root.singleColumnDetail) && !settingRow.multilineControl
+                                  ? Qt.AlignVCenter : Qt.AlignTop
                 spacing: 1
 
                 Label {
@@ -2188,19 +2234,22 @@ Item {
                     text: settingRow.modified ? "• " + title : title
                     color: root.compactPanel ? root.SmoothUI.theme.res.textFillColorSecondary : root.SmoothUI.theme.res.textFillColorPrimary
                     font: root.compactPanel ? root.compactCaptionFont : Typography.caption
-                    wrapMode: settingRow.searchResult ? Text.Wrap : Text.NoWrap
-                    elide: settingRow.searchResult ? Text.ElideNone : Text.ElideRight
+                    wrapMode: root.singleColumnDetail || settingRow.searchResult ? Text.Wrap : Text.NoWrap
+                    elide: root.singleColumnDetail || settingRow.searchResult ? Text.ElideNone : Text.ElideRight
                 }
 
                 Label {
                     visible: root.showParamKeys
+                    Layout.fillWidth: root.singleColumnDetail
                     text: paramKey
                     color: root.SmoothUI.theme.res.textFillColorTertiary
                     font.pixelSize: Theme.captionFontSize
-                    elide: Text.ElideRight
+                    wrapMode: root.singleColumnDetail ? Text.WrapAnywhere : Text.NoWrap
+                    elide: root.singleColumnDetail ? Text.ElideNone : Text.ElideRight
                 }
                 Label {
-                    visible: root.inspectFilament
+                    visible: root.inspectFilament && (!root.singleColumnDetail ||
+                             (text.length > 0 && text !== qsTr("Project slot value")))
                     Layout.fillWidth: true
                     text: root.invalidFilamentFields[paramKey] !== undefined
                           ? qsTr("Invalid value") : (settingRow.filamentParameter?.status || "")
@@ -2251,18 +2300,22 @@ Item {
                 Item {
                     id: controlHost
                     Layout.fillWidth: settingRow.multilineControl
-                    Layout.preferredWidth: settingRow.multilineControl ? -1 : (root.compactPanel ? 117 : 280)
+                    Layout.preferredWidth: settingRow.multilineControl ? -1 : implicitWidth
+                    Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                     Layout.preferredHeight: implicitHeight
                     Layout.alignment: settingRow.multilineControl
                                       ? Qt.AlignLeft | Qt.AlignTop
                                       : Qt.AlignRight | Qt.AlignVCenter
                     enabled: root.settingsEditingEnabled && settingRow.schemaEnabled
-                    implicitWidth: root.compactPanel ? 117 : 280
-                    implicitHeight: controlRow.implicitHeight
+                    implicitWidth: root.compactPanel ? 117 : root.singleColumnDetail
+                                   ? Math.min(215, Math.max(136, settingRow.width * 0.29), settingRow.width * 0.55)
+                                   : 280
+                    implicitHeight: Math.max(controlRow.implicitHeight, detailUnit.visible ? detailUnit.implicitHeight : 0)
 
                     RowLayout {
                         id: controlRow
                         anchors.fill: parent
+                        anchors.rightMargin: detailUnit.visible ? detailUnit.width + 6 : 0
                         spacing: 0
 
                         Label {
@@ -2276,10 +2329,22 @@ Item {
                             font: Typography.caption
                         }
                         Item {
-                            visible: !settingRow.multilineControl &&
+                            visible: !root.singleColumnDetail && !settingRow.multilineControl &&
                                      (!root.inspectFilament || !!settingRow.filamentParameter?.editable)
                             Layout.fillWidth: true
                         }
+
+                    }
+
+                    UnitLabel {
+                        id: detailUnit
+                        visible: root.singleColumnDetail && !settingRow.multilineControl
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(54, controlHost.width / 3)
+                        text: root.translateSchemaBaseText(settingRow.unit)
+                        font.pixelSize: 10
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -2308,7 +2373,8 @@ Item {
                                              ? fieldLoader.item.editorControl
                                              : null
 
-        Layout.fillWidth: editorKind === "multiline"
+        Layout.fillWidth: root.singleColumnDetail || editorKind === "multiline"
+        Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
         implicitWidth: root.compactPanel ? (editorKind === "multiline" ? root.width - 32 : 117) : (editorKind === "multiline" ? 280 : fieldLoader.implicitWidth)
         implicitHeight: fieldLoader.implicitHeight
 
@@ -2343,7 +2409,10 @@ Item {
         Loader {
             id: fieldLoader
             active: !root.inspectFilament || schemaSettingInput.visible
-            width: schemaSettingInput.editorKind === "multiline"
+            x: root.singleColumnDetail && schemaSettingInput.editorKind === "switch"
+               ? schemaSettingInput.width - width : 0
+            width: schemaSettingInput.editorKind === "multiline" ||
+                   (root.singleColumnDetail && schemaSettingInput.editorKind !== "switch")
                    ? schemaSettingInput.width
                    : (root.compactPanel ? 117 : implicitWidth)
 
@@ -2387,7 +2456,7 @@ Item {
                 id: schemaSwitchControl
                 readonly property var editorControl: schemaSwitchControl
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 checked: !!resolveInitialValue(false)
             }
         }
@@ -2401,7 +2470,7 @@ Item {
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
                 property var optionModel: root.localizedEnumOptions(definition.options || [])
                 width: root.compactPanel ? 117 : 170
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
                 model: optionModel
                 textRole: "label"
@@ -2427,6 +2496,8 @@ Item {
                     value: Number(resolveInitialValue(from))
                     stepSize: definition.step !== undefined ? Number(definition.step) : 1
                     Layout.preferredWidth: root.compactPanel ? 60 : 170
+                    Layout.fillWidth: root.singleColumnDetail
+                    Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                 }
 
                 ValueTag {
@@ -2435,7 +2506,7 @@ Item {
                 }
 
                 UnitLabel {
-                    visible: !!definition.unit
+                    visible: !root.singleColumnDetail && !!definition.unit
                     text: root.translateSchemaBaseText(definition.unit || "")
                 }
             }
@@ -2464,7 +2535,8 @@ Item {
                     NumberInput {
                         id: numberEditorInput
                         objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
-                        Layout.fillWidth: root.compactPanel
+                        Layout.fillWidth: root.compactPanel || root.singleColumnDetail
+                        Layout.minimumWidth: root.singleColumnDetail ? 0 : -1
                         background.opacity: root.compactPanel ? 0 : 1
                         value: Number(resolveInitialValue(0))
                         minValue: definition.min !== undefined ? Number(definition.min) : -99999
@@ -2473,7 +2545,7 @@ Item {
                             : (String(definition.type || "").toLowerCase() === "int" ? 0 : 2)
                     }
                     UnitLabel {
-                        visible: !!definition.unit
+                        visible: !root.singleColumnDetail && !!definition.unit
                         Layout.rightMargin: root.compactPanel ? 7 : 0
                         text: root.translateSchemaBaseText(definition.unit || "")
                     }
@@ -2489,7 +2561,7 @@ Item {
                 readonly property var editorControl: schemaTextControl
                 objectName: root.automationName("sliceSettingEditor_" + String(definition.key || ""))
                 width: root.compactPanel ? 117 : 190
-                implicitHeight: root.compactPanel ? 28 : 36
+                implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 36
                 font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
                 text: String(resolveInitialValue(""))
                 selectByMouse: true
@@ -2521,7 +2593,7 @@ Item {
         signal rawValueCommitted(string input)
 
         implicitWidth: 84
-        implicitHeight: root.compactPanel ? 28 : 30
+        implicitHeight: root.compactPanel || root.singleColumnDetail ? 28 : 30
         font.pixelSize: root.compactPanel ? 11 : Theme.bodyFontSize
         horizontalAlignment: Text.AlignRight
         selectByMouse: true

@@ -46,8 +46,6 @@ Button {
     property int draftBedTypeIndex: 0
     property string currentBedType: ""
     property string applyError: ""
-    property bool detailedSettingsVisible: false
-    property var restoreDetailedFocus: null
     property bool backToQuickSettings: false
     signal popupOpening()
 
@@ -227,42 +225,6 @@ Button {
         return true
     }
 
-    function ensureDetailedSettingsPage() {
-        detailedSettingsLoader.active = true
-        return detailedSettingsLoader.item
-    }
-
-    function openDetailedSettings() {
-        var page = ensureDetailedSettingsPage()
-        if (!page)
-            return false
-        applyError = ""
-        detailedSettingsVisible = true
-        if (!selectorPopup.opened) {
-            popupOpening()
-            selectorPopup.open()
-        }
-        Qt.callLater(function() {
-            if (selectorPopup.opened && root.detailedSettingsVisible
-                    && detailedSettingsLoader.item === page)
-                page.forceActiveFocus()
-        })
-        return true
-    }
-
-    function returnToQuickSettings() {
-        if (!backToQuickSettings) {
-            selectorPopup.close()
-            return
-        }
-        detailedSettingsVisible = false
-        refreshDraft()
-        Qt.callLater(function() {
-            if (machineCombo.enabled)
-                machineCombo.forceActiveFocus()
-        })
-    }
-
     function closePopup() {
         selectorPopup.close()
     }
@@ -294,13 +256,12 @@ Button {
     function togglePopup() {
         if (!selectionEnabled)
             return
-        if (selectorPopup.opened) {
+        if (selectorPopup.visible) {
             selectorPopup.close()
             return
         }
-        detailedSettingsVisible = false
         popupOpening()
-        selectorPopup.open()
+        selectorPopup.showQuick()
     }
 
     Component.onCompleted: {
@@ -574,429 +535,340 @@ Button {
 
     onClicked: root.togglePopup()
 
-    AppPopup {
+    SettingsDetailPopup {
         id: selectorPopup
         objectName: "machineSelectorPopup"
-        windowEscapeEnabled: true
-        windowEscapeOnlyOutsideFocus: true
         parent: root.popupHost ? root.popupHost : root.parent
         popupAnchor: root.popupAnchor ? root.popupAnchor : root
         popupVerticalAnchor: root.popupVerticalAnchor
-        centerHorizontally: root.detailedSettingsVisible
-        modal: root.detailedSettingsVisible && !!detailedSettingsLoader.item?.inspectFilament
         popupAbove: root.popupAbove
-        preferredWidth: root.detailedSettingsVisible
-                        ? PrintWorkspaceStyle.slicingSettingsPopoverWidth
-                        : PrintWorkspaceStyle.machineSelectorWidth
-        preferredHeight: root.detailedSettingsVisible
-            ? PrintWorkspaceStyle.slicingSettingsPopoverHeight
-            : PrintWorkspaceStyle.titleBarHeight + quickForm.implicitHeight
-              + quickScroll.topPadding + quickScroll.bottomPadding
-        title: {
-            if (!root.detailedSettingsVisible || !detailedSettingsLoader.item)
-                return qsTr("Print Configuration")
-            const page = detailedSettingsLoader.item
+        focusReturnTarget: root
+
+        detailTitle: {
+            const page = settingsPage
+            if (!page)
+                return ""
             if (!page.scopedWorkspace)
                 return qsTr("Slicing Parameters")
             const title = page.inspectFilament ? qsTr("Edit Filament Parameters")
                 : [qsTr("Process Parameters"), qsTr("Filament Parameters"), qsTr("Printer Parameters")][page.workspaceIndex]
             return (page.currentPresetModified ? "* " : "") + title
         }
-        showBack: root.detailedSettingsVisible
-        onBackRequested: root.returnToQuickSettings()
-        // The anchor is outside the Popup. CloseOnPressOutside would close on
-        // press and let the anchor click reopen it immediately, breaking toggle.
+        detailModal: !!settingsPage?.inspectFilament
+        singleColumnLayout: !!settingsPage?.scopedWorkspace
+                            && (settingsPage.workspaceIndex !== 1 || settingsPage.inspectFilament)
+
+        quickTitle: qsTr("Print Configuration")
+        quickWidth: PrintWorkspaceStyle.machineSelectorWidth
+        quickHeight: PrintWorkspaceStyle.titleBarHeight + quickForm.implicitHeight
+                     + quickScroll.topPadding + quickScroll.bottomPadding
+        returnToQuickEnabled: root.backToQuickSettings
+        onReturnToQuickRequested: {
+            showQuick()
+            root.refreshDraft()
+            Qt.callLater(function() {
+                if (selectorPopup.opened && !selectorPopup.showingDetails && machineCombo.enabled)
+                    machineCombo.forceActiveFocus()
+            })
+        }
         onOpened: {
             root.applyError = ""
             root.refreshDraft()
             root.syncPresetComboSelection()
-            Qt.callLater(function() {
-                if (selectorPopup.opened)
-                    selectorContent.forceActiveFocus(Qt.PopupFocusReason)
-            })
         }
         onClosed: {
             root.applyError = ""
-            root.detailedSettingsVisible = false
             root.backToQuickSettings = false
-            const restore = root.restoreDetailedFocus
-            root.restoreDetailedFocus = null
-            if (detailedSettingsLoader.item)
-                detailedSettingsLoader.item.clearFilamentDraft()
+            settingsPage?.clearFilamentDraft()
             root.refreshDraft()
-            root.forceActiveFocus()
-            if (restore)
-                Qt.callLater(restore)
         }
 
-        Behavior on width {
-            NumberAnimation {
-                duration: PrintWorkspaceStyle.settingsTransitionDuration
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on height {
-            NumberAnimation {
-                duration: PrintWorkspaceStyle.settingsTransitionDuration
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on x {
-            NumberAnimation {
-                duration: PrintWorkspaceStyle.settingsTransitionDuration
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on y {
-            NumberAnimation {
-                duration: PrintWorkspaceStyle.settingsTransitionDuration
-                easing.type: Easing.OutCubic
-            }
-        }
+        quickContent: [
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
 
-        Item {
-            id: selectorContent
-            anchors.fill: parent
-            focus: true
-
-                Item {
-                    id: quickSettingsPage
-                    x: root.detailedSettingsVisible ? -24 : 0
-                    y: 0
-                    width: parent.width
-                    height: parent.height
-                    opacity: root.detailedSettingsVisible ? 0.0 : 1.0
-                    visible: opacity > 0.001
-                    enabled: !root.detailedSettingsVisible
-
-                    Behavior on x {
-                        NumberAnimation {
-                            duration: PrintWorkspaceStyle.settingsTransitionDuration
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: PrintWorkspaceStyle.settingsTransitionDuration - 40
-                            easing.type: Easing.OutCubic
-                        }
-                    }
+                ScrollView {
+                    id: quickScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 0
+                        id: quickForm
+                        width: quickScroll.availableWidth
+                        spacing: 12
 
-                        ScrollView {
-                            id: quickScroll
+                        Item { Layout.preferredHeight: 2 }
+                        GridLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            columns: 2
+                            columnSpacing: 12
+                            rowSpacing: 10
 
-                            ColumnLayout {
-                                id: quickForm
-                                width: quickScroll.availableWidth
-                                spacing: 12
-
-                                Item { Layout.preferredHeight: 2 }
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: 16
-                                    Layout.rightMargin: 16
-                                    columns: 2
-                                    columnSpacing: 12
-                                    rowSpacing: 10
-
-                                    Label {
-                                        Layout.preferredWidth: 64
-                                        text: qsTr("Machine")
-                                        font: Typography.body
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-                                    PresetSearchComboBox {
-                                        id: machineCombo
-                                        objectName: "machineModelCombo"
-                                        searchPlaceholder: qsTr("Search printer models")
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
-                                        enabled: root.selectionEnabled && root.machineOptions.length > 0
-                                        model: root.machineOptions
-                                        textRole: "name"
-                                        currentIndex: root.draftMachineIndex
-                                        onActivated: function(index) {
-                                            root.applyError = ""
-                                            if (index === root.draftMachineIndex)
-                                                return
-                                            root.draftMachineIndex = index
-                                            root.draftNozzleIndex = root.draftNozzleOptions.length > 0 ? 0 : -1
-                                            root.applyDraftSelection(false)
-                                        }
-
-                                        ToolTip {
-                                            visible: parent.hovered && parent.currentText.length > 28
-                                            text: parent.currentText
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.preferredWidth: 64
-                                        text: qsTr("Nozzle")
-                                        font: Typography.body
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-                                    PresetSearchComboBox {
-                                        id: nozzleCombo
-                                        objectName: "machineNozzleCombo"
-                                        searchPlaceholder: qsTr("Search nozzles")
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
-                                        enabled: root.selectionEnabled && root.draftNozzleOptions.length > 0
-                                        model: root.draftNozzleOptions
-                                        textRole: "name"
-                                        currentIndex: root.draftNozzleIndex
-                                        onActivated: function(index) {
-                                            root.applyError = ""
-                                            root.draftNozzleIndex = index
-                                            root.applyDraftSelection(false)
-                                        }
-
-                                        ToolTip {
-                                            visible: parent.hovered && parent.currentText.length > 28
-                                            text: parent.currentText
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.preferredWidth: 64
-                                        text: qsTr("Build Plate")
-                                        font: Typography.body
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Rectangle {
-                                            Layout.preferredWidth: PrintWorkspaceStyle.controlHeight
-                                            Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
-                                            radius: PrintWorkspaceStyle.controlRadius
-                                            color: PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
-
-                                            Image {
-                                                anchors.fill: parent
-                                                anchors.margins: 3
-                                                source: root.currentDraftPlate() !== null
-                                                        ? root.currentDraftPlate().imageUrl : ""
-                                                fillMode: Image.PreserveAspectFit
-                                                asynchronous: true
-                                                smooth: true
-                                            }
-                                        }
-
-                                        PresetSearchComboBox {
-                                            id: bedTypeCombo
-                                            objectName: "machineBuildPlateCombo"
-                                            searchPlaceholder: qsTr("Search build plates")
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
-                                            enabled: root.selectionEnabled && root.bedTypeDisplayOptions.length > 0
-                                            model: root.bedTypeDisplayOptions
-                                            textRole: "label"
-                                            valueRole: "value"
-                                            currentIndex: root.draftBedTypeIndex
-                                            onActivated: function(index) {
-                                                root.applyError = ""
-                                                root.draftBedTypeIndex = index
-                                                root.applyDraftSelection(false)
-                                            }
-
-                                            ToolTip {
-                                                visible: parent.hovered && parent.currentText.length > 28
-                                                text: parent.currentText
-                                            }
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.preferredWidth: 64
-                                        text: qsTr("Filaments")
-                                        font: Typography.body
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        spacing: 4
-                                        Repeater {
-                                            model: root.filamentSlots
-                                            RowLayout {
-                                                id: quickSlot
-                                                required property var modelData
-                                                objectName: "machineSelectorFilamentSlot_" + modelData.number
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                Layout.preferredHeight: 30
-                                                Accessible.role: Accessible.StaticText
-                                                Accessible.name: slotNumber.text + " · " + slotPresetName.text
-                                                spacing: 6
-                                                Rectangle {
-                                                    Layout.preferredWidth: 8
-                                                    Layout.preferredHeight: 8
-                                                    radius: 2
-                                                    color: quickSlot.modelData.color
-                                                }
-                                                Label {
-                                                    id: slotNumber
-                                                    text: qsTr("Slot %1").arg(quickSlot.modelData.number)
-                                                        + (root.selectedMachine.physicalToolCount > 1
-                                                           ? " · T" + quickSlot.modelData.physicalToolIndex : "")
-                                                    font: Typography.caption
-                                                }
-                                                Label {
-                                                    id: slotPresetName
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    text: quickSlot.modelData.presetName || quickSlot.modelData.presetId || ""
-                                                    font: Typography.caption
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.preferredWidth: 64
-                                        text: qsTr("Process")
-                                        font: Typography.body
-                                        color: root.SmoothUI.theme.res.textFillColorSecondary
-                                    }
-                                    PresetSearchComboBox {
-                                        id: processPresetCombo
-                                        objectName: "machineProcessPresetCombo"
-                                        searchPlaceholder: qsTr("Search process presets")
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
-                                        enabled: root.selectionEnabled && root.processOptions.length > 0
-                                        model: root.processOptions
-                                        textRole: "name"
-                                        valueRole: "id"
-                                        currentIndex: root.indexByValue(root.processOptions, "id",
-                                                                        SliceSettingsBridge.selectedProcessPresetId)
-                                        onActivated: function(index) {
-                                            root.selectProcessPresetAfterComboClose(index)
-                                        }
-
-                                        ToolTip {
-                                            visible: parent.hovered && parent.currentText.length > 28
-                                            text: parent.currentText
-                                        }
-                                    }
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: qsTr("Machine")
+                                font: Typography.body
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            PresetSearchComboBox {
+                                id: machineCombo
+                                objectName: "machineModelCombo"
+                                searchPlaceholder: qsTr("Search printer models")
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
+                                enabled: root.selectionEnabled && root.machineOptions.length > 0
+                                model: root.machineOptions
+                                textRole: "name"
+                                currentIndex: root.draftMachineIndex
+                                onActivated: function(index) {
+                                    root.applyError = ""
+                                    if (index === root.draftMachineIndex)
+                                        return
+                                    root.draftMachineIndex = index
+                                    root.draftNozzleIndex = root.draftNozzleOptions.length > 0 ? 0 : -1
+                                    root.applyDraftSelection(false)
                                 }
+
+                                ToolTip {
+                                    visible: parent.hovered && parent.currentText.length > 28
+                                    text: parent.currentText
+                                }
+                            }
+
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: qsTr("Nozzle")
+                                font: Typography.body
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            PresetSearchComboBox {
+                                id: nozzleCombo
+                                objectName: "machineNozzleCombo"
+                                searchPlaceholder: qsTr("Search nozzles")
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
+                                enabled: root.selectionEnabled && root.draftNozzleOptions.length > 0
+                                model: root.draftNozzleOptions
+                                textRole: "name"
+                                currentIndex: root.draftNozzleIndex
+                                onActivated: function(index) {
+                                    root.applyError = ""
+                                    root.draftNozzleIndex = index
+                                    root.applyDraftSelection(false)
+                                }
+
+                                ToolTip {
+                                    visible: parent.hovered && parent.currentText.length > 28
+                                    text: parent.currentText
+                                }
+                            }
+
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: qsTr("Build Plate")
+                                font: Typography.body
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
                                 Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: 16
-                                    Layout.rightMargin: 16
-                                    Layout.preferredHeight: 52
+                                    Layout.preferredWidth: PrintWorkspaceStyle.controlHeight
+                                    Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
                                     radius: PrintWorkspaceStyle.controlRadius
-                                    color: root.applyError !== "" || root.unavailableMessage !== ""
-                                           ? root.SmoothUI.theme.res.systemFillColorCriticalBackground
-                                           : PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
+                                    color: PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
 
-                                    RowLayout {
+                                    Image {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 8
+                                        anchors.margins: 3
+                                        source: root.currentDraftPlate() !== null
+                                                ? root.currentDraftPlate().imageUrl : ""
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        smooth: true
+                                    }
+                                }
 
-                                        Icon {
-                                            Layout.preferredWidth: 16
-                                            Layout.preferredHeight: 16
-                                            source: root.applyError !== "" || root.unavailableMessage !== ""
-                                                    ? FluentIcons.graph_Error : FluentIcons.graph_Info
-                                            color: root.applyError !== "" || root.unavailableMessage !== ""
-                                                   ? root.SmoothUI.theme.res.systemFillColorCritical
-                                                   : root.SmoothUI.theme.res.textFillColorSecondary
+                                PresetSearchComboBox {
+                                    id: bedTypeCombo
+                                    objectName: "machineBuildPlateCombo"
+                                    searchPlaceholder: qsTr("Search build plates")
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
+                                    enabled: root.selectionEnabled && root.bedTypeDisplayOptions.length > 0
+                                    model: root.bedTypeDisplayOptions
+                                    textRole: "label"
+                                    valueRole: "value"
+                                    currentIndex: root.draftBedTypeIndex
+                                    onActivated: function(index) {
+                                        root.applyError = ""
+                                        root.draftBedTypeIndex = index
+                                        root.applyDraftSelection(false)
+                                    }
+
+                                    ToolTip {
+                                        visible: parent.hovered && parent.currentText.length > 28
+                                        text: parent.currentText
+                                    }
+                                }
+                            }
+
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: qsTr("Filaments")
+                                font: Typography.body
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 4
+                                Repeater {
+                                    model: root.filamentSlots
+                                    RowLayout {
+                                        id: quickSlot
+                                        required property var modelData
+                                        objectName: "machineSelectorFilamentSlot_" + modelData.number
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredHeight: 30
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: slotNumber.text + " · " + slotPresetName.text
+                                        spacing: 6
+                                        Rectangle {
+                                            Layout.preferredWidth: 8
+                                            Layout.preferredHeight: 8
+                                            radius: 2
+                                            color: quickSlot.modelData.color
                                         }
-
-                                        ColumnLayout {
+                                        Label {
+                                            id: slotNumber
+                                            text: qsTr("Slot %1").arg(quickSlot.modelData.number)
+                                                + (root.selectedMachine.physicalToolCount > 1
+                                                   ? " · T" + quickSlot.modelData.physicalToolIndex : "")
+                                            font: Typography.caption
+                                        }
+                                        Label {
+                                            id: slotPresetName
                                             Layout.fillWidth: true
-                                            spacing: 1
-
-                                            Label {
-                                                Layout.fillWidth: true
-                                                visible: root.hasValidDraft
-                                                         && root.applyError === ""
-                                                         && root.unavailableMessage === ""
-                                                text: {
-                                                    var variant = root.currentDraftVariant()
-                                                    return variant !== null
-                                                           ? qsTr("Build volume %1 × %2 × %3 mm")
-                                                                 .arg(Math.round(variant.printableWidth))
-                                                                 .arg(Math.round(variant.printableDepth))
-                                                                 .arg(Math.round(variant.printableHeight))
-                                                           : ""
-                                                }
-                                                font: Typography.caption
-                                                color: root.SmoothUI.theme.res.textFillColorSecondary
-                                            }
-
-                                            Label {
-                                                Layout.fillWidth: true
-                                                text: root.applyError !== ""
-                                                      ? root.applyError
-                                                      : (root.unavailableMessage !== ""
-                                                         ? root.unavailableMessage
-                                                         : (root.draftMachineChanged
-                                                            ? qsTr("Applying will reload compatible process and filament presets")
-                                                            : (root.draftBedTypeChanged
-                                                               ? qsTr("Applying will update the current build plate")
-                                                               : qsTr("Switch the printer, process, and build plate here"))))
-                                                elide: Text.ElideRight
-                                                font: Typography.caption
-                                                color: root.applyError !== "" || root.unavailableMessage !== ""
-                                                       ? root.SmoothUI.theme.res.systemFillColorCritical
-                                                       : root.SmoothUI.theme.res.textFillColorTertiary
-                                            }
+                                            Layout.minimumWidth: 0
+                                            text: quickSlot.modelData.presetName || quickSlot.modelData.presetId || ""
+                                            font: Typography.caption
+                                            elide: Text.ElideRight
                                         }
                                     }
                                 }
-                                Item { Layout.preferredHeight: 2 }
+                            }
+
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: qsTr("Process")
+                                font: Typography.body
+                                color: root.SmoothUI.theme.res.textFillColorSecondary
+                            }
+                            PresetSearchComboBox {
+                                id: processPresetCombo
+                                objectName: "machineProcessPresetCombo"
+                                searchPlaceholder: qsTr("Search process presets")
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: PrintWorkspaceStyle.controlHeight
+                                enabled: root.selectionEnabled && root.processOptions.length > 0
+                                model: root.processOptions
+                                textRole: "name"
+                                valueRole: "id"
+                                currentIndex: root.indexByValue(root.processOptions, "id",
+                                                                SliceSettingsBridge.selectedProcessPresetId)
+                                onActivated: function(index) {
+                                    root.selectProcessPresetAfterComboClose(index)
+                                }
+
+                                ToolTip {
+                                    visible: parent.hovered && parent.currentText.length > 28
+                                    text: parent.currentText
+                                }
                             }
                         }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.preferredHeight: 52
+                            radius: PrintWorkspaceStyle.controlRadius
+                            color: root.applyError !== "" || root.unavailableMessage !== ""
+                                   ? root.SmoothUI.theme.res.systemFillColorCriticalBackground
+                                   : PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 8
+
+                                Icon {
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+                                    source: root.applyError !== "" || root.unavailableMessage !== ""
+                                            ? FluentIcons.graph_Error : FluentIcons.graph_Info
+                                    color: root.applyError !== "" || root.unavailableMessage !== ""
+                                           ? root.SmoothUI.theme.res.systemFillColorCritical
+                                           : root.SmoothUI.theme.res.textFillColorSecondary
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: root.hasValidDraft
+                                                 && root.applyError === ""
+                                                 && root.unavailableMessage === ""
+                                        text: {
+                                            var variant = root.currentDraftVariant()
+                                            return variant !== null
+                                                   ? qsTr("Build volume %1 × %2 × %3 mm")
+                                                         .arg(Math.round(variant.printableWidth))
+                                                         .arg(Math.round(variant.printableDepth))
+                                                         .arg(Math.round(variant.printableHeight))
+                                                   : ""
+                                        }
+                                        font: Typography.caption
+                                        color: root.SmoothUI.theme.res.textFillColorSecondary
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: root.applyError !== ""
+                                              ? root.applyError
+                                              : (root.unavailableMessage !== ""
+                                                 ? root.unavailableMessage
+                                                 : (root.draftMachineChanged
+                                                    ? qsTr("Applying will reload compatible process and filament presets")
+                                                    : (root.draftBedTypeChanged
+                                                       ? qsTr("Applying will update the current build plate")
+                                                       : qsTr("Switch the printer, process, and build plate here"))))
+                                        elide: Text.ElideRight
+                                        font: Typography.caption
+                                        color: root.applyError !== "" || root.unavailableMessage !== ""
+                                               ? root.SmoothUI.theme.res.systemFillColorCritical
+                                               : root.SmoothUI.theme.res.textFillColorTertiary
+                                    }
+                                }
+                            }
+                        }
+                        Item { Layout.preferredHeight: 2 }
                     }
                 }
-
-                Loader {
-                    id: detailedSettingsLoader
-                    active: false
-                    x: root.detailedSettingsVisible ? 0 : 24
-                    y: 0
-                    width: parent.width
-                    height: parent.height
-                    opacity: root.detailedSettingsVisible ? 1.0 : 0.0
-                    visible: opacity > 0.001
-                    enabled: root.detailedSettingsVisible
-                    sourceComponent: SlicingSettingsContent {
-                        embedded: true
-                        onCloseRequested: selectorPopup.close()
-                    }
-
-                    Behavior on x {
-                        NumberAnimation {
-                            duration: PrintWorkspaceStyle.settingsTransitionDuration
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: PrintWorkspaceStyle.settingsTransitionDuration - 40
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                }
-        }
+            }
+        ]
     }
 
     Connections {
@@ -1025,11 +897,10 @@ Button {
     }
 
     function openSliceSettings(params) {
-        var page = ensureDetailedSettingsPage()
-        if (!page || (selectorPopup.opened && page.inspectFilament))
+        const page = selectorPopup.prepareDetails()
+        if (!page || (selectorPopup.visible && !selectorPopup.closing && page.inspectFilament))
             return false
-        root.backToQuickSettings = !params?.restoreFocus && selectorPopup.opened && !root.detailedSettingsVisible
-        root.restoreDetailedFocus = params?.restoreFocus || null
+        const returningToQuick = !params?.restoreFocus && selectorPopup.opened && !selectorPopup.showingDetails
         page.scopedWorkspace = !!params && params.workspaceIndex !== undefined
         if (page.scopedWorkspace)
             page.workspaceIndex = Math.max(0, Math.min(2, params.workspaceIndex))
@@ -1043,15 +914,10 @@ Button {
             page.selectedFilamentPage = "filament"
         }
         page.searchText = ""
-        if (!root.openDetailedSettings())
-            return false
-        if (params && params.settingKey) {
-            Qt.callLater(function() {
-                if (selectorPopup.opened && root.detailedSettingsVisible
-                        && detailedSettingsLoader.item === page)
-                    page.focusSetting(params.settingKey)
-            })
-        }
-        return true
+        root.applyError = ""
+        root.backToQuickSettings = returningToQuick
+        if (!selectorPopup.visible || selectorPopup.closing)
+            popupOpening()
+        return selectorPopup.showDetails(params?.restoreFocus, params?.settingKey)
     }
 }
