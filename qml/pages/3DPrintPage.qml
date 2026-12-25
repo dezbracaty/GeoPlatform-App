@@ -762,11 +762,41 @@ ContentPage {
                 acceptedButtons: Qt.AllButtons
                 onWheel: function(event) { event.accepted = true }
             }
+
+            ColumnLayout {
+                anchors.centerIn: parent
+                visible: loadingOverlay.state !== "failed"
+                width: Math.min(implicitWidth, Math.max(0, parent.width - 32))
+                spacing: 12
+
+                LoftMotion {
+                    objectName: loadingOverlay.objectName + ".motion"
+                    implicitWidth: 80
+                    Layout.alignment: Qt.AlignHCenter
+                    waiting: true
+                    dark: viewport.SmoothUI.dark
+                    active: loadingOverlay.state === "waiting"
+                    animate: viewport.animateLoading && !StartupState.reduceMotion
+                    staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: viewport.loadingText
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    color: Theme.res.textFillColorPrimary
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+            }
+
             Rectangle {
                 anchors.centerIn: parent
+                visible: loadingOverlay.state === "failed"
                 width: Math.max(0, Math.min(parent.width - 32,
-                    Math.max(248, Math.min(loadingOverlay.state === "failed" ? 380 : 320,
-                                          message.implicitWidth + 76))))
+                    Math.max(248, Math.min(380, message.implicitWidth + 76))))
                 height: Math.max(68, statusRow.implicitHeight + 30)
                 radius: 10
                 border.width: 1
@@ -779,19 +809,7 @@ ContentPage {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: parent.width < 248 ? 12 : 16
                     spacing: 12
-                    LoftMotion {
-                        objectName: loadingOverlay.objectName + ".motion"
-                        visible: loadingOverlay.state !== "failed"
-                        Layout.preferredWidth: implicitWidth
-                        Layout.preferredHeight: implicitHeight
-                        waiting: true
-                        dark: viewport.SmoothUI.dark
-                        active: loadingOverlay.state === "waiting"
-                        animate: viewport.animateLoading && !StartupState.reduceMotion
-                        staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
-                    }
                     Label {
-                        visible: loadingOverlay.state === "failed"
                         Layout.preferredWidth: 32
                         horizontalAlignment: Text.AlignHCenter
                         text: "!"
@@ -804,8 +822,7 @@ ContentPage {
                         Label {
                             id: message
                             Layout.fillWidth: true
-                            text: loadingOverlay.state === "failed" ? qsTr("View could not be opened")
-                                                                     : viewport.loadingText
+                            text: qsTr("View could not be opened")
                             font.pixelSize: 14
                             font.weight: Font.Medium
                             color: Theme.res.textFillColorPrimary
@@ -814,7 +831,6 @@ ContentPage {
                             Accessible.name: text
                         }
                         Label {
-                            visible: loadingOverlay.state === "failed"
                             Layout.fillWidth: true
                             text: viewport.renderError
                             color: Theme.res.textFillColorSecondary
