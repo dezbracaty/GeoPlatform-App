@@ -21,23 +21,33 @@ AppPopup {
     readonly property bool hasSelection: PrinterService.selectedDeviceId.length > 0
     readonly property bool preparing:
         PrinterService.connectionState === PrinterService.Connecting
-    readonly property bool activeJob:
-        PrinterService.jobState === PrinterService.Printing
-        || PrinterService.jobState === PrinterService.Pausing
-        || PrinterService.jobState === PrinterService.Paused
-        || PrinterService.jobState === PrinterService.Resuming
-        || PrinterService.jobState === PrinterService.Stopping
+    // A row click only stages a choice. Keep the live session (and its job)
+    // until the user explicitly confirms this exact discovery result.
+    property var candidate: null
+    readonly property bool canChoose: PrinterService.agentAvailable && !preparing && !scanning
+        && !PrinterService.printing && !PrinterService.transferBusy
+    readonly property bool canConnectCandidate: !!candidate && candidate.online && canChoose
 
-    readonly property bool hasSendFormat: {
-        const ready = SlicingPreviewBridge.printOutputReady
-        const packageReady = SlicingPreviewBridge.printPackageExportAvailable
-        const formats = PrinterService.supportedPrintFormats
-        for (let i = 0; i < formats.length; ++i) {
-            if (ready && (formats[i] === "gcode" || formats[i] === "gcode-3mf")
-                    && SlicingPreviewBridge.canExportPrintOutput(formats[i]))
-                return true
+    function connectCandidate() {
+        if (!canConnectCandidate)
+            return
+        PrinterService.selectDevice(candidate.id)
+    }
+
+    Connections {
+        target: PrinterService.devices
+        function onModelReset() { control.candidate = null }
+    }
+    Connections {
+        target: PrinterService
+        function onSelectedDeviceChanged() {
+            if (control.candidate && control.candidate.id === PrinterService.selectedDeviceId)
+                control.candidate = null
         }
-        return false
+        function onJobChanged() {
+            if (PrinterService.printing || PrinterService.transferBusy)
+                control.candidate = null
+        }
     }
 
     parent: popupHost
@@ -302,12 +312,11 @@ AppPopup {
 
                             width: ListView.view ? ListView.view.width : 0
                             height: 58
-                            highlighted: PrinterService.selectedDeviceId === deviceId
-                            enabled: control.selectionEnabled && !control.preparing
-                                     && (!PrinterService.transferBusy || (!PrinterService.connected && PrinterService.canConfigureBackend))
-                                && !PrinterService.printing
+                            highlighted: (control.candidate ? control.candidate.id : PrinterService.selectedDeviceId) === deviceId
+                            enabled: control.selectionEnabled && control.canChoose
                             onClicked: {
-                                PrinterService.selectDevice(deviceId)
+                                control.candidate = deviceId === PrinterService.selectedDeviceId ? null
+                                    : {id: deviceId, name: name || deviceId, model: model, ip: ip, online: online}
                             }
 
                             contentItem: RowLayout {
@@ -347,7 +356,7 @@ AppPopup {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: [deviceDelegate.model,
+                                        text: [deviceDelegate.model, deviceDelegate.ip || deviceDelegate.deviceId,
                                                control.routeText(deviceDelegate.route)]
                                               .filter(function(value) {
                                                   return value.length > 0
@@ -477,10 +486,46 @@ AppPopup {
             ColumnLayout {
                 anchors.centerIn: parent
                 width: Math.min(parent.width - 48, 320)
-                visible: !control.hasSelection
+                visible: !control.hasSelection && !control.candidate
                 spacing: 10
                 Label { Layout.fillWidth: true; text: qsTr("Select a printer"); font: Typography.subtitle; horizontalAlignment: Text.AlignHCenter }
                 Label { Layout.fillWidth: true; text: qsTr("Select an online printer to connect, or an offline printer to view its information."); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter }
+            }
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 360)
+                visible: !!control.candidate
+                spacing: 10
+                Label {
+                    Layout.fillWidth: true
+                    text: control.candidate?.name || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font: Typography.subtitle
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: control.candidate ? [control.candidate.model, control.candidate.ip, control.candidate.id]
+                                              .filter(value => value).join(" · ") : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: !control.candidate?.online ? qsTr("Offline")
+                          : PrinterService.connected
+                            ? qsTr("Connecting will disconnect %1.").arg(PrinterService.selectedDeviceName)
+                            : qsTr("Not connected")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    objectName: "printerConnectCandidateButton"
+                    text: qsTr("Connect Device")
+                    highlighted: true
+                    enabled: control.canConnectCandidate
+                    onClicked: control.connectCandidate()
+                }
             }
             PrinterDeviceDetails {
                 id: detailPane
@@ -490,7 +535,7 @@ AppPopup {
                 anchors.rightMargin: 16
                 anchors.topMargin: 14
                 anchors.bottomMargin: 12
-                visible: control.hasSelection
+                visible: control.hasSelection && !control.candidate
                 onDiagnosticsRequested: diagnostics.open()
             }
         }

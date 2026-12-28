@@ -2473,7 +2473,7 @@ bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const Q
         const QString& deviceId, const QString& destinationName, bool printNow, bool leveling) {
     const auto output = currentOutput();
     auto* printer = GeoPlatform::Printer::PrinterQtFacade::instance();
-    if (!output || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
+    if (!output || !printer->canReceiveJob() || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
         path != resolveCurrentPrintOutputPath(formatId)) return false;
     printer->submitJobWithSource(path, destinationName, formatId, printNow, leveling,
         false, false, false, false, output->leaseFor(path));
