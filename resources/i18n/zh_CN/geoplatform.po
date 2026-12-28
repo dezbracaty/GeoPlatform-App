@@ -642,6 +642,9 @@ msgstr "擦除"
 msgid "Erase all painting"
 msgstr "擦除所有涂绘"
 
+msgid "Exit Program"
+msgstr "退出程序"
+
 msgid "Expected Image"
 msgstr "期望图像"
 
