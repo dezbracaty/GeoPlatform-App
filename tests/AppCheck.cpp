@@ -1451,12 +1451,27 @@ int run(int argc, char** argv) {
             require(presetRequests.isValid(), "Missing preset request signal");
             click(window, panel, "print.configuration.process", Qt::RightButton);
             require(QTest::qWaitFor([&] {
+                const auto* menu = panel->findChild<QObject*>("print.configuration.presetMenu");
                 auto* action = find(window.contentItem(), "print.configuration.duplicatePreset");
-                return action && action->isVisible();
+                return menu && menu->property("opened").toBool() && action && action->isVisible();
             }, 2000), "Clean preset has no Copy action in its menu");
-            click(window, window.contentItem(), "print.configuration.duplicatePreset");
-            require(presetRequests.size() == 1 && presetRequests.front().at(3).toBool(),
-                    "Copy should launch the duplicate operation");
+            auto* action = find(window.contentItem(), "print.configuration.duplicatePreset");
+            const auto local = QPointF(action->width() / 2, action->height() / 2);
+            const auto scene = action->mapToScene(local);
+            const auto global = action->mapToGlobal(local);
+            // Deliver the named item click as Journal does. The offscreen
+            // window's synthetic hit test does not reach this popup item.
+            QMouseEvent press(QEvent::MouseButtonPress, local, scene, global,
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease, local, scene, global,
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(action, &press);
+            QCoreApplication::sendEvent(action, &release);
+            require(presetRequests.size() == 1 &&
+                    presetRequests.front().at(0).toString() == "process" &&
+                    !presetRequests.front().at(2).toString().isEmpty() &&
+                    presetRequests.front().at(3).toBool(),
+                    "Copy should request duplication of the active process preset");
             edit(window, panel, "print.configuration.editor.layer_height", "0.24");
             require(settings->modifiedSettingKeys().contains("layer_height"),
                     "Process edit did not update the modified settings");

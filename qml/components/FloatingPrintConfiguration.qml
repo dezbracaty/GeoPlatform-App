@@ -82,6 +82,7 @@ PanelSurface {
     }
     Menu {
         id: presetContextMenu
+        objectName: "print.configuration.presetMenu"
         property string presetDomain: ""
         property int filamentSlot: -1
         property string presetId: ""

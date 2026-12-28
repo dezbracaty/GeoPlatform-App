@@ -142,6 +142,7 @@ def validate_baseline_bytes(raw, kind):
 
 
 def resolve_shared_baselines(root, name, document):
+    root = root.resolve()
     platform = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}.get(sys.platform)
     require(platform is not None, f'Unsupported baseline platform: {sys.platform}')
     manifest = read_json(root / 'baselines/manifest.json')
