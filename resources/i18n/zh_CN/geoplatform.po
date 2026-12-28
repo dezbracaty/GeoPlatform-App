@@ -1272,6 +1272,12 @@ msgstr "真实渲染"
 msgid "Primary Color"
 msgstr "主题色"
 
+msgid "Primary color gradient"
+msgstr "主色渐变"
+
+msgid "Button preview"
+msgstr "按钮预览"
+
 msgid "Primary type: %1"
 msgstr "主类型: %1"
 

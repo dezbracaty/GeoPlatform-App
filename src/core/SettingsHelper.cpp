@@ -39,6 +39,18 @@ void SettingsHelper::init() {
     m_settings.reset(new QSettings(iniFilePath, QSettings::IniFormat));
 }
 
+bool SettingsHelper::accentGradientEnabled() {
+    return get("accentGradientEnabled", true).toBool();
+}
+
+void SettingsHelper::setAccentGradientEnabled(bool enabled) {
+    if (enabled == accentGradientEnabled())
+        return;
+    save("accentGradientEnabled", enabled);
+    m_settings->sync();
+    emit accentGradientEnabledChanged();
+}
+
 bool SettingsHelper::displaySyncCompatibilityAvailable() const {
 #ifdef Q_OS_MACOS
     return QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL;

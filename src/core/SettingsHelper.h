@@ -18,6 +18,8 @@ class SettingsHelper : public QObject {
     Q_PROPERTY(bool displaySyncCompatibilityAvailable READ displaySyncCompatibilityAvailable CONSTANT)
     Q_PROPERTY(bool displaySyncCompatibility READ displaySyncCompatibility
                WRITE setDisplaySyncCompatibility NOTIFY displaySyncCompatibilityChanged)
+    Q_PROPERTY(bool accentGradientEnabled READ accentGradientEnabled
+               WRITE setAccentGradientEnabled NOTIFY accentGradientEnabledChanged)
 
 private:
     explicit SettingsHelper(QObject* parent = nullptr);
@@ -72,6 +74,9 @@ public:
     Q_INVOKABLE QString getPrimaryColor() {
         return get("primaryColor", QVariant("")).toString();
     }
+    bool accentGradientEnabled();
+    void setAccentGradientEnabled(bool enabled);
+
     Q_INVOKABLE void saveWindowEffect(int effect) {
         save("windowEffect", effect);
     }
@@ -135,6 +140,7 @@ signals:
     void printGuideHandledChanged();
     void printGuideAutoAttemptedChanged();
     void displaySyncCompatibilityChanged();
+    void accentGradientEnabledChanged();
 
 private:
     void save(const QString& key, QVariant val);
