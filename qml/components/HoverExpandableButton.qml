@@ -131,6 +131,7 @@ Item {
             : leftPadding
 
         contentItem: IconLabel {
+            id: buttonLabel
             spacing: mainButton.spacing
             mirrored: mainButton.iconMirrored
             alignment: Qt.AlignVCenter | (root.groupLabel.length > 0 ? Qt.AlignLeft : Qt.AlignHCenter)
@@ -168,6 +169,10 @@ Item {
                 id: toolSelection
                 anchors.fill: parent
                 target: mainButton
+                indicatorBounds: {
+                    const content = buttonLabel.displayedContentBounds
+                    return Qt.rect(buttonLabel.x + content.x, 0, content.width, 0)
+                }
             }
         }
 
@@ -455,6 +460,12 @@ Item {
                                 id: rowSelection
                                 anchors.fill: parent
                                 target: expandItemButton
+                                indicatorBounds: {
+                                    const width = Math.min(rowLabel.width, rowLabel.contentWidth)
+                                    const offset = rowLabel.effectiveHorizontalAlignment === Text.AlignRight
+                                        ? rowLabel.width - width : 0
+                                    return Qt.rect(rowContent.x + rowLabel.x + offset, 0, width, 0)
+                                }
                             }
                         }
 
@@ -479,6 +490,7 @@ Item {
                         }
 
                         contentItem: RowLayout {
+                            id: rowContent
                             spacing: 8
 
                             // 图标
@@ -491,6 +503,7 @@ Item {
 
                             // 文字
                             Label {
+                                id: rowLabel
                                 Layout.fillWidth: true
                                 text: itemData.text || ""
                                 font: Typography.body
