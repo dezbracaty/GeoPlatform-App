@@ -3,10 +3,20 @@ import SmoothUI
 import SmoothUI.Controls
 import GeoPlatform
 
-ContentDialog {
+ConfirmationDialog {
     id: dialog
     objectName: "printerStopDialog"
     title: qsTr("Stop this print job?")
+    cancelText: qsTr("Go back")
+    confirmText: qsTr("Stop printing")
+    confirmObjectName: "printerConfirmStopButton"
+    confirmEnabled: sameJob && !invalidated
+    onCancelRequested: dialog.close()
+    onConfirmRequested: {
+        if (dialog.sameJob && !dialog.invalidated)
+            PrinterService.cancelPrint()
+        dialog.close()
+    }
     property string deviceId
     property string deviceName
     property string jobId
@@ -23,31 +33,11 @@ ContentDialog {
         fileName = PrinterService.jobFileName
         invalidated = !sameJob
     }
-    onOpened: backButton.forceActiveFocus()
-    Label {
-        width: dialog.availableWidth
+    contentItem: Label {
         textFormat: Text.PlainText
         text: dialog.deviceName + "\n" + dialog.fileName + "\n\n"
               + (dialog.invalidated ? qsTr("The printer or job changed. Check the printer before trying again.")
                                     : qsTr("The current job will end and cannot be resumed after stopping."))
         wrapMode: Text.Wrap
-    }
-    footer: DialogButtonBox {
-        Button {
-            id: backButton
-            text: qsTr("Go back")
-            onClicked: dialog.close()
-        }
-        Button {
-            objectName: "printerConfirmStopButton"
-            text: qsTr("Stop printing")
-            enabled: dialog.sameJob && !dialog.invalidated
-            highlighted: true
-            onClicked: {
-                if (dialog.sameJob && !dialog.invalidated)
-                    PrinterService.cancelPrint()
-                dialog.close()
-            }
-        }
     }
 }

@@ -329,11 +329,23 @@ ContentPage {
         }
     }
 
-    ContentDialog {
+    ConfirmationDialog {
         id: sendConfirmation
         objectName: "printerSendConfirmation"
         title: qsTr("Send to Printer")
         width: Math.min(520, root.width - 24)
+        minimumActionWidth: 96
+        cancelText: qsTr("Cancel")
+        secondaryText: qsTr("Upload Only")
+        confirmText: qsTr("Upload and Print")
+        cancelObjectName: "printerSendCancel"
+        secondaryObjectName: "printerSendUploadOnly"
+        confirmObjectName: "printerSendUploadAndPrint"
+        secondaryEnabled: intentValid
+        confirmEnabled: intentValid && PrinterService.supportsStart
+        onCancelRequested: sendConfirmation.close()
+        onSecondaryRequested: root.confirmPrintSend(false)
+        onConfirmRequested: root.confirmPrintSend(true)
         property string plateId: ""
         property string plateName: ""
         property string deviceId: ""
@@ -361,9 +373,7 @@ ContentPage {
             if (visible && !contextValid)
                 invalidated = true
         }
-        onOpened: uploadOnlyButton.forceActiveFocus()
-        ColumnLayout {
-            width: sendConfirmation.availableWidth
+        contentItem: ColumnLayout {
             spacing: 12
             Label {
                 Layout.fillWidth: true
@@ -396,34 +406,6 @@ ContentPage {
                 visible: !sendConfirmation.intentValid
                 text: qsTr("The preview or printer changed. Cancel and send again to review the updated job.")
                 wrapMode: Text.Wrap
-            }
-        }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                objectName: "printerSendCancel"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Cancel")
-                onClicked: sendConfirmation.close()
-            }
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                id: uploadOnlyButton
-                objectName: "printerSendUploadOnly"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Upload Only")
-                highlighted: true
-                enabled: sendConfirmation.intentValid
-                onClicked: root.confirmPrintSend(false)
-            }
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                objectName: "printerSendUploadAndPrint"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Upload and Print")
-                enabled: sendConfirmation.intentValid && PrinterService.supportsStart
-                onClicked: root.confirmPrintSend(true)
             }
         }
     }

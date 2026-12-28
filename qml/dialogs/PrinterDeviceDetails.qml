@@ -563,30 +563,19 @@ ColumnLayout {
             }
         }
     }
-    ContentDialog {
+    ConfirmationDialog {
         id: disconnectDialog
         objectName: "printerDisconnectDialog"
         title: qsTr("Disconnect from this device?")
-        Label {
-            width: disconnectDialog.availableWidth
-            text: qsTr("Only GeoPlatform will disconnect. Printing and heating on the printer will continue.")
-            wrapMode: Text.Wrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: qsTr("Cancel")
-                onClicked: disconnectDialog.close()
-            }
-            Button {
-                objectName: "printerConfirmDisconnectButton"
-                text: qsTr("Disconnect")
-                highlighted: true
-                enabled: PrinterService.canDisconnect && !PrinterService.printing
-                onClicked: {
-                    PrinterService.disconnectDevice();
-                    disconnectDialog.close();
-                }
-            }
+        message: qsTr("Only GeoPlatform will disconnect. Printing and heating on the printer will continue.")
+        cancelText: qsTr("Cancel")
+        confirmText: qsTr("Disconnect")
+        confirmObjectName: "printerConfirmDisconnectButton"
+        confirmEnabled: PrinterService.canDisconnect && !PrinterService.printing
+        onCancelRequested: disconnectDialog.close()
+        onConfirmRequested: {
+            PrinterService.disconnectDevice();
+            disconnectDialog.close();
         }
     }
     PrinterStopDialog { id: stopDialog }

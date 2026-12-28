@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         const auto page = read("pages/3DPrintPage.qml");
         auto dialog = between(page, "    // Capture an immutable send intent.",
                               "    ContentDialog {\n        id: renamePlateDialog");
-        dialog += qmlBlock(page, "id: sendConfirmation", "ContentDialog") + '\n';
+        dialog += qmlBlock(page, "id: sendConfirmation", "ConfirmationDialog") + '\n';
         dialog += between(page, "    Connections {\n        target: SlicingPreviewBridge",
                           "    // Historical custom DockTab implementation");
         const auto bar = read("components/GlobalPrintCommandBar.qml");
@@ -325,8 +325,10 @@ ApplicationWindow {
         };
         open(r);
         expectFooter("sendConfirmation", 3);
-        expect(r, "preview.submissions.length === 0 && !levelingOption.checked && uploadOnlyButton.activeFocus");
-        evaluate(r, "uploadOnlyButton.clicked()");
+        expect(r, "preview.submissions.length === 0 && !levelingOption.checked");
+        check(named(r, "printerSendCancel")->property("activeFocus").toBool(),
+              "Cancel must have initial focus");
+        click(r, "printerSendUploadOnly");
         expect(r, "globalPrintBar.deviceMode && preview.submissions.length === 1 && preview.submissions[0].format === 'gcode'"
                   " && preview.submissions[0].path === '/mock/job.gcode'"
                   " && preview.submissions[0].deviceId === 'device-A'"
@@ -369,7 +371,9 @@ ApplicationWindow {
         for (const auto& invalidator : invalidators) {
             open(r);
             evaluate(r, invalidator);
-            expect(r, "sendConfirmation.invalidated && !sendConfirmation.intentValid && !uploadOnlyButton.enabled");
+            expect(r, "sendConfirmation.invalidated && !sendConfirmation.intentValid");
+            check(!named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+                  "Invalidated intent left Upload Only enabled");
             evaluate(r, "root.confirmPrintSend(true)");
             expect(r, "preview.submissions.length === 3");
             close(r);
@@ -384,7 +388,9 @@ ApplicationWindow {
         expect(r, "!sendConfirmation.visible && preview.submissions.length === 3");
         evaluate(r, "preview.nativePlateOutput = true");
         open(r);
-        expect(r, "uploadOnlyButton.enabled && preview.submissions.length === 3");
+        expect(r, "preview.submissions.length === 3");
+        check(named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+              "Current native plate output must allow Upload Only");
         close(r);
         evaluate(r, "preview.nativePlateOutput = false; settings.hasPendingReslice = false");
 
@@ -393,7 +399,9 @@ ApplicationWindow {
         open(r);
         check(!named(r, "printerSendUploadAndPrint")->property("enabled").toBool(), "Start capability ignored");
         evaluate(r, "root.confirmPrintSend(true)");
-        expect(r, "preview.submissions.length === 0 && uploadOnlyButton.enabled");
+        expect(r, "preview.submissions.length === 0");
+        check(named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+              "A missing start capability must not disable Upload Only");
         click(r, "printerSendUploadOnly");
         expect(r, "preview.submissions.length === 1 && !preview.submissions[0].printNow");
         close(r);
