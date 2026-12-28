@@ -136,6 +136,7 @@ Starter {
         // SmoothUI controls explicitly bind their renderType to this value,
         // so keep them aligned with the native renderer selected in main().
         Theme.textRender = Text.NativeRendering
+        Theme.accentGradientEnabled = true
 
         // Load saved theme setting on startup
         Theme.darkMode = SettingsHelper.getDarkMode()
