@@ -26,6 +26,7 @@ AppPopup {
 
     centerHorizontally: showingDetails || !popupAnchor
     modal: showingDetails && detailModal
+    accentHeader: showingDetails
     preferredWidth: showingDetails ? PrintWorkspaceStyle.slicingSettingsPopoverWidth : quickWidth
     preferredHeight: showingDetails ? PrintWorkspaceStyle.slicingSettingsPopoverHeight : quickHeight
     title: showingDetails ? detailTitle : quickTitle

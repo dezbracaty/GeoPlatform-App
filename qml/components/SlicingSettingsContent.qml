@@ -910,6 +910,7 @@ Item {
                         currentIndex: root.currentSidebarIndex
 
                         delegate: Button {
+                            id: sidebarButton
                             required property int index
                             required property var modelData
 
@@ -919,17 +920,21 @@ Item {
                             padding: 0
                             flat: true
 
-                            background: Rectangle {
+                            background: AccentDecoration {
+                                id: sidebarAppearance
                                 radius: root.SmoothUI.radius
-                                color: parent.ListView.isCurrentItem
-                                       ? root.SmoothUI.theme.res.subtleFillColorSecondary
-                                       : "transparent"
+                                selected: sidebarButton.ListView.isCurrentItem
+                                hovered: sidebarButton.hovered
+                                keyboardFocus: sidebarButton.visualFocus
+                                leading: true
+                                indicatorWidth: 32
+                                solidSelectedForeground: normalForeground
                             }
 
                             contentItem: Label {
                                 text: root.localizedSchemaText(modelData.title, modelData.id || "")
                                 font: Typography.caption
-                                color: root.SmoothUI.theme.res.textFillColorPrimary
+                                color: sidebarAppearance.foreground
                                 leftPadding: 10
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -1460,6 +1465,7 @@ Item {
             Repeater {
                 model: root.compactPanel ? root.compactPages : []
                 delegate: Button {
+                    id: compactCategory
                     required property int index
                     required property var modelData
                     objectName: root.automationName("category." + (modelData.id === "continuous-fiber" ? "fiber" : modelData.id))
@@ -1469,18 +1475,20 @@ Item {
                     flat: true
                     font.pixelSize: 11
                     text: root.localizedSchemaText(modelData.title, "")
-                    highlighted: false
-                    background: Rectangle {
+                    background: AccentDecoration {
+                        id: compactAppearance
+                        role: AccentDecoration.CompactSelection
                         radius: 4
-                        color: modelData.id === root.currentCompactPageId
-                               ? Qt.alpha(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.09) : "transparent"
+                        selected: modelData.id === root.currentCompactPageId
+                        hovered: compactCategory.hovered
+                        keyboardFocus: compactCategory.visualFocus
+                        indicatorWidth: 18
+                        normalForeground: root.SmoothUI.theme.res.textFillColorSecondary
                     }
                     contentItem: Label {
                         text: root.localizedSchemaText(modelData.title, "")
                         font.pixelSize: 11
-                        color: modelData.id === root.currentCompactPageId
-                               ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-                               : root.SmoothUI.theme.res.textFillColorSecondary
+                        color: compactAppearance.foreground
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

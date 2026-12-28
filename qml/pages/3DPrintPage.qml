@@ -507,29 +507,15 @@ ContentPage {
                             flat: true
                             checkable: false
 
-                            background: Rectangle {
+                            background: AccentDecoration {
+                                id: workspaceAppearance
+                                role: AccentDecoration.UnderlinedTab
+                                indicatorWidth: 44
                                 radius: tabShell.SmoothUI.radius
-                                color: workspaceTab.selected
-                                       ? PrintWorkspaceStyle.surface(tabShell.SmoothUI.dark)
-                                       : (workspaceTab.hovered
-                                          ? Theme.res.subtleFillColorSecondary
-                                          : "transparent")
-                                border.width: 0
-
-                                Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 2
-                                    width: 28
-                                    height: 2
-                                    radius: 1
-                                    visible: workspaceTab.selected
-                                    color: Theme.accentColor.defaultBrushFor()
-                                }
-
-                                Behavior on color {
-                                    ColorAnimation { duration: 120 }
-                                }
+                                selected: workspaceTab.selected
+                                hovered: workspaceTab.hovered
+                                keyboardFocus: workspaceTab.visualFocus
+                                normalForeground: Theme.res.textFillColorSecondary
                             }
 
                             contentItem: Label {
@@ -539,9 +525,7 @@ ContentPage {
                                 font: workspaceTab.selected
                                       ? Typography.bodyStrong
                                       : Typography.body
-                                color: workspaceTab.selected
-                                       ? Theme.accentColor.defaultBrushFor()
-                                       : Theme.res.textFillColorSecondary
+                                color: workspaceAppearance.foreground
                             }
 
                             onClicked: root.activatePage(

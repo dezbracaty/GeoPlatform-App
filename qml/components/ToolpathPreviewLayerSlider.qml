@@ -151,8 +151,7 @@ Item {
         startValue: SlicingPreviewBridge.layerRangeStart
         endValue: SlicingPreviewBridge.layerRangeEnd
         railColor: root.SmoothUI.theme.res.controlStrongFillColorDefault
-        rangeColor: root.SmoothUI.theme.accentColor.defaultBrushFor(
-                        root.SmoothUI.dark)
+        rangeColor: Theme.inputAccentFor(root).defaultBrushFor(root.SmoothUI.dark)
         onRangeMoved: function(start, end) {
             SlicingPreviewBridge.setLayerRange(start, end)
         }
@@ -164,16 +163,16 @@ Item {
                 id: firstHandle
                 anchors.fill: parent
                 readonly property int layerIndex: slider.startValue
+                readonly property var handleStyle: Theme.rangeHandleStyleFor(
+                    root, slider.firstHovered, slider.firstPressed)
                 readonly property var layerData: {
                     const language = Qt.uiLanguage
                     return SlicingPreviewBridge.layerInfo(layerIndex)
                 }
                 radius: root.SmoothUI.radius
                 color: root.SmoothUI.theme.res.controlSolidFillColorDefault
-                border.width: slider.firstPressed ? 2 : 1
-                border.color: slider.firstHovered || slider.firstPressed
-                              ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-                              : root.SmoothUI.theme.res.popupBorderColor
+                border.width: handleStyle.width
+                border.color: handleStyle.color
 
                 Label {
                     anchors.centerIn: parent
@@ -199,16 +198,16 @@ Item {
                 id: secondHandle
                 anchors.fill: parent
                 readonly property int layerIndex: slider.endValue
+                readonly property var handleStyle: Theme.rangeHandleStyleFor(
+                    root, slider.secondHovered, slider.secondPressed)
                 readonly property var layerData: {
                     const language = Qt.uiLanguage
                     return SlicingPreviewBridge.layerInfo(layerIndex)
                 }
                 radius: root.SmoothUI.radius
                 color: root.SmoothUI.theme.res.controlSolidFillColorDefault
-                border.width: slider.secondPressed ? 2 : 1
-                border.color: slider.secondHovered || slider.secondPressed
-                              ? root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
-                              : root.SmoothUI.theme.res.popupBorderColor
+                border.width: handleStyle.width
+                border.color: handleStyle.color
 
                 Label {
                     anchors.centerIn: parent
