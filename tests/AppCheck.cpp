@@ -1594,11 +1594,15 @@ int run(int argc, char** argv) {
         require(find(panel, "print.configuration.editor.layer_height")->property("text").toString() == QString::number(initialLayerHeight, 'f', 2),
                 "Restoring process edits left a stale numeric input");
         edit(window, panel, "print.configuration.search", "layer_height");
-        QTest::qWait(30);
-        auto* searchResult = find(panel, "print.configuration.sliceSettingSearchEditor_layer_height");
-        require(searchResult && searchResult->isVisible(), "Exact parameter search did not expose the actual editor");
+        const auto visibleLayerHeightSearchResult = [&] {
+            const auto* item = find(panel, "print.configuration.sliceSettingSearchEditor_layer_height");
+            return item && item->isVisible();
+        };
+        require(QTest::qWaitFor(visibleLayerHeightSearchResult, 2000),
+                "Exact parameter search did not expose the actual editor");
         edit(window, panel, "print.configuration.search", "fiber_width");
-        QTest::qWait(30);
+        require(QTest::qWaitFor([&] { return !visibleLayerHeightSearchResult(); }, 2000),
+                "Changed parameter search did not replace the previous result");
         require(!find(panel, "print.configuration.sliceSettingSearchEditor_fiber_width"),
                 "Ordinary-machine search exposed a continuous-fiber editor");
         require(PrinterSwitchTestSupport::selectMachine("CFSYS Alpha500 Printer", "0.4"), "Cannot activate actual continuous-fiber machine");
