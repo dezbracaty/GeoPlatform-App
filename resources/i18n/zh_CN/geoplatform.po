@@ -4227,8 +4227,11 @@ msgstr "打开 3MF"
 msgid "Replace the current project?"
 msgstr "替换当前工程？"
 
-msgid "Open the complete project to restore its printer, settings and print plates, or import models using the current printer and process. Material slots are added when needed."
-msgstr "打开完整工程可恢复其中的打印机、参数和打印盘；导入模型时使用当前打印机与工艺，并按需增加耗材槽位。"
+msgid "Use the current printer and process. Material slots are added when needed."
+msgstr "使用当前打印机与工艺，并按需增加耗材槽位。"
+
+msgid "Restore the project's printer, settings and print plates."
+msgstr "恢复工程中的打印机、参数和打印盘。"
 
 msgid "The current models and print plates will be replaced with this project. The previous project's undo history will be cleared after the new project opens successfully."
 msgstr "当前模型和打印盘将被此工程替换。新工程成功打开后，将清除旧工程的撤销历史。"
