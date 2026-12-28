@@ -2247,6 +2247,9 @@ msgstr "%1 槽"
 msgid "Paint Model"
 msgstr "模型涂色"
 
+msgid "Paint Supports"
+msgstr "支撑涂绘"
+
 msgid "Unpainted area"
 msgstr "未涂色区域"
 
