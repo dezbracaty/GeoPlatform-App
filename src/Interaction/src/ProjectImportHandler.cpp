@@ -343,24 +343,18 @@ QVariantMap togglePrintBedLock(const QVariant& requestedId) {
 
     const bool locked = !bed->getLocked();
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Toggle Print Plate Lock");
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate lock transaction");
         bed->setLocked(locked);
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        // An observer failed after history was installed. Close the moved-from
-        // transaction before delivering pending changes and refreshing the menu.
-        transaction.commit();
-        document->flushPendingChanges();
-        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate {} lock changed, but a transaction observer failed", id.getValue());
     }
     return {{"printBedId", id.toQString()}, {"locked", locked}};
@@ -391,23 +385,18 @@ QVariantMap renamePrintBed(const QVariant& requestedId, const QVariant& requeste
     if (trimmed == stored) return result;
 
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Rename Print Plate");
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate rename transaction");
         bed->setPlateName(trimmed.toStdString());
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        // Finish the moved-from transaction after a commit observer threw.
-        transaction.commit();
-        document->flushPendingChanges();
-        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate {} name changed, but a transaction observer failed", id.getValue());
     }
     result.insert("changed", true);
@@ -591,22 +580,18 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     if (move.writes.empty()) throw std::runtime_error("The print plates cannot be reordered");
 
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Move Print Plate to Front");
-    bool observerFailed = false;
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate move transaction");
         for (const auto& write : move.writes) write.actor->setTransform(write.transform);
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        transaction.commit();
-        observerFailed = true;
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate moved, but a transaction observer failed");
     }
 
@@ -614,7 +599,6 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     preview->queuePrintBedRecheck(move.changedBeds);
     try {
         preview->notifyDocumentEditFinished();
-        if (observerFailed && history.onUndoStackChanged) history.onUndoStackChanged();
     } catch (...) {
         LOG_WARN("Print plate moved, but a document observer failed");
     }
@@ -728,9 +712,8 @@ QVariantMap deletePrintBed(DBInstanceID id) {
     const auto material = deletion.target->getMaterial();
     auto* document = DocumentManager::instance();
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Delete Print Plate");
-    bool observerFailed = false;
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate transaction");
@@ -739,16 +722,16 @@ QVariantMap deletePrintBed(DBInstanceID id) {
         for (const auto& write : move.writes) write.actor->setTransform(write.transform);
         if (!document->unregisterDBInstance(id))
             throw std::runtime_error("Cannot remove the requested print plate");
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->rebuildRelationsFromReferenceFields();
-            document->flushPendingChanges();
-            throw;
+            if (!history.isInTransaction()) {
+                document->rebuildRelationsFromReferenceFields();
+                document->flushPendingChanges();
+            }
         }
-        transaction.commit();
-        observerFailed = true;
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate deleted, but a transaction observer failed");
     }
 
@@ -759,22 +742,6 @@ QVariantMap deletePrintBed(DBInstanceID id) {
             LOG_WARN("Print plate deleted, but {} failed", step);
         }
     };
-    refresh("draining document changes", [&] { document->flushPendingChanges(); });
-    if (observerFailed) {
-        const auto publish = [&](const auto& object, const char* field) {
-            refresh(field, [&] {
-                if (document->getDBInstance(object->getDBInstanceID()) == object)
-                    document->notifyPropertyChangeIsolatingListeners(object.get(), field);
-            });
-        };
-        if (deletion.previousActive != deletion.nextActive)
-            publish(deletion.config, "ActivePrintBedDBId");
-        for (const auto& write : move.writes) {
-            publish(write.actor, "Transform");
-            publish(write.actor, "WorldBounds");
-        }
-        refresh("refreshing the history menu", [&] { if (history.onUndoStackChanged) history.onUndoStackChanged(); });
-    }
     if (!move.changedBeds.empty()) {
         auto* preview = SlicingPreviewBridge::instance();
         refresh("queuing the moved print plates", [&] { preview->queuePrintBedRecheck(move.changedBeds); });

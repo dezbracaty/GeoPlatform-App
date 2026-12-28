@@ -2867,12 +2867,22 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     {
         const auto original = history.onTransactionCommitted;
         const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
-        history.onTransactionCommitted = [](const auto&) { throw std::runtime_error("Injected before document dispatch"); };
+        history.onTransactionCommitted = [&](const auto&) {
+            history.beginTransaction("Next print plate edit");
+            document->notifyPropertyChangeIsolatingListeners(target.get(), "NextPlateHint");
+            throw std::runtime_error("Injected before subsequent history observers");
+        };
+        int nextHints = 0;
+        const auto hint = document->addChangeListener([&](const auto& change) {
+            if (change.id == id && change.propertyName == "NextPlateHint") ++nextHints;
+        });
+        const auto removeHint = qScopeGuard([&] { document->removeChangeListener(hint); });
         toggled(true);
-        document->flushPendingChanges();
         counts({true,false,true,false,true,false,true,false,false,true});
-        check(injected == 1 && !history.isInTransaction() && menu->canUndo() && !menu->canRedo(),
-              "Committed exception did not drain the pending lock exactly once");
+        check(injected == 2 && history.isInTransaction() && nextHints == 0 && menu->canUndo() && !menu->canRedo(),
+              "Committed exception interrupted history observers or consumed the next edit");
+        history.commitTransaction();
+        check(!history.isInTransaction() && nextHints == 1, "The next edit lost its own document batch");
     }
 
     QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
@@ -2892,7 +2902,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
             if (change.id != modelId || change.propertyName != "Transform") return;
             if (shouldThrow) {
                 ++earlyTransform;
-                throw std::runtime_error("Stop Transform batch before later listeners");
+                throw std::runtime_error("Injected Transform observer failure");
             }
             ++lateTransform;
         });
@@ -2908,12 +2918,10 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     try {
         move.commit();
     } catch (const std::runtime_error& error) {
-        transformException = QString::fromUtf8(error.what()).startsWith("Stop Transform batch");
-        move.commit();
+        transformException = QString::fromUtf8(error.what()) == "Injected Transform observer failure";
     }
-    document->flushPendingChanges();
-    check(transformException && earlyTransform == 1 && lateTransform == 0 && !history.isInTransaction(),
-          "Ordinary Transform listeners stopped propagating exceptions");
+    check(transformException && earlyTransform == 1 && lateTransform == 1 && !history.isInTransaction(),
+          "Committed Transform failed to finish its batch and propagate the observer exception");
     std::cout << "Plate lock Action admission, isolated replay, committed exception menu refresh, pre-install rollback and output isolation passed\n";
 }
 void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& bridge,
