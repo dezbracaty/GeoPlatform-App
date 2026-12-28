@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
     try {
         settingsFixture.reopen();
         qmlRegisterSingletonType<AppInfo>("GeoPlatform", 1, 0, "AppInfo", &AppInfo::create);
+        qmlRegisterSingletonType<SettingsHelper>("GeoPlatform", 1, 0, "SettingsHelper", &SettingsHelper::create);
         qmlRegisterSingletonType<SliceSettingsBridge>("GeoPlatform", 1, 0, "SliceSettingsBridge",
                                                      &SliceSettingsBridge::create);
         qmlRegisterSingletonType<TaskStateNotifier>("GeoPlatform", 1, 0, "TaskStateNotifier",

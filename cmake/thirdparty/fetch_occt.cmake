@@ -51,6 +51,10 @@ endif()
 geoplatform_resolve_fetch_cache(
     OCCT "occt" "${GEOPLATFORM_OCCT_VERSION}" "${OCCT_ACTUAL_BUILD_TYPE}")
 set(OCCT_ZIP_FILE "${OCCT_CACHE_DIR}/OCCT-V${OCCT_TAG_VERSION}.tar.gz")
+# Backport Orca's cone seam pcurve fix (#17720) to the shared OCCT 7.8.1 runtime.
+set(_occt_patch "${CMAKE_CURRENT_LIST_DIR}/occt-7.8.1-cone-seam-pcurve.patch")
+file(SHA256 "${_occt_patch}" _occt_patch_sha)
+set(_occt_patch_stamp "${OCCT_INSTALL_DIR}/.geoplatform-${_occt_patch_sha}")
 
 message(STATUS "")
 message(STATUS "OCCT cache manager")
@@ -72,8 +76,12 @@ set(BUILD_COMPLETE FALSE)
 
 if(EXISTS "${OCCT_INSTALL_DIR}/lib/cmake/opencascade/OpenCASCADEConfig.cmake" OR
    EXISTS "${OCCT_INSTALL_DIR}/cmake/OpenCASCADEConfig.cmake")
-    set(HAS_INSTALL TRUE)
-    message(STATUS "OCCT: install cache found: ${OCCT_INSTALL_DIR}")
+    if(EXISTS "${_occt_patch_stamp}")
+        set(HAS_INSTALL TRUE)
+        message(STATUS "OCCT: install cache found: ${OCCT_INSTALL_DIR}")
+    else()
+        message(STATUS "OCCT: rebuilding cached runtime for the cone seam pcurve fix")
+    endif()
 endif()
 
 if(EXISTS "${OCCT_BUILD_DIR}/OpenCASCADEConfig.cmake" OR
@@ -91,6 +99,19 @@ endif()
 if(EXISTS "${OCCT_SOURCE_DIR}/CMakeLists.txt")
     set(HAS_SOURCE TRUE)
     message(STATUS "OCCT: source cache found: ${OCCT_SOURCE_DIR}")
+    if(NOT HAS_INSTALL)
+        find_package(Git REQUIRED)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_occt_patch}"
+            WORKING_DIRECTORY "${OCCT_SOURCE_DIR}" RESULT_VARIABLE _occt_already_patched
+            OUTPUT_QUIET ERROR_QUIET)
+        if(NOT _occt_already_patched EQUAL 0)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" apply "${_occt_patch}"
+                WORKING_DIRECTORY "${OCCT_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+        endif()
+    endif()
+elseif(NOT HAS_INSTALL)
+    set(HAS_BUILD FALSE)
+    set(BUILD_COMPLETE FALSE)
 endif()
 
 if(EXISTS "${OCCT_ZIP_FILE}")
@@ -341,6 +362,7 @@ else()
 endif()
 
 if(OpenCASCADE_FOUND)
+    file(TOUCH "${_occt_patch_stamp}")
     set(OCCT_FOUND TRUE CACHE INTERNAL "OCCT availability flag")
     message(STATUS "OCCT ready: ${OpenCASCADE_DIR}")
 else()

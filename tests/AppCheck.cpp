@@ -2974,6 +2974,7 @@ void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& brid
             property int exportFileRequestId: 0
             property string exportFormatId: ""
             property string exportSourcePath: ""
+            property string exportResult: ""
             property int warnings: 0
             QtObject {
                 id: filePicker

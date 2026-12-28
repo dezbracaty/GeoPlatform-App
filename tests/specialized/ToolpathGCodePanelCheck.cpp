@@ -9,6 +9,7 @@
 #include <SlicingBackend.hpp>
 #include <DBRelationsRegistration.hpp>
 #include <PrintBedDB.hpp>
+#include "IsolatedSettingsFixture.hpp"
 #include <libslicer/Library.hpp>
 #include <QImage>
 #include <QGuiApplication>
@@ -41,8 +42,11 @@ QQuickItem* visualItem(QQuickItem* root, const QString& name) {
 }
 
 int main(int argc, char** argv) {
+    IsolatedSettingsFixture settingsFixture;
     QQuickStyle::setStyle("SmoothUI");
     QGuiApplication app(argc, argv);
+    settingsFixture.initialize("ToolpathGCodePanel");
+    settingsFixture.reopen();
     gettext_bridge::install();
     if (!gettext_bridge::loadCatalogFromResource(QStringLiteral(":/i18n/zh_CN/geoplatform.mo"))) {
         std::cerr << "Could not load the Chinese toolpath catalog\n";
@@ -50,6 +54,7 @@ int main(int argc, char** argv) {
     }
     NotificationManager::initialize(app);
     GeoPlatform::DBRelations::registerModule();
+    qmlRegisterSingletonType<SettingsHelper>("GeoPlatform", 1, 0, "SettingsHelper", &SettingsHelper::create);
     qmlRegisterSingletonInstance("GeoPlatform", 1, 0, "SlicingPreviewBridge", SlicingPreviewBridge::instance());
     qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(PANEL_QML_ROOT "/global/PrintWorkspaceStyle.qml")), "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
     QQmlEngine engine;

@@ -1,0 +1,22 @@
+diff --git a/src/BRepMesh/BRepMesh_ModelPreProcessor.cxx b/src/BRepMesh/BRepMesh_ModelPreProcessor.cxx
+--- a/src/BRepMesh/BRepMesh_ModelPreProcessor.cxx
++++ b/src/BRepMesh/BRepMesh_ModelPreProcessor.cxx
+@@ -225,10 +225,13 @@
+         return Standard_False;
+       }
+-
++
+-      // Select the correct pcurve of the seam-edge.
+-      const gp_Pnt2d& aFPntOfPC1 = aPC1->Value (aPC1->FirstParameter());
++      // Use the actual seam range: an underlying line may start at infinity.
++      // Compare both pcurves because neighbor healing can move the discrete endpoint.
++      const gp_Pnt2d aFPntOfPC1 = aPC1->Value (af);
++      const gp_Pnt2d aFPntOfPC2 = aPC2->Value (af);
+-
++
+-      if (Abs (aLPntOfIPC1.X() - aFPntOfPC1.X()) > Precision::Confusion())
++      if (Abs (aLPntOfIPC1.X() - aFPntOfPC1.X()) >
++          Abs (aLPntOfIPC1.X() - aFPntOfPC2.X()))
+       {
+         std::swap (aPC1, aPC2);
+       }

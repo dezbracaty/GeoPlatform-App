@@ -17,6 +17,7 @@
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include "OrcaNativeScene.hpp"
@@ -28,6 +29,22 @@
 namespace {
 using Json = nlohmann::json;
 namespace regression_fs = std::filesystem;
+
+template<class Print>
+auto validatePrint(Print& print, std::vector<Slic3r::StringObjectException>& warnings, int)
+    -> decltype(print.validate(&warnings))
+{
+    return print.validate(&warnings);
+}
+
+template<class Print>
+Slic3r::StringObjectException validatePrint(Print& print, std::vector<Slic3r::StringObjectException>& warnings, long)
+{
+    Slic3r::StringObjectException warning;
+    auto error = print.validate(&warning);
+    if (!warning.string.empty()) warnings.push_back(std::move(warning));
+    return error;
+}
 
 Json snapshot(const Slic3r::DynamicPrintConfig& config)
 {
@@ -493,9 +510,10 @@ int runProbe(int argc, char** argv)
             }
         }
         if (hasLayerProfile) print.apply(model, config);
-        Slic3r::StringObjectException warning;
-        const auto error = print.validate(&warning);
-        if (!warning.string.empty()) result["diagnostics"].push_back({{"code", "validation"}, {"message", warning.string}, {"warning", true}});
+        std::vector<Slic3r::StringObjectException> warnings;
+        const auto error = validatePrint(print, warnings, 0);
+        for (const auto& warning : warnings)
+            if (!warning.string.empty()) result["diagnostics"].push_back({{"code", "validation"}, {"message", warning.string}, {"warning", true}});
         if (!error.string.empty()) throw std::runtime_error("print validation failed: " + error.string);
         // Internal diagnostics are disabled in the library by default. The
         // candidate adapter records the first support layers at their actual
