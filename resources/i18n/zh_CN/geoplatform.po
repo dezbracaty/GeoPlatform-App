@@ -1272,6 +1272,12 @@ msgstr "真实渲染"
 msgid "Primary Color"
 msgstr "主题色"
 
+msgid "Primary color gradient"
+msgstr "主色渐变"
+
+msgid "Button preview"
+msgstr "按钮预览"
+
 msgid "Primary type: %1"
 msgstr "主类型: %1"
 
@@ -6252,3 +6258,63 @@ msgstr "边"
 
 msgid "Corner"
 msgstr "角"
+
+msgid "Current Plate"
+msgstr "当前盘"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Switch Printer"
+msgstr "换机"
+
+msgid "Connect Device"
+msgstr "连接设备"
+
+msgid "Not connected"
+msgstr "待连接"
+
+msgid "Cancel Print"
+msgstr "取消打印"
+
+msgid "Connection failed"
+msgstr "连接失败"
+
+msgid "G-code is out of date"
+msgstr "G-code 已过期"
+
+msgid "Exporting…"
+msgstr "正在导出…"
+
+msgid "%1 exported"
+msgstr "%1 已导出"
+
+msgid "Export failed"
+msgstr "导出失败"
+
+msgid "Connecting will disconnect %1."
+msgstr "连接后将断开与 %1 的连接。"
+
+msgid "The printer or job changed. Check the printer before trying again."
+msgstr "设备或任务已变化，请核对后重试。"
+
+msgid "Go back"
+msgstr "返回"
+
+msgid "No printer connected"
+msgstr "未连接设备"
+
+msgid "Disconnect Printer"
+msgstr "断开连接"
+
+msgid "Change"
+msgstr "换机"
+
+msgid "Upload cancelled"
+msgstr "上传已取消"
+
+msgid "Print cancelled"
+msgstr "打印已取消"
+
+msgid "Waiting for printer state"
+msgstr "等待设备状态"

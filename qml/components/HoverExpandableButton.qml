@@ -19,11 +19,9 @@ Item {
     property bool compactPresentation: false
     property bool showGroupLabel: !compactPresentation
     readonly property bool menuVisible: expandPopup.visible
-    property bool emphasizeExpanded: false
     property var disclosureGroup: null
     readonly property bool connectedMenu: disclosureGroup !== null && expandDirection === 0
-    readonly property color expandedBackgroundColor: SmoothUI.dark
-        ? SmoothUI.theme.res.controlFillColorSecondary : SmoothUI.theme.res.controlFillColorTertiary
+    readonly property bool disclosureOpen: connectedMenu ? popupRequested : menuVisible
 
     // While exiting, the popup remains visible but its actions are no longer available.
     property bool popupRequested: false
@@ -100,22 +98,27 @@ Item {
             : Math.max(implicitBackgroundWidth + leftInset + rightInset,
                        implicitContentWidth + leftPadding + rightPadding)
         hoverEnabled: true
-        // An open tool group is a disclosure, not a selected tool.
         highlighted: enabled && checked
-        backgroundColor: {
-            if (highlighted)
-                return Theme.checkedInputColor(mainButton, accentColor, SmoothUI.dark)
-            if (enabled && root.groupLabel.length > 0 && down)
-                return SmoothUI.theme.res.subtleFillColorTertiary
-            if (enabled && root.emphasizeExpanded
-                    && (root.connectedMenu ? root.popupRequested : expandPopup.visible))
-                return root.expandedBackgroundColor
-            return enabled && (root.isButtonHovered || (!root.connectedMenu && expandPopup.visible))
-                    ? SmoothUI.theme.res.subtleFillColorSecondary
-                    : SmoothUI.theme.res.subtleFillColorTransparent
+        readonly property bool disclosureEmphasis: enabled && !highlighted && root.expandItems.length > 0
+            && (root.isButtonHovered || root.disclosureOpen || down)
+        readonly property bool disclosureGradient: disclosureEmphasis && Theme.gradientEnabledFor(mainButton)
+        readonly property var disclosureStops: disclosureGradient
+            ? accentColor.gradientStopsFor(SmoothUI.dark, true, down) : []
+        backgroundColor: !enabled ? "transparent"
+            : disclosureEmphasis ? (down ? accentColor.tertiaryBrushFor(SmoothUI.dark)
+                                        : accentColor.secondaryBrushFor(SmoothUI.dark))
+            : down ? SmoothUI.theme.res.subtleFillColorTertiary
+            : root.isButtonHovered ? SmoothUI.theme.res.subtleFillColorSecondary : "transparent"
+        readonly property color disclosureForeground: {
+            if (disclosureGradient)
+                return accentColor.gradientTextColor
+            const fill = Qt.tint(SmoothUI.theme.res.cardBackgroundColor, backgroundColor)
+            const luminance = Colors.calculateLuminance(fill) + 0.05
+            return Theme.ofDark(luminance / 0.05 >= 1.05 / luminance).textOnAccentFillColorPrimary
         }
         SmoothUI.textColor: !enabled ? SmoothUI.theme.res.textFillColorDisabled
-                            : highlighted ? SmoothUI.theme.res.textOnAccentFillColorPrimary
+                            : highlighted ? toolSelection.foreground
+                            : disclosureEmphasis ? disclosureForeground
                             : SmoothUI.theme.res.textFillColorPrimary
         Accessible.name: root.tooltip
         icon.width: 20
@@ -128,6 +131,7 @@ Item {
             : leftPadding
 
         contentItem: IconLabel {
+            id: buttonLabel
             spacing: mainButton.spacing
             mirrored: mainButton.iconMirrored
             alignment: Qt.AlignVCenter | (root.groupLabel.length > 0 ? Qt.AlignLeft : Qt.AlignHCenter)
@@ -141,17 +145,35 @@ Item {
                 ? Math.max(1, width - mainButton.icon.width - spacing) : 0
         }
 
-        Rectangle {
-            parent: mainButton.background
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 2
-            height: 20
-            radius: 1
-            color: mainButton.highlighted ? mainButton.SmoothUI.textColor
-                                          : mainButton.SmoothUI.theme.res.textFillColorSecondary
-            visible: root.compactPresentation && root.popupRequested
-            z: 2
+        background: FocusItem {
+            implicitWidth: Theme.iconButtonSize
+            implicitHeight: Theme.iconButtonSize
+            target: mainButton
+            radius: mainButton.radius
+
+            Rectangle {
+                anchors.fill: parent
+                radius: mainButton.radius
+                visible: !mainButton.highlighted
+                color: mainButton.backgroundColor
+                gradient: mainButton.disclosureGradient ? disclosureFill : null
+                Gradient {
+                    id: disclosureFill
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: mainButton.disclosureStops[0] ?? "transparent" }
+                    GradientStop { position: 0.4; color: mainButton.disclosureStops[1] ?? "transparent" }
+                    GradientStop { position: 1; color: mainButton.disclosureStops[2] ?? "transparent" }
+                }
+            }
+            ToolSelection {
+                id: toolSelection
+                anchors.fill: parent
+                target: mainButton
+                indicatorBounds: {
+                    const content = buttonLabel.displayedContentBounds
+                    return Qt.rect(buttonLabel.x + content.x, 0, content.width, 0)
+                }
+            }
         }
 
         // Keep explicit activation available for keyboard and touch input.
@@ -182,7 +204,7 @@ Item {
             }
             color: !mainButton.enabled
                 ? mainButton.SmoothUI.theme.res.textFillColorDisabled
-                : mainButton.highlighted ? mainButton.SmoothUI.textColor
+                : mainButton.highlighted || mainButton.disclosureEmphasis ? mainButton.SmoothUI.textColor
                 : mainButton.SmoothUI.theme.res.textFillColorSecondary
         }
 
@@ -200,6 +222,25 @@ Item {
             text: root.tooltip
             x: root.compactPresentation ? mainButton.width + 6 : (mainButton.width - implicitWidth) / 2
             delay: root.compactPresentation ? 130 : 1000
+        }
+    }
+
+    component ToolSelection: AccentDecoration {
+        required property var target
+        SmoothUI.dark: target.SmoothUI.dark
+        accentColor: target.SmoothUI.theme.accentColor
+        // UnderlinedTab supplies the short solid mark when the gradient is off.
+        role: AccentDecoration.UnderlinedTab
+        selected: target.enabled && target.highlighted
+        visible: selected
+        radius: target.SmoothUI.radius
+        selectedFill: Qt.alpha(solidSelectedForeground, 0.14)
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: target.SmoothUI.theme.res.subtleFillColorTertiary
+            visible: target.enabled && target.down
         }
     }
 
@@ -399,8 +440,34 @@ Item {
                         property var itemData: modelData
 
                         enabled: root.enabled && (itemData.enabled !== undefined ? itemData.enabled : true)
-                        highlighted: itemData.active === true
+                        highlighted: enabled && itemData.active === true
                         hoverEnabled: true
+                        readonly property color foreground: highlighted ? rowSelection.foreground : SmoothUI.textColor
+
+                        background: FocusItem {
+                            implicitWidth: Theme.controlHeight
+                            implicitHeight: Theme.controlHeight
+                            target: expandItemButton
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: expandItemButton.SmoothUI.radius
+                                visible: !expandItemButton.highlighted
+                                color: Theme.uncheckedInputColor(expandItemButton, true, true,
+                                                                 expandItemButton.SmoothUI.dark)
+                            }
+                            ToolSelection {
+                                id: rowSelection
+                                anchors.fill: parent
+                                target: expandItemButton
+                                indicatorBounds: {
+                                    const width = Math.min(rowLabel.width, rowLabel.contentWidth)
+                                    const offset = rowLabel.effectiveHorizontalAlignment === Text.AlignRight
+                                        ? rowLabel.width - width : 0
+                                    return Qt.rect(rowContent.x + rowLabel.x + offset, 0, width, 0)
+                                }
+                            }
+                        }
 
                         // 使用计数器来跟踪 hover 状态
                         onHoveredChanged: {
@@ -423,6 +490,7 @@ Item {
                         }
 
                         contentItem: RowLayout {
+                            id: rowContent
                             spacing: 8
 
                             // 图标
@@ -430,15 +498,16 @@ Item {
                                 Layout.preferredWidth: itemData.iconSize || 16
                                 Layout.preferredHeight: itemData.iconSize || 16
                                 source: itemData.icon || ""
-                                color: expandItemButton.SmoothUI.textColor
+                                color: expandItemButton.foreground
                             }
 
                             // 文字
                             Label {
+                                id: rowLabel
                                 Layout.fillWidth: true
                                 text: itemData.text || ""
                                 font: Typography.body
-                                color: expandItemButton.SmoothUI.textColor
+                                color: expandItemButton.foreground
                                 elide: Text.ElideRight
                             }
 

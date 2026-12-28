@@ -62,7 +62,6 @@ ToolbarSurface {
         height: 44
         compactPresentation: toolbar.compact
         showGroupLabel: !toolbar.compact && !toolbar.densityChanging
-        emphasizeExpanded: true
         disclosureGroup: expandItems.length > 0 ? toolbar : null
         expandDirection: 0
         hoverDelay: 110

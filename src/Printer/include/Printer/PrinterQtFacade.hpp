@@ -22,6 +22,8 @@ namespace GeoPlatform::Printer {
 class PrinterQtFacade final : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(bool canReceiveJob READ canReceiveJob NOTIFY connectionChanged)
+    Q_PROPERTY(QString currentJobId READ currentJobId NOTIFY jobChanged)
     Q_PROPERTY(bool statusFresh READ statusFresh NOTIFY statusChanged)
     Q_PROPERTY(bool canDisconnect READ canDisconnect NOTIFY connectionChanged)
     Q_PROPERTY(bool canReconnect READ canReconnect NOTIFY connectionChanged)
@@ -130,6 +132,13 @@ public:
                              QObject* parent = nullptr);
     ~PrinterQtFacade() override;
 
+    // A successful handshake can precede the first authoritative status.
+    bool canReceiveJob() const {
+        return statusFresh() && m_selectedDevice.online && m_capabilities.upload && !transferBusy() && !printing()
+            && (m_status.state == QStringLiteral("ready") || m_status.state == QStringLiteral("completed")
+                || m_status.state == QStringLiteral("cancel"));
+    }
+    QString currentJobId() const { return statusFresh() ? m_status.jobId : QString{}; }
     bool statusFresh() const { return connected() && m_hasStatus; }
     bool canDisconnect() const;
     bool canReconnect() const;

@@ -656,8 +656,13 @@ bool PrinterQtFacade::canDisconnect() const {
 }
 
 bool PrinterQtFacade::canReconnect() const {
+    // A lost upload/control response may only query the same printer. The pending
+    // operation stays unresolved until a fresh status arrives.
+    const bool recovering = !connected() && !m_deviceOutcomeUnknown && !deviceControlBusy()
+        && (m_transferState == TransferUnknown || m_controlOutcomeUnknown)
+        && m_devices.findById(m_selectedDevice.deviceId);
     return !m_selectedDevice.deviceId.isEmpty() && m_selectedDevice.online && m_agentAvailable
-        && m_connectionState != Connecting && !transferBusy() && m_controlRequestId == 0;
+        && m_connectionState != Connecting && (!transferBusy() || recovering) && m_controlRequestId == 0;
 }
 
 bool PrinterQtFacade::disconnectDevice() {
@@ -678,6 +683,10 @@ bool PrinterQtFacade::disconnectDevice() {
 
 bool PrinterQtFacade::reconnectDevice() {
     if (!canReconnect()) return false;
+    if (m_transferState == TransferUnknown || m_controlOutcomeUnknown) {
+        selectDevice(m_selectedDevice.deviceId);
+        return true;
+    }
     resetCameraSession(true);
     ++m_sessionId;
     m_agent->releaseDevice();

@@ -324,12 +324,14 @@ int main(int argc, char* argv[]) {
     connected.success = true;
     fake->publish(connected);
 
+    if (!require(!facade->canReceiveJob(), "handshake enabled sending before printer status")) return EXIT_FAILURE;
     GeoPlatform::PrinterCore::Event cameraStatus;
     cameraStatus.type = GeoPlatform::PrinterCore::EventType::StatusChanged;
     cameraStatus.status.state = "ready";
     cameraStatus.status.cameraAvailable = true;
     cameraStatus.status.cameraStreamUrl = "http://127.0.0.1/expired.m3u8";
     fake->publish(cameraStatus);
+    if (!require(facade->canReceiveJob(), "ready device rejected a new job")) return EXIT_FAILURE;
     facade->startCameraStream();
     if (!require(fake->cameraControlCalls == 1 && fake->cameraEnabled,
                  "starting video did not send the camera open command")

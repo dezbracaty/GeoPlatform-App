@@ -86,8 +86,15 @@ ColumnLayout {
             spacing: 2
             Label {
                 Layout.fillWidth: true
-                text: PrinterService.selectedDeviceName
+                id: deviceNameLabel
+                text: PrinterService.selectedDeviceName || PrinterService.selectedDeviceId
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
+                ToolTip.visible: nameHover.hovered
+                ToolTip.text: deviceNameLabel.text
+                HoverHandler { id: nameHover }
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
@@ -129,7 +136,7 @@ ColumnLayout {
             implicitHeight: PrintWorkspaceStyle.controlHeight
             font: Typography.caption
             visible: PrinterService.connected || PrinterService.connectionState === PrinterService.Connecting
-            enabled: PrinterService.canDisconnect
+            enabled: PrinterService.canDisconnect && !PrinterService.printing
             onClicked: {
                 if (PrinterService.connectionState === PrinterService.Connecting)
                     PrinterService.disconnectDevice();
@@ -148,7 +155,7 @@ ColumnLayout {
             implicitHeight: PrintWorkspaceStyle.controlHeight
             font: Typography.caption
             visible: PrinterService.connectionState !== PrinterService.Connecting
-            enabled: PrinterService.canReconnect
+            enabled: PrinterService.canReconnect && !PrinterService.printing
             onClicked: {
                 if (PrinterService.deviceAccessRequired)
                     accessDialog.open();
@@ -556,58 +563,22 @@ ColumnLayout {
             }
         }
     }
-    ContentDialog {
+    ConfirmationDialog {
         id: disconnectDialog
         objectName: "printerDisconnectDialog"
         title: qsTr("Disconnect from this device?")
-        Label {
-            width: disconnectDialog.availableWidth
-            text: qsTr("Only GeoPlatform will disconnect. Printing and heating on the printer will continue.")
-            wrapMode: Text.Wrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: qsTr("Cancel")
-                onClicked: disconnectDialog.close()
-            }
-            Button {
-                objectName: "printerConfirmDisconnectButton"
-                text: qsTr("Disconnect")
-                highlighted: true
-                enabled: PrinterService.canDisconnect
-                onClicked: {
-                    PrinterService.disconnectDevice();
-                    disconnectDialog.close();
-                }
-            }
+        message: qsTr("Only GeoPlatform will disconnect. Printing and heating on the printer will continue.")
+        cancelText: qsTr("Cancel")
+        confirmText: qsTr("Disconnect")
+        confirmObjectName: "printerConfirmDisconnectButton"
+        confirmEnabled: PrinterService.canDisconnect && !PrinterService.printing
+        onCancelRequested: disconnectDialog.close()
+        onConfirmRequested: {
+            PrinterService.disconnectDevice();
+            disconnectDialog.close();
         }
     }
-    ContentDialog {
-        id: stopDialog
-        objectName: "printerStopDialog"
-        title: qsTr("Stop this print job?")
-        Label {
-            width: stopDialog.availableWidth
-            text: qsTr("The current job will end and cannot be resumed after stopping.")
-            wrapMode: Text.Wrap
-        }
-        footer: DialogButtonBox {
-            Button {
-                text: qsTr("Cancel")
-                onClicked: stopDialog.close()
-            }
-            Button {
-                objectName: "printerConfirmStopButton"
-                text: qsTr("Stop printing")
-                enabled: PrinterService.jobControllable
-                highlighted: true
-                onClicked: {
-                    PrinterService.cancelPrint();
-                    stopDialog.close();
-                }
-            }
-        }
-    }
+    PrinterStopDialog { id: stopDialog }
     ContentDialog {
         id: accessDialog
         title: qsTr("Device access code")

@@ -8,6 +8,7 @@
 #include <QQmlExpression>
 #include <QQuickStyle>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTest>
@@ -98,12 +99,9 @@ int main(int argc, char** argv) {
         const auto page = read("pages/3DPrintPage.qml");
         auto dialog = between(page, "    // Capture an immutable send intent.",
                               "    ContentDialog {\n        id: renamePlateDialog");
-        dialog += qmlBlock(page, "id: sendConfirmation", "ContentDialog") + '\n';
+        dialog += qmlBlock(page, "id: sendConfirmation", "ConfirmationDialog") + '\n';
         dialog += between(page, "    Connections {\n        target: SlicingPreviewBridge",
                           "    // Historical custom DockTab implementation");
-        dialog += between(page,
-            "    Connections {\n        target: PrinterService\n\n        function onConnectionChanged()",
-            "    function pageForEnvironment(");
         const auto bar = read("components/GlobalPrintCommandBar.qml");
         auto barState = between(bar, "    readonly property int jobState:",
                                 "    readonly property real availableWidth:");
@@ -148,21 +146,37 @@ import QtQuick.Layouts
 import SmoothUI
 import SmoothUI.Controls
 import SmoothUI.impl
-import GeoPlatformTestStyle 1.0
+import GeoPlatform 1.0
 ApplicationWindow {
  id: root
  SmoothUI.theme: Theme.of(root)
  width: 800; height: 600; visible: true
+ property bool journalScreenshotFrame: false
  property string stateLabel: "Printing"
- property bool pendingPrintAfterConnect: false
- property int printerPopupOpens: 0
- function openPrinterControl() { printerPopupOpens++ }
+ QtObject {
+  id: globalPrintBar
+  property bool deviceMode: false
+  property string activePlateName: "Plate 1"
+  property bool sendReady: printer.connected && printer.statusFresh && printer.supportsUpload
+    && !printer.printing && !printer.transferBusy && !preview.isLoading && !tasks.isBusy
+    && (preview.nativePlateOutput || !settings.hasPendingReslice) && preview.printOutputReady
+  function selectMode(device) { deviceMode = device }
+ }
  QtObject { id: printerControlPopup; function close() {} }
  QtObject { id: stopDialog; function open() {} }
  QtObject { id: verifyDialog; function open() {} }
  Item { id: control; signal flashforgeAccountRequested(); SmoothUI.theme: Theme.of(control) }
  QtObject {
   id: printer
+  property bool canReceiveJob: connected && statusFresh && supportsUpload && !printing && !transferBusy
+  property bool agentAvailable: true
+  property bool selectedDeviceOnline: true
+  property string selectedDeviceIp: "192.168.1.128"
+  property string selectedDeviceModel: "AD5X"
+  property bool deviceAccessRequired: false
+  property string agentError: ""
+  property bool canReconnect: true
+  property bool canDisconnect: true
   property bool jobNoticeIsSubmission: true
   property bool jobNoticeDismissed: false
   property bool canCancelSubmission: transferState === 9
@@ -223,13 +237,19 @@ ApplicationWindow {
  QtObject {
   id: preview
   property bool printOutputReady: true
+  property string currentPrintBedId: "plate-1"
   property bool nativePlateOutput: false
   property bool isLoading: false
   property bool geometryAvailable: true
+  property bool resliceAvailable: true
+  property bool printPackageExportAvailable: true
+  property bool previewInspectModifierPressed: false
+  property bool previewCursorSnapEnabled: false
   property string printOutputPath: "/mock/job.gcode"
   property string printPackagePath: "/mock/job.gcode.3mf"
   property var submissions: []
   signal currentToolpathPreviewChanged()
+  signal publicationEpochChanged()
   function canExportPrintOutput(format) { return printOutputReady && (format === "gcode" || format === "gcode-3mf") }
   function defaultPrintOutputFileName(format) { return format === "gcode" ? "job.gcode" : "job.gcode.3mf" }
   function submitConfirmedPrint(format, path, deviceId, name, printNow, leveling) {
@@ -250,13 +270,27 @@ ApplicationWindow {
   signal presetSelectionChanged()
   signal machineSelectionChanged()
  }
- QtObject { id: tasks; property bool isBusy: false }
+ QtObject {
+  id: tasks
+  property bool isBusy: false
+  property real currentProgress: 0
+  property string currentTask: "slice"
+  property string currentDescription: "Generating G-code"
+  property bool reduceMotion: true
+  property bool backgroundReplay: false
+ }
 )QML");
         qmlRegisterSingletonType(
             QUrl::fromLocalFile(QStringLiteral(PRINTER_QML_ROOT) + "/global/PrintWorkspaceStyle.qml"),
-            "GeoPlatformTestStyle", 1, 0, "PrintWorkspaceStyle");
+            "GeoPlatform", 1, 0, "PrintWorkspaceStyle");
         QQmlEngine engine;
         engine.addImportPath(QStringLiteral(PRINTER_TEST_IMPORTS));
+        QQmlComponent settingsHelper(&engine);
+        settingsHelper.setData("import QtQuick; QtObject { function getPrintToolbarCompact() { return true } }", QUrl());
+        auto* preferences = settingsHelper.create();
+        check(preferences, settingsHelper.errorString());
+        preferences->setParent(&engine);
+        engine.rootContext()->setContextProperty("SettingsHelper", preferences);
         QStringList qmlWarnings;
         QObject::connect(&engine, &QQmlEngine::warnings, &engine,
                          [&qmlWarnings](const QList<QQmlError>& warnings) {
@@ -273,10 +307,9 @@ ApplicationWindow {
                     "moonrakerConnection.enter = null; moonrakerConnection.exit = null");
         QTest::qWait(100);
 
-        evaluate(r, "root.pendingPrintAfterConnect = true; printer.connectionChanged()");
+        evaluate(r, "printer.connected = false; root.openPrintConfirmation(); printer.connected = true; printer.connectionChanged()");
         QTest::qWait(250);
-        expect(r, "sendConfirmation.visible && !root.pendingPrintAfterConnect && preview.submissions.length === 0");
-        close(r);
+        expect(r, "!sendConfirmation.visible && preview.submissions.length === 0 && !globalPrintBar.deviceMode");
         // Keep custom actions inside the shared, padded dialog footer.
         auto expectFooter = [r](const QString& dialogId, int count) {
             expect(r, dialogId + ".footer.count === " + QString::number(count)
@@ -292,9 +325,11 @@ ApplicationWindow {
         };
         open(r);
         expectFooter("sendConfirmation", 3);
-        expect(r, "preview.submissions.length === 0 && !levelingOption.checked && uploadOnlyButton.activeFocus");
-        evaluate(r, "uploadOnlyButton.clicked()");
-        expect(r, "preview.submissions.length === 1 && preview.submissions[0].format === 'gcode'"
+        expect(r, "preview.submissions.length === 0 && !levelingOption.checked");
+        check(named(r, "printerSendCancel")->property("activeFocus").toBool(),
+              "Cancel must have initial focus");
+        click(r, "printerSendUploadOnly");
+        expect(r, "globalPrintBar.deviceMode && preview.submissions.length === 1 && preview.submissions[0].format === 'gcode'"
                   " && preview.submissions[0].path === '/mock/job.gcode'"
                   " && preview.submissions[0].deviceId === 'device-A'"
                   " && preview.submissions[0].name === 'job.gcode'"
@@ -317,8 +352,10 @@ ApplicationWindow {
         close(r);
 
         const QStringList invalidators = {
+            "preview.currentPrintBedId = 'plate-2'; preview.currentPrintBedId = 'plate-1'",
+            "printer.statusFresh = false; printer.statusFresh = true",
             "preview.printOutputPathChanged()", // Same value, new generation.
-            "preview.currentToolpathPreviewChanged()",
+            "preview.currentToolpathPreviewChanged()", "preview.publicationEpochChanged()",
             "settings.settingsChanged()", "settings.schemaChanged()",
             "settings.presetSelectionChanged()", "settings.machineSelectionChanged()",
             "settings.schemaRevision++",
@@ -334,7 +371,9 @@ ApplicationWindow {
         for (const auto& invalidator : invalidators) {
             open(r);
             evaluate(r, invalidator);
-            expect(r, "sendConfirmation.invalidated && !sendConfirmation.intentValid && !uploadOnlyButton.enabled");
+            expect(r, "sendConfirmation.invalidated && !sendConfirmation.intentValid");
+            check(!named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+                  "Invalidated intent left Upload Only enabled");
             evaluate(r, "root.confirmPrintSend(true)");
             expect(r, "preview.submissions.length === 3");
             close(r);
@@ -349,7 +388,9 @@ ApplicationWindow {
         expect(r, "!sendConfirmation.visible && preview.submissions.length === 3");
         evaluate(r, "preview.nativePlateOutput = true");
         open(r);
-        expect(r, "uploadOnlyButton.enabled && preview.submissions.length === 3");
+        expect(r, "preview.submissions.length === 3");
+        check(named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+              "Current native plate output must allow Upload Only");
         close(r);
         evaluate(r, "preview.nativePlateOutput = false; settings.hasPendingReslice = false");
 
@@ -358,7 +399,9 @@ ApplicationWindow {
         open(r);
         check(!named(r, "printerSendUploadAndPrint")->property("enabled").toBool(), "Start capability ignored");
         evaluate(r, "root.confirmPrintSend(true)");
-        expect(r, "preview.submissions.length === 0 && uploadOnlyButton.enabled");
+        expect(r, "preview.submissions.length === 0");
+        check(named(r, "printerSendUploadOnly")->property("enabled").toBool(),
+              "A missing start capability must not disable Upload Only");
         click(r, "printerSendUploadOnly");
         expect(r, "preview.submissions.length === 1 && !preview.submissions[0].printNow");
         close(r);
@@ -445,7 +488,7 @@ ApplicationWindow {
         expect(r, "printer.statusQueries === 2 && printer.commandOutcomeUnknown && printer.dismissals === 0");
         evaluate(r, "printer.commandOutcomeUnknown = false");
         evaluate(r, "printer.transferState = 10; printer.jobState = 1; printer.printing = true");
-        expect(r, "commandBar.printControlsVisible && !commandBar.terminalJobVisible"
+        expect(r, "commandBar.printingMode && !commandBar.terminalJobVisible"
                   " && commandBar.currentJobName === 'Physical B.gcode'");
         evaluate(r, "printer.printing = false; printer.jobState = 15; printer.jobNoticeIsSubmission = false");
         expect(r, "commandBar.jobCancelled && commandBar.terminalJobVisible && commandBar.currentJobName === 'Physical B.gcode'");
@@ -473,6 +516,85 @@ ApplicationWindow {
               && fileLabel->property("x").toDouble() + labelWidth <= rowWidth + 0.5,
               "Long job filename escapes its parent row");
         check(rowWidth <= 280.5, "Long job filename expanded the constrained job panel");
+        // Exercise the shipped action loader and geometry under isolated narrow hosts.
+        // Only the preset popup is substituted. Its compact and full widths are upper bounds.
+        auto layout = bar;
+        layout.replace(qmlBlock(bar, "id: machineSelector", "MachineSelectionBar"), R"QML(
+            Button {
+                id: machineSelector
+                objectName: "machineSelectorButton"
+                text: "AD5X"
+                height: root.rowHeight
+                width: root.narrow ? 112 : 218
+            }
+        )QML");
+        for (int i = 0; i < enums.size(); ++i)
+            layout.replace("PrinterService." + enums[i], QString::number(i));
+        layout.replace("PrinterService.ConnectionError", "2");
+        layout.replace("PrinterService.Connecting", "3");
+        QQmlContext context(engine.rootContext());
+        for (const auto& binding : QStringList{"PrinterService:printer", "SlicingPreviewBridge:preview",
+                                              "SliceSettingsBridge:settings", "TaskStateNotifier:tasks",
+                                              "StartupState:tasks"})
+            context.setContextProperty(binding.section(':', 0, 0), evaluate(r, binding.section(':', 1, 1)).value<QObject*>());
+        evaluate(r, "printer.jobState = 0; printer.printing = false; printer.jobError = '';"
+                    "printer.jobNoticeIsSubmission = false; printer.supportedPrintFormats = ['gcode'];"
+                    "printer.selectedDeviceName = 'AD5X long physical printer name 123456789';");
+        QQmlComponent command(&engine);
+        command.setData(layout.toUtf8(), QUrl::fromLocalFile(QStringLiteral(PRINTER_QML_ROOT) + "/components/CommandTest.qml"));
+        auto* window = qobject_cast<QQuickWindow*>(r);
+        std::unique_ptr<QQuickItem> toolbar(qobject_cast<QQuickItem*>(command.createWithInitialProperties(
+            {{"popupHost", QVariant::fromValue(window->contentItem())}, {"workspaceName", "slicing"}}, &context)));
+        check(toolbar != nullptr, command.errorString());
+        auto* t = toolbar.get();
+        t->setParentItem(window->contentItem());
+        auto bounds = [t](const QString& name) {
+            auto* button = qobject_cast<QQuickItem*>(named(t, name));
+            return button->mapRectToItem(t, button->boundingRect());
+        };
+        for (int width : {1440, 1360, 1120, 960, 959, 720, 600, 580, 540, 320}) {
+            window->setWidth(width);
+            QTest::qWait(60);
+            const auto tabs = bounds("printCommandModes");
+            const auto height = t->height();
+            for (const bool device : {false, true, false}) {
+                click(t, device ? "printDeviceMode" : "printPlateMode");
+                QTest::qWait(50);
+                const auto info = QString("width=%1 device=%2").arg(width).arg(device);
+                const auto rect = t->boundingRect();
+                check(bounds("printCommandModes") == tabs && t->height() == height, "Mode moved: " + info + QString(" %1->%2").arg(height).arg(t->height()));
+                check(rect.width() + t->property("startInset").toReal() <= width - 15, "Outside host: " + info);
+                const QStringList plate{"printResliceButton", "printOutputExportButton"};
+                const QStringList machine{"printerSwitchButton", "printerBarDisconnectButton", "printerSendButton"};
+                for (const auto& name : device ? plate : machine)
+                    check(!t->findChild<QObject*>(name), "Inactive action retained: " + name);
+                QList<QRectF> seen;
+                for (const auto& name : QStringList{"machineSelectorButton", "printCommandModes", "printerStatusButton"}
+                                               + (device ? machine : plate)) {
+                    const auto box = bounds(name);
+                    check(named(t, name)->property("visible").toBool() && rect.contains(box), "Clipped: " + name + info);
+                    for (const auto& previous : seen) check(!box.intersects(previous), "Overlap: " + name + info);
+                    seen.append(box);
+                }
+                std::cout << info.toStdString() << " bar=" << rect.width() << "x" << rect.height()
+                          << " tabs=" << tabs.x() << "," << tabs.y() << " " << tabs.width()
+                          << "x" << tabs.height() << '\n';
+            }
+        }
+        click(t, "printDeviceMode");
+        evaluate(r, "printer.printing = true; printer.jobState = 1");
+        QTest::qWait(50);
+        check(!named(t, "printerSendButton")->property("visible").toBool()
+              && named(t, "printerPauseResumeButton")->property("visible").toBool(), "Busy printer accepted a new job");
+        evaluate(r, "printer.printing = false; printer.jobState = 0; settings.hasPendingReslice = true");
+        expect(t, "!root.sendReady");
+        evaluate(r, "settings.hasPendingReslice = false");
+        evaluate(t, "root.workspaceName = 'normal'; root.previewPlateState = 'sliced'; root.activePlateId = 'plate-2'");
+        expect(t, "!root.sendReady");
+        evaluate(t, "root.activePlateId = 'plate-1'");
+        expect(t, "root.sendReady");
+        evaluate(t, "root.previewPlateState = 'expired'");
+        expect(t, "!root.sendReady");
         check(qmlWarnings.isEmpty(), "QML runtime warnings: " + qmlWarnings.join('\n'));
         std::cout << "Printer send confirmation and transfer QML runtime contracts passed\n";
         return 0;

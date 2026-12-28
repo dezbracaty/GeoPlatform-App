@@ -14,6 +14,7 @@ Item {
     property int exportFileRequestId: 0
     property string exportFormatId: ""
     property string exportSourcePath: ""
+    property string exportResult: ""
     property bool showAllPlates: false
     readonly property bool ordinaryPreview: !CalibrationBridge.previewActive && !manualSupportActive
     readonly property string currentPlateId: SlicingPreviewBridge.currentPrintBedId || plateDocument.activePrintBedId
@@ -87,6 +88,7 @@ Item {
         if (!SlicingPreviewBridge.canExportPrintOutput(formatId)) {
             return
         }
+        exportResult = ""
         exportFormatId = formatId
         exportSourcePath = formatId === "gcode-3mf" ? SlicingPreviewBridge.printPackagePath : SlicingPreviewBridge.printOutputPath
         exportFileRequestId = FilePicker.saveFile({
@@ -335,11 +337,14 @@ Item {
                                   ? SlicingPreviewBridge.printPackagePath : SlicingPreviewBridge.printOutputPath
                 if (centralFragment.exportSourcePath.length > 0
                         && currentPath === centralFragment.exportSourcePath
-                        && !TaskStateNotifier.isBusy)
-                    SlicingPreviewBridge.exportCurrentPrintOutputAs(
+                        && !TaskStateNotifier.isBusy
+                        && SlicingPreviewBridge.canExportPrintOutput(centralFragment.exportFormatId)) {
+                    const success = SlicingPreviewBridge.exportCurrentPrintOutputAs(
                                 centralFragment.exportFormatId,
                                 centralFragment.toLocalFilePath(urls[0]))
-                else
+                    centralFragment.exportResult = success ? qsTr("%1 exported").arg(
+                        centralFragment.exportFormatId === "gcode" ? "G-code" : "Gcode.3MF") : qsTr("Export failed")
+                } else
                     NotificationManager.showWarning(qsTr("Export"), qsTr("The current plate or slicing result changed. Export again."))
             }
             centralFragment.exportFormatId = ""
@@ -358,6 +363,7 @@ Item {
     Connections {
         target: SlicingPreviewBridge
         function onPrintOutputPathChanged() {
+            centralFragment.exportResult = ""
             if (centralFragment.exportFileRequestId !== 0)
                 centralFragment.exportSourcePath = ""
         }
