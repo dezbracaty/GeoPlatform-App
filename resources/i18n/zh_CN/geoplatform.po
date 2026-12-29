@@ -504,6 +504,9 @@ msgstr "仪表板"
 msgid "Date Modified"
 msgstr "修改时间"
 
+msgid "Debug"
+msgstr "调试"
+
 msgid "Debugging Ready"
 msgstr "调试准备完成"
 
@@ -638,6 +641,9 @@ msgstr "擦除"
 
 msgid "Erase all painting"
 msgstr "擦除所有涂绘"
+
+msgid "Exit Program"
+msgstr "退出程序"
 
 msgid "Expected Image"
 msgstr "期望图像"
@@ -1265,6 +1271,12 @@ msgstr "真实渲染"
 
 msgid "Primary Color"
 msgstr "主题色"
+
+msgid "Primary color gradient"
+msgstr "主色渐变"
+
+msgid "Button preview"
+msgstr "按钮预览"
 
 msgid "Primary type: %1"
 msgstr "主类型: %1"
@@ -2243,6 +2255,9 @@ msgstr "%1 槽"
 
 msgid "Paint Model"
 msgstr "模型涂色"
+
+msgid "Paint Supports"
+msgstr "支撑涂绘"
 
 msgid "Unpainted area"
 msgstr "未涂色区域"
@@ -4218,8 +4233,11 @@ msgstr "打开 3MF"
 msgid "Replace the current project?"
 msgstr "替换当前工程？"
 
-msgid "Open the complete project to restore its printer, settings and print plates, or import models using the current printer and process. Material slots are added when needed."
-msgstr "打开完整工程可恢复其中的打印机、参数和打印盘；导入模型时使用当前打印机与工艺，并按需增加耗材槽位。"
+msgid "Use the current printer and process. Material slots are added when needed."
+msgstr "使用当前打印机与工艺，并按需增加耗材槽位。"
+
+msgid "Restore the project's printer, settings and print plates."
+msgstr "恢复工程中的打印机、参数和打印盘。"
 
 msgid "The current models and print plates will be replaced with this project. The previous project's undo history will be cleared after the new project opens successfully."
 msgstr "当前模型和打印盘将被此工程替换。新工程成功打开后，将清除旧工程的撤销历史。"
@@ -6240,3 +6258,63 @@ msgstr "边"
 
 msgid "Corner"
 msgstr "角"
+
+msgid "Current Plate"
+msgstr "当前盘"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Switch Printer"
+msgstr "换机"
+
+msgid "Connect Device"
+msgstr "连接设备"
+
+msgid "Not connected"
+msgstr "待连接"
+
+msgid "Cancel Print"
+msgstr "取消打印"
+
+msgid "Connection failed"
+msgstr "连接失败"
+
+msgid "G-code is out of date"
+msgstr "G-code 已过期"
+
+msgid "Exporting…"
+msgstr "正在导出…"
+
+msgid "%1 exported"
+msgstr "%1 已导出"
+
+msgid "Export failed"
+msgstr "导出失败"
+
+msgid "Connecting will disconnect %1."
+msgstr "连接后将断开与 %1 的连接。"
+
+msgid "The printer or job changed. Check the printer before trying again."
+msgstr "设备或任务已变化，请核对后重试。"
+
+msgid "Go back"
+msgstr "返回"
+
+msgid "No printer connected"
+msgstr "未连接设备"
+
+msgid "Disconnect Printer"
+msgstr "断开连接"
+
+msgid "Change"
+msgstr "换机"
+
+msgid "Upload cancelled"
+msgstr "上传已取消"
+
+msgid "Print cancelled"
+msgstr "打印已取消"
+
+msgid "Waiting for printer state"
+msgstr "等待设备状态"

@@ -37,6 +37,7 @@ struct SliceOutputRecord {
         DBInstanceID modelId;
         std::array<double, 16> matrix;
         std::uint64_t geometryRevision = 0;
+        std::optional<std::vector<std::string>> surfaceAnnotations;
     };
     std::optional<std::vector<SourceTransform>> sourceTransforms;
     std::optional<std::array<double, 3>> sourceBedOffset;

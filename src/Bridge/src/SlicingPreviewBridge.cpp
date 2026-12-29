@@ -268,6 +268,20 @@ std::shared_ptr<GeoPlatform::ToolpathPreviewDB> SlicingPreviewBridge::getCurrent
     return sliceInputsCurrent(*m_currentOutput) ? m_activePreview : nullptr;
 }
 
+QVariantList SlicingPreviewBridge::supportEditSources() const {
+    QVariantList sources;
+    const auto output = currentOutput();
+    if (!output || !output->isModelSlice()) return sources;
+    auto* document = DocumentManager::instance();
+    for (const auto id : output->sourceModelIds) {
+        const auto model = document->getDB<ModelInstanceDB>(id);
+        if (model && model->getPrintable() && model->getParentPrintBedDBId() == output->printBedId)
+            sources.append(QVariantMap{{"id", id.toQString()},
+                {"name", QString::fromStdString(model->getDisplayName())}});
+    }
+    return sources;
+}
+
 std::shared_ptr<const GeoPlatform::SliceOutputRecord> SlicingPreviewBridge::currentOutput() const {
     if (!m_currentOutput || !outputPrintBedAvailable(*m_currentOutput)) return nullptr;
     if (!m_currentOutput->profileRevision && !m_currentOutput->sourceBedOffset) return m_currentOutput;
@@ -2187,7 +2201,9 @@ void SlicingPreviewBridge::checkDocumentChanges() {
         (beds.count(output->printBedId) ||
          std::any_of(output->sourceModelIds.begin(), output->sourceModelIds.end(),
             [&](const auto& id) { return transforms.count(id) != 0; })) && !output->matchesSourceTransforms();
-    if (removedPreview || removedBed || removedFileSource || movedSource) retireCurrentOutput(false);
+    const bool changedAnnotations = output && !changedObjects.empty() && !output->matchesSourceTransforms();
+    if (removedPreview || removedBed || removedFileSource || movedSource || changedAnnotations)
+        retireCurrentOutput(false);
 
     std::erase_if(m_historicalSources, [](const auto& entry) { return entry.second.preview.expired(); });
     auto restoredPreviews = std::exchange(m_restoredPreviews, {});
@@ -2458,7 +2474,7 @@ bool SlicingPreviewBridge::submitConfirmedPrint(const QString& formatId, const Q
         const QString& deviceId, const QString& destinationName, bool printNow, bool leveling) {
     const auto output = currentOutput();
     auto* printer = GeoPlatform::Printer::PrinterQtFacade::instance();
-    if (!output || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
+    if (!output || !printer->canReceiveJob() || printer->selectedDeviceId() != deviceId || !canExportPrintOutput(formatId) ||
         path != resolveCurrentPrintOutputPath(formatId)) return false;
     printer->submitJobWithSource(path, destinationName, formatId, printNow, leveling,
         false, false, false, false, output->leaseFor(path));

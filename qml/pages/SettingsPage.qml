@@ -256,35 +256,61 @@ ScrollablePage {
     GroupBox{
         title: qsTr("Primary Color")
         Layout.fillWidth: true
-        Flow {
-            spacing: 10
+        ColumnLayout {
             anchors.fill: parent
-            Repeater{
-                model: accentColors
-                delegate: Rectangle{
-                    required property var model
-                    implicitWidth: 48
-                    implicitHeight: 48
-                    radius: Theme.controlRadius
-                    border.color: model.color().darkest()
-                    border.width: 1
-                    color: mouse_item_accent_color.containsMouse? model.color().lightest() : model.color().normal
-                    Icon{
-                        source: FluentIcons.graph_CheckMark
-                        width: 24
-                        height: 24
-                        anchors.centerIn: parent
-                        color: Colors.basedOnLuminance(parent.color)
-                        visible: model.color() === Theme.primaryColor
-                    }
-                    MouseArea{
-                        id: mouse_item_accent_color
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            Theme.primaryColor = model.color()
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
+                Repeater{
+                    model: accentColors
+                    delegate: Rectangle{
+                        required property var model
+                        implicitWidth: 48
+                        implicitHeight: 48
+                        radius: Theme.controlRadius
+                        border.color: model.color().darkest()
+                        border.width: 1
+                        color: mouse_item_accent_color.containsMouse? model.color().lightest() : model.color().normal
+                        Icon{
+                            source: FluentIcons.graph_CheckMark
+                            width: 24
+                            height: 24
+                            anchors.centerIn: parent
+                            color: Colors.basedOnLuminance(parent.color)
+                            visible: model.color() === Theme.primaryColor
+                        }
+                        MouseArea{
+                            id: mouse_item_accent_color
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                Theme.primaryColor = model.color()
+                            }
                         }
                     }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space12
+
+                Switch {
+                    objectName: "settings.accentGradientEnabled"
+                    text: qsTr("Primary color gradient")
+                    checked: SettingsHelper.accentGradientEnabled
+                    onToggled: SettingsHelper.accentGradientEnabled = checked
+                }
+                Button {
+                    Layout.preferredWidth: Math.max(112, implicitWidth)
+                    Layout.preferredHeight: Theme.actionHeight
+                    text: qsTr("Button preview")
+                    font: Typography.bodyStrong
+                    highlighted: true
+                    hoverEnabled: false
+                    focusPolicy: Qt.NoFocus
+                    Accessible.role: Accessible.StaticText
+                    // Keep the normal button appearance without a pointer target.
+                    containmentMask: Item {}
                 }
             }
         }

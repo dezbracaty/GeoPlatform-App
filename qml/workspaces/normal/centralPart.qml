@@ -22,6 +22,7 @@ Item {
                                          : false
     readonly property bool toolPanelVisible: fiberMaskSidebar.visible || cutToolPopup.visible
                                              || modelColorPaintPopup.visible || modelTransformPopup.visible
+                                             || supportPaintPanel.visible
     readonly property bool showModelTransform: renderActive && ModelTransformBridge.mode !== ModelTransformBridge.None
     onShowModelTransformChanged: {
         if (showModelTransform)
@@ -29,7 +30,14 @@ Item {
         else
             modelTransformPopup.close()
     }
+    onActivePrintBedIdChanged: {
+        if (renderActive && SlicingHandlerBridge.manualSupportActive)
+            ActionManager.triggerAction("support.manual.leave", {apply: false})
+    }
+
     onRenderActiveChanged: {
+        if (!renderActive && SlicingHandlerBridge.manualSupportActive)
+            ActionManager.triggerAction("support.manual.leave", {apply: false})
         if (!renderActive && !(Global.mainScreen && Global.mainScreen.userGuide.switchingWorkspace)) {
             const guide = Global.mainScreen ? Global.mainScreen.userGuide : null
             const session = guide ? guide.saved : null
@@ -183,13 +191,24 @@ Item {
     LeftPrintToolbar {
         id: leftPrintToolbar
         objectName: "print.toolbar.left"
-        x: PrintWorkspaceStyle.space12
-        y: Math.max(70, (parent.height - height) / 2)
-        z: 10
 
         // 传递 gridVisible 和 showBedBounds 属性
         gridVisible: centralFragment.gridVisible
         showBedBounds: centralFragment.showBedBounds
+
+        onManualSupportRequested: {
+            if (!centralFragment.renderActive || !centralFragment.threadRenderer)
+                return
+            centralFragment.threadRenderer.activateCameraInput()
+            ActionManager.triggerAction("support.manual.enter", {
+                prepare: true,
+                modelId: SelectionBridge.activeInstanceId,
+                printBedId: centralFragment.activePrintBedId,
+                viewId: String(centralFragment.threadRenderer.viewId),
+                paintMode: "enforce",
+                clipToOverhang: false
+            })
+        }
 
         onAnalyzeMeshRequested: {
             const panel = centralFragment.configurationPanel
@@ -197,6 +216,80 @@ Item {
                     modelId: SelectionBridge.activeInstanceId
                 })) {
                 panel.showObjects()
+            }
+        }
+    }
+
+    Pane {
+        id: supportPaintPanel
+        objectName: "prepareManualSupportPanel"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.leftMargin: 156
+        anchors.topMargin: 112
+        z: 20
+        visible: centralFragment.renderActive && SlicingHandlerBridge.manualSupportActive
+
+        Column {
+            spacing: 8
+            Label { text: qsTr("Paint Supports") }
+            Label { text: qsTr("Shared by all copies of this object") }
+            Row {
+                spacing: 4
+                Repeater {
+                    model: [
+                        {mode: "enforce", label: qsTr("Enforce")},
+                        {mode: "block", label: qsTr("Block")},
+                        {mode: "erase", label: qsTr("Erase")}
+                    ]
+                    delegate: Button {
+                        required property var modelData
+                        objectName: "prepareManualSupport." + modelData.mode
+                        text: modelData.label
+                        highlighted: SlicingHandlerBridge.manualSupportPaintMode === modelData.mode
+                        onClicked: SlicingHandlerBridge.manualSupportApplySettings({paintMode: modelData.mode})
+                    }
+                }
+            }
+            Label { text: qsTr("Brush size  %1 mm").arg(SlicingHandlerBridge.manualSupportBrushSizeMm.toFixed(1)) }
+            Slider {
+                from: 1
+                to: 30
+                value: SlicingHandlerBridge.manualSupportBrushSizeMm
+                onMoved: SlicingHandlerBridge.manualSupportApplySettings({brushSizeMm: value})
+            }
+            ComboBox {
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    {label: qsTr("Circle"), value: "circle"},
+                    {label: qsTr("Sphere"), value: "sphere"},
+                    {label: qsTr("Square"), value: "square"},
+                    {label: qsTr("Triangle"), value: "triangle"}
+                ]
+                onActivated: SlicingHandlerBridge.manualSupportApplySettings({brushShape: currentValue})
+            }
+            CheckBox {
+                text: qsTr("Paint overhangs only")
+                checked: SlicingHandlerBridge.manualSupportClipToOverhang
+                onToggled: SlicingHandlerBridge.manualSupportApplySettings({clipToOverhang: checked})
+            }
+            Row {
+                spacing: 4
+                Button {
+                    text: qsTr("Clear")
+                    onClicked: SlicingHandlerBridge.manualSupportClearStrokes()
+                }
+                Button {
+                    objectName: "prepareManualSupport.cancel"
+                    text: qsTr("Cancel")
+                    onClicked: ActionManager.triggerAction("support.manual.leave", {apply: false})
+                }
+                Button {
+                    objectName: "prepareManualSupport.done"
+                    text: qsTr("Done")
+                    onClicked: ActionManager.triggerAction("support.manual.leave", {apply: true})
+                }
             }
         }
     }
@@ -331,6 +424,10 @@ Item {
     QuickActionMenu {
         id: quickActionMenu
 
+        objectName: "prepareQuickActionMenu"
+        parent: centralFragment.guideOverlay
+        compact: true
+
         // 当前菜单组 - 由 QuickActionController.getMenuGroupForContext() 返回
         property var currentMenuGroup: null
 
@@ -363,8 +460,7 @@ Item {
             quickActionMenu.refreshMenuItems()
 
             // 设置弹出位置，并把触发字符作为初始搜索文本原子化地打开。
-            quickActionMenu.x = x
-            quickActionMenu.y = y
+            quickActionMenu.openingPoint = centralFragment.mapToItem(quickActionMenu.parent, x, y)
             quickActionMenu.openWithQuery(initialText)
         }
     }

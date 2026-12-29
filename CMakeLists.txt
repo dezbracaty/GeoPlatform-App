@@ -47,7 +47,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment version")
     endif()
 endif()
-project(GeoPlatform VERSION 0.0.6)
+project(GeoPlatform VERSION 0.0.7)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     geoplatform_validate_build_inputs()
 endif()
@@ -153,6 +153,7 @@ set(QML_FILES
     qml/dialogs/ModelDetailPopup.qml
     qml/dialogs/PrinterControlPopup.qml
     qml/dialogs/PrinterDeviceDetails.qml
+    qml/dialogs/PrinterStopDialog.qml
     qml/dialogs/PrinterDeviceControls.qml
     qml/dialogs/AccountCenterPopup.qml
     qml/components/DraggablePanel.qml
@@ -188,6 +189,7 @@ set(QML_FILES
     qml/components/AppSurface.qml
     qml/components/FiberMaskCreationGuide.qml
     qml/components/ToolbarSurface.qml
+    qml/components/PrintToolbar.qml
     qml/components/PopoverSurface.qml
     qml/components/PrintPopoverHeader.qml
     qml/components/AppPopup.qml

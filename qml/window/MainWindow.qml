@@ -465,42 +465,20 @@ FramelessWindow {
         }
     }
 
-    ContentDialog {
+    ConfirmationDialog {
         id: dialog_close
+        objectName: "window.quit"
         title: qsTr("Quit")
-        Column {
-            spacing: 20
-            anchors.fill: parent
-            Label {
-                width: 300
-                wrapMode: Text.WrapAnywhere
-                text: qsTr("Are you sure you want to exit the program?")
-            }
+        message: qsTr("Are you sure you want to exit the program?")
+        cancelText: qsTr("Cancel")
+        secondaryText: qsTr("Minimize")
+        confirmText: qsTr("Exit Program")
+        onCancelRequested: close()
+        onSecondaryRequested: {
+            window.hide()
+            close()
         }
-        footer: DialogButtonBox {
-            Button {
-                implicitWidth: Math.max(76, implicitContentWidth + leftPadding + rightPadding)
-                text: qsTr("Cancel")
-                onClicked: {
-                    dialog_close.close()
-                }
-            }
-            Button {
-                implicitWidth: Math.max(76, implicitContentWidth + leftPadding + rightPadding)
-                text: qsTr("Minimize")
-                onClicked: {
-                    window.hide()
-                    dialog_close.close()
-                }
-            }
-            Button {
-                implicitWidth: Math.max(76, implicitContentWidth + leftPadding + rightPadding)
-                objectName: "window.quit.confirm"
-                text: qsTr("Ok")
-                highlighted: true
-                onClicked: StartupState.requestExit()
-            }
-        }
+        onConfirmRequested: StartupState.requestExit()
     }
 
     SliceConfigurationErrorDialog {

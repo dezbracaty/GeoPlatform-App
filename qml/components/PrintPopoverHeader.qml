@@ -5,10 +5,13 @@ import SmoothUI.Controls
 import SmoothUI.impl
 import GeoPlatform
 
-Rectangle {
+AccentDecoration {
     id: root
 
-    SmoothUI.theme: Theme.of(root)
+    role: AccentDecoration.Heading
+    decorationEnabled: false
+    indicatorWidth: 116
+    dividerVisible: true
 
     required property string title
     property bool showExpand: false
@@ -26,15 +29,6 @@ Rectangle {
     implicitHeight: PrintWorkspaceStyle.titleBarHeight
     topLeftRadius: root.cornerRadius
     topRightRadius: root.cornerRadius
-    color: PrintWorkspaceStyle.secondarySurface(root.SmoothUI.dark)
-
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 1
-        color: root.SmoothUI.theme.res.dividerStrokeColorDefault
-    }
 
     RowLayout {
         anchors.fill: parent

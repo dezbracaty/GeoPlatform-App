@@ -23,6 +23,7 @@ struct SliceSessionSourceRevision {
     std::uint64_t meshRevision{0};
     int surfaceColorRevision{0};
     std::uint64_t geometryRevision{0};
+    std::optional<std::vector<std::string>> surfaceAnnotations;
 };
 
 // Immutable value captured at the user-visible slice boundary. Worker code

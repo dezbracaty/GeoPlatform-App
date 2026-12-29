@@ -22,6 +22,13 @@ Button {
     property bool accessRequired: false
     property string errorText: ""
     property string printerName: ""
+    property string deviceId: ""
+    property string printerModel: ""
+    readonly property string shortName: {
+        const name = displayName.replace(/[\r\n]+/g, " ").trim()
+        return name.length > 14 && printerModel ? printerModel : name
+    }
+    property bool emphasizeSelection: false
     property string printerIP: ""
     property bool controlPanelOpen: false
     property bool compact: false
@@ -56,18 +63,15 @@ Button {
     }
 
     readonly property string conciseStatusText: {
-        if (!agentAvailable || (serviceError && !accessRequired))
-            return qsTr("Select printer")
-        if (!hasSelectedDevice)
-            return qsTr("Select printer")
-        if (!selectedDeviceOnline)
-            return qsTr("Offline")
-        if (accessRequired)
-            return qsTr("Access required")
-        if (loading)
-            return qsTr("Loading")
-        return displayName
+        if (!hasSelectedDevice) return qsTr("Select printer")
+        if (accessRequired) return qsTr("Access required")
+        if (serviceError || !agentAvailable) return qsTr("Connection failed")
+        if (loading) return qsTr("Connecting")
+        if (connected) return qsTr("Connected")
+        return selectedDeviceOnline ? qsTr("Not connected") : qsTr("Offline")
     }
+    readonly property bool singleLine: compact && embedded
+    Accessible.name: singleLine ? (hasSelectedDevice ? displayName + " · " : "") + conciseStatusText : statusText
 
     signal controlPanelRequested()
 
@@ -81,11 +85,12 @@ Button {
 
     background: Rectangle {
         anchors.fill: parent
-        color: root.embedded ? "transparent"
+        color: root.emphasizeSelection ? Colors.withOpacity(root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark), 0.14)
+              : root.embedded ? "transparent"
                              : root.SmoothUI.theme.res.solidBackgroundFillColorBase
         radius: root.embedded ? root.SmoothUI.radius : Theme.panelRadius
         border.color: root.SmoothUI.theme.res.cardStrokeColorDefault
-        border.width: root.embedded ? 0 : 1
+        border.width: root.embedded && !root.emphasizeSelection ? 0 : 1
 
         Rectangle {
             anchors.fill: parent
@@ -98,7 +103,7 @@ Button {
 
     contentItem: RowLayout {
         id: contentRow
-        spacing: 8
+        spacing: root.singleLine ? 5 : 8
 
         Label {
             text: qsTr("Printing device")
@@ -148,12 +153,34 @@ Button {
         Label {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            elide: Text.ElideRight
-            text: root.compact && root.embedded ? root.conciseStatusText : root.statusText
+            visible: !root.singleLine || root.hasSelectedDevice
+            elide: Text.ElideMiddle
+            maximumLineCount: 1
+            wrapMode: Text.NoWrap
+            textFormat: Text.PlainText
+            text: root.singleLine ? root.shortName : root.statusText
             font: Typography.body
             color: (!root.agentAvailable || root.serviceError)
                    ? root.SmoothUI.theme.res.textFillColorSecondary
                    : root.SmoothUI.theme.res.textFillColorPrimary
+        }
+
+        Label {
+            visible: root.singleLine && root.hasSelectedDevice
+            text: root.printerIP.match(/^\d+\.\d+\.\d+\.\d+$/)
+                  ? "· " + root.printerIP.split(".").pop() : "#" + root.deviceId.slice(-4)
+            textFormat: Text.PlainText
+            font: Typography.caption
+            color: root.SmoothUI.theme.res.textFillColorSecondary
+        }
+
+        Label {
+            objectName: "printerConnectionState"
+            visible: root.singleLine
+            text: root.conciseStatusText
+            font: root.hasSelectedDevice ? Typography.caption : Typography.body
+            color: root.deviceReady ? root.SmoothUI.theme.res.systemFillColorSuccess
+                                    : root.SmoothUI.theme.res.textFillColorPrimary
         }
 
         Rectangle {

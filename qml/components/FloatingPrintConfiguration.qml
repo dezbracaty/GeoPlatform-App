@@ -166,14 +166,17 @@ PanelSurface {
         Qt.callLater(constrainPosition)
     onMaximumXChanged: if (visible)
         Qt.callLater(constrainPosition)
-    Rectangle {
+    AccentDecoration {
         id: header
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 1
         height: 41
-        color: root.SmoothUI.dark ? root.SmoothUI.theme.res.solidBackgroundFillColorSecondary : "#f7f9fc"
+        role: AccentDecoration.Heading
+        indicatorWidth: 80
+        dividerVisible: !root.effectiveCollapsed
+        dividerColor: root.lineColor
         topLeftRadius: 8
         topRightRadius: 8
         bottomLeftRadius: root.effectiveCollapsed ? 8 : 0
@@ -213,13 +216,6 @@ PanelSurface {
                     root.collapsed = !root.collapsed;
                 }
             }
-        }
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            visible: !root.effectiveCollapsed
-            color: root.lineColor
         }
     }
 
@@ -581,12 +577,12 @@ PanelSurface {
                                 Layout.preferredWidth: 14
                                 Layout.preferredHeight: 14
                                 source: contentTab.index === 0 ? FluentIcons.graph_Equalizer : FluentIcons.graph_Package
-                                color: root.secondaryText
+                                color: processTabAppearance.iconForeground
                             }
                             Label {
                                 text: contentTab.modelData
                                 font: contentTab.font
-                                color: root.SmoothUI.dark ? root.SmoothUI.theme.res.textFillColorPrimary : (root.page === contentTab.index ? "#3b5269" : "#8a95a3")
+                                color: processTabAppearance.foreground
                             }
                             Rectangle {
                                 visible: contentTab.index === 1
@@ -605,9 +601,16 @@ PanelSurface {
                                 Layout.fillWidth: true
                             }
                         }
-                        background: Rectangle {
+                        background: AccentDecoration {
+                            id: processTabAppearance
                             radius: 4
-                            color: root.page === index ? (root.SmoothUI.dark ? root.SmoothUI.theme.res.cardBackgroundColor : "#ffffff") : "transparent"
+                            selected: root.page === contentTab.index
+                            hovered: contentTab.hovered
+                            keyboardFocus: contentTab.visualFocus
+                            selectedFill: root.SmoothUI.theme.res.cardBackgroundColor
+                            normalForeground: root.SmoothUI.theme.res.textFillColorSecondary
+                            normalIconForeground: root.secondaryText
+                            solidSelectedForeground: root.SmoothUI.theme.res.textFillColorPrimary
                         }
                         onClicked: root.page = index
                     }

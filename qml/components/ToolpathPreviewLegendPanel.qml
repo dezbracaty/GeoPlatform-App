@@ -106,14 +106,14 @@ PanelSurface {
                 objectName: "slicing.preview.typesTab"
                 Layout.preferredHeight: 26
                 text: qsTr("Toolpath Types")
-                highlighted: !root.codeTab
+                optionSelected: !root.codeTab
                 onClicked: SlicingPreviewBridge.previewInspectorTab = "types"
             }
             Button {
                 objectName: "slicing.preview.gcodeTab"
                 Layout.preferredHeight: 26
                 text: "G-code"
-                highlighted: root.codeTab
+                optionSelected: root.codeTab
                 onClicked: SlicingPreviewBridge.previewInspectorTab = "gcode"
             }
             Item { Layout.fillWidth: true }

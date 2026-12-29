@@ -18,12 +18,17 @@ def git(directory, *args):
     return subprocess.check_output(['git', '-C', str(directory), *args]).decode('utf-8')
 
 
+def working_tree_deletions(directory):
+    return set(git(directory, 'ls-files', '--deleted', '-z').split('\0')) - {''}
+
+
 def managed_files(directory):
+    deleted = working_tree_deletions(directory)
     files = []
     for entry in git(directory, 'ls-files', '--stage', '-z').split('\0'):
         if entry:
             metadata, name = entry.split('\t', 1)
-            if metadata.split()[0] in {'100644', '100755', '120000'}:
+            if metadata.split()[0] in {'100644', '100755', '120000'} and name not in deleted:
                 files.append(name)
     return files
 
@@ -111,7 +116,8 @@ def record(third_party, inventory, roots=None):
     manifest = {}
     for fork, names in sorted(inventory.items()):
         directory = fork_directory(third_party, fork, roots)
-        files = file_hashes(directory, names)
+        # The index still lists unstaged deletions. The diff records those paths.
+        files = file_hashes(directory, set(names) - working_tree_deletions(directory))
         manifest[fork] = {
             'revision': git(directory, 'rev-parse', 'HEAD').strip(),
             'dirty': bool(git(directory, 'status', '--porcelain', '--untracked-files=no').strip()),

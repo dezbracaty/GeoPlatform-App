@@ -57,6 +57,7 @@ public:
     bool onMousePressEvent(QMouseEvent* event) override;
     bool onMouseMoveEvent(QMouseEvent* event) override;
     bool onMouseReleaseEvent(QMouseEvent* event) override;
+    bool onKeyPressEvent(QKeyEvent* event) override;
     bool onWheelEvent(QWheelEvent* event) override;
 
     // In-session commands (called by bridge directly)
@@ -162,6 +163,30 @@ private:
 
     using Stroke = std::vector<StrokePoint>;
 
+    struct NativePaintPart {
+        std::shared_ptr<ModelPartDB> part;
+        std::string originalAnnotations;
+        std::string fingerprint;
+        int triangleCount = 0;
+        ManualSupportOrcaScaffold::TriangleSplittingData original;
+        ManualSupportOrcaScaffold scaffold;
+        std::array<std::shared_ptr<DebugActorDB>, 2> overlayActors;
+        std::size_t overlayLeaves = 0;
+        std::uint64_t overlayGeneration = 0;
+    };
+
+    ActionState enterNativePaint();
+    bool applyNativePaint();
+    void publishNativePaint(DBInstanceID id, NativePaintPart& part);
+    void publishNativeStrokeChange();
+    void configureNativeBrush();
+    bool nativePaintSourceCurrent() const;
+    std::map<DBInstanceID, NativePaintPart> m_nativeParts;
+    DBInstanceID m_nativePart;
+    DBInstanceID m_nativeView;
+    bool m_nativePaint = false;
+    bool m_nativeStrokeChanged = false;
+
     // Action dispatchers
     ActionState handleEnterAction();
     void handleLeaveAction();
@@ -186,7 +211,7 @@ private:
     void finishStrokeFromPick(const PickResult& pick,
                               const QPoint& screenPos,
                               Qt::KeyboardModifiers modifiers);
-    void abortPendingStroke();
+    void abortPendingStroke(bool restoreNativeDraft = true);
     bool appendPointFromPickResult(const PickResult& pick,
                                    const QPoint& expectedScreenPos,
                                    bool enforceDistanceCheck);

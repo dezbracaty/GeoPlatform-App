@@ -27,6 +27,7 @@ Popup {
     property bool showBack: false
     property string backText: ""
     property bool showHeader: true
+    property bool accentHeader: false
     property int surfaceElevation: 4
     property real surfaceShadowOpacity: 0.22
     property bool windowEscapeEnabled: false
@@ -146,6 +147,7 @@ Popup {
             Layout.preferredHeight: control.showHeader
                                     ? PrintWorkspaceStyle.titleBarHeight : 0
             title: control.title
+            decorationEnabled: control.accentHeader
             showBack: control.showBack
             backText: control.backText
             showExpand: control.expandable

@@ -130,8 +130,14 @@ FocusScope {
             width: viewport.width
             spacing: 6
 
+            onPositioningComplete: {
+                if (slowHint.visible && height > viewport.height)
+                    viewport.contentY = Math.min(slowHint.y, height - viewport.height)
+            }
+
             Item {
                 id: status
+                readonly property int indicatorSpacing: indicator.width > 0 ? 8 : 0
                 objectName: "geoplatform.startup.status"
                 // Keep the failure heading above the scrolling details.
                 parent: content.failed ? content : message
@@ -139,14 +145,20 @@ FocusScope {
                 y: content.failed ? content.statusTop : 0
                 width: viewport.width
                 height: content.failed ? Math.max(32, stage.implicitHeight)
-                                       : indicator.height + 8 + stage.implicitHeight
+                                       : indicator.height + indicatorSpacing + stage.implicitHeight
 
                 Item {
                     id: indicator
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: content.shortWindow ? 32 : 44
+                    width: {
+                        const preferred = content.shortWindow ? 32 : 44
+                        if (!slowHint.visible)
+                            return preferred
+                        const textHeight = stage.implicitHeight + message.spacing + slowHint.implicitHeight
+                        return Math.max(0, Math.min(preferred, viewport.width, viewport.height - textHeight - 8))
+                    }
                     height: width
-                    visible: !content.failed
+                    visible: !content.failed && width > 0
 
                     LoftMotion {
                         objectName: "geoplatform.startup.brandMotion"
@@ -161,6 +173,7 @@ FocusScope {
                     }
                     LoadingGlyph {
                         anchors.centerIn: parent
+                        scale: Math.min(1, indicator.width / width)
                         visible: content.showLoadingGlyph
                         animating: content.animating && !content.failed && !StartupState.stopped
                                    && (!StartupState.reduceMotion || StartupState.replayMode)
@@ -182,7 +195,8 @@ FocusScope {
                     id: stage
                     objectName: "geoplatform.startup.stageText"
                     x: content.failed ? content.errorTextInset : 8
-                    y: content.failed ? Math.round((parent.height - height) / 2) : indicator.height + 8
+                    y: content.failed ? Math.round((parent.height - height) / 2)
+                                      : indicator.height + status.indicatorSpacing
                     width: Math.max(0, parent.width - x - (content.failed ? 0 : 8))
                     horizontalAlignment: content.failed ? Text.AlignLeft : Text.AlignHCenter
                     text: StartupState.stageText
@@ -196,6 +210,7 @@ FocusScope {
             }
 
             Text {
+                id: slowHint
                 objectName: "geoplatform.startup.slowHint"
                 x: 8
                 width: Math.max(0, parent.width - 2 * x)

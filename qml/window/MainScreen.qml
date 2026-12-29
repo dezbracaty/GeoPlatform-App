@@ -289,7 +289,7 @@ Item {
         // MenuBar 通过 menuBar 属性传入，由 NavigationView 自动布局到标题后面
         menuBar: MenuBar {
             id: main_menu_bar
-            height: 30
+            height: contentHeight + topPadding + bottomPadding
             groupName: "Menu"  // 使用 groupName 属性，菜单会自动从当前环境加载
             delegate: MenuBarItem {
                 objectName: "mainMenu_" + (menu ? menu.title : "")

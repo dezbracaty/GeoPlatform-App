@@ -62,6 +62,7 @@ public:
         std::uint64_t modelId{0};
         std::uint64_t meshRevision{0};
         std::uint64_t geometryRevision{0};
+        std::optional<std::vector<std::string>> surfaceAnnotations;
         std::string projectSemantics;
         int defaultFilamentSlot{0};
         std::vector<Volume> volumes;
@@ -145,6 +146,9 @@ SliceSessionBuilder::CaptureResult SliceSessionBuilder::capture(const Request& r
         model.name = db->getDisplayName();
         model.modelId = modelId.getValue();
         model.geometryRevision = instance->geometryRevision();
+        model.surfaceAnnotations.emplace();
+        for (const auto& part : instance->parts())
+            model.surfaceAnnotations->push_back(part->getSurfaceAnnotations());
         const auto bed = document->getDB<PrintBedDB>(instance->getParentPrintBedDBId());
         if (!bed || (captured->printBedId.isValid() &&
                      captured->printBedId != bed->getDBInstanceID())) {
@@ -463,7 +467,8 @@ SliceSessionBuilder::Result SliceSessionBuilder::build(
             model.modelId,
             model.meshRevision,
             surfaceRevision,
-            model.geometryRevision});
+            model.geometryRevision,
+            model.surfaceAnnotations});
     }
 
     if (!session->valid()) {

@@ -19,7 +19,6 @@ ContentPage {
 
     property bool dockReady: false
     property bool changingPage: false
-    property bool pendingPrintAfterConnect: false
     property string activePageName: "prepare"
     property var pendingWorkspace: null
     property var calibrationPanel: null
@@ -128,14 +127,11 @@ ContentPage {
     }
 
     function openPrintConfirmation() {
-        pendingPrintAfterConnect = false
         const format = availablePrintFormat()
-        if (!PrinterService.connected || PrinterService.printing
-                || PrinterService.transferBusy || TaskStateNotifier.isBusy
-                || SlicingPreviewBridge.isLoading
-                || (!SlicingPreviewBridge.nativePlateOutput && SliceSettingsBridge.hasPendingReslice)
-                || !SlicingPreviewBridge.printOutputReady || !format)
+        if (!globalPrintBar.sendReady || !format)
             return
+        sendConfirmation.plateId = SlicingPreviewBridge.currentPrintBedId
+        sendConfirmation.plateName = globalPrintBar.activePlateName
         sendConfirmation.settingsRevision = SliceSettingsBridge.schemaRevision
         levelingOption.checked = false
         sendConfirmation.deviceId = PrinterService.selectedDeviceId
@@ -162,7 +158,7 @@ ContentPage {
         sendConfirmation.close()
         if (!SlicingPreviewBridge.submitConfirmedPrint(format, path, deviceId, name, printNow, leveling))
             return
-        openPrinterControl()
+        globalPrintBar.selectMode(true)
     }
 
     ContentDialog {
@@ -334,11 +330,25 @@ ContentPage {
         }
     }
 
-    ContentDialog {
+    ConfirmationDialog {
         id: sendConfirmation
         objectName: "printerSendConfirmation"
         title: qsTr("Send to Printer")
         width: Math.min(520, root.width - 24)
+        minimumActionWidth: 96
+        cancelText: qsTr("Cancel")
+        secondaryText: qsTr("Upload Only")
+        confirmText: qsTr("Upload and Print")
+        cancelObjectName: "printerSendCancel"
+        secondaryObjectName: "printerSendUploadOnly"
+        confirmObjectName: "printerSendUploadAndPrint"
+        secondaryEnabled: intentValid
+        confirmEnabled: intentValid && PrinterService.supportsStart
+        onCancelRequested: sendConfirmation.close()
+        onSecondaryRequested: root.confirmPrintSend(false)
+        onConfirmRequested: root.confirmPrintSend(true)
+        property string plateId: ""
+        property string plateName: ""
         property string deviceId: ""
         property string deviceName: ""
         property string formatId: ""
@@ -347,7 +357,8 @@ ContentPage {
         property int settingsRevision: -1
         property bool invalidated: true
         readonly property bool intentValid: !invalidated && contextValid
-        readonly property bool contextValid: PrinterService.connected && PrinterService.supportsUpload && !PrinterService.printing
+        readonly property bool contextValid: globalPrintBar.sendReady
+            && plateId === SlicingPreviewBridge.currentPrintBedId
             && !PrinterService.transferBusy && !TaskStateNotifier.isBusy
             && !SlicingPreviewBridge.isLoading
             && (SlicingPreviewBridge.nativePlateOutput || !SliceSettingsBridge.hasPendingReslice)
@@ -363,16 +374,17 @@ ContentPage {
             if (visible && !contextValid)
                 invalidated = true
         }
-        onOpened: uploadOnlyButton.forceActiveFocus()
-        ColumnLayout {
-            width: sendConfirmation.availableWidth
+        contentItem: ColumnLayout {
             spacing: 12
             Label {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: qsTr("Send %1 to %2 (%3)?")
+                textFormat: Text.PlainText
+                text: (sendConfirmation.plateName ? sendConfirmation.plateName + "\n" : "")
+                      + qsTr("Send %1 to %2 (%3)?")
                       .arg(sendConfirmation.destinationName)
                       .arg(sendConfirmation.deviceName).arg(sendConfirmation.formatId)
+                      + "\n" + sendConfirmation.deviceId
                 wrapMode: Text.Wrap
             }
             Label {
@@ -397,39 +409,15 @@ ContentPage {
                 wrapMode: Text.Wrap
             }
         }
-        footer: DialogButtonBox {
-            alignment: Qt.AlignRight
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                objectName: "printerSendCancel"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Cancel")
-                onClicked: sendConfirmation.close()
-            }
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                id: uploadOnlyButton
-                objectName: "printerSendUploadOnly"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Upload Only")
-                highlighted: true
-                enabled: sendConfirmation.intentValid
-                onClicked: root.confirmPrintSend(false)
-            }
-            Button {
-                implicitWidth: Math.max(96, implicitContentWidth + leftPadding + rightPadding)
-                objectName: "printerSendUploadAndPrint"
-                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                text: qsTr("Upload and Print")
-                enabled: sendConfirmation.intentValid && PrinterService.supportsStart
-                onClicked: root.confirmPrintSend(true)
-            }
-        }
     }
 
     Connections {
         target: SlicingPreviewBridge
         function onPrintOutputPathChanged() {
+            if (sendConfirmation.visible)
+                sendConfirmation.invalidated = true
+        }
+        function onPublicationEpochChanged() {
             if (sendConfirmation.visible)
                 sendConfirmation.invalidated = true
         }
@@ -508,29 +496,15 @@ ContentPage {
                             flat: true
                             checkable: false
 
-                            background: Rectangle {
+                            background: AccentDecoration {
+                                id: workspaceAppearance
+                                role: AccentDecoration.UnderlinedTab
+                                indicatorWidth: 44
                                 radius: tabShell.SmoothUI.radius
-                                color: workspaceTab.selected
-                                       ? PrintWorkspaceStyle.surface(tabShell.SmoothUI.dark)
-                                       : (workspaceTab.hovered
-                                          ? Theme.res.subtleFillColorSecondary
-                                          : "transparent")
-                                border.width: 0
-
-                                Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 2
-                                    width: 28
-                                    height: 2
-                                    radius: 1
-                                    visible: workspaceTab.selected
-                                    color: Theme.accentColor.defaultBrushFor()
-                                }
-
-                                Behavior on color {
-                                    ColorAnimation { duration: 120 }
-                                }
+                                selected: workspaceTab.selected
+                                hovered: workspaceTab.hovered
+                                keyboardFocus: workspaceTab.visualFocus
+                                normalForeground: Theme.res.textFillColorSecondary
                             }
 
                             contentItem: Label {
@@ -540,9 +514,7 @@ ContentPage {
                                 font: workspaceTab.selected
                                       ? Typography.bodyStrong
                                       : Typography.body
-                                color: workspaceTab.selected
-                                       ? Theme.accentColor.defaultBrushFor()
-                                       : Theme.res.textFillColorSecondary
+                                color: workspaceAppearance.foreground
                             }
 
                             onClicked: root.activatePage(
@@ -557,24 +529,6 @@ ContentPage {
     QtObject {
         id: sharedWorkspaceContext
         readonly property bool sceneInitialized: StartupState.sceneReady
-    }
-
-    Connections {
-        target: PrinterService
-
-        function onConnectionChanged() {
-            if (!root.pendingPrintAfterConnect)
-                return
-            if (PrinterService.connectionState === PrinterService.Connected) {
-                Qt.callLater(function() {
-                    if (root.pendingPrintAfterConnect)
-                        root.openPrintConfirmation()
-                })
-            } else if (PrinterService.connectionState
-                       === PrinterService.ConnectionError) {
-                root.pendingPrintAfterConnect = false
-            }
-        }
     }
 
     function pageForEnvironment(environmentName) {
@@ -787,11 +741,41 @@ ContentPage {
                 acceptedButtons: Qt.AllButtons
                 onWheel: function(event) { event.accepted = true }
             }
+
+            ColumnLayout {
+                anchors.centerIn: parent
+                visible: loadingOverlay.state !== "failed"
+                width: Math.min(implicitWidth, Math.max(0, parent.width - 32))
+                spacing: 12
+
+                LoftMotion {
+                    objectName: loadingOverlay.objectName + ".motion"
+                    implicitWidth: 80
+                    Layout.alignment: Qt.AlignHCenter
+                    waiting: true
+                    dark: viewport.SmoothUI.dark
+                    active: loadingOverlay.state === "waiting"
+                    animate: viewport.animateLoading && !StartupState.reduceMotion
+                    staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: viewport.loadingText
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    color: Theme.res.textFillColorPrimary
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+            }
+
             Rectangle {
                 anchors.centerIn: parent
+                visible: loadingOverlay.state === "failed"
                 width: Math.max(0, Math.min(parent.width - 32,
-                    Math.max(248, Math.min(loadingOverlay.state === "failed" ? 380 : 320,
-                                          message.implicitWidth + 76))))
+                    Math.max(248, Math.min(380, message.implicitWidth + 76))))
                 height: Math.max(68, statusRow.implicitHeight + 30)
                 radius: 10
                 border.width: 1
@@ -804,19 +788,7 @@ ContentPage {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.margins: parent.width < 248 ? 12 : 16
                     spacing: 12
-                    LoftMotion {
-                        objectName: loadingOverlay.objectName + ".motion"
-                        visible: loadingOverlay.state !== "failed"
-                        Layout.preferredWidth: implicitWidth
-                        Layout.preferredHeight: implicitHeight
-                        waiting: true
-                        dark: viewport.SmoothUI.dark
-                        active: loadingOverlay.state === "waiting"
-                        animate: viewport.animateLoading && !StartupState.reduceMotion
-                        staticFrame: !!viewport.Window.window && viewport.Window.window.journalScreenshotFrame
-                    }
                     Label {
-                        visible: loadingOverlay.state === "failed"
                         Layout.preferredWidth: 32
                         horizontalAlignment: Text.AlignHCenter
                         text: "!"
@@ -829,8 +801,7 @@ ContentPage {
                         Label {
                             id: message
                             Layout.fillWidth: true
-                            text: loadingOverlay.state === "failed" ? qsTr("View could not be opened")
-                                                                     : viewport.loadingText
+                            text: qsTr("View could not be opened")
                             font.pixelSize: 14
                             font.weight: Font.Medium
                             color: Theme.res.textFillColorPrimary
@@ -839,7 +810,6 @@ ContentPage {
                             Accessible.name: text
                         }
                         Label {
-                            visible: loadingOverlay.state === "failed"
                             Layout.fillWidth: true
                             text: viewport.renderError
                             color: Theme.res.textFillColorSecondary
@@ -1115,11 +1085,12 @@ ContentPage {
     GlobalPrintCommandBar {
         id: globalPrintBar
         objectName: "globalPrintCommandBar"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: Math.min(parent.width - PrintWorkspaceStyle.space16 * 2,
-                        globalPrintBar.implicitWidth)
+        x: startInset
+        y: parent.height - 16 - Math.max(anchorHeight, implicitHeight)
+        width: implicitWidth
+        printerPanel: root.printerControlPopup
+        exporting: previewMode && !!root.activeWorkspaceContent?.exportFileRequestId
+        exportResult: previewMode ? root.activeWorkspaceContent?.exportResult || "" : ""
         z: 1000
         visible: root.dockReady
         workspaceName: root.activePageName === "preview" ? "slicing" : "normal"
@@ -1127,18 +1098,19 @@ ContentPage {
         objectCount: preparePage.workspaceContent
                      ? preparePage.workspaceContent.objectCount : 0
         hasMultiplePrintBeds: preparePage.workspaceContent ? preparePage.workspaceContent.hasMultiplePrintBeds : false
-        activePlateName: preparePage.workspaceContent ? preparePage.workspaceContent.activePlateName : ""
+        activePlateId: preparePage.workspaceContent?.activePrintBedId || ""
+        activePlateName: previewMode ? (previewPlateNumber > 0
+                         ? root.activeWorkspaceContent.currentPlate.name || qsTr("Plate %1").arg(previewPlateNumber) : "")
+                         : preparePage.workspaceContent ? preparePage.workspaceContent.activePlateName : ""
         activePlatePrintableCount: preparePage.workspaceContent ? preparePage.workspaceContent.activePlatePrintableCount : 0
         previewPlateNumber: root.activePageName === "preview" && root.activeWorkspaceContent
                             && root.activeWorkspaceContent.ordinaryPreview
                             && root.activeWorkspaceContent.currentPlate
                             ? root.activeWorkspaceContent.currentPlate.number : 0
-        previewPlateState: previewPlateNumber > 0
-                           ? (SlicingPreviewBridge.plateResults[SlicingPreviewBridge.currentPrintBedId] || "") : ""
+        previewPlateState: previewMode
+                           ? (previewPlateNumber > 0 ? SlicingPreviewBridge.plateResults[SlicingPreviewBridge.currentPrintBedId] || "" : "")
+                           : preparePage.workspaceContent ? SlicingPreviewBridge.plateResults[preparePage.workspaceContent.activePrintBedId] || "" : ""
         canSlicePreviewPlate: previewPlateNumber > 0 && activePlatePrintableCount > 0 && !previewReady
-        hasSelection: SelectionBridge.hasSelection
-        selectedFileName: SelectionBridge.selectedModel
-                          ? SelectionBridge.selectedModel.name : ""
         printerControlOpen: printerControlPopup ? printerControlPopup.opened : false
 
         onMachinePopupOpening: if (printerControlPopup) printerControlPopup.close()
@@ -1159,20 +1131,16 @@ ContentPage {
             if (page && page.workspaceContent)
                 page.workspaceContent.triggerResliceCurrentPreview()
         }
-        onPrintRequested: {
-            if (!PrinterService.connected) {
-                root.pendingPrintAfterConnect = true
-                root.searchPrinters()
-                return
-            }
-            root.openPrintConfirmation()
-        }
+        onPrintRequested: root.openPrintConfirmation()
         onPausePrintRequested: PrinterService.pausePrint()
         onResumePrintRequested: PrinterService.resumePrint()
         onCancelSubmissionRequested: PrinterService.cancelSubmission()
         onCheckStatusRequested: PrinterService.refreshPrinterStatus()
-        onStopPrintRequested: PrinterService.cancelPrint()
-        onDismissJobStatusRequested: PrinterService.dismissJobStatus()
+        onStopPrintRequested: stopPrintDialog.open()
+    }
+
+    PrinterStopDialog {
+        id: stopPrintDialog
     }
 
     Loader {
@@ -1184,8 +1152,6 @@ ContentPage {
                 popupAnchor: globalPrintBar.printerAnchor
                 popupVerticalAnchor: globalPrintBar
                 popupAbove: true
-
-                onClosed: root.pendingPrintAfterConnect = false
 
                 onFlashforgeAccountRequested: {
                     close()

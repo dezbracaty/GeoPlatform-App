@@ -23,6 +23,7 @@ Button {
     property bool popupAbove: false
     // Chosen by the host, independent of the width calculated from this content.
     property bool condensedPresetSummary: false
+    property bool modelOnly: false
     readonly property var selectedMachine: SliceSettingsBridge.selectedMachine
     readonly property var processOptions: SliceSettingsBridge.compatibleProcessPresets
     readonly property var filamentOptions: SliceSettingsBridge.compatibleFilamentPresets
@@ -339,6 +340,7 @@ Button {
 
             Label {
                 id: machineDetailText
+                visible: !root.modelOnly
                 Layout.fillWidth: true
                 text: root.compact
                       ? (root.condensedPresetSummary

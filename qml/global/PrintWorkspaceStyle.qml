@@ -1,8 +1,16 @@
 pragma Singleton
 import QtQuick
+import GeoPlatform 1.0
 import SmoothUI.Controls
 
 QtObject {
+    property bool toolbarCompact: SettingsHelper.getPrintToolbarCompact()
+
+    function setToolbarCompact(compact) {
+        toolbarCompact = compact
+        SettingsHelper.savePrintToolbarCompact(compact)
+    }
+
     readonly property int space4: Theme.space4
     readonly property int space8: Theme.space8
     readonly property int space12: Theme.space12
