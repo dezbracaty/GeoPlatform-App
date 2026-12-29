@@ -45,9 +45,9 @@
         "GEOPLATFORM_PRESET": "release"
       },
       "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Linux"]
       }
     },
     {
@@ -58,9 +58,9 @@
         "GEOPLATFORM_PRESET": "debug"
       },
       "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Linux"]
       }
     },
     {
@@ -211,22 +211,15 @@
         "GeoPlatform"
       ],
       "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Windows", "Linux"]
       }
     },
     {
       "name": "debug",
-      "configurePreset": "debug",
-      "targets": [
-        "GeoPlatform"
-      ],
-      "condition": {
-        "type": "notEquals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Darwin"
-      }
+      "inherits": "release",
+      "configurePreset": "debug"
     },
     {
       "name": "release-arm64",

@@ -203,7 +203,7 @@ function(geoplatform_prepare_selected_app preset command_output binary_dir_outpu
     set(command "${CMAKE_COMMAND}" -E env --unset=APP_REF --unset=SDK_REF --unset=LIBSLICER_REF
         --unset=TEST_ASSETS_REF --unset=GEOPLATFORM_SOURCE_GIT_AUTH --unset=GEOPLATFORM_SOURCE_TOKEN
         "${CMAKE_COMMAND}")
-    set(inputs "-DGEOPLATFORM_SDK_ROOT:PATH=${GEOPLATFORM_SDK_ROOT}")
+    set(inputs ${ARGN} "-DGEOPLATFORM_SDK_ROOT:PATH=${GEOPLATFORM_SDK_ROOT}")
     if(preset MATCHES "^(release|debug)$" AND actual_arch)
         list(APPEND inputs "-DGEOPLATFORM_TARGET_ARCH=${actual_arch}")
     endif()
@@ -215,9 +215,11 @@ function(geoplatform_prepare_selected_app preset command_output binary_dir_outpu
     foreach(input CMAKE_FETCH_CACHE CMAKE_MAKE_PROGRAM Qt6_DIR CMAKE_PREFIX_PATH
             CMAKE_TOOLCHAIN_FILE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
             CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_OBJCXX_COMPILER CMAKE_SYSROOT
+            CMAKE_C_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET CMAKE_MSVC_RUNTIME_LIBRARY
             GEOPLATFORM_TEST_ASSETS_SHA
             Python3_EXECUTABLE GIT_EXECUTABLE PERL_EXECUTABLE ISCC_EXECUTABLE)
         if((input STREQUAL "GEOPLATFORM_TEST_ASSETS_SHA" AND GEOPLATFORM_LOCAL_REGRESSION) OR
+                (input STREQUAL "CMAKE_MSVC_RUNTIME_LIBRARY" AND DEFINED ${input}) OR
                 (DEFINED ${input} AND NOT "${${input}}" STREQUAL ""))
             string(REPLACE ";" "\;" value "${${input}}")
             list(APPEND inputs "-D${input}=${value}")
@@ -354,7 +356,7 @@ option(GEOPLATFORM_BUILD_INSTALLER "Configure an installer task" OFF)
 # GEOPLATFORM_PRESET is supplied by the maintained presets so reconfiguration
 # (including Ninja regeneration) can check the same workflow contract.
 set(_geoplatform_product_task OFF)
-if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^(sdk-debug|release|debug)-(arm64|x86_64)$|^regression$")
+if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^(sdk-debug|release|debug)-(arm64|x86_64)$|^sdk-debug$|^regression$")
     set(_geoplatform_product_task ON)
     if(GEOPLATFORM_PRESET MATCHES "-(arm64|x86_64)$")
         set(_geoplatform_fixed_arch "${CMAKE_MATCH_1}")
@@ -367,7 +369,7 @@ if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^(sdk-debug|r
 endif()
 if(GEOPLATFORM_PRESET)
     set(_geoplatform_expected_config Release)
-    if(GEOPLATFORM_PRESET MATCHES "^debug$|^(sdk-debug|debug)-(arm64|x86_64)$")
+    if(GEOPLATFORM_PRESET MATCHES "^(source-|sdk-)?debug$|^(sdk-debug|debug)-(arm64|x86_64)$")
         set(_geoplatform_expected_config Debug)
     endif()
     if(NOT CMAKE_BUILD_TYPE STREQUAL _geoplatform_expected_config OR CMAKE_CONFIGURATION_TYPES
@@ -376,7 +378,7 @@ if(GEOPLATFORM_PRESET)
     endif()
     foreach(mode SDK_ONLY BUILD_INSTALLER LOCAL_REGRESSION)
         set(expected OFF)
-        if((mode STREQUAL "SDK_ONLY" AND GEOPLATFORM_PRESET MATCHES "^sdk")
+        if((mode STREQUAL "SDK_ONLY" AND GEOPLATFORM_PRESET MATCHES "^sdk(-debug)?(-(arm64|x86_64))?$")
                 OR (mode STREQUAL "BUILD_INSTALLER" AND GEOPLATFORM_PRESET MATCHES "^installer")
                 OR (mode STREQUAL "LOCAL_REGRESSION" AND GEOPLATFORM_PRESET STREQUAL "regression"))
             set(expected ON)
