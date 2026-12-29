@@ -22,9 +22,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         get_filename_component(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" ABSOLUTE)
     endif()
     geoplatform_initialize_sources()
-    # The local Windows and thin Mac installer tasks reuse the very same
-    # actual Release preset as a developer or a selected checkout.
-    if(NOT _geoplatform_selected_app AND GEOPLATFORM_BUILD_INSTALLER AND NOT GEOPLATFORM_UNIVERSAL_BUILD)
+    # Local thin installers and Mac regression dispatch to the Release product tree.
+    if(NOT _geoplatform_selected_app AND
+            ((GEOPLATFORM_BUILD_INSTALLER AND NOT GEOPLATFORM_UNIVERSAL_BUILD) OR
+             (CMAKE_HOST_APPLE AND GEOPLATFORM_PRESET STREQUAL "regression")))
         file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _geoplatform_selected_app)
     endif()
     if(_geoplatform_selected_app)

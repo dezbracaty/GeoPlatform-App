@@ -136,7 +136,7 @@ if(NOT Qt6_FOUND)
     message(FATAL_ERROR
         "This SDK requires Qt ${_sdk_qt_version} EXACT: ${Qt6_NOT_FOUND_MESSAGE}\n"
         "Set Qt6_DIR to the directory containing Qt6Config.cmake, or CMAKE_PREFIX_PATH to the Qt installation prefix; an IDE Qt Kit is also supported.\n"
-        "Example: cmake --preset release -DQt6_DIR=\"<Qt>/lib/cmake/Qt6\"\n"
+        "Set -DQt6_DIR=\"<Qt>/lib/cmake/Qt6\" with the selected configure preset.\n"
         "Use a new build directory when changing Qt installations.")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/GeoPlatformThirdParty.cmake")

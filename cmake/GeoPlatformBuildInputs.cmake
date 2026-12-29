@@ -198,26 +198,22 @@ function(geoplatform_initialize_sources)
     set(GEOPLATFORM_SDK_ROOT "${sdk}" PARENT_SCOPE)
 endfunction()
 
-# The installer task shares the same actual Release tree as ordinary development.
-# Native and cross-architecture builds must never share a compiler cache.
-function(geoplatform_release_preset arch output)
-    if(CMAKE_HOST_APPLE AND NOT arch STREQUAL _geoplatform_native_arch)
-        set(${output} "release-${arch}" PARENT_SCOPE)
-    else()
-        set(${output} release PARENT_SCOPE)
-    endif()
-endfunction()
-
-# Relay a selected checkout (or a local installer task) to its actual project.
+# Relay a selected checkout or a local task driver to its actual project.
 function(geoplatform_configure_selected_app)
     string(TOLOWER "${CMAKE_BUILD_TYPE}" configuration)
     set(actual_arch "${GEOPLATFORM_TARGET_ARCH}")
     if(GEOPLATFORM_LOCAL_REGRESSION)
+        # A selected checkout owns its regression workflow. Its local Mac
+        # driver configures the native Release tree with the regression options.
         set(preset regression)
+        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" source_directory)
+        if(CMAKE_HOST_APPLE AND _geoplatform_selected_app STREQUAL source_directory)
+            set(preset "release-${actual_arch}")
+        endif()
     elseif(GEOPLATFORM_UNIVERSAL_BUILD)
         set(preset installer)
-    elseif(GEOPLATFORM_BUILD_INSTALLER OR (configuration STREQUAL "release" AND CMAKE_HOST_APPLE))
-        geoplatform_release_preset("${actual_arch}" preset)
+    elseif(CMAKE_HOST_APPLE)
+        set(preset "${configuration}-${actual_arch}")
     else()
         set(preset "${configuration}")
     endif()
@@ -228,13 +224,17 @@ function(geoplatform_configure_selected_app)
     if(preset MATCHES "^(release|debug)$" AND actual_arch)
         list(APPEND inputs "-DGEOPLATFORM_TARGET_ARCH=${actual_arch}")
     endif()
+    if(GEOPLATFORM_LOCAL_REGRESSION AND NOT preset STREQUAL "regression")
+        list(APPEND inputs -DGEOPLATFORM_BUILD_TESTS=ON -DGEOPLATFORM_LOCAL_REGRESSION=ON)
+    endif()
     # Installer task flags are set by the actual preset, not passed through to
     # its ordinary Release project. Product targets remain independently usable.
     foreach(input CMAKE_FETCH_CACHE CMAKE_MAKE_PROGRAM Qt6_DIR CMAKE_PREFIX_PATH
             CMAKE_TOOLCHAIN_FILE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
             CMAKE_OSX_DEPLOYMENT_TARGET GEOPLATFORM_TEST_ASSETS_SHA
             Python3_EXECUTABLE GIT_EXECUTABLE PERL_EXECUTABLE ISCC_EXECUTABLE)
-        if(DEFINED ${input} AND NOT "${${input}}" STREQUAL "")
+        if((input STREQUAL "GEOPLATFORM_TEST_ASSETS_SHA" AND GEOPLATFORM_LOCAL_REGRESSION) OR
+                (DEFINED ${input} AND NOT "${${input}}" STREQUAL ""))
             string(REPLACE ";" "\;" value "${${input}}")
             list(APPEND inputs "-D${input}=${value}")
         endif()
@@ -280,7 +280,7 @@ function(geoplatform_configure_selected_app)
         string(REGEX REPLACE "^[^=]*=" "" actual "${configured}")
         set(expected OFF)
         if((mode STREQUAL "BUILD_INSTALLER" AND preset STREQUAL "installer") OR
-                (mode STREQUAL "LOCAL_REGRESSION" AND preset STREQUAL "regression"))
+                (mode STREQUAL "LOCAL_REGRESSION" AND GEOPLATFORM_LOCAL_REGRESSION))
             set(expected ON)
         endif()
         if(NOT configured OR (actual AND NOT expected) OR (expected AND NOT actual))
@@ -312,11 +312,17 @@ function(geoplatform_configure_selected_app)
         COMMAND ${command} --build --preset "${preset}" --target "${build_target}"
         WORKING_DIRECTORY "${_geoplatform_selected_app}" USES_TERMINAL VERBATIM)
     if(GEOPLATFORM_LOCAL_REGRESSION)
-        add_custom_target(GeoPlatform_regression
-            COMMAND ${command} "-DAPP_DIRECTORY=${_geoplatform_selected_app}"
+        set(regression_precheck)
+        set(regression_build --preset "${preset}" --target GeoPlatform_regression)
+        if(preset STREQUAL "regression")
+            set(regression_precheck COMMAND ${command} "-DAPP_DIRECTORY=${_geoplatform_selected_app}"
                 "-DGEOPLATFORM_TEST_ASSETS_SHA=${GEOPLATFORM_TEST_ASSETS_SHA}" -DTEST_ASSETS_REF=
-                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/thirdparty/fetch_test_assets.cmake"
-            COMMAND ${command} --build --preset regression-check
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/thirdparty/fetch_test_assets.cmake")
+            set(regression_build --preset regression-check)
+        endif()
+        add_custom_target(GeoPlatform_regression
+            ${regression_precheck}
+            COMMAND ${command} --build ${regression_build}
             WORKING_DIRECTORY "${_geoplatform_selected_app}" USES_TERMINAL VERBATIM)
     elseif(GEOPLATFORM_BUILD_INSTALLER)
         foreach(target GeoPlatform_installer GeoPlatform_installer_cleanup)
@@ -335,7 +341,7 @@ option(GEOPLATFORM_BUILD_INSTALLER "Configure an installer task" OFF)
 # GEOPLATFORM_PRESET is supplied by the maintained presets so reconfiguration
 # (including Ninja regeneration) can check the same workflow contract.
 set(_geoplatform_product_task OFF)
-if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^regression$|^release-(arm64|x86_64)$")
+if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^regression$|^(release|debug)-(arm64|x86_64)$")
     set(_geoplatform_product_task ON)
     if(GEOPLATFORM_PRESET MATCHES "-(arm64|x86_64)$")
         set(_geoplatform_fixed_arch "${CMAKE_MATCH_1}")
@@ -348,7 +354,7 @@ if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^regression$|
 endif()
 if(GEOPLATFORM_PRESET)
     set(_geoplatform_expected_config Release)
-    if(GEOPLATFORM_PRESET STREQUAL "debug")
+    if(GEOPLATFORM_PRESET MATCHES "^debug(-(arm64|x86_64))?$")
         set(_geoplatform_expected_config Debug)
     endif()
     if(NOT CMAKE_BUILD_TYPE STREQUAL _geoplatform_expected_config OR CMAKE_CONFIGURATION_TYPES
@@ -361,6 +367,9 @@ if(GEOPLATFORM_PRESET)
                 OR (mode STREQUAL "BUILD_INSTALLER" AND GEOPLATFORM_PRESET MATCHES "^installer")
                 OR (mode STREQUAL "LOCAL_REGRESSION" AND GEOPLATFORM_PRESET STREQUAL "regression"))
             set(expected ON)
+        elseif(mode STREQUAL "LOCAL_REGRESSION" AND CMAKE_HOST_APPLE
+                AND GEOPLATFORM_PRESET MATCHES "^release-(arm64|x86_64)$")
+            set(expected "${GEOPLATFORM_LOCAL_REGRESSION}")
         endif()
         if((GEOPLATFORM_${mode} AND NOT expected) OR (expected AND NOT GEOPLATFORM_${mode}))
             message(FATAL_ERROR "${GEOPLATFORM_PRESET} requires GEOPLATFORM_${mode}=${expected}.")
@@ -375,7 +384,7 @@ if(GEOPLATFORM_SDK_ONLY AND (GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_ORCA_N
         GEOPLATFORM_BUILD_SDK_CHECKS OR TR_BUILD_TESTS))
     message(FATAL_ERROR "The SDK-only preset excludes product and Tr tests.")
 endif()
-if(_geoplatform_product_task AND NOT GEOPLATFORM_LOCAL_REGRESSION AND
+if(_geoplatform_product_task AND GEOPLATFORM_BUILD_INSTALLER AND
         (GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_ORCA_NATIVE_PROBES OR GEOPLATFORM_BUILD_SDK_CHECKS))
     message(FATAL_ERROR "${GEOPLATFORM_PRESET} excludes product regression and SDK checks.")
 endif()
@@ -390,7 +399,7 @@ if(CMAKE_HOST_APPLE AND GEOPLATFORM_PRESET)
         RESULT_VARIABLE _translated_result OUTPUT_VARIABLE _translated
         OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(_translated STREQUAL "1" OR NOT _geoplatform_native_arch MATCHES "^(arm64|x86_64)$")
-        message(FATAL_ERROR "Use a native macOS CMake process to select the Release build tree.")
+        message(FATAL_ERROR "Use a native macOS CMake process to select the build tree.")
     endif()
 endif()
 

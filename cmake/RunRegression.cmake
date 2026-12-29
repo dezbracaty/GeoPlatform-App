@@ -1,3 +1,4 @@
+set(TESTING_DIRECTORY "${BUILD_DIRECTORY}/Testing")
 set(task_key "$ENV{GEOPLATFORM_CI_TASK_KEY}")
 if(NOT task_key)
     string(RANDOM LENGTH 32 ALPHABET 0123456789abcdef nonce)
@@ -6,7 +7,7 @@ if(NOT task_key)
 endif()
 if(task_key)
     if((NOT local_task_environment AND NOT task_key MATCHES "^[0-9]+-[0-9]+-[0-9]+-regression$") OR
-       NOT IS_ABSOLUTE "${TESTING_DIRECTORY}")
+       NOT IS_ABSOLUTE "${BUILD_DIRECTORY}")
         message(FATAL_ERROR "Invalid CI regression result identity or directory")
     endif()
     file(MAKE_DIRECTORY "${TESTING_DIRECTORY}")
@@ -24,12 +25,14 @@ if(task_key)
         "GEOPLATFORM_CI_JOURNAL_RECEIPT=${journal_receipt}")
 endif()
 
+# Keep the preset filters and run them against the actual product build tree.
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env
     --modify "PATH=path_list_prepend:${APP_RUNTIME_DIRECTORY}"
     --modify "PATH=path_list_prepend:${QT_RUNTIME_DIRECTORY}"
-    "${CTEST_COMMAND}" --preset regression-native ${native_options}
+    "${CTEST_COMMAND}" --preset regression-native --test-dir "${BUILD_DIRECTORY}" ${native_options}
     RESULT_VARIABLE native_result)
-execute_process(COMMAND ${journal_environment} "${CTEST_COMMAND}" --preset regression-journal ${journal_options}
+execute_process(COMMAND ${journal_environment}
+    "${CTEST_COMMAND}" --preset regression-journal --test-dir "${BUILD_DIRECTORY}" ${journal_options}
     RESULT_VARIABLE journal_result)
 
 # The Journal process owns business validation. Accept only its fresh,

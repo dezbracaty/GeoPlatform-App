@@ -119,10 +119,12 @@ Windows uses the same variable names (set with `$env:NAME = 'value'` in an MSVC
 PowerShell session), explicit `Qt6_DIR`, and the same `installer` workflow. Both platforms retain the `regression` workflow:
 configure `regression`, build `regression`, then build `regression-check`
 (`GeoPlatform_regression`, native CTest followed by Journal). Installer retains
-`GeoPlatform_installer` and `GeoPlatform_installer_cleanup`; Mac uses
-`build-installer/GeoPlatform.dmg`, Windows uses
-`build-Release/installer-stage/package/`, and regression uses
-`build-regression/Testing/` and `output/regression/`, all below the selected App.
+`GeoPlatform_installer` and `GeoPlatform_installer_cleanup`. On Mac, Universal builds
+both `release-arm64` and `release-x86_64` and writes `build-installer/GeoPlatform.dmg`.
+Regression enables tests on the native `release-<arch>` tree and writes native results
+to `build-<arch>-Release/Testing/`. Windows writes the installer to
+`build-Release/installer-stage/package/` and native test results to `build-regression/Testing/`.
+Journal results are in `output/regression/` on both platforms, below the selected App.
 
 An empty discovery records a Journal `no_scenarios` skip and fails the workflow.
 CI requires a fresh receipt, passing native results, and a nonempty Journal plan

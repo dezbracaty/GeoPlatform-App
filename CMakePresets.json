@@ -43,6 +43,11 @@
       "binaryDir": "${sourceDir}/build-Release",
       "cacheVariables": {
         "GEOPLATFORM_PRESET": "release"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
       }
     },
     {
@@ -51,6 +56,11 @@
       "binaryDir": "${sourceDir}/build-Debug",
       "cacheVariables": {
         "GEOPLATFORM_PRESET": "debug"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
       }
     },
     {
@@ -59,7 +69,8 @@
       "binaryDir": "${sourceDir}/build-arm64-Release",
       "cacheVariables": {
         "GEOPLATFORM_PRESET": "release-arm64",
-        "GEOPLATFORM_TARGET_ARCH": "arm64"
+        "GEOPLATFORM_TARGET_ARCH": "arm64",
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
       },
       "condition": {
         "type": "inList",
@@ -75,7 +86,8 @@
       "binaryDir": "${sourceDir}/build-x86_64-Release",
       "cacheVariables": {
         "GEOPLATFORM_PRESET": "release-x86_64",
-        "GEOPLATFORM_TARGET_ARCH": "x86_64"
+        "GEOPLATFORM_TARGET_ARCH": "x86_64",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64"
       },
       "condition": {
         "type": "inList",
@@ -83,6 +95,36 @@
         "list": [
           "Darwin"
         ]
+      }
+    },
+    {
+      "name": "debug-arm64",
+      "inherits": "debug-config",
+      "binaryDir": "${sourceDir}/build-arm64-Debug",
+      "cacheVariables": {
+        "GEOPLATFORM_PRESET": "debug-arm64",
+        "GEOPLATFORM_TARGET_ARCH": "arm64",
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "debug-x86_64",
+      "inherits": "debug-config",
+      "binaryDir": "${sourceDir}/build-x86_64-Debug",
+      "cacheVariables": {
+        "GEOPLATFORM_PRESET": "debug-x86_64",
+        "GEOPLATFORM_TARGET_ARCH": "x86_64",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
       }
     },
     {
@@ -167,14 +209,24 @@
       "configurePreset": "release",
       "targets": [
         "GeoPlatform"
-      ]
+      ],
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
     },
     {
       "name": "debug",
       "configurePreset": "debug",
       "targets": [
         "GeoPlatform"
-      ]
+      ],
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
     },
     {
       "name": "release-arm64",
@@ -202,6 +254,30 @@
         "list": [
           "Darwin"
         ]
+      }
+    },
+    {
+      "name": "debug-arm64",
+      "configurePreset": "debug-arm64",
+      "targets": [
+        "GeoPlatform"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "debug-x86_64",
+      "configurePreset": "debug-x86_64",
+      "targets": [
+        "GeoPlatform"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
       }
     },
     {
@@ -350,6 +426,58 @@
         {
           "type": "build",
           "name": "debug"
+        }
+      ]
+    },
+    {
+      "name": "release-arm64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "release-arm64"
+        },
+        {
+          "type": "build",
+          "name": "release-arm64"
+        }
+      ]
+    },
+    {
+      "name": "release-x86_64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "release-x86_64"
+        },
+        {
+          "type": "build",
+          "name": "release-x86_64"
+        }
+      ]
+    },
+    {
+      "name": "debug-arm64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "debug-arm64"
+        },
+        {
+          "type": "build",
+          "name": "debug-arm64"
+        }
+      ]
+    },
+    {
+      "name": "debug-x86_64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "debug-x86_64"
+        },
+        {
+          "type": "build",
+          "name": "debug-x86_64"
         }
       ]
     },

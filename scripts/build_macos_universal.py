@@ -112,7 +112,7 @@ def main(argv=None, default_source=None):
             bundle_name = None
             for arch in ARCHITECTURES:
                 override = getattr(args, arch + "_build_dir")
-                thin_preset = "release" if arch == native_arch else f"release-{arch}"
+                thin_preset = f"{args.config.lower()}-{arch}"
                 if args.merge_only:
                     if not override:
                         raise BuildError("Merge-only requires both actual thin build directories")
@@ -136,8 +136,7 @@ def main(argv=None, default_source=None):
                 if not args.merge_only:
                     if build != default_build:
                         raise BuildError('Select the thin build directory through its configure/build preset')
-                    command = [args.cmake, "--preset", thin_preset, "-S", source_root,
-                               f"-DGEOPLATFORM_TARGET_ARCH={arch}"]
+                    command = [args.cmake, "--preset", thin_preset, "-S", source_root]
                     if qt:
                         command.append(f"-DQt6_DIR={qt.resolve()}")
                     if not producer:

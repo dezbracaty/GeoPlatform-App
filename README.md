@@ -42,11 +42,19 @@ SDK 格式 3 提供内部库与 UI 二进制/同源 QML 资源；SmoothUI、Smoo
 请使用与 SDK 二进制兼容的 C++ 工具链及 Qt；实际生产环境记录在所选 `<架构>/<构建类型>/sdk-build.json`。当前独立 App 要求 Qt 版本完全匹配；Windows 的 MSVC 主次版本及运行库也必须与 SDK 匹配。
 Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
 安装 CMake 3.25+、Ninja、配套 Qt（含 Quick、QuickControls2、Quick3D、Network、Concurrent、Multimedia 等模块），
-将 Ninja 等构建工具加入 PATH。普通编译使用原生 `release/debug`，从本仓库根目录执行：
+将 Ninja 等构建工具加入 PATH。从本仓库根目录按目标架构和配置选择同名 configure、build 或 workflow 预设。
+
+| 平台及目标架构 | Release 预设及目录 | Debug 预设及目录 |
+| --- | --- | --- |
+| macOS arm64 | `release-arm64` · `build-arm64-Release/` | `debug-arm64` · `build-arm64-Debug/` |
+| macOS x86_64 | `release-x86_64` · `build-x86_64-Release/` | `debug-x86_64` · `build-x86_64-Debug/` |
+| Windows / Linux | `release` · `build-Release/` | `debug` · `build-Debug/` |
+
+以下命令以 macOS arm64 为例。
 
 ```bash
 export GEOPLATFORM_SDK_ROOT=/absolute/path/to/GeoPlatform-SDK
-cmake --workflow --preset release
+cmake --workflow --preset release-arm64
 ```
 
 也可传入固定完整 `SDK_REF`、可选 `APP_REF`，由 App 通过 Git/LFS 初始化实际选定源码和 SDK。未设置 `GEOPLATFORM_CI_SOURCE_ROOT` 时，选定检出放在控制 App 的 `build-selected/{App,SDK}`，同一候选的 Release 和 Installer 可复用实际编译树。
@@ -58,7 +66,7 @@ VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整
 - `cmake.configureEnvironment.Qt6_DIR`：包含本机所选 `Qt6Config.cmake` 的目录。
 
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
-各平台使用原生 `release/debug` 对，输出位于 `build-Release/` 和 `build-Debug/`。日常命令可用同名 workflow。IDE 仍选同名 configure/build 进行调试。SDK_ROOT 与 Qt 路径由本机明确提供。回归使用自己的 `build-regression/`。
+预设与输出目录对应关系见上表。macOS 在 CMake Tools 中选择带目标架构的 configure 和 build 预设。
 
 整个 `.vscode/` 和 `CMakeUserPresets.json` 均为本机文件，默认忽略。已有个人设置时按模板补充，不覆盖原有内容。
 
@@ -76,7 +84,7 @@ cmake --workflow --preset installer-arm64
 cmake --workflow --preset installer-x86_64
 ```
 
-Installer 在实际架构的 Release 树中先构建 `GeoPlatform`，然后部署、签验并创建 DMG。同机架构复用 `build-Release`，另一架构使用 `build-<架构>-Release`。Universal 各构建一次薄目标并合并，在 `build-installer/GeoPlatform.dmg` 输出成品。薄 DMG 在相应实际 Release 树下的 `installer-stage/GeoPlatform.dmg`。Universal 要求同一 SDK 的两架构 Release 槽。签名为本地 ad-hoc。
+Installer 用 `release-<架构>` 在 `build-<架构>-Release/` 中构建对应的 `GeoPlatform`。Universal 合并两个薄构建，在 `build-installer/GeoPlatform.dmg` 输出成品，并要求同一 SDK 根下的两个 Release 槽。薄 DMG 位于对应 Release 树的 `installer-stage/GeoPlatform.dmg`。签名为本地 ad-hoc。
 
 Installer 配置优先解析 `SDK_REF`。使用文件包时，显式 `-DGEOPLATFORM_SDK_ROOT=...` 优先于本次环境路径，本次环境路径优先于 Installer 缓存。没有新输入时沿用该任务保存的文件路径。通过 `SDK_REF` 选中的 checkout 不写入文件路径缓存。
 
@@ -108,11 +116,11 @@ Windows 必须提供有效的 `Qt6_DIR`；缺失或目录不含 `Qt6Config.cmake
 Windows 只查找所选 Qt 目录，不自动改用其他安装。macOS/Linux 保留标准 Qt6_DIR、prefix 和 Kit 查找方式。
 Qt 组件查找失败时会停止配置，保留原始诊断，并提示标准路径配置示例；其他 SDK 依赖错误不会被当作 Qt 配置错误。
 不在仓库中固定安装路径。Qt 版本须与 SDK 匹配；更换 Qt 或依赖 ABI 时重建配套 SDK，并使用新的项目构建目录。
-普通 `release`、`debug` 配置的环境默认值不会覆盖旧缓存。Installer 的 SDK 路径按上述规则重新选择。纯 build 未触发重新 configure 时不会执行这些输入检查。
+普通产品配置的环境默认值不会覆盖旧缓存。Installer 的 SDK 路径按上述规则重新选择。纯 build 未触发重新 configure 时不会执行这些输入检查。
 SDK 导出器只生成 SDK 文件包，不复制 App 源码或内嵌 SDK 到 App。独立 App 源码与 Orca 输入另行准备，配置时始终显式指定外置 SDK_ROOT。Git checkout 根据实际受管源码校验输入；非 Git 源码文件包须携带完整 ThirdParty/source-inputs.json 并通过相同内容摘要检查，不能伪造 Git 元数据或来源。
 SDK 动态库会自动复制到应用包中。Qt 开发环境由本机提供；Windows 安装包通过下面的目标完成 Qt 部署，应用签名由发布者处理。
 libslicer 运行库和预设资源由现有部署任务跟踪；增量更新运行库时，即使主程序不重新链接，也会复制到运行目录。
-`debug` 预设需要 SDK 中已有相应架构的 `Debug/` 产物，不能混用 Release 库。
+Debug 预设需要同一个 `GEOPLATFORM_SDK_ROOT` 下对应架构的 `Debug/` SDK 槽。
 
 ## macOS OpenGL 显示同步
 
@@ -245,7 +253,7 @@ Release 薄架构配置完成后，可在所选构建目录构建 `GeoPlatform_d
 崩溃分析使用 `scripts/analyze_crash.sh`，通过 PATH、`MINIDUMP_STACKWALK` 或 `--stackwalk` 选择工具，
 可用 `--symbols` 指定符号目录；工具失败会原样返回失败码。
 
-在 Windows MSVC 开发终端配置匹配的 Qt 和 SDK 后，从 App 根目录运行本地全量回归。`build-regression/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。
+配置匹配的 Qt 与 SDK 后，在 macOS 或 Windows MSVC 开发终端从 App 根目录运行本地全量回归。`build-regression/` 已配置 SDK 时沿用其缓存值，首次配置可通过环境变量选定 SDK。下例使用 PowerShell，macOS 可用 `export GEOPLATFORM_SDK_ROOT=/path/to/selected/SDK`。
 
 ```powershell
 $env:GEOPLATFORM_SDK_ROOT = 'C:/path/to/selected/SDK'
@@ -268,7 +276,7 @@ macOS 和 Linux 也在原生 `release` 的 `build-Release` 中运行相应宿主
 
 App 专项测试由 `tests/specialized/CMakeLists.txt` 注册，可用相同正式 preset 构建 `geoplatform_app_specialized_checks` 目标。宿主完整回归从根构建目录编排 App、架构和依赖 CTest。依赖资产的专项与完整回归使用下方的 TestAssets 准备入口。
 
-同一实际编译树中的普通构建和安装包顺序执行。回归单独配置 `build-regression`。
+macOS 的 `build-regression/` 是回归调度目录。它用本机架构的 `release-<架构>` 启用测试，CTest 结果写入 `build-<架构>-Release/Testing/`。同一 Release 树中的普通构建、安装包和回归顺序执行。Windows 在 `build-regression/` 中构建和测试。
 
 从 App 根目录显式准备资产：
 
@@ -283,7 +291,7 @@ cmake -DTEST_ASSETS_REF='<branch-or-full-sha>' -P cmake/thirdparty/fetch_test_as
 默认业务场景的操作和检查点见 [Journal 业务回归场景](docs/regression-scenarios.md)。
 
 Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build 任务直接运行 CMake。
-将两个任务中的预设占位符设为本机的 `release`，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
+将两个任务中的预设占位符设为上表中同一个目标预设，在编辑器环境提供 `Qt6_DIR`，并在 Configure 中填写所选 SDK 目录。
 `.zed/` 与 `.vscode/` 一样默认忽略；复制模板前保留原有个人设置。
 
 ## 模型文件导出与工程保存

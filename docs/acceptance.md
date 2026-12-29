@@ -13,7 +13,7 @@ App `tools/journal/` 是 Python 客户端、网页服务、启动/握手、输�
 SDK 的 C++ JournalSystem 提供应用端服务、输入执行和原始数据接口；Python 工具不随 SDK 发布。
 Windows 和 macOS 的 CMake 回归入口为 `cmake --workflow --preset regression`。CMake 构建被测程序并运行原生测试。即使原生测试返回失败，CMake 仍会启动本机 Journal Server。默认选择全部场景，macOS 可显式选择场景。Server 使用自动分配的本机端口，结束后关闭，结果保存在 `output/regression/`。仅当原生测试和本次非空全量 Journal 逐项通过时，CMake 返回 0。零场景、显式选例或部分执行均不能通过。任一阶段失败时在汇总后返回非零。
 
-回归使用所选源码根的 `build-regression/`。
+Windows 回归在所选 App 的 `build-regression/` 中构建和测试。macOS 从该目录调度到本机架构的 `release-<架构>`，原生测试使用 `build-<架构>-Release/Testing/`。
 App 的文档、模型、切片及界面基础检查由 `App/tests/AppCheck.cpp` 和
 `App/tests/DesktopCheck.cpp` 维护。产品盘面和 Filament 拾取通过公开渲染会话验证，
 按可用后端注册。Navigator 检查通过公开 Render QML 模块验证真实输入。

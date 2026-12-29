@@ -12,7 +12,7 @@ if(GEOPLATFORM_BUILD_TESTS AND GEOPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE)
     file(REAL_PATH "${CMAKE_BINARY_DIR}" _regression_build)
     add_custom_target(GeoPlatform_regression
         COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
-            "-DTESTING_DIRECTORY=${_regression_build}/Testing"
+            "-DBUILD_DIRECTORY=${_regression_build}"
             "-DAPP_DIRECTORY=${CMAKE_SOURCE_DIR}"
             "-DAPP_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:GeoPlatform>"
             "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"

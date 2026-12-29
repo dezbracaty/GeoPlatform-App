@@ -40,7 +40,7 @@ Server 通过 `--parallelism` 设置默认并行数，默认 3。网页可在批
 
 `run_gui.sh` 可用 `GEOPLATFORM_JOURNAL_PYTHON` 选择 Python。旧 Tk 工作台与独立 Tk 对比窗口已退役。
 
-Windows 本地全量回归使用 `cmake --workflow --preset regression`，使用所选源码根目录下的 `build-regression/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
+Windows 和 macOS 本地全量回归使用 `cmake --workflow --preset regression`。Windows 在 `build-regression/` 构建并测试，macOS 调度到本机架构的 `build-<arch>-Release/`。CMake 启动本机 Journal Server 并自动派发全部场景，终端显示访问地址。回放结束后关闭本次 Server 并汇总结果，报告写入 `output/regression/`。CLI 定点排障和工作台回放共用 `tools/run_acceptance.py`。
 同一入口的原生检查从本轮 App 部署目录和 CMake 选定的 Qt 目录解析 Windows 运行库。
 批量验收的单例回放上限为录制时长加 120 秒。到时取消当前用例，记录仍在等待的事件组，并继续其它用例。
 共用源 Journal 正在迁移。完成迁移的场景在回放前由该入口解析检查点的基准标识，
@@ -81,7 +81,7 @@ macOS 的 `.app/Contents/MacOS/` 子程序启动后，中间层等待 LaunchServ
 `session_<时间>_<唯一标识>/`，不依赖运行脚本时的工作目录，也不写入源码目录。
 `journal.paths` 的目录规则：录制使用系统应用数据目录；回放不分 Debug/Release，统一使用
 可执行文件同级的 `Journal/playbacks/`（`QCoreApplication::applicationDirPath()`），不是 Python 的工作目录。
-例如本项目 Release 回放默认位于 `build-Release/GeoPlatform/GeoPlatform.app/Contents/MacOS/Journal/playbacks/`。
+例如 macOS arm64 独立 App 的 Release 回放位于 `build-arm64-Release/GeoPlatform.app/Contents/MacOS/Journal/playbacks/`。
 显式 `--output` 可覆盖本次结果目录；默认目录不可写时明确失败，不静默切换到系统数据目录。
 `application.log`、`execution_result.json`、
 `verification_report.html`、`reports/` 和 `screenshots/` 均位于同一个会话目录。
