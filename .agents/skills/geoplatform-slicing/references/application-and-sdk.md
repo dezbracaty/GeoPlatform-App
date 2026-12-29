@@ -5,7 +5,7 @@
 ## 配置实际来源
 
 `src/Slicing/src/SlicingBackend.cpp` 封装 Library 和配置操作；`src/Bridge/src/SliceSettingsBridge.cpp` 向 QML 投影设置；业务配置使用 `src/AppDB/include/SlicingConfigDB.hpp`。沿调用者确认修改的是当前配置、某个对象/打印床的配置，还是预设文件。
-SDK 公开定义在 `SLICER_ROOT/include/libslicer/Library.hpp`、`SLICER_ROOT/include/libslicer/Config.hpp`，实现主要在 `SLICER_ROOT/src/libslicer_api/Library.cpp`、`SLICER_ROOT/src/libslicer_api/Config.cpp`。新参数需同时核对 PrintConfig 声明、SDK catalog/作用域/归属、合法序列化值、patch 消费点和 Print/PrintObject 的失效阶段。
+SDK 公开定义在 `SLICER_ROOT/include/libslicer/api/Library.hpp`、`SLICER_ROOT/include/libslicer/api/Config.hpp`，实现主要在 `SLICER_ROOT/src/libslicer_api/Library.cpp`、`SLICER_ROOT/src/libslicer_api/Config.cpp`。新参数需同时核对 PrintConfig 声明、SDK catalog/作用域/归属、合法序列化值、patch 消费点和 Print/PrintObject 的失效阶段。
 耗材槽与物理工具不同，使用 `filament_physical_tools` 等显式映射；不能按材料名称或喷嘴个数推断连续纤维工具。
 `SlicingBackend` 对长任务和配置修改有 admission/串行执行机制；不要为让 UI 即时更新而绕过其配置门控。
 

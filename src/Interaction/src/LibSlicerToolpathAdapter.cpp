@@ -1,6 +1,6 @@
 #include "LibSlicerToolpathAdapter.hpp"
 
-#include <libslicer/Toolpath.hpp>
+#include <libslicer/types/Toolpath.hpp>
 #include <stdexcept>
 
 namespace GeoPlatform {

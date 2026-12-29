@@ -3,7 +3,7 @@
 #include "StandardBackgroundHandler.hpp"
 #include "ToolpathPreviewPreparation.hpp"
 #include <SliceOutputRecord.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QFutureWatcher>
 #include <QString>
 #include <QObject>

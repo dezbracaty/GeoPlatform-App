@@ -1,6 +1,6 @@
 #pragma once
 
-#include <libslicer/Library.hpp>
+#include <libslicer/types/Mesh.hpp>
 
 #include <cstddef>
 #include <cstdint>

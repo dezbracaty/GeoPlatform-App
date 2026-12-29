@@ -1,8 +1,8 @@
 #pragma once
 
 #include "SliceSession.hpp"
-#include <libslicer/Library.hpp>
-#include <libslicer/Calibration.hpp>
+#include <libslicer/api/Library.hpp>
+#include <libslicer/api/Calibration.hpp>
 #include <QString>
 
 #include <cstdint>

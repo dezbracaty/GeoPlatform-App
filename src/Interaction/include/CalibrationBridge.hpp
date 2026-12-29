@@ -9,7 +9,7 @@
 #include <memory>
 #include <cstdint>
 #include <optional>
-#include <libslicer/Calibration.hpp>
+#include <libslicer/types/Calibration.hpp>
 
 // Calibration owns a native Plater task and publishes document previews. It
 // belongs in Interaction (which already depends on Bridge), like the existing

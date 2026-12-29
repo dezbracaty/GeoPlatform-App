@@ -8,7 +8,7 @@
 #include "ToolpathPreviewDB.hpp"
 #include "SliceSession.hpp"
 #include "SliceSessionBuilder.hpp"
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include "TaskStateNotifier.hpp"
 #include <atomic>
 #include <memory>

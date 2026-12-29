@@ -10,7 +10,7 @@
 #include <DBRelationsRegistration.hpp>
 #include <PrintBedDB.hpp>
 #include "IsolatedSettingsFixture.hpp"
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QImage>
 #include <QGuiApplication>
 #include <QQuickStyle>

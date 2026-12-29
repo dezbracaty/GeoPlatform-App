@@ -4,8 +4,7 @@
 #include <QStringList>
 #include <functional>
 #include <optional>
-#include <libslicer/Toolpath.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/types/Slice.hpp>
 
 namespace GeoPlatform {
 using PreviewCancelCheck = std::function<bool()>;

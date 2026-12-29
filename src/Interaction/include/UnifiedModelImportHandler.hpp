@@ -3,7 +3,7 @@
 #include "StandardBackgroundHandler.hpp"
 #include "ModelLoaderUtil.hpp"
 #include <GlbAssetData.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QFutureWatcher>
 #include <QString>
 #include <QPointer>
