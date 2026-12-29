@@ -6,13 +6,7 @@
     "cmake.options.statusBarVisibility": "visible",
     "cmake.useVsDeveloperEnvironment": "always",
     "cmake.configureOnOpen": false,
-    "cmake.configureSettings": {
-        "GEOPLATFORM_SDK_ROOT": "/REPLACE_WITH_SELECTED_SDK_CHECKOUT_OR_PACKAGE/SDK"
-    },
     "cmake.configureEnvironment": {
         "Qt6_DIR": "/REPLACE_WITH_QT_INSTALLATION/lib/cmake/Qt6"
-    },
-    "cmake.environment": {
-        "CMAKE_BUILD_PARALLEL_LEVEL": "4"
     }
 }

@@ -62,8 +62,17 @@ cmake --workflow --preset release-arm64
 VS Code 用户用文件资源管理器将 [vscode-template](vscode-template) 整个目录复制为本仓库的 `.vscode`，安装推荐的 CMake Tools、C++ 扩展，在 `settings.json` 中填写：
 
 - `cmake.cmakePath`：本机 CMake 可执行文件路径；已在 VS Code 的 PATH 中时可保留 `cmake`。Windows 使用 VS 自带 `cmake.exe`。
-- `cmake.configureSettings.GEOPLATFORM_SDK_ROOT`：所选平台 SDK checkout 或导出包 SDK 目录的绝对路径。
 - `cmake.configureEnvironment.Qt6_DIR`：包含本机所选 `Qt6Config.cmake` 的目录。
+
+独立 App 在本机 `.vscode/settings.json` 的 `cmake.configureSettings` 中填写所选 SDK checkout 或导出包 SDK 目录的绝对路径。
+
+```json
+{
+    "cmake.configureSettings": {
+        "GEOPLATFORM_SDK_ROOT": "/absolute/path/to/SDK"
+    }
+}
+```
 
 模板显式显示底部 CMake 状态栏。在状态栏或 CMake 项目面板选择配置预设和同名构建预设，点击 Configure，再点击 Build；也可使用默认构建快捷键。
 预设与输出目录对应关系见上表。macOS 在 CMake Tools 中选择带目标架构的 configure 和 build 预设。
