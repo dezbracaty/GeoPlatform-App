@@ -6,7 +6,7 @@
 #include <vtkSmartPointer.h>
 #include <TempDBScope.hpp>
 #include <DocumentManager.hpp>
-#include <libslicer/Config.hpp>
+#include <libslicer/api/Config.hpp>
 #include <QVariantMap>
 #include <QSet>
 #include <QFutureWatcher>

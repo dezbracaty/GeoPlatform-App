@@ -17,7 +17,7 @@ REGISTER_INTERACTION_ACTION(
 #include "ManualSupportRelations.hpp"
 #include "ModelMeshSnapshot.hpp"
 #include "SelectionBridge.hpp"
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QKeyEvent>
 #include "SurfaceBrushProjection.hpp"
 #include "OrcaIndexedMeshBuilder.hpp"

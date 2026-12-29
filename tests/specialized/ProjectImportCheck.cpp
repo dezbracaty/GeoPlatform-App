@@ -1,4 +1,4 @@
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 
 #include <algorithm>
 #include <array>

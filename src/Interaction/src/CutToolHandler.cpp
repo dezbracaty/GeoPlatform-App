@@ -24,7 +24,7 @@ REGISTER_INTERACTION_ACTION(CutToolHandler, "model.cut")
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 
-#include <libslicer/Library.hpp>
+#include <libslicer/function/PlaneCut.hpp>
 #include <transdb.h>
 
 #include <QFutureWatcher>

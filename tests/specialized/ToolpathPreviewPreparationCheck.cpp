@@ -1,6 +1,6 @@
 #include <ToolpathPreviewPreparation.hpp>
 #include <LibSlicerToolpathAdapter.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QFile>
 #include <iostream>
 #include <algorithm>

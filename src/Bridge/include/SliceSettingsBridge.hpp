@@ -10,7 +10,7 @@
 #include "SlicingConfigDB.hpp"
 #include "PrintBedTemplateDB.hpp"
 
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 
 #include <QHash>
 #include <QColor>

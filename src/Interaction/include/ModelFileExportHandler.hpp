@@ -1,6 +1,6 @@
 #pragma once
 #include "StandardBackgroundHandler.hpp"
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QFutureWatcher>
 #include <atomic>
 

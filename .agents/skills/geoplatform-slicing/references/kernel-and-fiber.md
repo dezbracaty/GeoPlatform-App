@@ -6,7 +6,7 @@
 
 | 问题 | 优先核查 |
 | --- | --- |
-| 输入对象、材料、有效配置 | `src/libslicer_api/Library.cpp`、`Config.cpp`、`include/libslicer/Library.hpp` |
+| 输入对象、材料、有效配置 | `src/libslicer_api/Library.cpp`、`Config.cpp`、`include/libslicer/api/Library.hpp` |
 | 调度、失效与 G-code 入口 | `src/libslic3r/Print.cpp`、`PrintObject.cpp`、`GCode.cpp` |
 | 切层/墙/填充/支撑 | 对应 `PrintObject` 阶段、`PerimeterGenerator`、`Fill/`、`Support/`，先搜索当前消费点 |
 | 纤维候选、执行和覆盖 | `src/libslic3r/ContinuousFiber/` 及其调用方 |

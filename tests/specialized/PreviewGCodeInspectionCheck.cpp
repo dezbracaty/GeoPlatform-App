@@ -16,7 +16,7 @@
 #include <LibSlicerToolpathAdapter.hpp>
 #include <ToolpathPreviewPreparation.hpp>
 #include <ToolpathPreviewUtils.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/api/Library.hpp>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QCursor>

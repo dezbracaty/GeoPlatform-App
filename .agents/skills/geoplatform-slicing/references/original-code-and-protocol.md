@@ -4,7 +4,7 @@
 
 ## 1. 先形成库契约
 
-先从需求定义可独立调用和验证的输入/输出边界。检查 `include/libslicer/Library.hpp`、`Config.hpp`、`Calibration.hpp`、`Toolpath.hpp` 等现有公开定义，优先扩展最接近的能力，不机械新增另一套 Service/Manager/DTO。
+先从需求定义可独立调用和验证的输入/输出边界。检查 `include/libslicer/` 下的 `api/` 业务入口、`function/` 独立函数和 `types/` 共享协议定义，优先扩展最接近的能力，不机械新增另一套 Service/Manager/DTO。
 
 按相关性明确以下事项；简单能力只需写清实际涉及部分：
 
@@ -56,7 +56,7 @@ git show <reference-commit>:src/slic3r/GUI/<file>.cpp
 
 以下示例用于说明提取方式，不要求其他能力复制同一套类或文件布局：
 
-- `include/libslicer/Calibration.hpp`：公开请求、配置快照、表单状态、任务与结果；`Library.hpp` 暴露 prepare/slice 入口。
+- `include/libslicer/api/Calibration.hpp` 定义校准操作及拥有任务的结果，`include/libslicer/types/Calibration.hpp` 定义请求与表单状态。`include/libslicer/api/Library.hpp` 提供任务准备和切片入口。
 - `src/libslicer_api/orca/origin.json`：校准来源固定为 `71c30dd1feb73efa40d824ee1e4be05fce7b0827` 的 `src/slic3r/GUI/Plater.cpp`。这个提交仅是当前校准来源，不是所有功能的统一基准。
 - 同一提交的 `src/slic3r/GUI/calib_dlg.cpp` 与 `Tab.cpp`：参数解析、默认值、失焦和相关选项来源。温度表单失焦行为与直接提交的数值契约应分别核对。
 - `src/libslicer_api/orca/PlaterCalibration.original.inc`：未编译的原始函数参考；`PlaterCalibration.inc` 是去 GUI 访问后的生产实现。

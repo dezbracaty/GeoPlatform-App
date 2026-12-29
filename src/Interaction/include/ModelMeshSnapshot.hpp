@@ -1,6 +1,6 @@
 #pragma once
 #include <ModelGeometryDB.hpp>
-#include <libslicer/Library.hpp>
+#include <libslicer/types/Slice.hpp>
 #include <functional>
 #include <optional>
 #include <string>
