@@ -354,7 +354,7 @@ option(GEOPLATFORM_BUILD_INSTALLER "Configure an installer task" OFF)
 # GEOPLATFORM_PRESET is supplied by the maintained presets so reconfiguration
 # (including Ninja regeneration) can check the same workflow contract.
 set(_geoplatform_product_task OFF)
-if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^regression$|^(release|debug)-(arm64|x86_64)$")
+if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^(sdk-debug|release|debug)-(arm64|x86_64)$|^regression$")
     set(_geoplatform_product_task ON)
     if(GEOPLATFORM_PRESET MATCHES "-(arm64|x86_64)$")
         set(_geoplatform_fixed_arch "${CMAKE_MATCH_1}")
@@ -367,7 +367,7 @@ if(GEOPLATFORM_PRESET MATCHES "^(sdk|installer)(-(arm64|x86_64))?$|^regression$|
 endif()
 if(GEOPLATFORM_PRESET)
     set(_geoplatform_expected_config Release)
-    if(GEOPLATFORM_PRESET MATCHES "^debug(-(arm64|x86_64))?$")
+    if(GEOPLATFORM_PRESET MATCHES "^debug$|^(sdk-debug|debug)-(arm64|x86_64)$")
         set(_geoplatform_expected_config Debug)
     endif()
     if(NOT CMAKE_BUILD_TYPE STREQUAL _geoplatform_expected_config OR CMAKE_CONFIGURATION_TYPES

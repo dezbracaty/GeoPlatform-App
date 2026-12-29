@@ -119,10 +119,69 @@ endif()
 message(STATUS "📊 状态汇总: Install=${HAS_INSTALL}, Build=${HAS_BUILD}, Source=${HAS_SOURCE}, Zip=${HAS_ZIP}")
 message(STATUS "🎯 执行策略: ${RTTR_STATUS}")
 
+string(TOUPPER "${RTTR_ACTUAL_BUILD_TYPE}" _rttr_build_type)
+function(_geoplatform_write_rttr_config migrate_legacy)
+    set(config "${RTTR_INSTALL_DIR}/lib/cmake/rttr/RTTRConfig.cmake")
+    set(template [=[
+
+# RTTR CMake配置文件
+get_filename_component(RTTR_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
+get_filename_component(RTTR_INSTALL_PREFIX "${RTTR_CMAKE_DIR}/../../.." ABSOLUTE)
+
+set(RTTR_INCLUDE_DIRS "${RTTR_INSTALL_PREFIX}/include")
+
+if(NOT TARGET rttr_core)
+    add_library(rttr_core SHARED IMPORTED GLOBAL)
+
+    if(WIN32)
+        set_target_properties(rttr_core PROPERTIES
+            IMPORTED_LOCATION "${RTTR_INSTALL_PREFIX}/bin/rttr_core.dll"
+            IMPORTED_IMPLIB "${RTTR_INSTALL_PREFIX}/lib/rttr_core.lib"
+            INTERFACE_INCLUDE_DIRECTORIES "${RTTR_INCLUDE_DIRS}"
+        )
+    elseif(APPLE)
+        set_target_properties(rttr_core PROPERTIES
+            IMPORTED_LOCATION "${RTTR_INSTALL_PREFIX}/lib/librttr_core@rttr_macos_postfix@.dylib"
+            INTERFACE_INCLUDE_DIRECTORIES "${RTTR_INCLUDE_DIRS}"
+        )
+    else()
+        set_target_properties(rttr_core PROPERTIES
+            IMPORTED_LOCATION "${RTTR_INSTALL_PREFIX}/lib/librttr_core.so"
+            INTERFACE_INCLUDE_DIRECTORIES "${RTTR_INCLUDE_DIRS}"
+        )
+    endif()
+endif()
+
+set(RTTR_FOUND TRUE)
+]=])
+    set(rttr_macos_postfix "")
+    if(migrate_legacy)
+        if(NOT EXISTS "${config}" OR IS_SYMLINK "${config}")
+            return()
+        endif()
+        # Only replace the exact config produced by the previous recipe.
+        string(CONFIGURE "${template}" legacy_config @ONLY)
+        file(READ "${config}" installed_config)
+        if(NOT installed_config STREQUAL legacy_config)
+            return()
+        endif()
+    endif()
+    if(APPLE AND _rttr_build_type STREQUAL "DEBUG")
+        set(rttr_macos_postfix "_d")
+    endif()
+    string(CONFIGURE "${template}" contents @ONLY)
+    string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
+    file(WRITE "${config}.${nonce}.tmp" "${contents}")
+    file(RENAME "${config}.${nonce}.tmp" "${config}")
+endfunction()
+
 # 根据状态执行相应操作
 if(RTTR_STATUS STREQUAL "INSTALLED")
     # 直接使用已安装的RTTR
     message(STATUS "🚀 使用缓存的 RTTR 库，跳过下载和编译")
+    if(APPLE AND _rttr_build_type STREQUAL "DEBUG")
+        _geoplatform_write_rttr_config(TRUE)
+    endif()
     set(RTTR_DIR "${RTTR_INSTALL_DIR}/lib/cmake/rttr" CACHE PATH "RTTR directory")
     find_package(rttr CONFIG REQUIRED PATHS ${RTTR_DIR} NO_DEFAULT_PATH)
     set(RTTR_AVAILABLE TRUE CACHE BOOL "RTTR library is available")
@@ -165,38 +224,7 @@ elseif(RTTR_STATUS STREQUAL "BUILT")
         endif()
     endif()
 
-    # 创建 RTTRConfig.cmake
-    file(WRITE "${RTTR_INSTALL_DIR}/lib/cmake/rttr/RTTRConfig.cmake" "
-# RTTR CMake配置文件
-get_filename_component(RTTR_CMAKE_DIR \"\${CMAKE_CURRENT_LIST_FILE}\" PATH)
-get_filename_component(RTTR_INSTALL_PREFIX \"\${RTTR_CMAKE_DIR}/../../..\" ABSOLUTE)
-
-set(RTTR_INCLUDE_DIRS \"\${RTTR_INSTALL_PREFIX}/include\")
-
-if(NOT TARGET rttr_core)
-    add_library(rttr_core SHARED IMPORTED GLOBAL)
-
-    if(WIN32)
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/bin/rttr_core.dll\"
-            IMPORTED_IMPLIB \"\${RTTR_INSTALL_PREFIX}/lib/rttr_core.lib\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    elseif(APPLE)
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/lib/librttr_core.dylib\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    else()
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/lib/librttr_core.so\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    endif()
-endif()
-
-set(RTTR_FOUND TRUE)
-")
+    _geoplatform_write_rttr_config(FALSE)
 
     message(STATUS "✅ RTTR 手动安装成功")
     set(RTTR_DIR "${RTTR_INSTALL_DIR}/lib/cmake/rttr" CACHE PATH "RTTR directory")
@@ -438,38 +466,7 @@ if(RTTR_STATUS STREQUAL "SOURCE_ONLY")
                 endif()
             endif()
 
-            # 创建 RTTRConfig.cmake
-            file(WRITE "${RTTR_INSTALL_DIR}/lib/cmake/rttr/RTTRConfig.cmake" "
-# RTTR CMake配置文件
-get_filename_component(RTTR_CMAKE_DIR \"\${CMAKE_CURRENT_LIST_FILE}\" PATH)
-get_filename_component(RTTR_INSTALL_PREFIX \"\${RTTR_CMAKE_DIR}/../../..\" ABSOLUTE)
-
-set(RTTR_INCLUDE_DIRS \"\${RTTR_INSTALL_PREFIX}/include\")
-
-if(NOT TARGET rttr_core)
-    add_library(rttr_core SHARED IMPORTED GLOBAL)
-
-    if(WIN32)
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/bin/rttr_core.dll\"
-            IMPORTED_IMPLIB \"\${RTTR_INSTALL_PREFIX}/lib/rttr_core.lib\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    elseif(APPLE)
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/lib/librttr_core.dylib\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    else()
-        set_target_properties(rttr_core PROPERTIES
-            IMPORTED_LOCATION \"\${RTTR_INSTALL_PREFIX}/lib/librttr_core.so\"
-            INTERFACE_INCLUDE_DIRECTORIES \"\${RTTR_INCLUDE_DIRS}\"
-        )
-    endif()
-endif()
-
-set(RTTR_FOUND TRUE)
-")
+            _geoplatform_write_rttr_config(FALSE)
 
             message(STATUS "✅ RTTR 手动安装成功")
             set(RTTR_DIR "${RTTR_INSTALL_DIR}/lib/cmake/rttr" CACHE PATH "RTTR directory")
