@@ -12,6 +12,10 @@ Item {
 
     SmoothUI.theme: Theme.of(root)
 
+    readonly property bool rangeGradientEnabled: Theme.gradientEnabledFor(root)
+    readonly property var rangeGradientStops: rangeGradientEnabled
+        ? SmoothUI.theme.accentColor.gradientStopsFor(SmoothUI.dark, false, false) : []
+
     width: 76
     visible: SlicingPreviewBridge.previewPanelVisible
              && !SlicingPreviewBridge.isLoading
@@ -151,7 +155,19 @@ Item {
         startValue: SlicingPreviewBridge.layerRangeStart
         endValue: SlicingPreviewBridge.layerRangeEnd
         railColor: root.SmoothUI.theme.res.controlStrongFillColorDefault
-        rangeColor: Theme.inputAccentFor(root).defaultBrushFor(root.SmoothUI.dark)
+        rangeColor: root.SmoothUI.theme.accentColor.defaultBrushFor(root.SmoothUI.dark)
+        rangeGradient: root.rangeGradientEnabled ? layerRangeGradient : null
+        rangeBorderColor: root.SmoothUI.theme.accentColor.gradientFocusFor(root.SmoothUI.dark)
+        rangeBorderWidth: root.rangeGradientEnabled && !root.SmoothUI.dark ? Theme.borderWidth : 0
+
+        Gradient {
+            id: layerRangeGradient
+            orientation: Gradient.Vertical
+            GradientStop { position: 0; color: root.rangeGradientStops[0] ?? "transparent" }
+            GradientStop { position: 0.49; color: root.rangeGradientStops[1] ?? "transparent" }
+            GradientStop { position: 1; color: root.rangeGradientStops[2] ?? "transparent" }
+        }
+
         onRangeMoved: function(start, end) {
             SlicingPreviewBridge.setLayerRange(start, end)
         }

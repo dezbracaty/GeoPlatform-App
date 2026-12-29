@@ -14,6 +14,9 @@ Item {
     property real handleGap: 2
     property color railColor: "#808080"
     property color rangeColor: "#008573"
+    property Gradient rangeGradient
+    property color rangeBorderColor: "transparent"
+    property int rangeBorderWidth: 0
     property Component firstHandleContent
     property Component secondHandleContent
 
@@ -121,6 +124,9 @@ Item {
                          control.centerYForValue(control.startValue) - y)
         radius: width / 2
         color: control.rangeColor
+        gradient: control.rangeGradient
+        border.color: control.rangeBorderColor
+        border.width: control.rangeBorderWidth
     }
 
     Item {
