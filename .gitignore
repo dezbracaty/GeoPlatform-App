@@ -13,6 +13,7 @@ package/
 __pycache__/
 *.py[cod]
 # Local SDK checkouts use explicit SDK selection.
+/SDK
 /ThirdParty/libs/GPlatformSDK/
 /ThirdParty/libs/GeoPlatformSDK/
 

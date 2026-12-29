@@ -198,29 +198,12 @@ function(geoplatform_initialize_sources)
     set(GEOPLATFORM_SDK_ROOT "${sdk}" PARENT_SCOPE)
 endfunction()
 
-# Relay a selected checkout or a local task driver to its actual project.
-function(geoplatform_configure_selected_app)
-    string(TOLOWER "${CMAKE_BUILD_TYPE}" configuration)
+function(geoplatform_prepare_selected_app preset command_output binary_dir_output)
     set(actual_arch "${GEOPLATFORM_TARGET_ARCH}")
-    if(GEOPLATFORM_LOCAL_REGRESSION)
-        # A selected checkout owns its regression workflow. Its local Mac
-        # driver configures the native Release tree with the regression options.
-        set(preset regression)
-        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" source_directory)
-        if(CMAKE_HOST_APPLE AND _geoplatform_selected_app STREQUAL source_directory)
-            set(preset "release-${actual_arch}")
-        endif()
-    elseif(GEOPLATFORM_UNIVERSAL_BUILD)
-        set(preset installer)
-    elseif(CMAKE_HOST_APPLE)
-        set(preset "${configuration}-${actual_arch}")
-    else()
-        set(preset "${configuration}")
-    endif()
     set(command "${CMAKE_COMMAND}" -E env --unset=APP_REF --unset=SDK_REF --unset=LIBSLICER_REF
         --unset=TEST_ASSETS_REF --unset=GEOPLATFORM_SOURCE_GIT_AUTH --unset=GEOPLATFORM_SOURCE_TOKEN
         "${CMAKE_COMMAND}")
-    set(inputs "-DGEOPLATFORM_SDK_ROOT=${GEOPLATFORM_SDK_ROOT}")
+    set(inputs "-DGEOPLATFORM_SDK_ROOT:PATH=${GEOPLATFORM_SDK_ROOT}")
     if(preset MATCHES "^(release|debug)$" AND actual_arch)
         list(APPEND inputs "-DGEOPLATFORM_TARGET_ARCH=${actual_arch}")
     endif()
@@ -231,7 +214,8 @@ function(geoplatform_configure_selected_app)
     # its ordinary Release project. Product targets remain independently usable.
     foreach(input CMAKE_FETCH_CACHE CMAKE_MAKE_PROGRAM Qt6_DIR CMAKE_PREFIX_PATH
             CMAKE_TOOLCHAIN_FILE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
-            CMAKE_OSX_DEPLOYMENT_TARGET GEOPLATFORM_TEST_ASSETS_SHA
+            CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT CMAKE_OBJCXX_COMPILER CMAKE_SYSROOT
+            GEOPLATFORM_TEST_ASSETS_SHA
             Python3_EXECUTABLE GIT_EXECUTABLE PERL_EXECUTABLE ISCC_EXECUTABLE)
         if((input STREQUAL "GEOPLATFORM_TEST_ASSETS_SHA" AND GEOPLATFORM_LOCAL_REGRESSION) OR
                 (DEFINED ${input} AND NOT "${${input}}" STREQUAL ""))
@@ -267,6 +251,7 @@ function(geoplatform_configure_selected_app)
     if(NOT inside OR NOT resolved_binary_dir STREQUAL binary_dir OR binary_dir STREQUAL controller_build)
         message(FATAL_ERROR "Invalid selected ${preset} build tree: ${binary_dir}")
     endif()
+    message(STATUS "Configuring App preset ${preset} in ${_geoplatform_selected_app}; build: ${binary_dir}; SDK: ${GEOPLATFORM_SDK_ROOT}")
     execute_process(COMMAND ${command} --preset "${preset}" ${inputs}
         WORKING_DIRECTORY "${_geoplatform_selected_app}" COMMAND_ERROR_IS_FATAL ANY)
     set(expected_CMAKE_HOME_DIRECTORY "${_geoplatform_selected_app}")
@@ -303,6 +288,30 @@ function(geoplatform_configure_selected_app)
                 "Selected ${preset} requires ${field}=${expected_${field}}, found ${actual}: ${binary_dir}")
         endif()
     endforeach()
+    set(${command_output} "${command}" PARENT_SCOPE)
+    set(${binary_dir_output} "${binary_dir}" PARENT_SCOPE)
+endfunction()
+
+# Relay a selected checkout or a local task driver to its actual project.
+function(geoplatform_configure_selected_app)
+    string(TOLOWER "${CMAKE_BUILD_TYPE}" configuration)
+    set(actual_arch "${GEOPLATFORM_TARGET_ARCH}")
+    if(GEOPLATFORM_LOCAL_REGRESSION)
+        # A selected checkout owns its regression workflow. Its local Mac
+        # driver configures the native Release tree with the regression options.
+        set(preset regression)
+        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" source_directory)
+        if(CMAKE_HOST_APPLE AND _geoplatform_selected_app STREQUAL source_directory)
+            set(preset "release-${actual_arch}")
+        endif()
+    elseif(GEOPLATFORM_UNIVERSAL_BUILD)
+        set(preset installer)
+    elseif(CMAKE_HOST_APPLE)
+        set(preset "${configuration}-${actual_arch}")
+    else()
+        set(preset "${configuration}")
+    endif()
+    geoplatform_prepare_selected_app("${preset}" command binary_dir)
     if(GEOPLATFORM_LOCAL_REGRESSION)
         set(build_target all)
     else()
@@ -332,6 +341,10 @@ function(geoplatform_configure_selected_app)
         endforeach()
     endif()
 endfunction()
+
+if(CMAKE_SCRIPT_MODE_FILE)
+    return()
+endif()
 
 option(GEOPLATFORM_BUILD_TESTS "Build GeoPlatform tests" OFF)
 option(GEOPLATFORM_LOCAL_REGRESSION "Register the local regression workflow targets" OFF)
