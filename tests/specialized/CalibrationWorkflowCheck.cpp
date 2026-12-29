@@ -1,4 +1,5 @@
 #include <CalibrationBridge.hpp>
+#include <AppDBTypes.hpp>
 #include <SlicingBackend.hpp>
 #include <SlicingConfigDB.hpp>
 #include <SliceSettingsBridge.hpp>
@@ -640,7 +641,7 @@ void verifyGeneratedProjectPreset(SliceSettingsBridge& settings, const std::vect
             selected->selection.filament_physical_tools == before->selection.filament_physical_tools &&
             selected->config.value("filament_flow_ratio") == before->config.value("filament_flow_ratio"),
             "selecting the generated material did not restore its flow settings and tool binding");
-    const auto projections = DocumentManager::instance()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto projections = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     require(projections.size() == 1, "document slicing configuration projection");
     const auto db = std::dynamic_pointer_cast<SlicingConfigDB>(projections.front());
     require(db && db->getFilaments().size() == 2 && db->getFilaments().at(1).presetId == ids.at(1) &&

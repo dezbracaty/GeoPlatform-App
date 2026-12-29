@@ -1,4 +1,5 @@
 #include "AIChatBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "AIChatTextLayout.hpp"
 #include "BridgeRegistration.hpp"
 #include "AI/AgentBackendCatalog.hpp"
@@ -329,17 +330,11 @@ QVariant anyToVariantForDb(const std::any& value,
                 static_cast<qlonglong>(
                     std::any_cast<trans::DBInstanceID>(value).getValue()));
         }
-        if (value.type() == typeid(TypeID)) {
-            return QVariantMap{
-                {"value", static_cast<qulonglong>(static_cast<uint32_t>(std::any_cast<TypeID>(value)))},
-                {"name", typeIdToString(std::any_cast<TypeID>(value))}
-            };
-        }
         if (value.type() == typeid(trans::TypeID)) {
             const auto type = std::any_cast<trans::TypeID>(value);
             return QVariantMap{
                 {"value", static_cast<qulonglong>(type.getValue())},
-                {"name", typeIdToString(static_cast<TypeID>(type.getValue()))}
+                {"name", typeIdToString(type)}
             };
         }
         if (value.type() == typeid(Transform)) {
@@ -593,16 +588,6 @@ bool convertVariantToTargetAny(const QVariant& input,
         return true;
     }
 
-    if (target == typeid(TypeID)) {
-        qulonglong value = 0;
-        if (!parseUnsignedLongLong(input, value)) {
-            error = "TypeID expects integer";
-            return false;
-        }
-        out = std::any(static_cast<TypeID>(static_cast<uint32_t>(value)));
-        return true;
-    }
-
     if (target == typeid(trans::TypeID)) {
         qulonglong value = 0;
         if (!parseUnsignedLongLong(input, value)) {
@@ -814,8 +799,8 @@ QVariantMap executeDbQueryTool(const QVariantMap& args) {
         if (!object) {
             return;
         }
-        const TypeID typeId = object->getTypeID();
-        if (typeFilter != 0 && static_cast<uint32_t>(typeId) != typeFilter) {
+        const trans::TypeID typeId = object->getTypeID();
+        if (typeFilter != 0 && typeId.getValue() != typeFilter) {
             return;
         }
 
@@ -839,7 +824,7 @@ QVariantMap executeDbQueryTool(const QVariantMap& args) {
         QVariantMap item;
         item.insert("dbId", static_cast<qlonglong>(
             object->getDBInstanceID().getValue()));
-        item.insert("typeId", static_cast<qulonglong>(static_cast<uint32_t>(typeId)));
+        item.insert("typeId", static_cast<qulonglong>(typeId.getValue()));
         item.insert("typeName", typeName);
         item.insert("displayName", displayName.isEmpty() ? typeName : displayName);
         item.insert("propertyBag",
@@ -856,7 +841,7 @@ QVariantMap executeDbQueryTool(const QVariantMap& args) {
         }
         appendObject(object);
     } else {
-        const auto allObjects = docManager->getDBInstancesByType(TypeID::UNKNOWN);
+        const auto allObjects = docManager->getDBInstancesByType(trans::TypeID{});
         for (const auto& object : allObjects) {
             if (objects.size() >= limit) {
                 break;

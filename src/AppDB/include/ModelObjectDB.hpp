@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include "GlbAssetData.hpp"
 #include <AutoRegisterDB.hpp>
@@ -52,7 +54,7 @@ public:
     FIELD_VALUE(ModelObjectDB, std::string, ProjectSemantics)
     FIELD_VALUE_SIMPLE(ModelObjectDB, int, DefaultFilamentSlot)
 
-    TypeID getTypeID() const override { return TypeID::MODEL_OBJECT_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MODEL_OBJECT_DB; }
     bool needsVTKSync() const override { return false; }
     bool isValid() const override;
     std::shared_ptr<AutoRegisterDB> clone() const override;

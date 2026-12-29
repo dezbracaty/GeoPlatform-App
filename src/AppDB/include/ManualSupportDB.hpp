@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 #include <Geometry.hpp>
@@ -23,7 +25,7 @@ public:
     FIELD_VALUE_SIMPLE(ManualSupportDB, int, Revision)
     FIELD_VALUE_SIMPLE(ManualSupportDB, int, SnapshotVersion)
 
-    TypeID getTypeID() const override { return TypeID::MANUAL_SUPPORT_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MANUAL_SUPPORT_DB; }
 
     void replaceSelectionSnapshot(std::string blob, int revision);
     bool setGeneratedGeometry(GeometrySnapshot geometry, int sourceRevision);

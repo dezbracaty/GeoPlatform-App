@@ -2,6 +2,13 @@ find_package(spdlog CONFIG REQUIRED)
 include_directories("${PROJECT_SOURCE_DIR}/tests")
 set(GEOPLATFORM_TEST_ASSETS_DIR "${PROJECT_SOURCE_DIR}/tests/TestAssets")
 
+add_executable(CameraNavigationControllerCheck
+    CameraNavigationControllerCheck.cpp
+)
+target_compile_features(CameraNavigationControllerCheck PRIVATE cxx_std_17)
+target_link_libraries(CameraNavigationControllerCheck PRIVATE Utils)
+add_test(NAME CameraNavigationControllerCheck COMMAND CameraNavigationControllerCheck)
+
 add_executable(AppModuleProductRegistrationCheck AppModuleProductRegistrationCheck.cpp
     ${GENERATED_APPLICATION_MODULE_REGISTRATION})
 target_compile_features(AppModuleProductRegistrationCheck PRIVATE cxx_std_17)
@@ -18,7 +25,7 @@ add_test(NAME OrcaViewNavigatorCheck COMMAND OrcaViewNavigatorCheck)
 set_tests_properties(OrcaViewNavigatorCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
 
-if(TARGET RendererBackendFilament AND GEOPLATFORM_ENABLE_FILAMENT)
+if(has_app_filament)
     add_executable(FilamentAppSceneRegistrationCheck FilamentAppSceneRegistrationCheck.cpp)
     target_compile_features(FilamentAppSceneRegistrationCheck PRIVATE cxx_std_20)
     target_link_libraries(FilamentAppSceneRegistrationCheck PRIVATE
@@ -145,8 +152,8 @@ target_compile_features(EnvironmentSceneIsolationCheck PRIVATE cxx_std_17)
 target_link_libraries(EnvironmentSceneIsolationCheck PRIVATE
     Interaction
     Document
-    DBRelations
 )
+geoplatform_link_registered_modules(EnvironmentSceneIsolationCheck DBRelations)
 add_test(NAME EnvironmentSceneIsolationCheck COMMAND EnvironmentSceneIsolationCheck)
 
 add_executable(UserGuideTourCheck UserGuideTourCheck.cpp)
@@ -212,7 +219,8 @@ add_test(NAME SnapFrameworkCheck COMMAND SnapFrameworkCheck)
 
 add_executable(ViewportCameraGestureCheck ViewportCameraGestureCheck.cpp)
 target_compile_features(ViewportCameraGestureCheck PRIVATE cxx_std_17)
-target_link_libraries(ViewportCameraGestureCheck PRIVATE Interaction Utils DBRelations)
+target_link_libraries(ViewportCameraGestureCheck PRIVATE Interaction Utils)
+geoplatform_link_registered_modules(ViewportCameraGestureCheck DBRelations)
 add_test(NAME ViewportCameraGestureCheck COMMAND ViewportCameraGestureCheck)
 add_test(NAME WorkspaceCameraProjectionCheck COMMAND ViewportCameraGestureCheck --projection)
 
@@ -614,19 +622,13 @@ target_link_libraries(PlaneGroupingCheck PRIVATE
 )
 add_test(NAME PlaneGroupingCheck COMMAND PlaneGroupingCheck)
 
-add_executable(PickServiceContractCheck
-    PickServiceContractCheck.cpp
-)
-target_compile_features(PickServiceContractCheck PRIVATE cxx_std_17)
-target_link_libraries(PickServiceContractCheck PRIVATE
-    GeoPlatform::InteractionPick
-)
-add_test(NAME PickServiceContractCheck COMMAND PickServiceContractCheck)
-
 # Product fiber pixels use only the SDK session interface and App's DBSyncs.
-if(TARGET RendererBackendComposition)
+if(TARGET AppRendering)
     foreach(target IN ITEMS FiberMaskRenderCheck FiberMaskVtkRenderCheck ToolpathFiberVtkRenderCheck)
         if(target STREQUAL "FiberMaskRenderCheck")
+            if(NOT has_app_filament)
+                continue()
+            endif()
             set(backend Filament)
         else()
             set(backend Vtk)
@@ -638,7 +640,7 @@ if(TARGET RendererBackendComposition)
         target_compile_features("${target}" PRIVATE cxx_std_20)
         target_include_directories("${target}" PRIVATE
             "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk" "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-        target_link_libraries("${target}" PRIVATE RendererBackendComposition RendererBackend${backend}
+        target_link_libraries("${target}" PRIVATE RendererBackend${backend}
             GeoPlatform::RendererBackendSDK AppRendering Interaction DBRelations Qt6::OpenGL)
         geoplatform_link_registered_modules("${target}" AppDB DBRelations Interaction)
         geoplatform_link_self_registering_modules("${target}" AppRendering)
@@ -646,6 +648,7 @@ if(TARGET RendererBackendComposition)
         set_tests_properties("${target}" PROPERTIES TIMEOUT 40)
     endforeach()
     if(TARGET ToolpathFiberVtkRenderCheck)
+        target_link_libraries(ToolpathFiberVtkRenderCheck PRIVATE Qt6::Test)
         add_test(NAME ToolpathFiberVtkOverlapCheck COMMAND ToolpathFiberVtkRenderCheck --overlap)
         set_tests_properties(ToolpathFiberVtkOverlapCheck PROPERTIES TIMEOUT 40)
     endif()

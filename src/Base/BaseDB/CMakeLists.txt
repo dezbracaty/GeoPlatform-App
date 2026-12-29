@@ -25,10 +25,10 @@ set(BASEDB_HEADERS
     include/SnapGeometry.hpp
     include/IDocumentRegistry.hpp
     include/IDocumentReadView.hpp
-    include/BaseID.hpp
     include/ChangeTypes.hpp
     include/ImmediateNotifyGuard.hpp
     include/SystemTypes.hpp
+    include/AppDBTypes.hpp
     include/Transaction.hpp
     include/Transform.hpp
 )
@@ -37,7 +37,6 @@ set(BASEDB_SOURCES
     src/SnapGeometry.cpp
     src/AutoRegisterDB.cpp
     src/IDocumentRegistry.cpp
-    src/ImmediateNotifyGuard.cpp
     src/Transaction.cpp
     src/Transform.cpp
 )
@@ -58,6 +57,7 @@ target_include_directories(BaseDB
 # Link required libraries
 target_link_libraries(BaseDB
     PUBLIC
+        BaseDocument
         BaseTypes
         Foundation
         Qt6::Core

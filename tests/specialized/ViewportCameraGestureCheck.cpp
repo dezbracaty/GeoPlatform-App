@@ -1,8 +1,9 @@
 #include <ActionHandlerRegistry.hpp>
+#include <AppDBTypes.hpp>
 #include <ActionManager.hpp>
 #include <CameraDB.hpp>
 #include <CameraUtil.hpp>
-#include <ModelGraphRelations.hpp>
+#include <DBRelationsRegistration.hpp>
 #include "TestModelGraphFixture.hpp"
 #include <DocumentManager.hpp>
 #include <PanRotateBGHandler.hpp>
@@ -105,7 +106,7 @@ int checkWorkspaceProjection() {
     }
     // Import fitting has its own position calculation; exercising only the
     // orbit setter would miss the original startup camera divergence.
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto framingGraph = createTestBoxModel({110.0f, 110.0f, 50.0f}, {220.0f, 220.0f, 100.0f});
     const auto framingCube = framingGraph.instance;
     CameraUtil::smartFitCamera(authoringCamera);
@@ -147,7 +148,7 @@ int main(int argc, char** argv) {
         TransientUpdateGuard transient;
         auto camera = trans::TransDB::create<CameraDB>();
         auto window = trans::TransDB::create<WindowDB>();
-        DocumentManager::instance()->registerDBInstance(window, TypeID::WINDOW_DB);
+        DocumentManager::instance()->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         camera->setOrbitMode(true);
         camera->updateOrbitParameters(Vector3(), 0.3f, 0.4f, 100.0f);
         camera->setFieldOfView(60.0f);
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
         const auto view = window->getDBInstanceID().getValue();
         auto otherCamera = trans::TransDB::create<CameraDB>();
         auto otherWindow = trans::TransDB::create<WindowDB>();
-        DocumentManager::instance()->registerDBInstance(otherWindow, TypeID::WINDOW_DB);
+        DocumentManager::instance()->registerDBInstance(otherWindow, AppDBTypes::WINDOW_DB);
         check(otherWindow->bindCameraId(otherCamera->getDBInstanceID()), "Second camera binding failed");
         otherWindow->getCoordinateSystem()->setLogicalViewportSize(Vector2(800, 600));
         const auto otherView = otherWindow->getDBInstanceID().getValue();

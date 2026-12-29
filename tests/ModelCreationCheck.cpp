@@ -1,30 +1,36 @@
 #include <CreateGeometryHandler.hpp>
+#include <AppDBTypes.hpp>
 #include <SceneQueryHandler.hpp>
 #include <ModelCreationUtil.hpp>
 #include <DocumentManager.hpp>
 #include <ModelGeometryDB.hpp>
 #include <ModelInstanceDB.hpp>
 #include <ModelObjectDB.hpp>
+#include <ModelPartDB.hpp>
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
 #include <TransactionManager.hpp>
 #include <DBRelationsRegistration.hpp>
-#include <ModelGraphRelations.hpp>
 #include <PrintBedRelations.hpp>
 #include <Foundation/Log.h>
 #include <QCoreApplication>
 #include <QFile>
+#include <QScopeGuard>
 #include <QTemporaryDir>
+#include <vtkCellArray.h>
 #include <vtkCleanPolyData.h>
 #include <vtkFeatureEdges.h>
 #include <vtkMassProperties.h>
+#include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkPolyData.h>
 
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -42,15 +48,93 @@ auto create(const QString& shape, QVariantMap params = {}) {
     handler.onExit();
     return context;
 }
+
+void checkOwnedModelForwarding(DocumentManager& document) {
+    auto& history = TransactionManager::instance();
+    DBInstanceID geometryId;
+    std::shared_ptr<PrintBedTemplateDB> unrelated;
+    bool startNext = false;
+    const auto interleaver = document.addChangeListener([&](const auto& change) {
+        if (!startNext || change.id != geometryId || change.changeType != ChangeType::PROPERTY_CHANGED ||
+            change.propertyName != "Geometry") return;
+        startNext = false;
+        history.beginTransaction("Independent bed edit");
+        unrelated->setWidth(31);
+        document.notifyPropertyChanged(unrelated.get(), "IndependentHint");
+    });
+    const auto removeInterleaver = qScopeGuard([&] { document.removeChangeListener(interleaver); });
+    GeoPlatform::DBRelations::registerModule();
+    const auto object = trans::TransDB::create<ModelObjectDB>();
+    const auto part = trans::TransDB::create<ModelPartDB>();
+    const auto geometry = trans::TransDB::create<ModelGeometryDB>();
+    const auto instance = trans::TransDB::create<ModelInstanceDB>();
+    unrelated = trans::TransDB::create<PrintBedTemplateDB>();
+    unrelated->setWidth(20);
+    geometryId = geometry->getDBInstanceID();
+    const auto objectId = object->getDBInstanceID();
+    const auto partId = part->getDBInstanceID();
+    const auto instanceId = instance->getDBInstanceID();
+    require(document.attachOwnedChild(objectId, partId, ModelPartDB::kObjectRelation) &&
+            document.attachOwnedChild(partId, geometryId, ModelPartDB::kGeometryRelation) &&
+            document.attachOwnedChild(objectId, instanceId, ModelInstanceDB::kObjectRelation),
+            "Could not attach the ownership forwarding fixture");
+
+    std::vector<DBInstanceID> chain;
+    std::vector<std::string> nextEvents;
+    const auto observer = document.addChangeListener([&](const auto& change) {
+        if (change.changeType != ChangeType::PROPERTY_CHANGED) return;
+        if ((change.id == partId && change.propertyName == ModelPartDB::kGeometryRelation) ||
+            (change.id == objectId && change.propertyName == ModelPartDB::kObjectRelation) ||
+            (change.id == instanceId && change.propertyName == ModelInstanceDB::kObjectRelation)) {
+            chain.push_back(change.id);
+        }
+        if (change.id == unrelated->getDBInstanceID()) nextEvents.push_back(change.propertyName);
+    });
+    const auto removeObserver = qScopeGuard([&] { document.removeChangeListener(observer); });
+    for (const bool commitNext : {false, true}) {
+        history.clear();
+        chain.clear();
+        nextEvents.clear();
+        startNext = true;
+        {
+            vtkNew<vtkPoints> points;
+            points->InsertNextPoint(0, 0, 0);
+            points->InsertNextPoint(commitNext ? 2 : 1, 0, 0);
+            points->InsertNextPoint(0, 1, 0);
+            vtkNew<vtkCellArray> polygons;
+            const vtkIdType triangle[] = {0, 1, 2};
+            polygons->InsertNextCell(3, triangle);
+            vtkNew<vtkPolyData> mesh;
+            mesh->SetPoints(points);
+            mesh->SetPolys(polygons);
+            TransactionGuard first("Edit geometry");
+            require(geometry->replacePolyData(mesh), "Could not publish geometry for the forwarding fixture");
+            first.commit();
+        }
+        const std::vector expectedChain{partId, objectId, instanceId};
+        require(history.isInTransaction() && chain == expectedChain && nextEvents.empty(),
+                "ModelGraphRelations lost an invalidation or published the independent edit early");
+        if (commitNext) history.commitTransaction();
+        else history.rollbackTransaction();
+        const auto expectedNext = commitNext ? std::vector<std::string>{"Width", "IndependentHint"}
+                                             : std::vector<std::string>{"Width"};
+        require(chain == expectedChain && nextEvents == expectedNext && unrelated->getWidth() == (commitNext ? 31 : 20) &&
+                history.getUndoStackSize() == (commitNext ? 2 : 1),
+                "The independent edit disturbed the committed ownership notifications or history");
+    }
+    document.unregisterDBInstance(objectId);
+    document.unregisterDBInstance(unrelated->getDBInstanceID());
+    history.clear();
+    std::cout << "PASS production Geometry -> Part -> Object -> Instance forwarding with independent commit and rollback\n";
+}
 }
 
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     Log::setup(argv, "ModelCreationCheck");
     try {
-        ModelGraphRelations::registerRelations();
-        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
         auto* document = DocumentManager::instance();
+        checkOwnedModelForwarding(*document);
         auto& history = TransactionManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(220);
@@ -62,7 +146,7 @@ int main(int argc, char** argv) {
         history.clear();
 
         for (const QString shape : {"cube", "sphere", "cylinder", "cone"}) {
-            const auto before = document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size();
+            const auto before = document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size();
             const auto context = create(shape, {{"size", 20}, {"radius", 10}, {"height", 30}});
             require(!context->hasError(), context->getError().toStdString().c_str());
             const auto receipt = context->getResult().toMap();
@@ -109,7 +193,7 @@ int main(int argc, char** argv) {
                     "Generated mesh must have the independently expected solid volume");
             instance.reset();
             require(history.undo(), "Model creation must be undoable");
-            require(!document->getDBInstance(id) && document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).size() == before,
+            require(!document->getDBInstance(id) && document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == before,
                     "One undo must remove the newly created model");
             require(history.redo(), "Model creation must be redoable");
             instance = document->getDB<ModelInstanceDB>(id);
@@ -188,12 +272,49 @@ int main(int argc, char** argv) {
                 "Loaded STL must use the same model graph and bed placement");
         require(imported.object->getSourceFile() == path.toStdString(), "Import must retain its real source path");
         std::cout << "PASS malformed mesh rejection and subsequent STL loader/shared publication regression\n";
+        // Exercise the actual parametric Action route, OCCT tessellation, publication
+        // and transaction history (ordinary primitive creation uses a different path).
+        const auto parametric = std::make_shared<ActionContext>();
+        parametric->setActionCode("parametric.graph.create");
+        parametric->setParams({
+            {"graph", QVariantMap{
+                {"nodes", QVariantList{QVariantMap{
+                    {"id", "box"}, {"op", "primitive.box"},
+                    {"args", QVariantMap{{"width", "$width"}, {"depth", 12}, {"height", 8}}},
+                    {"inputs", QVariantList{}}}}},
+                {"outputs", QVariantList{QStringLiteral("box")}}}},
+            {"parameters", QVariantMap{{"width", 16}}},
+            {"options", QVariantMap{}}});
+        CreateGeometryHandler parametricHandler;
+        parametricHandler.onEnter(parametric);
+        require(!parametric->hasError(), parametric->getError().toStdString().c_str());
+        const auto parametricReceipt = parametric->getResult().toMap();
+        require(parametricReceipt.value("success").toBool(), "Parametric Action must succeed");
+        require(parametricReceipt.value("delta").toMap().value("kernelBackend").toString() == "GraphMeshExecutor",
+                "Parametric Action must use the graph mesh executor");
+        const DBInstanceID parametricId(parametricReceipt.value("createdDbId").toULongLong());
+        const auto checkParametricMesh = [&] {
+            const auto instance = document->getDB<ModelInstanceDB>(parametricId);
+            require(instance && instance->parts().size() == 1 && instance->parts().front()->geometry(),
+                    "Parametric Action must publish a real model mesh");
+            const auto bounds = instance->worldBounds();
+            require(bounds.valid && near(bounds.max.x - bounds.min.x, 16) &&
+                        near(bounds.max.y - bounds.min.y, 12) && near(bounds.max.z - bounds.min.z, 8),
+                    "OCCT box dimensions must match the graph parameters");
+        };
+        checkParametricMesh();
+        require(history.undo() && !document->getDBInstance(parametricId),
+                "Parametric publication must be undoable in one transaction");
+        require(history.redo(), "Parametric publication must be redoable");
+        checkParametricMesh();
+        std::cout << "PASS parametric graph Action, OCCT mesh publication and transaction undo/redo\n";
+
         const auto importedId = imported.instance->getDBInstanceID();
         document->clearAllGeometry();
-        require(document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_OBJECT_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_PART_DB).empty() &&
-                    document->getDBInstancesByType(TypeID::MODEL_GEOMETRY_DB).empty(),
+        require(document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_OBJECT_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_PART_DB).empty() &&
+                    document->getDBInstancesByType(AppDBTypes::MODEL_GEOMETRY_DB).empty(),
                 "Clear geometry must remove the complete generated and imported model graphs");
         require(document->getDBInstance(bed->getDBInstanceID()) &&
                     document->getDBInstance(config->getDBInstanceID()),

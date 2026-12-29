@@ -1,4 +1,5 @@
 #include "DBRelationsRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "DocumentManager.hpp"
 #include "TestModelGraphFixture.hpp"
 #include "ModelColorPaintComputeCoordinator.hpp"
@@ -118,7 +119,7 @@ int main(int argc, char** argv) {
     const auto stateId = std::find_if(
         children.begin(), children.end(), [document](DBInstanceID childId) {
             return document->getDBInstanceType(childId) ==
-                TypeID::MODEL_SURFACE_COLOR_DB;
+                AppDBTypes::MODEL_SURFACE_COLOR_DB;
         });
     auto state = std::dynamic_pointer_cast<ModelSurfaceColorDB>(
         stateId != children.end() ? document->getDBInstance(*stateId) : nullptr);
@@ -276,7 +277,7 @@ int main(int argc, char** argv) {
     const auto gapStateId = std::find_if(
         gapChildren.begin(), gapChildren.end(), [document](DBInstanceID childId) {
             return document->getDBInstanceType(childId) ==
-                TypeID::MODEL_SURFACE_COLOR_DB;
+                AppDBTypes::MODEL_SURFACE_COLOR_DB;
         });
     auto gapFormalState = gapStateId != gapChildren.end()
         ? std::dynamic_pointer_cast<ModelSurfaceColorDB>(

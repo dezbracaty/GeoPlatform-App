@@ -1,4 +1,5 @@
 #include "GCodeLineModel.hpp"
+#include <AppDBTypes.hpp>
 #include <ToolpathPreviewUtils.hpp>
 #include <DocumentManager.hpp>
 #include <QPointer>
@@ -8,7 +9,7 @@
 GCodeLineModel::GCodeLineModel(QObject* parent) : QAbstractListModel(parent) {
     const QPointer<GCodeLineModel> self(this);
     m_listener = DocumentManager::instance()->addChangeListener([self](const auto& change) {
-        if (!self || change.dbType != TypeID::TOOLPATH_PREVIEW_DB) return;
+        if (!self || change.dbType != AppDBTypes::TOOLPATH_PREVIEW_DB) return;
         QMetaObject::invokeMethod(self, [self, id = change.id] {
             if (!self) return;
             const auto preview = self->m_preview.lock();

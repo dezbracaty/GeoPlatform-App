@@ -28,5 +28,5 @@ void LightDB::initializeProperties() {
 }
 
 void LightDB::notifyLightChange(const trans::Prop& prop) {
-    notifyChange(ChangeType::PROPERTY_CHANGED, std::string(prop.name()));
+    notifyPropertyChanged(prop);
 }

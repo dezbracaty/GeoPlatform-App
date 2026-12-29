@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 
 #include <AutoRegisterDB.hpp>
@@ -68,7 +70,7 @@ public:
     FIELD_VALUE(ModelPartDB, std::string, AnnotationsTopologyFingerprint)
     FIELD_VALUE_SIMPLE(ModelPartDB, int, AnnotationsSourceTriangleCount)
 
-    TypeID getTypeID() const override { return TypeID::MODEL_PART_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::MODEL_PART_DB; }
     bool needsVTKSync() const override { return false; }
     bool isValid() const override;
     std::shared_ptr<AutoRegisterDB> clone() const override;

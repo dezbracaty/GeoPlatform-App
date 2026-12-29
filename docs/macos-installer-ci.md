@@ -5,7 +5,7 @@ Build Installer and Run Regression default to `platform=windows` and
 macOS uses `gplatform-app-macos-shared-source`. Select `windows-115` or
 `macos-shared` to choose the machine explicitly. The workflow rejects a
 platform/runner mismatch before scheduling any self-hosted job.
-Mac Installer uses `universal_release` and `GeoPlatform_installer`.
+Mac Installer uses `cmake --workflow --preset installer`.
 Windows uses the protected launcher and Release preset.
 Both platforms accept only the workflow control ref configured by
 `GPLATFORM_CONTROL_REF` (`refs/heads/3dprinter`); other refs do not run the jobs.
@@ -109,28 +109,26 @@ export GEOPLATFORM_CI_SOURCE_ROOT='/absolute/product/S'
 export APP_REF='<full-app-sha>'
 export SDK_REF='<full-sdk-sha>'
 export LIBSLICER_REF='' # use the selected App gitlink
-cmake --preset universal_release
-cmake --build --preset universal_release --target GeoPlatform_installer
+cmake --workflow --preset installer
 # Or, for regression with the same selected inputs:
 export TEST_ASSETS_REF='<full-test-assets-sha>'
 cmake --workflow --preset regression
 ```
 
 Windows uses the same variable names (set with `$env:NAME = 'value'` in an MSVC
-PowerShell session), explicit `Qt6_DIR`, and `release` for both Installer
-configure/build commands. Both platforms retain the `regression` workflow:
+PowerShell session), explicit `Qt6_DIR`, and the same `installer` workflow. Both platforms retain the `regression` workflow:
 configure `regression`, build `regression`, then build `regression-check`
 (`GeoPlatform_regression`, native CTest followed by Journal). Installer retains
 `GeoPlatform_installer` and `GeoPlatform_installer_cleanup`; Mac uses
-`build-universal-Release/GeoPlatform.dmg`, Windows uses
+`build-installer/GeoPlatform.dmg`, Windows uses
 `build-Release/installer-stage/package/`, and regression uses
-`build-Release/Testing/` and `output/regression/`, all below the selected App.
+`build-regression/Testing/` and `output/regression/`, all below the selected App.
 
-CI compares the Journal plan with every scene discovered in the selected
-TestAssets checkout and verifies that each planned case completed and passed.
-A ready checkout with zero discovered scenarios yields a Journal skip.
-CI requires the current run's `no_scenarios` receipt with zero planned and
-completed cases, a successful CMake workflow, and passing native results.
+An empty discovery records a Journal `no_scenarios` skip and fails the workflow.
+CI requires a fresh receipt, passing native results, and a nonempty Journal plan
+completed in full. Explicit macOS selections produce diagnostic evidence and
+cannot pass the full workflow. Installer receipts resolve to the actual selected
+App's product tree. Thin DMGs are in its appropriate Release tree's `installer-stage`.
 
 Record `GEOPLATFORM_SELECTED_APP`, `GEOPLATFORM_SELECTED_LIBSLICER` and
 `GEOPLATFORM_SELECTED_SDK` from configure output, with their source paths; these

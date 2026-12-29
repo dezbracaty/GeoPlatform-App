@@ -1,8 +1,9 @@
 #include <FiberMaskGeometryUtils.hpp>
+#include <AppDBTypes.hpp>
 #include <FiberMaskDB.hpp>
 #include <FiberMaskHandler.hpp>
 #include <TransientPolyDataActorDB.hpp>
-#include <PickService.hpp>
+#include "../TestPickViewport.hpp"
 #include <InteractionRuntime.hpp>
 #include <FiberMaskBridge.hpp>
 #include <AppDBRegistration.hpp>
@@ -209,7 +210,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     camera->setUpVector({0, 0, 1});
     camera->setProjectionTypeEnum(CameraDB::ProjectionType::PERSPECTIVE);
     auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     require(window->bindCameraId(camera->getDBInstanceID()), "Camera binding failed");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     window->updateActiveCamera();
@@ -245,11 +246,11 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             name + ": full coverage differs from model section");
     require(window->getCoordinateSystem()->projectionSnapshot().isValid(),
             "Fixture projection invalid before entering");
-    GeoPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
-    interactionPickService().attachRenderView(attachment);
+    TestPickViewport::attach(attachment);
     // Ordinary models still use the original handler and transaction lifecycle.
     auto& ordinaryDispatch = *ActionManager::getInstance();
     auto& ordinaryTx = TransactionManager::instance();
@@ -492,7 +493,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "A click in empty space failed to set the first local-plane point");
     const auto cameraDuringDrawing = camera->getPosition();
     const auto draftBody = [&] {
-        for (const auto& object : doc->getDBInstancesByType(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+        for (const auto& object : doc->getDBInstancesByType(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
             const auto actor = std::dynamic_pointer_cast<TransientPolyDataActorDB>(object);
             if (actor && actor->getVisible() && actor->usesCellColors() && actor->drawsOnTop())
                 return actor;
@@ -870,7 +871,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Shared mask drag failed to persist position and pending edits, or moved the camera");
     transactions.removeTransactionCommittedListener(historyListener);
     require(!temporaryPropertyRecorded, "Preview properties polluted persistent undo history");
-    for (const auto& object : doc->getDBInstancesByType(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto& object : doc->getDBInstancesByType(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = std::dynamic_pointer_cast<TransientPolyDataActorDB>(object);
         require(!actor || !actor->getVisible() || actor->usesCellColors(),
                 "Saved-mask preview still shows an axis gizmo");
@@ -960,7 +961,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!bridge->active() && !transactions.isInTransaction() && mask->getTransform() == beforeMove &&
                 SelectionBridge::instance()->selectedId() == graph.instance->getDBInstanceID(),
             "Tool exit left a live drag transaction or failed to restore owner selection");
-    require(doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB).empty(),
+    require(doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB).empty(),
             "Tool exit left registered preview mask actors");
     require(bridge->selectMask(ids.front().getValue()), "Cannot reenter after cancelling a drag");
     bridge->request("name", {{"value", QString::fromStdString(mask->getDisplayName())}});
@@ -1002,13 +1003,13 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         for (int col = 0; col < 3; ++col)
             require(std::abs(heightInput.mask_to_object[row * 4 + col] - editedPose.getMatrix()(row, col)) < .001,
                     "App slicing input lost Box rotation");
-    const auto previewsBeforeCopy = doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB);
+    const auto previewsBeforeCopy = doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB);
     bridge->request("copy");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, screen(window, anchor), Qt::ControlModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, screen(window, anchor));
     // Inspect immediately: a later position edit must not hide a placement bug.
     std::shared_ptr<TransientPolyDataActorDB> copyPreview;
-    for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
         if (std::find(previewsBeforeCopy.begin(), previewsBeforeCopy.end(), id) == previewsBeforeCopy.end() &&
             actor && actor->getVisible() && actor->usesCellColors())
@@ -1174,7 +1175,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     dispatch.deactivateActiveHandler();
     require(!bridge->active(), "Tool did not exit");
     require(bool(doc->getDB<FiberMaskDB>(ids.front())), "Tool exit removed confirmed mask");
-    require(doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB).empty() && mask->getVisible(),
+    require(doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB).empty() && mask->getVisible(),
             "Exiting the handler did not hide masks or changed authored visibility");
     require(bridge->selectMask(ids.front().getValue()) && bridge->active(),
             "List cannot reopen a saved mask for editing");
@@ -1561,7 +1562,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!bridge->active() && !doc->getDBInstance(deletedOwnerPreview) &&
                 SelectionBridge::instance()->selectedId() == ownerId,
             "Owner deletion exit cleared an unrelated selection or retained its preview");
-    interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+    TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(graph.instance->getDBInstanceID());
     require(!doc->getDB<FiberMaskDB>(ids.front()), "Model deletion did not cascade to masks");
     std::cout << name
@@ -1586,15 +1587,15 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     camera->setPosition({0, 0, 80});
     camera->setUpVector({0, 1, 0});
     const auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     require(window->bindCameraId(camera->getDBInstanceID()), "Cannot bind pose save camera");
     window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
     require(doc->setActiveWindow(window->getDBInstanceID()), "Cannot activate pose save view");
-    GeoPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = window->getDBInstanceID();
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(900, 700);
-    interactionPickService().attachRenderView(attachment);
+    TestPickViewport::attach(attachment);
     const auto dimensions = mask->getDimensions();
     const auto name = mask->getDisplayName();
     const auto parameters = mask->getParameterOverridesJson();
@@ -1714,7 +1715,7 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     }
     require(loadRoundTripNoise && savedRoundTripNoise,
             "Pose fixtures did not exercise both float round-trip representations");
-    interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+    TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
     transactions.clear();
     std::cout << "Mask pose save: small rotations, large translation, save entries, undo/redo and no-op parent transforms passed\n";
@@ -1737,16 +1738,16 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
     auto first = trans::TransDB::create<WindowDB>();
     auto second = trans::TransDB::create<WindowDB>();
     for (const auto& window : {first, second}) {
-        doc->registerDBInstance(window, TypeID::WINDOW_DB);
+        doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         require(doc->getDB<WindowDB>(window->getDBInstanceID()) == window,
                 "Cleanup viewport was not registered in the document");
         require(window->bindCameraId(camera->getDBInstanceID()), "Cleanup camera binding failed");
         window->getCoordinateSystem()->setLogicalViewportSize({900, 700});
-        GeoPlatform::Rendering::RenderViewAttachment attachment;
+        TestPickViewport::Attachment attachment;
         attachment.viewId = window->getDBInstanceID();
         attachment.generation = 1;
         attachment.logicalSize = QSizeF(900, 700);
-        interactionPickService().attachRenderView(attachment);
+        TestPickViewport::attach(attachment);
     }
     doc->setActiveWindow(first->getDBInstanceID());
     SelectionBridge::instance()->setSelectedObjects({owner.instance->getDBInstanceID()});
@@ -1818,7 +1819,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
             !bridge->state().value("editing").toBool(), "Old owner retained a reparented mask preview");
     bridge->cancel();
     for (const auto& window : {first, second})
-        interactionPickService().detachRenderView(window->getDBInstanceID(), 1);
+        TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
     doc->unregisterDBInstance(other.instance->getDBInstanceID());
     transactions.clear();

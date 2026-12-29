@@ -1,4 +1,5 @@
 #include "WindowDB.hpp"
+#include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
 #include "TransactionManager.hpp"
 #include "CameraDB.hpp"
@@ -83,7 +84,7 @@ bool WindowDB::bindCameraId(const DBInstanceID& cameraId) {
     }
     auto* docManager = DocumentManager::instance();
     if (!docManager ||
-        docManager->getDBInstanceType(cameraId) != TypeID::CAMERA_DB) {
+        docManager->getDBInstanceType(cameraId) != AppDBTypes::CAMERA_DB) {
         LOG_ERROR("WindowDB::bindCameraId - ID {} is not a registered CameraDB",
                   cameraId.getValue());
         return false;
@@ -114,7 +115,7 @@ void WindowDB::setPlatePreview(const PlatePreview& preview) {
         if (m_platePreview == preview) return;
         m_platePreview = preview;
     }
-    notifyChange(ChangeType::PROPERTY_CHANGED, PlatePreviewChanged);
+    notifyPropertyChanged(PlatePreviewChanged);
 }
 
 std::shared_ptr<CameraDB> WindowDB::getCamera() const {

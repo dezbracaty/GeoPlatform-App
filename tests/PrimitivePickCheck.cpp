@@ -1,5 +1,6 @@
 #include <ModelGraphUtil.hpp>
-#include <ModelGraphRelations.hpp>
+#include <AppDBTypes.hpp>
+#include <DBRelationsRegistration.hpp>
 #include <ModelInstanceDB.hpp>
 #include <vtkCubeSource.h>
 #include <vtkSphereSource.h>
@@ -22,7 +23,7 @@
 // explicitly implement the picking contract.
 class ActorWithoutPick : public ActorDB {
 public:
-    TypeID getTypeID() const override { return TypeID::ACTOR_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::ACTOR_DB; }
     BoundingBox localBounds() const override { return {}; }
     std::shared_ptr<AutoRegisterDB> clone() const override { return {}; }
 };
@@ -50,7 +51,7 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName("GeoPlatformTests");
     QCoreApplication::setApplicationName("PrimitivePickCheck");
     Log::setup(argv, QStringLiteral("PrimitivePickCheck"));
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     auto cubeSource = vtkSmartPointer<vtkCubeSource>::New();
     cubeSource->SetXLength(2);
     cubeSource->SetYLength(2);

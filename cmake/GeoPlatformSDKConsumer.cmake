@@ -63,6 +63,14 @@ string(JSON _sdk_format ERROR_VARIABLE _sdk_format_error GET "${_sdk_info}" SDK_
 if(_sdk_format_error OR NOT _sdk_format EQUAL 3)
     message(FATAL_ERROR "This App requires SDK format 3 with UI package 1. Build and package a matching SDK in the root project; source UI providers and older SDKs cannot be mixed.")
 endif()
+string(JSON _sdk_renderer_abi ERROR_VARIABLE _sdk_renderer_abi_error
+    GET "${_sdk_info}" RENDERER_ABI_VERSION)
+if(_sdk_renderer_abi_error)
+    set(_sdk_renderer_abi "legacy (unversioned)")
+endif()
+if(NOT _sdk_renderer_abi STREQUAL "4")
+    message(FATAL_ERROR "This App requires renderer ABI 4; ${_sdk_slot} provides ${_sdk_renderer_abi}. Use a paired SDK.")
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/source_inputs.py" verify
     --metadata "${_sdk_slot}/sdk-build.json"
@@ -90,6 +98,17 @@ endif()
 string(JSON _sdk_dependencies GET "${_sdk_info}" DEPENDENCIES)
 string(JSON _sdk_dependency_count LENGTH "${_sdk_dependencies}")
 math(EXPR _sdk_dependency_last "${_sdk_dependency_count} - 1")
+foreach(index RANGE ${_sdk_dependency_last})
+    string(JSON key MEMBER "${_sdk_dependencies}" ${index})
+    if(key STREQUAL "GEOPLATFORM_ENABLE_FILAMENT" OR key MATCHES "^FILAMENT_")
+        message(FATAL_ERROR
+            "The selected SDK owns Filament (${key}). Use the paired SDK for this App.")
+    endif()
+    if(key MATCHES "^VTK_")
+        message(FATAL_ERROR
+            "The selected SDK owns VTK (${key}). Use the paired SDK for this App.")
+    endif()
+endforeach()
 foreach(index RANGE ${_sdk_dependency_last})
     string(JSON key MEMBER "${_sdk_dependencies}" ${index})
     string(JSON expected GET "${_sdk_dependencies}" "${key}")
@@ -131,6 +150,23 @@ foreach(index RANGE ${_sdk_dependency_last})
 endforeach()
 set(GeoPlatformSDK_DIR "${_sdk_slot}/lib/cmake/GeoPlatformSDK" CACHE PATH "Selected SDK package" FORCE)
 find_package(GeoPlatformSDK CONFIG REQUIRED PATHS "${GeoPlatformSDK_DIR}" NO_DEFAULT_PATH)
+if(NOT GeoPlatformSDK_RENDERER_ABI_VERSION STREQUAL _sdk_renderer_abi)
+    message(FATAL_ERROR "Renderer ABI in GeoPlatformSDKConfig.cmake disagrees with sdk-build.json in ${_sdk_slot}.")
+endif()
+get_property(_sdk_renderer_targets GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_TARGETS)
+get_property(_sdk_renderer_factories GLOBAL PROPERTY GEOPLATFORM_RENDERER_BACKEND_FACTORY_FUNCTIONS)
+if(TARGET RendererBackendFilament OR TARGET GeoPlatform::RendererBackendFilament OR
+   "RendererBackendFilament" IN_LIST _sdk_renderer_targets OR
+   "GeoPlatform::RendererBackendFilament" IN_LIST _sdk_renderer_targets OR
+   "registerFilamentRendererBackend" IN_LIST _sdk_renderer_factories)
+    message(FATAL_ERROR "The selected SDK exports the built-in Filament provider. Use the paired SDK for this App.")
+endif()
+if(TARGET RendererBackendVtk OR TARGET GeoPlatform::RendererBackendVtk OR
+   "RendererBackendVtk" IN_LIST _sdk_renderer_targets OR
+   "GeoPlatform::RendererBackendVtk" IN_LIST _sdk_renderer_targets OR
+   "registerVtkRendererBackend" IN_LIST _sdk_renderer_factories)
+    message(FATAL_ERROR "The selected SDK exports the built-in VTK provider. Use the paired SDK for this App.")
+endif()
 set(GEOPLATFORM_I18N_EXTRA_SOURCES "${_sdk_slot}/share/ui/i18n/ui_messages.hpp")
 
 function(geoplatform_get_sdk_runtime_files output)

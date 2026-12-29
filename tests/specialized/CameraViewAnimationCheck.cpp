@@ -1,4 +1,5 @@
 #include <ActionManager.hpp>
+#include <AppDBTypes.hpp>
 #include <AppDBRegistration.hpp>
 #include <CameraDB.hpp>
 #include <CameraNavigationActionHandler.hpp>
@@ -55,7 +56,7 @@ int main(int argc, char** argv) {
         TransientUpdateGuard transient;
         const auto camera = trans::TransDB::create<CameraDB>();
         const auto window = trans::TransDB::create<WindowDB>();
-        document->registerDBInstance(window, TypeID::WINDOW_DB);
+        document->registerDBInstance(window, AppDBTypes::WINDOW_DB);
         check(window->bindCameraId(camera->getDBInstanceID()), "Camera binding failed");
         check(document->setActiveWindow(window->getDBInstanceID()), "Could not activate test view");
         camera->setOrbitMode(true);
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
 
         const auto otherCamera = trans::TransDB::create<CameraDB>();
         const auto otherWindow = trans::TransDB::create<WindowDB>();
-        document->registerDBInstance(otherWindow, TypeID::WINDOW_DB);
+        document->registerDBInstance(otherWindow, AppDBTypes::WINDOW_DB);
         check(otherWindow->bindCameraId(otherCamera->getDBInstanceID()), "Other camera binding failed");
         const auto otherPosition = otherCamera->getPosition();
         events.clear();

@@ -1,4 +1,5 @@
 #include "AppDBRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "BaseID.hpp"
 #include "SlicingConfigDB.hpp"
 #include "ModelCreationUtil.hpp"
@@ -54,7 +55,7 @@
 #include "CameraDB.hpp"
 #include "InteractionRuntime.hpp"
 #include "ModelInteractionHandler.hpp"
-#include "PickService.hpp"
+#include "TestPickViewport.hpp"
 #include "PrintBedDB.hpp"
 #include "SelectionBridge.hpp"
 #include "ViewportCoordinateSystem.hpp"
@@ -72,12 +73,9 @@
 #include <map>
 #include <set>
 #include <tuple>
-#include <ChainUpdateSystem.hpp>
-#include <DBRelationRegistry.hpp>
 #include <string_view>
 #include "ModelWidgetRelations.hpp"
 #include <SelectionBoxWidgetDB.hpp>
-#include "ModelGraphRelations.hpp"
 #include "ModelSurfaceColorDB.hpp"
 #include <DBCopyService.hpp>
 #include <QString>
@@ -902,7 +900,7 @@ QByteArray bytes(const QString& path) {
     require(file.open(QIODevice::ReadOnly), "Cannot read controlled 3MF fixture");
     return file.readAll();
 }
-template<class T> std::vector<std::shared_ptr<T>> objects(TypeID type) {
+template<class T> std::vector<std::shared_ptr<T>> objects(trans::TypeID type) {
     std::vector<std::shared_ptr<T>> result;
     for (const auto& value : DocumentManager::instance()->getDBInstancesByType(type))
         if (auto object = std::dynamic_pointer_cast<T>(value)) result.push_back(object);
@@ -1003,8 +1001,8 @@ QString importAndWait(const QString& filename, const QString& intent,
 
 void checkSharedInstances() {
     auto* document = DocumentManager::instance();
-    const auto models = objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB);
-    const auto instances = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB);
+    const auto instances = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     require(models.size() == 2 && instances.size() == 2, "Wrong shared 3MF import object or instance count");
     std::vector<std::shared_ptr<ModelGeometryDB>> geometries;
     for (std::size_t i = 0; i < models.size(); ++i) {
@@ -1064,16 +1062,16 @@ int run(int argc, char** argv) {
             const auto warnings = importAndWait(input, {}, action);
             require(warnings.contains("Confirm the import options to continue."),
                     "An interactive 3MF alias silently chose an import mode");
-            require(objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB).empty() &&
-                    objects<PrintBedDB>(TypeID::PRINT_BED_DB).size() == 1 &&
+            require(objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty() &&
+                    objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB).size() == 1 &&
                     GeoPlatform::SlicingBackend::instance().configurationRevision() == revision,
                     "An undecided import modified the document or configuration");
         }
         importAndWait(input, "geometry", "model.library.import");
         checkSharedInstances();
         require(ActionManager::getInstance()->triggerAction("edit.undo"), "Cannot undo shared 3MF append");
-        require(objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB).empty() &&
-                objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB).empty(), "Undo left a shared 3MF model graph");
+        require(objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB).empty() &&
+                objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty(), "Undo left a shared 3MF model graph");
         require(ActionManager::getInstance()->triggerAction("edit.redo"), "Cannot redo shared 3MF append");
         checkSharedInstances();
     } catch (const std::exception& error) {
@@ -1093,7 +1091,7 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 // These checks need real per-plate state and backend presets, not an archived 3MF.
-template<class T> std::vector<std::shared_ptr<T>> plateFixtureObjects(TypeID type) {
+template<class T> std::vector<std::shared_ptr<T>> plateFixtureObjects(trans::TypeID type) {
     std::vector<std::shared_ptr<T>> result;
     for (const auto& value : DocumentManager::instance()->getDBInstancesByType(type))
         if (auto object = std::dynamic_pointer_cast<T>(value)) result.push_back(object);
@@ -1101,7 +1099,7 @@ template<class T> std::vector<std::shared_ptr<T>> plateFixtureObjects(TypeID typ
 }
 
 std::shared_ptr<GeoPlatform::SlicingConfigDB> printerFixtureConfig() {
-    const auto configs = plateFixtureObjects<GeoPlatform::SlicingConfigDB>(TypeID::SLICING_CONFIG_DB);
+    const auto configs = plateFixtureObjects<GeoPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
     require(configs.size() == 1, "Expected one live slicing configuration");
     return configs.front();
 }
@@ -1171,7 +1169,7 @@ void checkPrinterPlateLayout(QObject* decisionOwner) {
     require(actions->invokeActionWithReceipt("plate.activate", {{"printBedId", active.toQString()}})
         .value("success").toBool() && printerFixtureConfig()->getActivePrintBedDBId() == active,
         "Activate the third plate with the out-of-bounds regression model");
-    const auto models = plateFixtureObjects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = plateFixtureObjects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     const auto modelOn = [&](DBInstanceID bed) {
         const auto model = std::find_if(models.begin(), models.end(), [&](const auto& entry) {
             return entry->getParentPrintBedDBId() == bed;
@@ -1404,7 +1402,7 @@ int run(int argc, char** argv) {
         const auto initialLayerHeight = settings->getSetting("layer_height").toDouble();
         require(initialLayerHeight > 0, "No real active configuration");
         auto* document = DocumentManager::instance();
-        auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+        auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
         require(configs.size() == 1, "Missing active slicing DB");
         const auto config = std::dynamic_pointer_cast<GeoPlatform::SlicingConfigDB>(configs.front());
         require(config != nullptr, "Invalid slicing DB");
@@ -1797,7 +1795,7 @@ public:
     void complete(std::uint64_t id, const PickResult& payload) {
         using namespace GeoPlatform::Rendering;
         emit pickCompleted({id, view, payload.objectId.isValid() ? PickStatus::Hit : PickStatus::Miss, payload});
-        QCoreApplication::sendPostedEvents(&interactionPickService(), QEvent::MetaCall);
+        QCoreApplication::sendPostedEvents(&renderPickService(), QEvent::MetaCall);
     }
 };
 
@@ -1808,10 +1806,7 @@ void checkManualSupportPlateReplay(bool highPoly) {
     auto* document = DocumentManager::instance();
     auto* history = document->getUndoRedoManager();
     registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto makeBed = [](float left, float width) {
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(width);
@@ -1874,7 +1869,7 @@ void checkManualSupportPlateReplay(bool highPoly) {
 
     const auto view = trans::TransDB::create<WindowDB>();
     const auto camera = trans::TransDB::create<CameraDB>();
-    document->registerDBInstance(view, TypeID::WINDOW_DB);
+    document->registerDBInstance(view, AppDBTypes::WINDOW_DB);
     camera->setOrbitMode(false);
     camera->setPosition({140, 61, 250});
     camera->setTarget({140, 61, 0});
@@ -1886,14 +1881,14 @@ void checkManualSupportPlateReplay(bool highPoly) {
     view->getCoordinateSystem()->setLogicalViewportSize({1000, 800});
     auto pick = std::make_shared<SupportReplayPick>();
     pick->view = view->getDBInstanceID();
-    RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = pick->view;
     attachment.role = RendererRole::Prepare;
     attachment.generation = 1;
     attachment.logicalSize = QSizeF(1000, 800);
     attachment.pickCapability = pick;
-    interactionPickService().attachRenderView(attachment);
-    const auto detach = qScopeGuard([&] { interactionPickService().detachRenderView(pick->view, 1); });
+    TestPickViewport::attach(attachment);
+    const auto detach = qScopeGuard([&] { TestPickViewport::detach(pick->view, 1); });
     const auto position = [&](float x, float y) {
         const auto point = view->getCoordinateSystem()->worldToScreen({x, y, 20});
         return QPoint(qRound(point.x), qRound(point.y));
@@ -2093,9 +2088,7 @@ void checkPreviewPlates(const QTemporaryDir& fixture) {
     using namespace GeoPlatform::Rendering;
     auto* document = DocumentManager::instance();
     auto* bridge = SlicingPreviewBridge::instance();
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     definition->setWidth(200);
     definition->setHeight(200);
@@ -2121,7 +2114,7 @@ void checkPreviewPlates(const QTemporaryDir& fixture) {
     config->setActivePrintBedDBId(idA);
 
     const auto view = WindowDB::createForQmlItem("print.viewport.slicing.renderer", QSize(1200, 800));
-    const auto viewId = document->registerDBInstance(view, TypeID::WINDOW_DB).getValue();
+    const auto viewId = document->registerDBInstance(view, AppDBTypes::WINDOW_DB).getValue();
     const auto drain = [&] {
         document->flushPendingChanges();
         QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
@@ -2195,10 +2188,7 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
     auto* bridge = SlicingPreviewBridge::instance();
     auto* history = document->getUndoRedoManager();
     registerSharedActionHandler<ProjectControlHandler>({"plate.move_to_front"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto makeBed = [](float left, float width, const Vector3& origin) {
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(width);
@@ -2242,7 +2232,7 @@ void checkMovePrintPlate(const QTemporaryDir& fixture) {
     const auto part = ModelGraphUtil::addPart(model->object()->getDBInstanceID(), std::move(modifier));
     check(bool(part), "Add part to mirrored model");
     const auto partPose = part->getLocalTransform();
-    document->registerOwnershipRelation(TypeID::MODEL_INSTANCE_DB, TypeID::FIBER_MASK_DB,
+    document->registerOwnershipRelation(AppDBTypes::MODEL_INSTANCE_DB, AppDBTypes::FIBER_MASK_DB,
         FiberMaskDB::kOwnerRelation, true, DBRelationDeletePolicy::CascadeDelete);
     const auto mask = trans::TransDB::create<FiberMaskDB>();
     check(document->attachOwnedChild(model->getDBInstanceID(), mask->getDBInstanceID(), FiberMaskDB::kOwnerRelation),
@@ -2364,10 +2354,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
     auto* preview = SlicingPreviewBridge::instance();
     auto* actions = ActionManager::getInstance();
     registerSharedActionHandler<ProjectControlHandler>({"plate.delete"});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
-    ManualSupportRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     ModelWidgetRelations::registerRelations();
 
     const auto makeBed = [](float left, float width, Vector3 origin) {
@@ -2640,9 +2627,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     auto& history = TransactionManager::instance();
     const auto* action = rename ? "plate.rename" : "plate.toggle_lock";
     registerSharedActionHandler<ProjectControlHandler>({action});
-    DBRelations::PrintBedRelations::registerRelations();
-    ToolpathPreviewRelations::registerRelations();
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     const auto active = trans::TransDB::create<PrintBedDB>();
     const auto target = trans::TransDB::create<PrintBedDB>();
@@ -2901,12 +2886,22 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     {
         const auto original = history.onTransactionCommitted;
         const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
-        history.onTransactionCommitted = [](const auto&) { throw std::runtime_error("Injected before document dispatch"); };
+        history.onTransactionCommitted = [&](const auto&) {
+            history.beginTransaction("Next print plate edit");
+            document->notifyPropertyChangeIsolatingListeners(target.get(), "NextPlateHint");
+            throw std::runtime_error("Injected before subsequent history observers");
+        };
+        int nextHints = 0;
+        const auto hint = document->addChangeListener([&](const auto& change) {
+            if (change.id == id && change.propertyName == "NextPlateHint") ++nextHints;
+        });
+        const auto removeHint = qScopeGuard([&] { document->removeChangeListener(hint); });
         toggled(true);
-        document->flushPendingChanges();
         counts({true,false,true,false,true,false,true,false,false,true});
-        check(injected == 1 && !history.isInTransaction() && menu->canUndo() && !menu->canRedo(),
-              "Committed exception did not drain the pending lock exactly once");
+        check(injected == 2 && history.isInTransaction() && nextHints == 0 && menu->canUndo() && !menu->canRedo(),
+              "Committed exception interrupted history observers or consumed the next edit");
+        history.commitTransaction();
+        check(!history.isInTransaction() && nextHints == 1, "The next edit lost its own document batch");
     }
 
     QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
@@ -2926,7 +2921,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
             if (change.id != modelId || change.propertyName != "Transform") return;
             if (shouldThrow) {
                 ++earlyTransform;
-                throw std::runtime_error("Stop Transform batch before later listeners");
+                throw std::runtime_error("Injected Transform observer failure");
             }
             ++lateTransform;
         });
@@ -2942,12 +2937,10 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     try {
         move.commit();
     } catch (const std::runtime_error& error) {
-        transformException = QString::fromUtf8(error.what()).startsWith("Stop Transform batch");
-        move.commit();
+        transformException = QString::fromUtf8(error.what()) == "Injected Transform observer failure";
     }
-    document->flushPendingChanges();
-    check(transformException && earlyTransform == 1 && lateTransform == 0 && !history.isInTransaction(),
-          "Ordinary Transform listeners stopped propagating exceptions");
+    check(transformException && earlyTransform == 1 && lateTransform == 1 && !history.isInTransaction(),
+          "Committed Transform failed to finish its batch and propagate the observer exception");
     std::cout << "Plate lock Action admission, isolated replay, committed exception menu refresh, pre-install rollback and output isolation passed\n";
 }
 void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& bridge,
@@ -3118,7 +3111,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
           !document->getDBInstance(aId) && bridge->currentOutput() == previousFileOutput &&
           bridge->printOutputPath() == previousPath && QFile::exists(previousPath) && !QFile::exists(candidatePath),
           "File-only publication replaced the other plate's output after losing its source");
-    check(document->registerDBInstance(a, TypeID::PRINT_BED_DB) == aId, "Restore the hook fixture's plate");
+    check(document->registerDBInstance(a, AppDBTypes::PRINT_BED_DB) == aId, "Restore the hook fixture's plate");
     write(candidatePath, code);
 
     PreparedToolpathPreview geometry;
@@ -3191,12 +3184,12 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     bed->setPosition({240, 0, 15});
     const auto bedId = bed->getDBInstanceID();
     const auto otherId = otherBed->getDBInstanceID();
-    const auto configs = document->getDBInstancesByType(TypeID::SLICING_CONFIG_DB);
+    const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
     const auto config = configs.empty() ? SlicingConfigDB::createDefault() :
         std::dynamic_pointer_cast<SlicingConfigDB>(configs.front());
     config->setActivePrintBedDBId(otherId);
 
-    ModelGraphRelations::registerRelations();
+    GeoPlatform::DBRelations::registerModule();
     const Vector3 a{0, 0, 0}, b{30, 0, 0}, c{0, 24, 0}, d{0, 0, 10};
     const std::vector<GeomTriangle> mesh{{a,c,b}, {a,b,d}, {a,d,c}, {b,c,d}};
     ModelGraphUtil::InstanceCreateInfo info;
@@ -4135,7 +4128,7 @@ int lifetime() {
         [&](const DocumentManager::ChangeNotification& change) {
             if (observedPreviewCreation ||
                 change.changeType != ChangeType::OBJECT_CREATED ||
-                change.dbType != TypeID::GLB_DB || !change.id.isTemp()) {
+                change.dbType != AppDBTypes::GLB_DB || !change.id.isTemp()) {
                 return;
             }
             const auto glb = std::dynamic_pointer_cast<GlbDB>(
@@ -4837,7 +4830,7 @@ void pick(const std::vector<DBInstanceID>& ids, bool additive = false) {
     for (auto id : ids) values.append(id.getValue());
     action("selection.pick", {{"modelIds", values}, {"addToSelection", additive}});
 }
-std::set<qlonglong> ids(TypeID type) {
+std::set<qlonglong> ids(trans::TypeID type) {
     std::set<qlonglong> result;
     for (const auto& item : document()->getDBInstancesByType(type)) result.insert(item->getDBInstanceID().getValue());
     return result;
@@ -4872,19 +4865,19 @@ struct Snapshot {
 };
 Snapshot snapshot() {
     Snapshot result;
-    for (auto type : {TypeID::MODEL_OBJECT_DB, TypeID::MODEL_PART_DB, TypeID::MODEL_GEOMETRY_DB,
-                      TypeID::MODEL_INSTANCE_DB, TypeID::PRINT_BED_DB, TypeID::PRINT_BED_TEMPLATE_DB,
-                      TypeID::CAMERA_DB, TypeID::WINDOW_DB}) {
+    for (auto type : {AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_GEOMETRY_DB,
+                      AppDBTypes::MODEL_INSTANCE_DB, AppDBTypes::PRINT_BED_DB, AppDBTypes::PRINT_BED_TEMPLATE_DB,
+                      AppDBTypes::CAMERA_DB, AppDBTypes::WINDOW_DB}) {
         for (const auto& item : document()->getDBInstancesByType(type))
             result.states[item->getDBInstanceID().getValue()] = trans::serializeState(*item);
     }
-    for (const auto& item : document()->getDBInstancesByType(TypeID::MODEL_PART_DB)) {
+    for (const auto& item : document()->getDBInstancesByType(AppDBTypes::MODEL_PART_DB)) {
         const auto part = std::dynamic_pointer_cast<ModelPartDB>(item);
         require(part && part->getMaterial(), "Part has no material");
         const auto material = part->getMaterial();
         result.states[material->getDBInstanceID().getValue()] = trans::serializeState(*material);
     }
-    for (const auto& item : document()->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& item : document()->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto instance = std::dynamic_pointer_cast<ModelInstanceDB>(item);
         result.meshes[item->getDBInstanceID().getValue()] = vertices(instance);
     }
@@ -4897,18 +4890,18 @@ Snapshot snapshot() {
     return result;
 }
 void validGraphs() {
-    for (auto raw : ids(TypeID::MODEL_OBJECT_DB)) {
+    for (auto raw : ids(AppDBTypes::MODEL_OBJECT_DB)) {
         std::string error;
         require(ModelGraphUtil::validateObject(DBInstanceID(raw), &error), "Invalid model ownership graph: " + error);
     }
-    for (auto raw : ids(TypeID::MODEL_INSTANCE_DB)) {
+    for (auto raw : ids(AppDBTypes::MODEL_INSTANCE_DB)) {
         const auto instance = document()->getDB<ModelInstanceDB>(DBInstanceID(raw));
         require(instance && instance->isValid() && instance->object(), "Orphan pasted instance");
         vertices(instance);
     }
-    for (auto type : {TypeID::MODEL_PART_DB, TypeID::MODEL_GEOMETRY_DB})
+    for (auto type : {AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_GEOMETRY_DB})
         for (auto raw : ids(type)) require(document()->getDBInstance(document()->getOwner(DBInstanceID(raw))) != nullptr, "Orphan part/geometry");
-    for (auto raw : ids(TypeID::MATERIAL_DB))
+    for (auto raw : ids(AppDBTypes::MATERIAL_DB))
         require(document()->getDBInstance(document()->getOwner(DBInstanceID(raw))) != nullptr, "Orphan material");
 }
 void stack(std::size_t undo, std::size_t redo = 0) {
@@ -4960,7 +4953,7 @@ struct Fixture {
             require(bool(shared), "Cannot create shared instance fixture"); shared->setDisplayName("shared");
         }
         camera = trans::TransDB::create<CameraDB>(); view = trans::TransDB::create<WindowDB>();
-        document()->registerDBInstance(view, TypeID::WINDOW_DB);
+        document()->registerDBInstance(view, AppDBTypes::WINDOW_DB);
         require(document()->getDB<WindowDB>(view->getDBInstanceID()) == view, "Fixture input view is not registered");
         camera->setOrbitMode(false); camera->setPosition({100,100,200}); camera->setTarget({100,100,0}); camera->setUpVector({0,1,0});
         camera->setProjectionTypeEnum(CameraDB::ProjectionType::ORTHOGRAPHIC);
@@ -5003,10 +4996,10 @@ void modifierCase(const Fixture& f) {
     }
     history().clear();
     require(startDefaultInteractionHandlers(), "Cannot start production pointer handlers");
-    GeoPlatform::Rendering::RenderViewAttachment attachment;
+    TestPickViewport::Attachment attachment;
     attachment.viewId = f.view->getDBInstanceID(); attachment.generation = 1;
     attachment.logicalSize = QSizeF(800,600);
-    interactionPickService().attachRenderView(std::move(attachment));
+    TestPickViewport::attach(std::move(attachment));
     const auto before = snapshot();
     const auto parentTransform = f.a.instance->getTransform();
     const auto siblingTransform = right->getLocalTransform();
@@ -5113,7 +5106,7 @@ void modifierCase(const Fixture& f) {
     require(snapshot() == before, "Cancelling a scoped gesture failed to restore the original graph");
     handler->clearPointerScope(&scopeOwner);
     action("selection.clear"); stack(0);
-    interactionPickService().detachRenderView(f.view->getDBInstanceID(), 1);
+    TestPickViewport::detach(f.view->getDBInstanceID(), 1);
 }
 
 void selectionCase(const Fixture& f) {
@@ -5139,11 +5132,11 @@ void selectionCase(const Fixture& f) {
 void deleteCase(const std::vector<DBInstanceID>& selected, std::size_t remainingObjects) {
     pick(selected);
     const auto before = snapshot();
-    auto expectedInstances = ids(TypeID::MODEL_INSTANCE_DB);
+    auto expectedInstances = ids(AppDBTypes::MODEL_INSTANCE_DB);
     for (const auto& id : selected) expectedInstances.erase(id.getValue());
     action("edit.delete");
-    require(ids(TypeID::MODEL_INSTANCE_DB) == expectedInstances, "Deletion left the wrong instances");
-    require(ids(TypeID::MODEL_OBJECT_DB).size() == remainingObjects, "Deletion left wrong object count");
+    require(ids(AppDBTypes::MODEL_INSTANCE_DB) == expectedInstances, "Deletion left the wrong instances");
+    require(ids(AppDBTypes::MODEL_OBJECT_DB).size() == remainingObjects, "Deletion left wrong object count");
     selection({});
     validGraphs();
     stack(1);
@@ -5154,7 +5147,7 @@ void clearCase(const Fixture& f) {
     pick({f.a.instance->getDBInstanceID(), f.b.instance->getDBInstanceID()});
     const auto before = snapshot();
     action("geometry.clear");
-    require(ids(TypeID::MODEL_INSTANCE_DB).empty() && ids(TypeID::MODEL_OBJECT_DB).empty() && ids(TypeID::MODEL_PART_DB).empty() && ids(TypeID::MODEL_GEOMETRY_DB).empty(), "Clear left model nodes");
+    require(ids(AppDBTypes::MODEL_INSTANCE_DB).empty() && ids(AppDBTypes::MODEL_OBJECT_DB).empty() && ids(AppDBTypes::MODEL_PART_DB).empty() && ids(AppDBTypes::MODEL_GEOMETRY_DB).empty(), "Clear left model nodes");
     selection({}); stack(1); validGraphs();
     const auto after = snapshot();
     cycle(before, after);
@@ -5172,16 +5165,16 @@ void copySelection(const std::vector<DBInstanceID>& sources) {
 }
 
 void checkPaste(const std::vector<DBInstanceID>& sources, std::size_t newObjects, bool editCopy = false) {
-    const auto before = snapshot(); const auto previousIds = ids(TypeID::MODEL_INSTANCE_DB), previousObjects = ids(TypeID::MODEL_OBJECT_DB);
+    const auto before = snapshot(); const auto previousIds = ids(AppDBTypes::MODEL_INSTANCE_DB), previousObjects = ids(AppDBTypes::MODEL_OBJECT_DB);
     std::map<std::string,std::shared_ptr<ModelInstanceDB>> originals;
     for (auto source : sources) { auto model = document()->getDB<ModelInstanceDB>(source); originals[model->getDisplayName()] = model; }
     action("edit.paste");
-    const auto all = ids(TypeID::MODEL_INSTANCE_DB); std::vector<DBInstanceID> added;
+    const auto all = ids(AppDBTypes::MODEL_INSTANCE_DB); std::vector<DBInstanceID> added;
     for (auto raw : all) if (!previousIds.count(raw)) added.emplace_back(raw);
     require(added.size() == sources.size(), "Paste created wrong instance count");
     stack(sources.empty() ? 0 : 1); validGraphs();
     if (added.empty()) { require(snapshot() == before, "Stale paste changed the document"); return; }
-    require(ids(TypeID::MODEL_OBJECT_DB).size() == previousObjects.size() + newObjects, "Paste copied unselected shared instances or failed to clone object graph");
+    require(ids(AppDBTypes::MODEL_OBJECT_DB).size() == previousObjects.size() + newObjects, "Paste copied unselected shared instances or failed to clone object graph");
     Eigen::Vector3d shift; bool first = true;
     Eigen::Vector3d low = Eigen::Vector3d::Constant(1e20), high = -low;
     std::set<DBInstanceID> owners;
@@ -5247,7 +5240,7 @@ void copyAcrossPlates(const Fixture& fixture) {
         target = trans::TransDB::create<PrintBedDB>();
         target->setTemplateDBId(definition->getDBInstanceID());
         target->setPosition(bOffset);
-        if (document()->getDBInstancesByType(TypeID::SLICING_CONFIG_DB).empty())
+        if (document()->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB).empty())
             GeoPlatform::SlicingConfigDB::createDefault();
         setup.commit();
     }
@@ -5281,7 +5274,7 @@ void copyAcrossPlates(const Fixture& fixture) {
             "Fixture pointer must be over plate A and outside plate B at paste time");
     const auto addedModels = [](const auto& previousIds) {
         std::vector<std::shared_ptr<ModelInstanceDB>> added;
-        for (auto id : ids(TypeID::MODEL_INSTANCE_DB))
+        for (auto id : ids(AppDBTypes::MODEL_INSTANCE_DB))
             if (!previousIds.count(id)) added.push_back(document()->getDB<ModelInstanceDB>(DBInstanceID(id)));
         return added;
     };
@@ -5292,7 +5285,7 @@ void copyAcrossPlates(const Fixture& fixture) {
     pick({source->getDBInstanceID()});
     action("edit.copy");
     const auto before = snapshot();
-    const auto originalIds = ids(TypeID::MODEL_INSTANCE_DB);
+    const auto originalIds = ids(AppDBTypes::MODEL_INSTANCE_DB);
     action("edit.paste");
     const auto pasted = addedModels(originalIds);
     require(pasted.size() == 1, "Paste added " + std::to_string(pasted.size()) + " models, expected one");
@@ -5367,14 +5360,14 @@ void historyCase(const Fixture& f) {
     action("model.rotate", {{"modelId",a.getValue()},{"axis","z"},{"angleDeg",90}}); checkpoints.push_back(snapshot());
     action("model.scale", {{"modelId",a.getValue()},{"factor",1.5}}); checkpoints.push_back(snapshot()); stack(3);
     pick({a}); action("edit.copy"); action("edit.paste"); checkpoints.push_back(snapshot()); stack(4); validGraphs();
-    auto remainingInstances = ids(TypeID::MODEL_INSTANCE_DB);
+    auto remainingInstances = ids(AppDBTypes::MODEL_INSTANCE_DB);
     remainingInstances.erase(b.getValue());
-    auto remainingObjects = ids(TypeID::MODEL_OBJECT_DB);
+    auto remainingObjects = ids(AppDBTypes::MODEL_OBJECT_DB);
     remainingObjects.erase(f.b.object->getDBInstanceID().getValue());
     pick({b});
     action("edit.delete");
-    require(ids(TypeID::MODEL_INSTANCE_DB) == remainingInstances &&
-            ids(TypeID::MODEL_OBJECT_DB) == remainingObjects,
+    require(ids(AppDBTypes::MODEL_INSTANCE_DB) == remainingInstances &&
+            ids(AppDBTypes::MODEL_OBJECT_DB) == remainingObjects,
             "Single delete removed an unselected model or retained the selected object");
     selection({});
     const auto afterDelete = snapshot();
@@ -5558,10 +5551,6 @@ int checkPlateName() {
 
 int run(int argc, char** argv) {
     auto* document = DocumentManager::instance();
-    auto& chain = ChainUpdateSystem::instance();
-    auto& registry = DBRelationRegistry::instance();
-    registry.clear();
-    chain.clear();
     TransactionManager::instance().clear();
     GeoPlatform::DBRelations::registerModule();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
@@ -5819,10 +5808,6 @@ ActorDB::BoundingBox transformedVertexBounds(
 
 int bounds() {
     auto* document = DocumentManager::instance();
-    auto& chain = ChainUpdateSystem::instance();
-    auto& registry = DBRelationRegistry::instance();
-    registry.clear();
-    chain.clear();
     TransactionManager::instance().clear();
     GeoPlatform::DBRelations::registerModule();
 
@@ -5935,12 +5920,8 @@ int fail(const char* message) {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& registry = DBRelationRegistry::instance();
-    auto& chain = ChainUpdateSystem::instance();
     auto& transactions = TransactionManager::instance();
 
-    registry.clear();
-    chain.clear();
     transactions.clear();
     GeoPlatform::DBRelations::registerModule();
 
@@ -6138,9 +6119,7 @@ std::shared_ptr<const IndexedTriangleMesh> triangle() {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& registry = DBRelationRegistry::instance();
     auto& transactions = TransactionManager::instance();
-    registry.clear();
     transactions.clear();
     GeoPlatform::DBRelations::registerModule();
 
@@ -6406,6 +6385,39 @@ int sliceAndExport(int argc, char** argv) {
         constexpr auto action = "model.sliceAll";
         auto* actions = ActionManager::getInstance();
         auto* bridge = SlicingPreviewBridge::instance();
+        // Export the same real model through the editable model Action before slicing.
+        const auto modelPath = fixture.filePath("export.stl");
+        QVariantMap modelExportOutcome;
+        QString modelExportId;
+        const auto modelExportConnection = QObject::connect(actions, &ActionManager::invocationCompleted, &app,
+            [&](const QString& id, const QVariantMap& outcome) {
+                if (id == modelExportId) modelExportOutcome = outcome;
+            });
+        const auto disconnectModelExport = qScopeGuard([&] { QObject::disconnect(modelExportConnection); });
+        const auto modelExport = actions->invokeTrackedAction("model.export", {
+            {"filePath", modelPath}, {"format", "stl"}, {"scope", "selection"},
+            {"modelIds", QVariantList{model.instance->getDBInstanceID().toQString()}},
+            {"printBedId", bed->getDBInstanceID().toQString()}});
+        modelExportId = modelExport.value("invocationId").toString();
+        require(modelExport.value("accepted").toBool(), "Model export Action rejected");
+        if (modelExport.value("pending").toBool()) {
+            require(QTest::qWaitFor([&] { return !modelExportOutcome.isEmpty(); }, 15000),
+                    "Model export did not complete");
+        } else {
+            modelExportOutcome = modelExport;
+        }
+        require(modelExportOutcome.value("success").toBool(),
+                qPrintable("Model export failed: " + modelExportOutcome.value("error").toString()));
+        auto exportedMesh = vtkSmartPointer<vtkSTLReader>::New();
+        exportedMesh->SetFileName(QFile::encodeName(modelPath).constData());
+        exportedMesh->Update();
+        const auto* exportedBounds = exportedMesh->GetOutput()->GetBounds();
+        require(exportedMesh->GetOutput()->GetNumberOfPolys() == 12 &&
+                    std::abs(exportedBounds[1] - exportedBounds[0] - 12) < 0.01 &&
+                    std::abs(exportedBounds[3] - exportedBounds[2] - 12) < 0.01 &&
+                    std::abs(exportedBounds[5] - exportedBounds[4] - 8) < 0.01,
+                "Exported model STL must retain the closed box triangles and dimensions");
+        std::cout << "Exported model via model.export and verified 12 STL triangles and 12x12x8 bounds\n";
         const auto destination = fixture.filePath("export.gcode");
         require(!bridge->exportCurrentPrintOutputAs("gcode", destination) && !QFile::exists(destination),
                 "App exported before a result was published");

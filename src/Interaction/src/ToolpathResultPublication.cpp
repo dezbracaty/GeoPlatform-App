@@ -1,4 +1,5 @@
 #include "ToolpathResultPublication.hpp"
+#include <AppDBTypes.hpp>
 #include <SlicingPreviewBridge.hpp>
 #include <DocumentManager.hpp>
 #include <PrintBedDB.hpp>
@@ -94,7 +95,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
                     preview->setShowLayerRangeStart(0); preview->setShowLayerRangeEnd(0); preview->setCurrentLayer(0);
                 }
                 before(PreviewPublicationStage::Register);
-                if (!document || !document->registerDBInstance(preview, TypeID::TOOLPATH_PREVIEW_DB).isValid())
+                if (!document || !document->registerDBInstance(preview, AppDBTypes::TOOLPATH_PREVIEW_DB).isValid())
                     throw std::runtime_error("Failed to register toolpath preview");
                 before(PreviewPublicationStage::Attach);
                 if (!output->printBedId.isValid() || !document->attachOwnedChild(output->printBedId,

@@ -18,7 +18,6 @@ add_library(DBRelations STATIC
     ModelWidgetRelations.cpp
     ModelWidgetRelations.hpp
     ModelGraphRelations.cpp
-    ModelGraphRelations.hpp
     ManualSupportRelations.cpp
     FiberMaskRelations.cpp
     ManualSupportRelations.hpp

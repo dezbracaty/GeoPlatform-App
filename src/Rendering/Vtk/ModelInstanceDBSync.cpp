@@ -1,4 +1,5 @@
 #include "ModelInstanceDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "VtkBackendRegistration.hpp"
 #include "VtkDBSyncFactory.hpp"
@@ -216,7 +217,7 @@ void ModelInstanceDBSync::initialize(
 }
 
 void ModelInstanceDBSync::cleanup(const DBInstanceID&) {
-    m_nextProjectionToken.fetch_add(1, std::memory_order_acq_rel);
+    m_retired.store(true, std::memory_order_release);
     if (!m_renderThread) {
         m_parts.clear();
         return;
@@ -248,6 +249,10 @@ void ModelInstanceDBSync::update(
             self->updateInstanceTransform();
         } else if (propertyName == "Visible") {
             self->updateInstanceStyle(true);
+        } else if (propertyName == "Pickable") {
+            if (const auto instance = self->documentDB<ModelInstanceDB>(self->m_id)) {
+                self->updateInstancePickability(instance->isPickable());
+            }
         } else if (propertyName == "Opacity") {
             self->updateInstanceStyle(false);
         } else if (propertyName == "SlicingConfigDBId" ||
@@ -303,7 +308,6 @@ void ModelInstanceDBSync::rebuildParts() {
         mapper->ScalarVisibilityOff();
         auto actor = vtkSmartPointer<vtkActor>::New();
         actor->SetMapper(mapper);
-        actor->SetPickable(instance->isPickable() ? 1 : 0);
         actor->SetUserTransform(vtkTransformFor(
             instance->getTransform().getMatrix() *
             part->getLocalTransform().getMatrix()));
@@ -359,6 +363,8 @@ bool ModelInstanceDBSync::buildNativeGlb(
         m_nativeGlbActors.emplace_back(actor);
         m_nativeGlbAuthoredOpacities.push_back(
             actor->GetProperty() ? actor->GetProperty()->GetOpacity() : 1.0);
+        m_nativeGlbAuthoredPickability.push_back(actor->GetPickable() != 0);
+        m_nativeGlbAuthoredVisibility.push_back(actor->GetVisibility() != 0);
         assembly->AddPart(actor);
     }
     double bounds[6];
@@ -377,7 +383,6 @@ bool ModelInstanceDBSync::buildNativeGlb(
     updateNativeGlbTransform(instance);
     updateNativeGlbStyle(instance);
     m_vtkRenderer->AddViewProp(m_nativeGlbAssembly);
-    if (m_renderThread) markSceneChanged();
     return true;
 }
 
@@ -387,6 +392,8 @@ void ModelInstanceDBSync::releaseNativeGlb() {
     }
     m_nativeGlbActors.clear();
     m_nativeGlbAuthoredOpacities.clear();
+    m_nativeGlbAuthoredPickability.clear();
+    m_nativeGlbAuthoredVisibility.clear();
     m_nativeGlbAssembly = nullptr;
     m_nativeGlbImporter = nullptr;
     m_nativeGlbStream = nullptr;
@@ -429,9 +436,9 @@ void ModelInstanceDBSync::updateNativeGlbStyle(
     bool updateVisibility) {
     if (!m_nativeGlbAssembly) return;
     if (updateVisibility) {
-        m_nativeGlbAssembly->SetVisibility(instance.getVisible() ? 1 : 0);
+        updateNativeGlbVisibility(instance.getVisible());
     }
-    m_nativeGlbAssembly->SetPickable(instance.isPickable() ? 1 : 0);
+    updateInstancePickability(instance.isPickable());
     const float opacityOverride =
         getRenderingContext().getMaterialOverride().opacity;
     const bool hasOpacityOverride =
@@ -444,6 +451,30 @@ void ModelInstanceDBSync::updateNativeGlbStyle(
                 ? opacityOverride
                 : m_nativeGlbAuthoredOpacities[index] * instance.getOpacity());
         }
+    }
+}
+
+void ModelInstanceDBSync::updateNativeGlbVisibility(bool visible) {
+    m_nativeGlbAssembly->SetVisibility(visible);
+    // The surface picker can resolve an imported leaf directly.
+    for (std::size_t index = 0; index < m_nativeGlbActors.size(); ++index) {
+        m_nativeGlbActors[index]->SetVisibility(
+            visible && m_nativeGlbAuthoredVisibility[index]);
+    }
+}
+
+void ModelInstanceDBSync::updateInstancePickability(bool pickable) {
+    if (m_nativeGlbAssembly) {
+        m_nativeGlbAssembly->SetPickable(pickable);
+        // Native picking can resolve the assembly or an imported leaf.
+        for (std::size_t index = 0; index < m_nativeGlbActors.size(); ++index) {
+            m_nativeGlbActors[index]->SetPickable(
+                pickable && m_nativeGlbAuthoredPickability[index]);
+        }
+        return;
+    }
+    for (auto& part : m_parts) {
+        part.actor->SetPickable(pickable);
     }
 }
 
@@ -521,6 +552,7 @@ void ModelInstanceDBSync::updateInstanceStyle(bool updateVisibility) {
         updateNativeGlbStyle(*instance, updateVisibility);
         return;
     }
+    updateInstancePickability(instance->isPickable());
     const auto palette = activeFilamentPalette();
     const auto slicingConfig = activeSlicingConfig();
     for (auto& part : m_parts) {
@@ -538,7 +570,6 @@ void ModelInstanceDBSync::updateInstanceStyle(bool updateVisibility) {
         if (updateVisibility) {
             part.actor->SetVisibility(instance->getVisible() ? 1 : 0);
         }
-        part.actor->SetPickable(instance->isPickable() ? 1 : 0);
         part.actor->GetProperty()->SetOpacity(
             presentationOpacity(
                 material.get(), *instance, getRenderingContext()));
@@ -550,7 +581,7 @@ void ModelInstanceDBSync::setVisible(bool visible) {
     auto self = shared_from_this();
     dispatchRenderCommand([self, visible](auto*, auto*) {
         if (self->m_nativeGlbAssembly) {
-            self->m_nativeGlbAssembly->SetVisibility(visible ? 1 : 0);
+            self->updateNativeGlbVisibility(visible);
             return;
         }
         for (auto& part : self->m_parts) {
@@ -721,7 +752,6 @@ void ModelInstanceDBSync::scheduleSurfaceColorProjection(DBInstanceID partId) {
                             colorsId, revision);
                     }
                 });
-            self->requestRender();
         });
 }
 
@@ -732,6 +762,8 @@ void ModelInstanceDBSync::applySurfaceColorProjection(
     const std::vector<Color>& palette,
     DBInstanceID surfaceColorId,
     int revision) {
+    // The queued removal still owns this sync while old completions drain.
+    if (m_retired.load(std::memory_order_acquire)) return;
     auto* presentation = findPartPresentation(partId);
     if (!presentation || presentation->projectionToken != token) {
         return;
@@ -740,6 +772,12 @@ void ModelInstanceDBSync::applySurfaceColorProjection(
     presentation->pendingSurfaceColorId = DBInstanceID{};
     presentation->pendingSurfaceColorRevision = -1;
     if (!projection || !projection->valid || !m_vtkRenderer) {
+        return;
+    }
+    // A committed DB edit may precede the queued rebuild that replaces this token.
+    const auto currentColors = findSurfaceColors(partId);
+    if (!currentColors || currentColors->getDBInstanceID() != surfaceColorId ||
+        currentColors->getRevision() != revision) {
         return;
     }
 
@@ -882,7 +920,7 @@ void ModelInstanceDBSync::clearSurfaceColorPresentation(DBInstanceID partId) {
 
 void registerModelInstanceDBSync() {
     VtkDBSyncFactory::getInstance().registerDBSync(
-        trans::TypeID(static_cast<std::uint32_t>(TypeID::MODEL_INSTANCE_DB)),
+        AppDBTypes::MODEL_INSTANCE_DB,
         [] { return std::make_shared<ModelInstanceDBSync>(); },
         GeoPlatform::Rendering::RendererRoleSets::PrepareAndPreview);
 }

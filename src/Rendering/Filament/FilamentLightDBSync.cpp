@@ -1,4 +1,5 @@
 #include "FilamentLightDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentSceneAdapter.hpp"
 #include "FilamentSpace.hpp"
@@ -25,7 +26,6 @@ public:
     ~FilamentLightDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return TypeID::LIGHT_DB; }
     void initialize() override { rebuild(); }
     void applyChanges(std::span<const DocumentChange>) override { rebuild(); }
     void synchronize(const QSize&) override {}

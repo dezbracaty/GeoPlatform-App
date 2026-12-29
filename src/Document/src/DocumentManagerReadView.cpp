@@ -15,7 +15,7 @@ std::shared_ptr<const AutoRegisterDB> DocumentManagerReadView::getDB(
 }
 
 std::vector<std::shared_ptr<const AutoRegisterDB>>
-DocumentManagerReadView::getDBs(TypeID type) const {
+DocumentManagerReadView::getDBs(trans::TypeID type) const {
     const auto mutableInstances = m_document.getDBInstancesByType(type);
     std::vector<std::shared_ptr<const AutoRegisterDB>> instances;
     instances.reserve(mutableInstances.size());
@@ -25,7 +25,7 @@ DocumentManagerReadView::getDBs(TypeID type) const {
     return instances;
 }
 
-TypeID DocumentManagerReadView::getDBType(const DBInstanceID& id) const {
+trans::TypeID DocumentManagerReadView::getDBType(const DBInstanceID& id) const {
     return m_document.getDBInstanceType(id);
 }
 
@@ -42,20 +42,7 @@ std::vector<DBInstanceID> DocumentManagerReadView::getOwnedChildren(
 
 IDocumentReadView::SubscriptionId DocumentManagerReadView::subscribe(
     ChangeCallback callback) {
-    if (!callback) {
-        return 0;
-    }
-
-    return m_document.addChangeListener(
-        [callback = std::move(callback)](
-            const DocumentManager::ChangeNotification& notification) {
-            callback(DocumentChange{
-                notification.id,
-                notification.dbType,
-                notification.changeType,
-                notification.propertyName,
-                notification.ownerId});
-        });
+    return m_document.addChangeListener(std::move(callback));
 }
 
 void DocumentManagerReadView::unsubscribe(SubscriptionId id) {

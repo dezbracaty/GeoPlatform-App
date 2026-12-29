@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 #include "GlbAssetData.hpp"
@@ -21,7 +23,7 @@ public:
     explicit GlbDB(CreationOptions options);
     ~GlbDB() override;
 
-    TypeID getTypeID() const override { return TypeID::GLB_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::GLB_DB; }
 
     bool replaceImportedAsset(GlbImportResult result);
     std::shared_ptr<const GlbAssetSnapshot> acquireAssetSnapshot() const noexcept;

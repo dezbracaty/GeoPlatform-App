@@ -1,4 +1,5 @@
 #include "ProjectImportHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "ModelFileController.hpp"
 #include <FiberMaskDB.hpp>
 #include "InteractionRegistration.hpp"
@@ -301,7 +302,7 @@ QJsonArray diagnostics(const std::vector<libslicer::ProjectDiagnostic>& source) 
         {"severity", text(item.severity)}, {"context", text(item.context)}, {"message", text(item.message)}});
     return result;
 }
-template<class T> std::vector<std::shared_ptr<T>> objects(TypeID type) {
+template<class T> std::vector<std::shared_ptr<T>> objects(trans::TypeID type) {
     std::vector<std::shared_ptr<T>> result;
     for (const auto& db : DocumentManager::instance()->getDBInstancesByType(type))
         if (auto value = std::dynamic_pointer_cast<T>(db)) result.push_back(value);
@@ -311,7 +312,7 @@ template<class T> std::vector<std::shared_ptr<T>> objects(TypeID type) {
     return result;
 }
 std::shared_ptr<GeoPlatform::SlicingConfigDB> documentConfig() {
-    const auto configs = objects<GeoPlatform::SlicingConfigDB>(TypeID::SLICING_CONFIG_DB);
+    const auto configs = objects<GeoPlatform::SlicingConfigDB>(AppDBTypes::SLICING_CONFIG_DB);
     if (configs.empty()) throw std::runtime_error("No project slicing configuration is available");
     return configs.front();
 }
@@ -342,24 +343,18 @@ QVariantMap togglePrintBedLock(const QVariant& requestedId) {
 
     const bool locked = !bed->getLocked();
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Toggle Print Plate Lock");
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate lock transaction");
         bed->setLocked(locked);
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        // An observer failed after history was installed. Close the moved-from
-        // transaction before delivering pending changes and refreshing the menu.
-        transaction.commit();
-        document->flushPendingChanges();
-        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate {} lock changed, but a transaction observer failed", id.getValue());
     }
     return {{"printBedId", id.toQString()}, {"locked", locked}};
@@ -390,23 +385,18 @@ QVariantMap renamePrintBed(const QVariant& requestedId, const QVariant& requeste
     if (trimmed == stored) return result;
 
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Rename Print Plate");
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate rename transaction");
         bed->setPlateName(trimmed.toStdString());
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        // Finish the moved-from transaction after a commit observer threw.
-        transaction.commit();
-        document->flushPendingChanges();
-        if (history.onUndoStackChanged) history.onUndoStackChanged();
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate {} name changed, but a transaction observer failed", id.getValue());
     }
     result.insert("changed", true);
@@ -422,7 +412,7 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
     const auto definition = source ? source->getTemplateDB() : nullptr;
     if (!definition) throw std::runtime_error("The requested print plate or its template is unavailable");
     const auto config = documentConfig();
-    const auto beds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
+    const auto beds = objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB);
     if (beds.size() >= 36) throw std::runtime_error("A project can contain up to 36 print plates");
 
     auto position = PrintBedPlacementUtil::sceneOffset(*source);
@@ -564,7 +554,7 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
 
     const auto [leftEdges, gaps] = readPrintBedRow(beds);
     PrintBedMove move;
-    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     const auto prefixLast = static_cast<std::size_t>(target - beds.begin());
     double left = leftEdges.front();
     double previousRight = left;
@@ -590,22 +580,18 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     if (move.writes.empty()) throw std::runtime_error("The print plates cannot be reordered");
 
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Move Print Plate to Front");
-    bool observerFailed = false;
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate move transaction");
         for (const auto& write : move.writes) write.actor->setTransform(write.transform);
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->flushPendingChanges();
-            throw;
         }
-        transaction.commit();
-        observerFailed = true;
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate moved, but a transaction observer failed");
     }
 
@@ -613,7 +599,6 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     preview->queuePrintBedRecheck(move.changedBeds);
     try {
         preview->notifyDocumentEditFinished();
-        if (observerFailed && history.onUndoStackChanged) history.onUndoStackChanged();
     } catch (...) {
         LOG_WARN("Print plate moved, but a document observer failed");
     }
@@ -656,7 +641,7 @@ PrintBedDeletion validatePrintBedDeletion(DBInstanceID id) {
     }
     if (!alternative.isValid())
         throw std::runtime_error("The last print plate cannot be deleted");
-    for (const auto& instance : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& instance : objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB)) {
         if (instance->getParentPrintBedDBId() == id)
             throw std::runtime_error("A print plate containing models cannot be deleted");
     }
@@ -682,7 +667,7 @@ PrintBedMove preparePrintBedCompaction(const PrintBedDeletion& deletion) {
     if (shift == 0.0) return {}; // Preserve deletion in legacy layouts with coincident left edges.
 
     const auto [leftEdges, gaps] = readPrintBedRow(beds);
-    const auto models = objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB);
+    const auto models = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
     PrintBedMove move;
     double previousRight = targetIndex == 0 ? leftEdges.front() :
         leftEdges[targetIndex - 1] + beds[targetIndex - 1]->getWidth();
@@ -727,9 +712,8 @@ QVariantMap deletePrintBed(DBInstanceID id) {
     const auto material = deletion.target->getMaterial();
     auto* document = DocumentManager::instance();
     auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
     TransactionGuard transaction("Delete Print Plate");
-    bool observerFailed = false;
+    auto commitResult = TransactionCommitResult::NotRecorded;
     try {
         if (!history.isInTransaction())
             throw std::runtime_error("Unable to begin the print plate transaction");
@@ -738,16 +722,16 @@ QVariantMap deletePrintBed(DBInstanceID id) {
         for (const auto& write : move.writes) write.actor->setTransform(write.transform);
         if (!document->unregisterDBInstance(id))
             throw std::runtime_error("Cannot remove the requested print plate");
-        transaction.commit();
+        transaction.commitWithResult(commitResult);
     } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
+        if (commitResult == TransactionCommitResult::NotRecorded) {
             transaction.rollback();
-            document->rebuildRelationsFromReferenceFields();
-            document->flushPendingChanges();
-            throw;
+            if (!history.isInTransaction()) {
+                document->rebuildRelationsFromReferenceFields();
+                document->flushPendingChanges();
+            }
         }
-        transaction.commit();
-        observerFailed = true;
+        if (commitResult != TransactionCommitResult::Recorded) throw;
         LOG_WARN("Print plate deleted, but a transaction observer failed");
     }
 
@@ -758,22 +742,6 @@ QVariantMap deletePrintBed(DBInstanceID id) {
             LOG_WARN("Print plate deleted, but {} failed", step);
         }
     };
-    refresh("draining document changes", [&] { document->flushPendingChanges(); });
-    if (observerFailed) {
-        const auto publish = [&](const auto& object, const char* field) {
-            refresh(field, [&] {
-                if (document->getDBInstance(object->getDBInstanceID()) == object)
-                    document->notifyPropertyChangeIsolatingListeners(object.get(), field);
-            });
-        };
-        if (deletion.previousActive != deletion.nextActive)
-            publish(deletion.config, "ActivePrintBedDBId");
-        for (const auto& write : move.writes) {
-            publish(write.actor, "Transform");
-            publish(write.actor, "WorldBounds");
-        }
-        refresh("refreshing the history menu", [&] { if (history.onUndoStackChanged) history.onUndoStackChanged(); });
-    }
     if (!move.changedBeds.empty()) {
         auto* preview = SlicingPreviewBridge::instance();
         refresh("queuing the moved print plates", [&] { preview->queuePrintBedRecheck(move.changedBeds); });
@@ -920,7 +888,7 @@ QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
     };
     std::vector<Placement> placements;
     int processed = 0;
-    for (const auto& model : objects<ModelInstanceDB>(TypeID::MODEL_INSTANCE_DB)) {
+    for (const auto& model : objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB)) {
         if (model->getParentPrintBedDBId() != id || !model->isValid() || !model->getPrintable())
             continue;
         ++processed;
@@ -1235,8 +1203,8 @@ void ProjectImportHandler::consumeCandidate() {
     }
     if (m_candidate.scene->objects.empty()) { finish("rejected","project.empty",tr("This 3MF contains no editable models.")); return; }
     const bool replacesModels = m_candidate.replace_document &&
-        (!objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB).empty() ||
-         !DocumentManager::instance()->getDBInstancesByType(TypeID::GLB_DB).empty());
+        (!objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty() ||
+         !DocumentManager::instance()->getDBInstancesByType(AppDBTypes::GLB_DB).empty());
     if (replacesModels && !m_parameters.value("confirmReplace").toBool()) {
         if (!showDecision("replace")) finish("rejected","project.decision_required",tr("Confirm replacing the current project."));
         return;
@@ -1286,15 +1254,15 @@ void ProjectImportHandler::commit() {
         std::map<std::string,std::shared_ptr<PrintBedDB>> targets;
         if (!opening) for (const auto& plate : m_candidate.scene->plates)
             targets.emplace(plate.id, currentBed);
-        const auto oldObjects = objects<ModelObjectDB>(TypeID::MODEL_OBJECT_DB);
-        const auto oldBeds = objects<PrintBedDB>(TypeID::PRINT_BED_DB);
-        const auto oldTemplates = objects<PrintBedTemplateDB>(TypeID::PRINT_BED_TEMPLATE_DB);
-        const auto oldGlbs = document->getDBInstancesByType(TypeID::GLB_DB);
+        const auto oldObjects = objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB);
+        const auto oldBeds = objects<PrintBedDB>(AppDBTypes::PRINT_BED_DB);
+        const auto oldTemplates = objects<PrintBedTemplateDB>(AppDBTypes::PRINT_BED_TEMPLATE_DB);
+        const auto oldGlbs = document->getDBInstancesByType(AppDBTypes::GLB_DB);
         QVariantList created;
         created.reserve(qsizetype(m_candidate.scene->objects.size()));
         // The normal document queue contains raw pointers. Keep the replaced
         // graph alive through commit/rollback and the corresponding queue flush.
-        auto retainedObjects = document->getDBInstancesByType(TypeID::UNKNOWN);
+        auto retainedObjects = document->getDBInstancesByType(trans::TypeID{});
         document->flushPendingChanges();
         // Factories may clean up a newly created graph before returning an
         // error. Retain those objects too, until rollback drains raw pointers.

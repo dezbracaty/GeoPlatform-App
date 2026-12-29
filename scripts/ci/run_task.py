@@ -100,8 +100,8 @@ def read_json(path):
         return json.load(source)
 
 
-def selected_revisions(app, sdk, env, *, universal=False):
-    arches = ('arm64', 'x86_64') if universal else ('arm64',) if sys.platform == 'darwin' else ('AMD64',)
+def selected_revisions(app, sdk, env, *, architectures=None):
+    arches = architectures or (('arm64',) if sys.platform == 'darwin' else ('AMD64',))
     revisions = set()
     for arch in arches:
         metadata = read_json(checked_path(sdk, sdk / arch / 'Release' / 'sdk-build.json'))
@@ -165,9 +165,6 @@ def journal_succeeded(journal, assets):
     expected = [path.name for path in discover_scenarios(assets / 'scenarios')]
     if planned != expected:
         return False
-    if journal.get('status') == 'skipped':
-        return (not planned and not cases and journal.get('runComplete') is False
-                and journal.get('executionStatus') == 'skipped' and journal.get('skipReason') == 'no_scenarios')
     return (journal.get('status') == 'passed' and journal.get('executionStatus') == 'passed'
             and 'skipReason' not in journal and journal.get('runComplete') is True and bool(planned)
             and len(planned) == len(cases)
@@ -183,26 +180,34 @@ def run_regression(root, args, env):
     if receipt is None:
         return result(args.task_key, None, 'failed', {})
     summary = read_json(receipt)
-    if not isinstance(summary, dict) or summary.get('task_key') != args.task_key:
+    if (not isinstance(summary, dict) or summary.get('task_key') != args.task_key
+            or type(summary.get('journal_verified')) is not bool
+            or any(type(summary.get(key)) is not int for key in ('native_exit', 'journal_exit'))):
         return result(args.task_key, None, 'failed', {})
     native_junit = checked_path(receipt.parent, receipt.parent / 'ci-native.xml', exists=False)
     native_rows = list(ET.parse(native_junit).iter('testcase')) if native_junit.is_file() else []
     journal_pointer = checked_path(receipt.parent, receipt.parent / 'ci-journal.json', exists=False)
     journal = {}
+    journal_verified = False
     if journal_pointer.is_file():
         journal_root = checked_path(app, app / 'output' / 'regression')
         journal_result = read_json(journal_pointer)
-        if isinstance(journal_result, dict) and journal_result.get('task_key') == args.task_key:
+        if (isinstance(journal_result, dict) and journal_result.get('task_key') == args.task_key
+                and type(journal_result.get('full_passed')) is bool
+                and isinstance(journal_result.get('session'), str)):
             session = checked_path(journal_root, Path(journal_result['session']))
-            journal = read_json(checked_path(session, session / 'summary.json'))
+            report = checked_path(session, session / 'summary.json').read_bytes()
+            journal = json.loads(report)
+            journal_verified = (journal_result['full_passed']
+                                and journal_result.get('summary_sha256') == hashlib.sha256(report).hexdigest())
     if not isinstance(journal, dict):
         journal = {}
     native_failed = sum(row.find('failure') is not None or row.find('error') is not None
                         for row in native_rows)
-    journal_ok = journal_succeeded(journal, assets)
-    successful = (status == 0 and all(type(summary[key]) is int and summary[key] == 0
-                  for key in ('native_exit', 'journal_exit')) and bool(native_rows) and not native_failed
-                  and journal_ok)
+    successful = (status == 0 and summary['journal_verified'] and journal_verified
+                  and bool(native_rows) and not native_failed and journal_succeeded(journal, assets)
+                  and summary['native_exit'] == 0 and summary['journal_exit'] == 0
+                  and not (sys.platform == 'darwin' and os.environ.get('GEOPLATFORM_REGRESSION_CASES')))
     execution = 'success' if successful else 'failed'
     planned = journal.get('plannedCases')
     planned = planned if isinstance(planned, list) else []
@@ -214,6 +219,7 @@ def run_regression(root, args, env):
         'native_tests': len(native_rows),
         'native_failed': native_failed,
         'journal_exit': summary['journal_exit'],
+        'journal_verified': journal_verified and summary['journal_verified'],
         'journal_status': journal.get('status'),
         'journal_cases': len(planned),
         'journal_completed_cases': len(cases),
@@ -224,8 +230,8 @@ def run_regression(root, args, env):
         'test_assets_sha': git(assets, env, 'rev-parse', 'HEAD'),
     }
     public.update(selected_revisions(app, sdk, env))
-    if journal_ok and journal['status'] == 'skipped':
-        public['journal_skip_reason'] = journal['skipReason']
+    if journal.get('status') == 'skipped':
+        public['journal_skip_reason'] = journal.get('skipReason')
     if sys.platform == 'darwin':
         public.update(planned_cases=planned,
                       selection_scope=journal.get('selectionScope'))
@@ -234,15 +240,11 @@ def run_regression(root, args, env):
 
 def run_installer(root, args, env):
     control, app, sdk, refs = source_inputs(root, args, env)
-    status, _ = cmake(control, args.task_key, '--preset', args.preset,
-                      variables=refs, result_root=app)
-    if status:
-        return result(args.task_key, None, 'failed', {})
     try:
-        status, receipt = cmake(control, args.task_key, '--build', '--preset', args.preset,
-                                '--target', 'GeoPlatform_installer', result_root=app)
+        status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
+                                variables=refs, result_root=app)
         if receipt is None:
-            return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
+            return result(args.task_key, None, 'failed', {})
         installer_result = read_json(receipt)
         if installer_result.get('task_key') != args.task_key:
             return result(args.task_key, None, 'failed', {}, cleanup_expected=True)
@@ -253,14 +255,24 @@ def run_installer(root, args, env):
             digest = hashlib.file_digest(package, 'sha256').hexdigest()
         if digest == installer_result['sha256']:
             public = {'execution': 'success', 'sha256': digest}
-            public.update(selected_revisions(app, sdk, env, universal=sys.platform == 'darwin'))
             if sys.platform == 'darwin':
                 audit = read_json(checked_path(receipt.parent, receipt.parent / 'report.json'))
+                expected_architectures = {'installer': ['arm64', 'x86_64'],
+                                          'installer-arm64': ['arm64'],
+                                          'installer-x86_64': ['x86_64']}[args.preset]
+                public.update(selected_revisions(app, sdk, env, architectures=expected_architectures))
+                slot_manifests = {}
+                for arch in expected_architectures:
+                    manifest = checked_path(sdk, sdk / arch / 'Release' / 'sdk-manifest.json')
+                    slot_manifests[arch] = hashlib.sha256(manifest.read_bytes()).hexdigest()
                 if (audit.get('status') != 'passed' or audit.get('configuration') != 'Release'
-                        or audit.get('architectures') != ['arm64', 'x86_64']
-                        or audit.get('sourceCommit') != public['app_sha']):
-                    raise ValueError('Universal audit does not match the selected App')
+                        or audit.get('architectures') != expected_architectures
+                        or audit.get('sourceCommit') != public['app_sha'] or audit.get('sourceDirectory') != str(app)
+                        or audit.get('sdkRoot') != str(sdk) or audit.get('sdkSlotManifests') != slot_manifests):
+                    raise ValueError('macOS audit does not match the selected App, SDK and installer preset')
                 public.update(architectures=audit['architectures'], binaries=len(audit['binaries']))
+            else:
+                public.update(selected_revisions(app, sdk, env))
             return result(args.task_key, receipt, 'success', public,
                           installer, cleanup_expected=True)
     except (OSError, ValueError, KeyError):

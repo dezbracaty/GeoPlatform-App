@@ -1,4 +1,5 @@
 #include "TransactionDebugBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 
 #include "AutoRegisterDB.hpp"
@@ -43,8 +44,7 @@ QString transactionTypeToString(TransactionManager::ChangeType type) {
 }
 
 QString dbTypeToString(uint32_t value) {
-    TypeID type = static_cast<TypeID>(value);
-    return typeIdToString(type);
+    return typeIdToString(trans::TypeID{value});
 }
 
 QString safeTypeName(const std::type_info& info) {
@@ -121,10 +121,6 @@ QString anyToString(const std::any& value) {
         if (value.type() == typeid(DBInstanceID)) {
             const auto id = std::any_cast<DBInstanceID>(value);
             return QString::number(id.getValue());
-        }
-        if (value.type() == typeid(TypeID)) {
-            const auto type = std::any_cast<TypeID>(value);
-            return typeIdToString(type);
         }
         if (value.type() == typeid(trans::DBInstanceID)) {
             const auto id = std::any_cast<trans::DBInstanceID>(value);

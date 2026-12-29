@@ -65,6 +65,7 @@ add_library(Bridge STATIC
     ${BRIDGE_SOURCES}
     ${BRIDGE_HEADERS}
 )
+target_compile_features(Bridge PRIVATE cxx_std_20)
 
 # Include directories
 target_include_directories(Bridge PUBLIC

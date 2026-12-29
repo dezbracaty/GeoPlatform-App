@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "ModelInstanceDB.hpp"
 #include "PrintBedDB.hpp"
 #include <DocumentManager.hpp>
@@ -66,7 +68,7 @@ std::vector<std::shared_ptr<Bed>> physicalOrder(const Entries& entries) {
 }
 
 inline auto physicalOrder(const DocumentManager& document) {
-    return physicalOrder<PrintBedDB>(document.getDBInstancesByType(TypeID::PRINT_BED_DB));
+    return physicalOrder<PrintBedDB>(document.getDBInstancesByType(AppDBTypes::PRINT_BED_DB));
 }
 inline Transform::Matrix4 instancePlateMatrix(const ModelInstanceDB& instance) {
     auto matrix = instance.getTransformMatrix();

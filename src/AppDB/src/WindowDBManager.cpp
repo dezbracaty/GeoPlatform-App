@@ -1,4 +1,5 @@
 #include "../include/WindowDBManager.hpp"
+#include <AppDBTypes.hpp>
 #include "../include/WindowDB.hpp"
 #include <DocumentManager.hpp>
 #include "Foundation/Log.h"
@@ -14,7 +15,7 @@ DBInstanceID WindowDBManager::registerWindowDB(std::shared_ptr<WindowDB> windowD
     }
 
     // 使用通用的注册方法
-    DBInstanceID id = m_docManager->registerDBInstance(windowDB, TypeID::WINDOW_DB);
+    DBInstanceID id = m_docManager->registerDBInstance(windowDB, AppDBTypes::WINDOW_DB);
 
     // 如果这是第一个窗口，设置为活动窗口
     if (m_docManager->getActiveWindowId() == INVALID_DB_ID) {
@@ -27,7 +28,7 @@ DBInstanceID WindowDBManager::registerWindowDB(std::shared_ptr<WindowDB> windowD
 }
 
 std::vector<std::shared_ptr<WindowDB>> WindowDBManager::getAllWindowDBs() const {
-    auto instances = m_docManager->getDBInstancesByType(TypeID::WINDOW_DB);
+    auto instances = m_docManager->getDBInstancesByType(AppDBTypes::WINDOW_DB);
     std::vector<std::shared_ptr<WindowDB>> windowDBs;
 
     for (const auto& dbInstance : instances) {
@@ -50,7 +51,7 @@ std::shared_ptr<WindowDB> WindowDBManager::getActiveWindowDB() const {
 
     // 获取活动窗口实例
     auto dbInstance = m_docManager->getDBInstance(activeId);
-    if (!dbInstance || dbInstance->getTypeID() != TypeID::WINDOW_DB) {
+    if (!dbInstance || dbInstance->getTypeID() != AppDBTypes::WINDOW_DB) {
         return nullptr;
     }
 
@@ -65,7 +66,7 @@ bool WindowDBManager::setActiveWindow(const DBInstanceID& windowId) {
         return false;
     }
 
-    if (dbInstance->getTypeID() != TypeID::WINDOW_DB) {
+    if (dbInstance->getTypeID() != AppDBTypes::WINDOW_DB) {
         LOG_ERROR("WindowDBManager::setActiveWindow - ID {} is not a WindowDB", windowId.getValue());
         return false;
     }

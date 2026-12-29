@@ -14,17 +14,10 @@
 /**
  * Stable, read-only view of the application Document for renderer backends.
  *
- * Backends may understand concrete AppDB types. This port only prevents them
- * from coupling object discovery, relationship lookup and change subscription
- * to DocumentManager's mutable singleton API.
+ * Backends use generic type IDs for discovery, relationship lookup and change
+ * subscription. Concrete type registration belongs to the application.
  */
-struct DocumentChange {
-    DBInstanceID id;
-    TypeID dbType{TypeID::UNKNOWN};
-    ChangeType changeType{ChangeType::UNKNOWN};
-    std::string propertyName;
-    DBInstanceID ownerId;
-};
+using GeoPlatform::Document::DocumentChange;
 
 class IDocumentReadView {
 public:
@@ -37,9 +30,9 @@ public:
         const DBInstanceID& id) const = 0;
 
     [[nodiscard]] virtual std::vector<std::shared_ptr<const AutoRegisterDB>> getDBs(
-        TypeID type = TypeID::UNKNOWN) const = 0;
+        trans::TypeID type = {}) const = 0;
 
-    [[nodiscard]] virtual TypeID getDBType(const DBInstanceID& id) const = 0;
+    [[nodiscard]] virtual trans::TypeID getDBType(const DBInstanceID& id) const = 0;
 
     [[nodiscard]] virtual DBInstanceID getOwner(
         const DBInstanceID& childId) const = 0;

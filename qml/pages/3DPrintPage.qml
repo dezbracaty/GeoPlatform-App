@@ -5,6 +5,7 @@ import SmoothUI.Controls
 import SmoothUI.impl
 import SmoothUIDock
 import GeoPlatform
+import Render 1.0
 import com.kdab.dockwidgets as KDDW
 import "../components"
 import "../dialogs"
@@ -579,7 +580,7 @@ ContentPage {
         const targetRenderer = rendererForPage(pageName)
         const alreadyActive = activePageName === pageName && targetRenderer && targetRenderer.renderActive
         const needsFirstFrame = StartupState.ready && !alreadyActive
-                && (!targetRenderer || (!targetRenderer.hasPresentedFrame && !targetRenderer.renderingError))
+                && (!targetRenderer || (!targetRenderer.hasFrameOutput && !targetRenderer.renderingError))
         const dock = pageName === "preview" ? previewDock
                    : pageName === "realistic" ? realisticDock : prepareDock
         const viewport = pageName === "preview" ? previewViewport
@@ -588,7 +589,7 @@ ContentPage {
         try {
             if (!needsFirstFrame && copyCamera && targetRenderer && sourceRenderer
                     && targetRenderer !== sourceRenderer)
-                targetRenderer.copyCameraStateFrom(sourceRenderer)
+                RenderViewBindings.copyCameraState(targetRenderer.renderView, sourceRenderer.renderView)
             pendingWorkspace = needsFirstFrame && !viewport.loadFailed
                     ? { pageName, sourceRenderer, updateEnvironment, copyCamera, waitingForPaint: true } : null
             activePageName = pageName
@@ -600,17 +601,20 @@ ContentPage {
         }
     }
 
-    function startWorkspaceAfterLoadingFrame(pageName) {
+    function startPendingWorkspace(pageName, background) {
         const request = pendingWorkspace
         if (!request || request.pageName !== pageName || activePageName !== pageName
-                || !request.waitingForPaint)
+                || (!request.waitingForPaint && !background))
             return
-        pendingWorkspace = { pageName, sourceRenderer: request.sourceRenderer,
-            updateEnvironment: request.updateEnvironment, copyCamera: request.copyCamera,
-            waitingForPaint: false }
+        if (request.waitingForPaint) {
+            pendingWorkspace = { pageName, sourceRenderer: request.sourceRenderer,
+                updateEnvironment: request.updateEnvironment, copyCamera: request.copyCamera,
+                waitingForPaint: false }
+        }
         const loader = workspaceLoader(pageName)
         if (loader && loader.status !== Loader.Ready && loader.status !== Loader.Error) {
-            loader.asynchronous = true
+            // A covered window may stop advancing incubation mid-load.
+            loader.asynchronous = !background
             loader.active = true
         }
         finishWorkspaceActivation(pageName)
@@ -629,7 +633,7 @@ ContentPage {
         try {
             if (request.copyCamera && targetRenderer && request.sourceRenderer
                     && targetRenderer !== request.sourceRenderer)
-                targetRenderer.copyCameraStateFrom(request.sourceRenderer)
+                RenderViewBindings.copyCameraState(targetRenderer.renderView, request.sourceRenderer.renderView)
             pendingWorkspace = null
             updateWorkspaceEnvironment(pageName, request.updateEnvironment)
         } finally {
@@ -652,8 +656,19 @@ ContentPage {
         readonly property string renderError: loadFailed
                 ? qsTr("3D rendering stopped. Restart the application to try again.")
                 : renderer ? renderer.renderingError : ""
-        readonly property bool hasFrame: !!renderer && renderer.hasPresentedFrame
+        readonly property bool hasFrame: !!renderer && renderer.hasFrameOutput
+        readonly property bool offscreenOutput: !!Window.window && Window.window.RenderWindow.offscreenOutput
+        readonly property bool startInBackground: offscreenOutput && pending
+        onStartInBackgroundChanged: {
+            if (startInBackground) {
+                Qt.callLater(function() {
+                    if (viewport && viewport.startInBackground)
+                        viewport.host.startPendingWorkspace(viewport.pageName, true)
+                })
+            }
+        }
         readonly property bool animateLoading: visible && !!Window.window
+                && !offscreenOutput
                 && Window.window.visibility !== Window.Minimized
                 && (Window.window.active || StartupState.backgroundReplay)
         readonly property string loadingText: pageName === "preview" ? qsTr("Opening toolpath preview…")
@@ -664,15 +679,28 @@ ContentPage {
         WorkspaceLoadingFrame {
             id: loadingOverlay
             property bool previewPresentationPending: false
+            readonly property bool readyToReport: viewport.selected && viewport.hasFrame && !visible
+            readonly property bool previewReadyInBackground: viewport.offscreenOutput && readyToReport
+            function reportPreviewReady() {
+                if (!previewPresentationPending || !readyToReport)
+                    return
+                previewPresentationPending = false
+                SmoothUI.reportComponentEvent("ready")
+            }
             objectName: "print.workspace.loading." + viewport.pageName
             anchors.fill: parent
             z: 5
             color: Theme.res.solidBackgroundFillColorBase
             opacity: 0
-            visible: state === "waiting" || state === "failed" || viewportReveal.running
+            visible: state === "waiting" || state === "failed"
+                     || (!viewport.offscreenOutput && viewportReveal.running)
             armed: viewport.pending && viewport.host.pendingWorkspace.waitingForPaint
                    && viewport.loadingState === "waiting"
-            onFramePresented: viewport.host.startWorkspaceAfterLoadingFrame(viewport.pageName)
+            onFramePresented: viewport.host.startPendingWorkspace(viewport.pageName, viewport.offscreenOutput)
+            onPreviewReadyInBackgroundChanged: {
+                if (previewReadyInBackground)
+                    reportPreviewReady()
+            }
             onVisibleChanged: {
                 if (viewport.pageName === "preview" && visible)
                     previewPresentationPending = true
@@ -683,10 +711,7 @@ ContentPage {
                 enabled: loadingOverlay.previewPresentationPending
 
                 function onFrameSwapped() {
-                    if (!viewport.selected || !viewport.hasFrame || loadingOverlay.visible || viewportReveal.running)
-                        return
-                    loadingOverlay.previewPresentationPending = false
-                    loadingOverlay.SmoothUI.reportComponentEvent("ready")
+                    loadingOverlay.reportPreviewReady()
                 }
             }
 

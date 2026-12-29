@@ -12,8 +12,8 @@ public:
     std::shared_ptr<const AutoRegisterDB> getDB(
         const DBInstanceID& id) const override;
     std::vector<std::shared_ptr<const AutoRegisterDB>> getDBs(
-        TypeID type) const override;
-    TypeID getDBType(const DBInstanceID& id) const override;
+        trans::TypeID type) const override;
+    trans::TypeID getDBType(const DBInstanceID& id) const override;
     DBInstanceID getOwner(const DBInstanceID& childId) const override;
     std::vector<DBInstanceID> getOwnedChildren(
         const DBInstanceID& ownerId,

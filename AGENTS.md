@@ -27,7 +27,7 @@
 
 ## 严格构建要求
 
-- 所有 build 必须先执行本项目的 `cmake --preset <preset>`，再执行同名的 `cmake --build --preset <preset>`。完整宿主、独立 App、Orca 单独构建分别使用自己的正式入口与目标。
+- 所有 build 必须使用本项目已维护的正式 preset。workflow 按先 configure 后 build 执行。IDE 或定点目标可先运行 `cmake --preset <preset>`，再执行同名的 `cmake --build --preset <preset>`。完整宿主、独立 App、Orca 单独构建分别使用自己的正式入口与目标。
 - 禁止用临时 CMake 工程、手写编译/链接命令、手工复制 DLL、替换旧交付库等方式绕过标准构建和部署；正式 preset 的配置参数及已注册测试目标可按任务使用。
 - 源码修改后必须按标准流程重建实际被测程序，并核实运行库和资源来源。直接库调用、库探针或旧产物不能替代 App 流程验收；分别说明编译、加载、启动和业务结果。
 

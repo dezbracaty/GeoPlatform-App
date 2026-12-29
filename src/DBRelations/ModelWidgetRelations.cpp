@@ -1,6 +1,6 @@
 #include "ModelWidgetRelations.hpp"
+#include <AppDBTypes.hpp>
 #include "DBRelationsRegistration.hpp"
-#include "DBRelationRegistry.hpp"
 #include "DBRelationMacros.hpp"
 #include "ActorDB.hpp"
 #include "DocumentManager.hpp"
@@ -91,65 +91,65 @@ void detachSelectionBoxFromActor(DBRelationDetachContext& context) {
 } // namespace
 
 void registerRelations() {
-    auto& registry = DBRelationRegistry::instance();
-    registry.registerDependency(
-        TypeID::MODEL_INSTANCE_DB,
-        TypeID::MODEL_TRANSLATE_WIDGET_DB,
+    auto* document = DocumentManager::instance();
+    document->registerDependencyRule(
+        AppDBTypes::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,
         TranslateWidgetRelation,
         ActorSyncRule,
         WATCH_PROPS("Transform"),
         syncWidgetFromActor<ModelTranslateWidgetDB>,
         attachWidgetToActor<ModelTranslateWidgetDB>,
         detachWidgetFromActor<ModelTranslateWidgetDB>);
-    registry.registerDependencyReference(
-        TypeID::MODEL_TRANSLATE_WIDGET_DB,
+    document->registerDependencyReference(
+        AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,
         "LinkedActorID",
-        TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
         TranslateWidgetRelation);
 
-    registry.registerDependency(
-        TypeID::MODEL_INSTANCE_DB,
-        TypeID::MODEL_ORIENTATION_WIDGET_DB,
+    document->registerDependencyRule(
+        AppDBTypes::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,
         OrientationWidgetRelation,
         ActorSyncRule,
         WATCH_PROPS("Transform"),
         syncWidgetFromActor<ModelOrientationWidgetDB>,
         attachWidgetToActor<ModelOrientationWidgetDB>,
         detachWidgetFromActor<ModelOrientationWidgetDB>);
-    registry.registerDependencyReference(
-        TypeID::MODEL_ORIENTATION_WIDGET_DB,
+    document->registerDependencyReference(
+        AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,
         "LinkedActorID",
-        TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
         OrientationWidgetRelation);
 
-    registry.registerDependency(
-        TypeID::MODEL_INSTANCE_DB,
-        TypeID::MODEL_SCALE_WIDGET_DB,
+    document->registerDependencyRule(
+        AppDBTypes::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_SCALE_WIDGET_DB,
         ScaleWidgetRelation,
         ActorSyncRule,
         WATCH_PROPS("Transform"),
         syncWidgetFromActor<ModelScaleWidgetDB>,
         attachWidgetToActor<ModelScaleWidgetDB>,
         detachWidgetFromActor<ModelScaleWidgetDB>);
-    registry.registerDependencyReference(
-        TypeID::MODEL_SCALE_WIDGET_DB,
+    document->registerDependencyReference(
+        AppDBTypes::MODEL_SCALE_WIDGET_DB,
         "LinkedActorID",
-        TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
         ScaleWidgetRelation);
 
-    registry.registerDependency(
-        TypeID::MODEL_INSTANCE_DB,
-        TypeID::SELECTION_BOX_WIDGET_DB,
+    document->registerDependencyRule(
+        AppDBTypes::MODEL_INSTANCE_DB,
+        AppDBTypes::SELECTION_BOX_WIDGET_DB,
         SelectionBoxRelation,
         ActorSyncRule,
         WATCH_PROPS("WorldBounds", ModelInstanceDB::kObjectRelation),
         syncWidgetFromActor<SelectionBoxWidgetDB>,
         attachWidgetToActor<SelectionBoxWidgetDB>,
         detachSelectionBoxFromActor);
-    registry.registerDependencyReference(
-        TypeID::SELECTION_BOX_WIDGET_DB,
+    document->registerDependencyReference(
+        AppDBTypes::SELECTION_BOX_WIDGET_DB,
         "LinkedActorID",
-        TypeID::MODEL_INSTANCE_DB,
+        AppDBTypes::MODEL_INSTANCE_DB,
         SelectionBoxRelation);
 }
 

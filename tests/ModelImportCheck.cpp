@@ -6,7 +6,6 @@
 #include <SlicingConfigDB.hpp>
 #include <TransactionManager.hpp>
 #include <DBRelationsRegistration.hpp>
-#include <ModelGraphRelations.hpp>
 #include <PrintBedRelations.hpp>
 #include <Foundation/Log.h>
 #include <QCoreApplication>
@@ -84,8 +83,7 @@ int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
     Log::setup(argv, "ModelImportCheck");
     try {
-        ModelGraphRelations::registerRelations();
-        GeoPlatform::DBRelations::PrintBedRelations::registerRelations();
+        GeoPlatform::DBRelations::registerModule();
         auto* document = DocumentManager::instance();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(220); definition->setHeight(220); definition->setOrigin({0,0,7});

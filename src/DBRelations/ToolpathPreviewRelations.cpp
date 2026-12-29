@@ -1,8 +1,8 @@
 #include "ToolpathPreviewRelations.hpp"
+#include <AppDBTypes.hpp>
 
 #include "DBRelationsRegistration.hpp"
 #include "DocumentManager.hpp"
-#include <DBRelationRegistry.hpp>
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
 #include <TransactionManager.hpp>
@@ -64,15 +64,14 @@ void registerRelations() {
     // exist briefly while a replacement is committed.
     auto* document = DocumentManager::instance();
     if (!document) return;
-    auto& registry = DBRelationRegistry::instance();
-    registry.registerDependency(TypeID::MODEL_INSTANCE_DB, TypeID::TOOLPATH_PREVIEW_DB,
+    document->registerDependencyRule(AppDBTypes::MODEL_INSTANCE_DB, AppDBTypes::TOOLPATH_PREVIEW_DB,
         SourceModelsRelation, "invalidate-toolpath-on-source-delete", {},
         [](DBRelationUpdateContext&) {}, nullptr, sourceDetached);
-    registry.registerDependencyReference(TypeID::TOOLPATH_PREVIEW_DB,
-        "SourceModelDBIds", TypeID::MODEL_INSTANCE_DB, SourceModelsRelation);
+    document->registerDependencyReference(AppDBTypes::TOOLPATH_PREVIEW_DB,
+        "SourceModelDBIds", AppDBTypes::MODEL_INSTANCE_DB, SourceModelsRelation);
     document->registerOwnershipRelation(
-        TypeID::PRINT_BED_DB,
-        TypeID::TOOLPATH_PREVIEW_DB,
+        AppDBTypes::PRINT_BED_DB,
+        AppDBTypes::TOOLPATH_PREVIEW_DB,
         PrintBedPreviewsRelation,
         true,
         DBRelationDeletePolicy::CascadeDelete);

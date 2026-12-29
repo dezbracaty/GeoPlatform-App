@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "AutoRegisterDB.hpp"
 #include <Geometry.hpp>
 
@@ -80,8 +82,8 @@ public:
     FIELD_VALUE_SIMPLE(SlicingConfigDB, float, Resolution)            // 轮廓简化精度 (mm)
 
     // TypeID
-    TypeID getTypeID() const override {
-        return TypeID::SLICING_CONFIG_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::SLICING_CONFIG_DB;
     }
 
     // 创建默认配置

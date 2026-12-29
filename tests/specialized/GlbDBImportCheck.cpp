@@ -1,4 +1,5 @@
 #include <GlbDB.hpp>
+#include <AppDBTypes.hpp>
 #include <GlbDBImporter.hpp>
 #include <DocumentManager.hpp>
 #include <ModelPreviewService.h>
@@ -127,7 +128,7 @@ int main(int argc, char** argv) {
     db->setSourceFile(file.fileName().toStdString());
     db->setFileFormat("glb");
     if (!db->replaceImportedAsset(std::move(result)) ||
-        db->getTypeID() != TypeID::GLB_DB || db->printableTriangles().size() != 1 ||
+        db->getTypeID() != AppDBTypes::GLB_DB || db->printableTriangles().size() != 1 ||
         isPrintableModelType(db->getTypeID())) {
         return fail("GlbDB did not remain a transient asset presentation");
     }

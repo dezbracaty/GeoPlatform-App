@@ -1,4 +1,5 @@
 #include "FilamentManualSupportDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentActorPresentation.hpp"
 #include "FilamentRenderableResource.hpp"
@@ -23,9 +24,6 @@ public:
     ~FilamentManualSupportDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override {
-        return TypeID::MANUAL_SUPPORT_DB;
-    }
 
     void initialize() override { rebuild(); }
 

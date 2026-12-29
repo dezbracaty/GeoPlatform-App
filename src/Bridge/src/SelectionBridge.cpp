@@ -1,4 +1,5 @@
 #include "SelectionBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 #include <DocumentManager.hpp>
 #include <ActorDB.hpp>
@@ -17,7 +18,7 @@
 
 namespace {
 template <typename Widget>
-void collectLinkedWidgets(DocumentManager& document, TypeID type,
+void collectLinkedWidgets(DocumentManager& document, trans::TypeID type,
                           const std::vector<DBInstanceID>& actors,
                           std::vector<std::shared_ptr<AutoRegisterDB>>& widgets) {
     for (const auto id : document.getAllDBInstanceIds(type)) {
@@ -31,9 +32,9 @@ void removeLinkedWidgets(const std::vector<DBInstanceID>& actors) {
     auto* document = DocumentManager::instance();
     if (!document || actors.empty()) return;
     std::vector<std::shared_ptr<AutoRegisterDB>> widgets;
-    collectLinkedWidgets<ModelOrientationWidgetDB>(*document, TypeID::MODEL_ORIENTATION_WIDGET_DB, actors, widgets);
-    collectLinkedWidgets<ModelScaleWidgetDB>(*document, TypeID::MODEL_SCALE_WIDGET_DB, actors, widgets);
-    collectLinkedWidgets<ModelTranslateWidgetDB>(*document, TypeID::MODEL_TRANSLATE_WIDGET_DB, actors, widgets);
+    collectLinkedWidgets<ModelOrientationWidgetDB>(*document, AppDBTypes::MODEL_ORIENTATION_WIDGET_DB, actors, widgets);
+    collectLinkedWidgets<ModelScaleWidgetDB>(*document, AppDBTypes::MODEL_SCALE_WIDGET_DB, actors, widgets);
+    collectLinkedWidgets<ModelTranslateWidgetDB>(*document, AppDBTypes::MODEL_TRANSLATE_WIDGET_DB, actors, widgets);
     if (widgets.empty()) return;
 
     auto& transactions = TransactionManager::instance();
@@ -436,7 +437,7 @@ bool SelectionBridge::hasOrientationWidget() const {
     }
 
     // 获取所有的ModelOrientationWidget
-    auto widgetIds = docManager->getAllDBInstanceIds(TypeID::MODEL_ORIENTATION_WIDGET_DB);
+    auto widgetIds = docManager->getAllDBInstanceIds(AppDBTypes::MODEL_ORIENTATION_WIDGET_DB);
     LOG_DEBUG("SelectionBridge::hasOrientationWidget - Found {} orientation widgets", widgetIds.size());
 
     // 检查是否有widget链接到当前选中的模型
@@ -481,7 +482,7 @@ bool SelectionBridge::hasScaleWidget() const {
     }
 
     // 获取所有的ModelScaleWidget
-    auto widgetIds = docManager->getAllDBInstanceIds(TypeID::MODEL_SCALE_WIDGET_DB);
+    auto widgetIds = docManager->getAllDBInstanceIds(AppDBTypes::MODEL_SCALE_WIDGET_DB);
     LOG_DEBUG("SelectionBridge::hasScaleWidget - Found {} scale widgets", widgetIds.size());
 
     // 检查是否有widget链接到当前选中的模型
@@ -527,7 +528,7 @@ bool SelectionBridge::hasTranslateWidget() const {
     }
 
     // 获取所有的ModelTranslateWidget
-    auto widgetIds = docManager->getAllDBInstanceIds(TypeID::MODEL_TRANSLATE_WIDGET_DB);
+    auto widgetIds = docManager->getAllDBInstanceIds(AppDBTypes::MODEL_TRANSLATE_WIDGET_DB);
     LOG_DEBUG("SelectionBridge::hasTranslateWidget - Found {} translate widgets", widgetIds.size());
 
     // 检查是否有widget链接到当前选中的模型

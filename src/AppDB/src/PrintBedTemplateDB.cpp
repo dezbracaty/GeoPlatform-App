@@ -11,7 +11,7 @@ void PrintBedTemplateDB::setToolOnlyRegions(PrintBedToolRegions regions) {
         if (m_toolOnlyRegions == regions) return;
         m_toolOnlyRegions = std::move(regions);
     }
-    notifyChange(ChangeType::PROPERTY_CHANGED, ToolOnlyRegionsProperty);
+    notifyPropertyChanged(ToolOnlyRegionsProperty);
 }
 
 void PrintBedTemplateDB::initializeProperties() {

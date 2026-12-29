@@ -1,4 +1,5 @@
 #include "InteractionRegistration.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRuntime.hpp"
 #include "PanRotateBGHandler.hpp"
 #include "PickService.hpp"
@@ -89,7 +90,7 @@ private:
         std::optional<Hit> hit;
         float nearest = std::numeric_limits<float>::infinity();
         auto* document = DocumentManager::instance();
-        for (const auto& entry : document->getDBInstancesByType(TypeID::PRINT_BED_DB)) {
+        for (const auto& entry : document->getDBInstancesByType(AppDBTypes::PRINT_BED_DB)) {
             const auto bed = std::dynamic_pointer_cast<PrintBedDB>(entry);
             if (!bed || !bed->getVisible()) continue;
             const auto quads = PrintBedToolbar::geometry(*bed);

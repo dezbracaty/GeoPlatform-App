@@ -13,7 +13,7 @@ bool ThemeDB::setTheme(Mode mode) {
 
     // A user's long-running transaction must not delay a UI theme change.
     ImmediateNotifyGuard immediate;
-    DocumentManager::instance()->notifyChange(
-        this, ChangeType::PROPERTY_CHANGED, "EffectiveTheme");
+    DocumentManager::instance()->notifyPropertyChanged(
+        this, "EffectiveTheme");
     return true;
 }

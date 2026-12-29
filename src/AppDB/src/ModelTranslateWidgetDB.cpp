@@ -189,7 +189,7 @@ void ModelTranslateWidgetDB::updateHandlePositions() {
 
     // Position/bounds setters above still participate in persistence and undo,
     // but rendering only needs one consolidated geometry refresh per update.
-    notifyChange(ChangeType::PROPERTY_CHANGED, "Geometry");
+    notifyPropertyChanged("Geometry");
 
     LOG_DEBUG("ModelTranslateWidgetDB::updateHandlePositions - Updated positions: X({:.3f},{:.3f},{:.3f}), Y({:.3f},{:.3f},{:.3f}), Z({:.3f},{:.3f},{:.3f})",
               xArrowEnd.x, xArrowEnd.y, xArrowEnd.z,

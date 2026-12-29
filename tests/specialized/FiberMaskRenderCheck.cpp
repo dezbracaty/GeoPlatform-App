@@ -1,4 +1,6 @@
+#include "../SynchronousReadback.hpp"
 #include "OffscreenRendererFixture.hpp"
+#include <AppDBTypes.hpp>
 #include <AppRenderingRegistration.hpp>
 #include <DocumentManager.hpp>
 #include <DocumentManagerReadView.hpp>
@@ -81,7 +83,7 @@ int main(int argc, char** argv) {
     camera->setProjectionTypeEnum(CameraDB::ProjectionType::PERSPECTIVE);
     camera->setFieldOfView(35);
     auto window = trans::TransDB::create<WindowDB>();
-    doc->registerDBInstance(window, TypeID::WINDOW_DB);
+    doc->registerDBInstance(window, AppDBTypes::WINDOW_DB);
     if (!window->bindCameraId(camera->getDBInstanceID()))
         return 7;
     window->getCoordinateSystem()->setLogicalViewportSize({192, 192});
@@ -90,7 +92,7 @@ int main(int argc, char** argv) {
     SelectionBridge::instance()->setSelectedObjects({graph.instance->getDBInstanceID()});
     if (!FiberMaskBridge::instance()->enterSelectedModel()) return 11;
     std::shared_ptr<TransientPolyDataActorDB> savedPreview;
-    for (const auto id : doc->getAllDBInstanceIds(TypeID::TRANSIENT_POLY_DATA_ACTOR_DB)) {
+    for (const auto id : doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
         const auto actor = doc->getDB<TransientPolyDataActorDB>(id);
         if (actor && actor->isVisible() && actor->isPickable()) savedPreview = actor;
     }
@@ -111,7 +113,9 @@ int main(int argc, char** argv) {
     GeoPlatform::Rendering::RendererInstanceContext context;
     context.windowId = window->getDBInstanceID();
     context.cameraId = camera->getDBInstanceID();
-    auto thread = createOffscreenRenderer(root, u"filament", QSize(192, 192), context);
+    auto thread = createOffscreenRenderer(
+        root, u"filament", QSize(192, 192), context,
+        GeoPlatform::Rendering::appPickEligibility());
     if (!thread) return 3;
     const auto picker = thread->pickCapability();
     if (!picker) return 13;
@@ -125,6 +129,7 @@ int main(int argc, char** argv) {
         [&] {
             const auto acquired = thread->tryAcquireReadyFrame();
             if (!acquired) return;
+            GeoPlatform::Rendering::Test::ReadbackFrame lease(*thread, acquired->frameId);
             const auto texture = static_cast<GLuint>(acquired->nativeTexture);
             const auto size = acquired->pixelSize;
             if (root.makeCurrent(&surface)) {
@@ -136,8 +141,26 @@ int main(int argc, char** argv) {
                                            texture, 0);
                 if (gl->glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
                     QImage image(size, QImage::Format_RGBA8888);
+                    if (image.isNull()) {
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                        gl->glDeleteFramebuffers(1, &frame);
+                        root.doneCurrent();
+                        return;
+                    }
+                    gl->glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                    lease.begin();
                     gl->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE,
                                      image.bits());
+                    const bool readbackOk = gl->glGetError() == GL_NO_ERROR;
+                    lease.finish(readbackOk);
+                    if (!readbackOk) {
+                        result = 6;
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                        gl->glDeleteFramebuffers(1, &frame);
+                        root.doneCurrent();
+                        app.quit();
+                        return;
+                    }
                     // Alpha blending against the light background produces pale colors.
                     // Channel differences measure tint; opaque-color ratios do not.
                     int red = 0, cyan = 0, cyanX = 0, footprint = 0;
@@ -276,7 +299,6 @@ int main(int argc, char** argv) {
                 gl->glDeleteFramebuffers(1, &frame);
                 root.doneCurrent();
             }
-            thread->discardFrame(acquired->frameId);
         },
         Qt::QueuedConnection);
     QObject::connect(picker.get(), &GeoPlatform::Rendering::IRenderPickCapability::pickCompleted, &app,

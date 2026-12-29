@@ -1,4 +1,5 @@
 #include "TestModelGraphFixture.hpp"
+#include <AppDBTypes.hpp>
 #include <QTest>
 #include <ImmediateNotifyGuard.hpp>
 #include <NotificationManager.h>
@@ -155,16 +156,16 @@ void checkToolpathResults(QGuiApplication& app) {
                        PreviewPublicationStage::Commit, PreviewPublicationStage::RemovePrevious, PreviewPublicationStage::AfterRemovePrevious}) {
         auto a = installImportedA(); const auto oldOutput = bridge->currentOutput();
         const auto materialId = a->getMaterial()->getDBInstanceID();
-        const auto previews = document->getDBInstancesByType(TypeID::TOOLPATH_PREVIEW_DB).size();
-        const auto materials = document->getDBInstancesByType(TypeID::MATERIAL_DB).size();
+        const auto previews = document->getDBInstancesByType(AppDBTypes::TOOLPATH_PREVIEW_DB).size();
+        const auto materials = document->getDBInstancesByType(AppDBTypes::MATERIAL_DB).size();
         const auto undoCount = transactions.getUndoStackSize();
         QSignalSpy outputChanged(bridge, &SlicingPreviewBridge::printOutputPathChanged);
         const auto failure = publishToolpathResult(record(external, false, ToolpathPreviewSourceScope::ImportedGCode), prepared,
             bridge->beginOutputTask(), [=](auto at) { if (at == stage) throw std::runtime_error("Injected C2 import failure"); });
         require(!failure.accepted && !failure.error.isEmpty() && outputChanged.isEmpty(), "failed import emitted accepted output");
         assertA(a, oldOutput, materialId);
-        require(document->getDBInstancesByType(TypeID::TOOLPATH_PREVIEW_DB).size() == previews &&
-            document->getDBInstancesByType(TypeID::MATERIAL_DB).size() == materials &&
+        require(document->getDBInstancesByType(AppDBTypes::TOOLPATH_PREVIEW_DB).size() == previews &&
+            document->getDBInstancesByType(AppDBTypes::MATERIAL_DB).size() == materials &&
             transactions.getUndoStackSize() == undoCount, "rollback leaked candidate DB/material/history");
     }
     // Candidate failures may downgrade a slice only after restoring A completely.
@@ -326,12 +327,12 @@ void checkToolpathResults(QGuiApplication& app) {
         const auto fault = [stage](auto at) { if (stage == at) throw std::runtime_error("Injected DB publication failure"); };
         auto before = bridge->currentOutput();
         auto beforePreview = bridge->currentToolpathPreview();
-        const auto count = DocumentManager::instance()->getDBInstancesByType(TypeID::TOOLPATH_PREVIEW_DB).size();
+        const auto count = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::TOOLPATH_PREVIEW_DB).size();
         auto imported = record(external, false, ToolpathPreviewSourceScope::ImportedGCode);
         auto failed = publishToolpathResult(imported, prepared, bridge->beginOutputTask(), fault);
         require(!failed.accepted && !failed.error.isEmpty() && bridge->currentOutput() == before &&
             bridge->currentToolpathPreview() == beforePreview && QFile::exists(external), "import rollback changed active result");
-        require(DocumentManager::instance()->getDBInstancesByType(TypeID::TOOLPATH_PREVIEW_DB).size() == count, "candidate DB leaked");
+        require(DocumentManager::instance()->getDBInstancesByType(AppDBTypes::TOOLPATH_PREVIEW_DB).size() == count, "candidate DB leaked");
         const auto path = dir.filePath(QString("slice-fault-%1.gcode").arg(int(stage))); write(path, code);
         auto sliced = record(path, true);
         auto accepted = publishToolpathResult(sliced, prepared, bridge->beginOutputTask(), fault);
@@ -511,7 +512,7 @@ void checkSourceInvalidation() {
         auto broken = outputFor(QString("broken-%1").arg(victim), {remaining});
         const auto rejected = publishToolpathResult(broken, prepared, bridge->beginOutputTask(), [&](auto stage) {
             if (stage != PreviewPublicationStage::Commit) return;
-            for (const auto& db : document->getDBInstancesByType(TypeID::TOOLPATH_PREVIEW_DB)) {
+            for (const auto& db : document->getDBInstancesByType(AppDBTypes::TOOLPATH_PREVIEW_DB)) {
                 const auto preview = std::dynamic_pointer_cast<ToolpathPreviewDB>(db);
                 if (preview && preview != bridge->currentToolpathPreview()) {
                     ImmediateNotifyGuard immediate;

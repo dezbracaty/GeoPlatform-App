@@ -1,4 +1,6 @@
 #pragma once
+
+#include <AppDBTypes.hpp>
 #include "ActorDB.hpp"
 #include "ActorPicking.hpp"
 #include <memory>
@@ -18,7 +20,7 @@ public:
     };
     using PreviewPtr = std::shared_ptr<const Preview>;
 
-    TypeID getTypeID() const override { return TypeID::SNAP_PREVIEW_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::SNAP_PREVIEW_DB; }
     void setPreview(DBInstanceID ownerViewId, std::vector<Line> lines);
     PreviewPtr preview() const;
     DBInstanceID ownerViewId() const;

@@ -1,4 +1,5 @@
 #include "AppInfo.h"
+#include <AppDBTypes.hpp>
 #include "StartupCoordinator.hpp"
 #include "ReplayControlPlacement.hpp"
 #include "ExternalOpenRequest.hpp"
@@ -12,6 +13,7 @@
 #include <QScreen>
 #include "SettingsHelper.h"
 #include "ApplicationHelper.h"
+#include "RenderViewBindingService.hpp"
 #include "CrashHandler.hpp"
 #include "ApplicationModuleRegistration.hpp"
 #include "ScreenshotHandler.hpp"
@@ -33,13 +35,20 @@ using Application = QGuiApplication;
 #ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #include "QtTrayNotificationBackend.hpp"
 #endif
+#include <atomic>
 #include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
 #include <QCoreApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmldebug.h>
 #include <InteractionRuntime.hpp>
+#include <PickService.hpp>
 #include <RenderingBootstrap.hpp>
+#include <AppRenderingRegistration.hpp>
 #include <QQuickWindow>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QStandardPaths>
@@ -87,7 +96,41 @@ void installJournalEventSources(JournalSystem& journal, QGuiApplication& app,
         [&startup](QSize size, QString& error) {
             return startup.applyJournalWindowSize(size, error);
         });
-    journal.setRenderFrameRequester(GeoPlatform::Rendering::requestActiveViewFrame);
+    journal.setRenderFrameRequester([](QObject* lifetime,
+                                      std::function<void(const QString&)> completion,
+                                      QString& error) {
+        auto* document = DocumentManager::instance();
+        if (!document || !lifetime || !completion) {
+            error = QStringLiteral("No active document render view");
+            return false;
+        }
+        const auto windowId = document->getActiveWindowId();
+        const auto viewId = RenderViewBindingService::getInstance()->renderViewIdForWindow(windowId);
+        if (!viewId) {
+            error = QStringLiteral("No active document render view");
+            return false;
+        }
+        const auto switched = std::make_shared<std::atomic_bool>(false);
+        const auto listener = document->addActiveWindowListener(
+            [switched, windowId](const DBInstanceID&, const DBInstanceID& next) {
+                if (next != windowId) switched->store(true, std::memory_order_release);
+            });
+        if (!GeoPlatform::Rendering::requestViewFrame(
+                viewId, lifetime, [switched, windowId, completion = std::move(completion)](const QString& failure) {
+                    const bool changed = switched->load(std::memory_order_acquire) ||
+                        DocumentManager::instance()->getActiveWindowId() != windowId;
+                    completion(failure.isEmpty() && changed
+                        ? QStringLiteral("Active document view changed before synchronized output")
+                        : failure);
+                }, error)) {
+            document->removeActiveWindowListener(listener);
+            return false;
+        }
+        QObject::connect(lifetime, &QObject::destroyed, [listener] {
+            DocumentManager::instance()->removeActiveWindowListener(listener);
+        });
+        return true;
+    });
     const auto reportComponent = [journal = QPointer<JournalSystem>(&journal)](
         const QString& source, const QString& event) {
         // The control tool is not part of the business signal stream.
@@ -163,7 +206,7 @@ void installJournalProviders(JournalSystem& journal)
                             .arg(normalizedId);
                 return false;
             }
-            if (object->getTypeID() == TypeID::THEME_DB) {
+            if (object->getTypeID() == AppDBTypes::THEME_DB) {
                 error = QStringLiteral("ThemeDB is runtime-only and cannot be snapshotted");
                 return false;
             }
@@ -295,8 +338,6 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
 
     registerInteractionRuntime();
-    GeoPlatform::Rendering::configureRenderViewLifecycleSink(
-        interactionRenderViewLifecycleSink());
 
 #ifdef Q_OS_MACOS
     // 在 macOS 上禁用原生菜单栏，让 MenuBar 在窗口内显示
@@ -344,6 +385,7 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 #endif
 
     GeoPlatform::Rendering::configureGraphicsAfterApplication();
+    const auto vtkAntialiasing = GeoPlatform::Rendering::createAppVtkAntialiasingPreferences();
     logElapsed("Graphics and interaction configured");
 
     // Load the saved locale and gettext catalogs before the splash engine.
@@ -437,9 +479,16 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         }
     });
     QQmlApplicationEngine engine;
-    const auto cleanupQmlWindows = qScopeGuard([&engine] {
+    RenderViewBindingService* renderViewBindings = nullptr;
+    std::optional<bool> qmlDrainResult;
+    const auto drainQmlWindows = [&] {
+        if (qmlDrainResult.has_value()) return *qmlDrainResult;
         ApplicationHelper::releaseQmlWindows(engine);
-    });
+        qmlDrainResult = !renderViewBindings || renderViewBindings->finishClosingViews();
+        interactionPickService().setRenderViewLookup({});
+        return *qmlDrainResult;
+    };
+    const auto cleanupQmlWindows = qScopeGuard([&] { drainQmlWindows(); });
 #ifdef JOURNALSYSTEM_ENABLED
     JournalTutorialPresenter tutorialPresenter(engine);
     QPointer<QQuickWindow> replayControlWindow;
@@ -536,6 +585,15 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.preparePresets([&] {
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
+                if (const auto& error = GeoPlatform::Rendering::registerAppRendererFactories(); !error.isEmpty()) {
+                    startup.fail(error);
+                    return;
+                }
+                renderViewBindings = RenderViewBindingService::getInstance();
+                interactionPickService().setRenderViewLookup(
+                    [bindings = QPointer(renderViewBindings)](DBInstanceID windowId) {
+                        return bindings ? bindings->renderViewIdForWindow(windowId) : 0;
+                    });
                 logElapsed("Application modules registered");
                 {
                     TransientUpdateGuard transientUpdate;
@@ -652,7 +710,9 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
         logElapsed("Application ready");
     });
     logElapsed("Entering application event loop");
-    const int exec = QGuiApplication::exec();
+    int exec = QGuiApplication::exec();
+    const bool drained = drainQmlWindows();
+    if (!drained && exec == 0) exec = 1;
 
     LOG_INFO("Application event loop exited with code {}", exec);
 

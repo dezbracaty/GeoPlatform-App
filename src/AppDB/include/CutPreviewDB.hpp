@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 
 /**
@@ -16,7 +18,7 @@ public:
 
     void initializeProperties() override;
 
-    TypeID getTypeID() const override { return TypeID::CUT_PREVIEW_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::CUT_PREVIEW_DB; }
 
     FIELD_VALUE(CutPreviewDB, DBInstanceID, SourceModelID)
     FIELD_VALUE(CutPreviewDB, DBInstanceID, PlaneWidgetID)

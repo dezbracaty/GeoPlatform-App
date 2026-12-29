@@ -1,11 +1,13 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "TransientPolyDataActorDB.hpp"
 
 /** Existing diagnostic visualization type retained for API and TypeID stability. */
 class DebugActorDB final : public TransientPolyDataActorDB {
 public:
-    TypeID getTypeID() const override { return TypeID::DEBUG_ACTOR_DB; }
+    trans::TypeID getTypeID() const override { return AppDBTypes::DEBUG_ACTOR_DB; }
 
     std::shared_ptr<AutoRegisterDB> clone() const override {
         auto lock = getSharedLock();

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include "WidgetDB.hpp"
 #include <SystemTypes.hpp>
 
@@ -17,8 +19,8 @@ public:
     void initializeProperties() override;
     void initializeSubWidgetProperties() override;
 
-    TypeID getTypeID() const override {
-        return TypeID::SELECTION_BOX_WIDGET_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::SELECTION_BOX_WIDGET_DB;
     }
 
     FIELD_RELATION_REF(SelectionBoxWidgetDB, LinkedActorID)

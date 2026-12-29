@@ -4,7 +4,7 @@
 #include <QString>
 #include <memory>
 
-class TransactionManager;
+namespace GeoPlatform::Document { class BaseDocument; }
 
 /**
  * @brief UndoRedoManager - QML桥接类，提供撤销/重做功能
@@ -102,7 +102,7 @@ protected:
     /**
      * @brief 私有构造函数（单例模式）
      */
-    explicit UndoRedoManager(QObject* parent = nullptr);
+    explicit UndoRedoManager(GeoPlatform::Document::BaseDocument& document, QObject* parent = nullptr);
 
     /**
      * @brief 析构函数
@@ -121,8 +121,7 @@ private:
     void updateState();
 
 private:
-    static UndoRedoManager* s_instance;
-    // TransactionManager is now accessed via singleton instance()
+    GeoPlatform::Document::BaseDocument& m_document;
 
     // 缓存状态
     bool m_canUndo = false;

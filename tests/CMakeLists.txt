@@ -8,10 +8,12 @@ if(GEOPLATFORM_BUILD_TESTS AND GEOPLATFORM_LOCAL_REGRESSION AND (WIN32 OR APPLE)
             --regression --port 0 --application "$<TARGET_FILE:GeoPlatform>"
             --assets "${CMAKE_CURRENT_SOURCE_DIR}/TestAssets")
     set_tests_properties(GeoPlatformJournalRegression PROPERTIES
-        FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
+        FIXTURES_REQUIRED TestAssets RUN_SERIAL TRUE)
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" _regression_build)
     add_custom_target(GeoPlatform_regression
         COMMAND "${CMAKE_COMMAND}" "-DCTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
-            "-DTESTING_DIRECTORY=${CMAKE_BINARY_DIR}/Testing"
+            "-DTESTING_DIRECTORY=${_regression_build}/Testing"
+            "-DAPP_DIRECTORY=${CMAKE_SOURCE_DIR}"
             "-DAPP_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:GeoPlatform>"
             "-DQT_RUNTIME_DIRECTORY=$<TARGET_FILE_DIR:Qt6::Core>"
             -P "${CMAKE_CURRENT_LIST_DIR}/../cmake/RunRegression.cmake"
@@ -142,10 +144,10 @@ foreach(case IN ITEMS popup theme notifications)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()
 
-if(TARGET RendererBackendVtk AND TARGET RendererBackendComposition)
+if(TARGET RendererBackendVtk AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_PLATE)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/PrintWorkspace")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
         GeoPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Svg)
     geoplatform_link_registered_modules(DesktopCheck AppDB DBRelations)
     geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
@@ -167,10 +169,10 @@ if(TARGET RendererBackendVtk AND TARGET RendererBackendComposition)
     geoplatform_add_basic_test(Desktop.vtk-plate-name DesktopCheck 45 plate --names)
 endif()
 
-if(TARGET RendererBackendFilament AND TARGET RendererBackendComposition)
+if(has_app_filament AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_FILAMENT_APP)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations RendererBackendComposition
+    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
         GeoPlatform::RendererBackendSDK Render Qt6::OpenGL)
     geoplatform_link_registered_modules(DesktopCheck DBRelations)
     geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
@@ -179,7 +181,7 @@ if(TARGET RendererBackendFilament AND TARGET RendererBackendComposition)
         ENVIRONMENT "GEOPLATFORM_GRAPHICS_API=opengl;GEOPLATFORM_LOG_CONSOLE=1;GEOPLATFORM_LOG_FILE=0")
 endif()
 
-if(TARGET RendererBackendVtk AND TARGET RendererBackendFilament AND TARGET Filament::Filament)
+if(TARGET RendererBackendVtk AND has_app_filament)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_THEME_SYNC)
     target_include_directories(DesktopCheck PRIVATE
         "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk"
@@ -187,9 +189,8 @@ if(TARGET RendererBackendVtk AND TARGET RendererBackendFilament AND TARGET Filam
     target_link_libraries(DesktopCheck PRIVATE RendererBackendVtk RendererBackendFilament
         GeoPlatform::RendererBackendSDK AppDB Document AppRendering Filament::Filament)
     geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
-    # Use the resources of the already composed App. The shared recipe is a
-    # no-op for providers whose resources already come from the binary SDK.
-    geoplatform_add_renderer_resources(DesktopCheck)
+    # Match the application's resource URIs in both renderer modes.
+    geoplatform_add_app_renderer_resources(DesktopCheck)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS DesktopCheck MODULES ${VTK_LIBRARIES})
     endif()

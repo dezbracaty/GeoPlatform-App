@@ -1,4 +1,5 @@
 #include "FiberMaskBridge.hpp"
+#include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
 #include <ActionManager.hpp>
 #include <SelectionBridge.hpp>
@@ -11,7 +12,7 @@
 FiberMaskBridge::FiberMaskBridge(QObject* parent) : BridgeBase(parent) {
     if (auto* document = DocumentManager::instance()) {
         m_documentListener = document->addChangeListener([this](const auto& change) {
-            if ((change.dbType != TypeID::MODEL_INSTANCE_DB && change.dbType != TypeID::FIBER_MASK_DB)
+            if ((change.dbType != AppDBTypes::MODEL_INSTANCE_DB && change.dbType != AppDBTypes::FIBER_MASK_DB)
                 || m_groupsRefreshPending)
                 return;
             if (change.changeType == ChangeType::PROPERTY_CHANGED &&
@@ -100,7 +101,7 @@ void FiberMaskBridge::refreshModelGroups() {
     QVariantList groups;
     auto* document = DocumentManager::instance();
     if (document) {
-        auto ids = document->getAllDBInstanceIds(TypeID::MODEL_INSTANCE_DB);
+        auto ids = document->getAllDBInstanceIds(AppDBTypes::MODEL_INSTANCE_DB);
         std::sort(ids.begin(), ids.end(), [](auto a, auto b) { return a.getValue() < b.getValue(); });
         for (auto id : ids) {
             const auto model = document->getDB<ModelInstanceDB>(id);

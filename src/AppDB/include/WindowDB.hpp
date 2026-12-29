@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <ChangeTypes.hpp>
 #include <SystemTypes.hpp>
@@ -167,8 +169,8 @@ public:
     /**
      * @brief 获取DB类型
      */
-    TypeID getTypeID() const override {
-        return TypeID::WINDOW_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::WINDOW_DB;
     }
 
     /**

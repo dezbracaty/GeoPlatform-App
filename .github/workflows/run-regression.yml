@@ -16,6 +16,10 @@ on:
         default: auto
         type: choice
         options: [auto, windows-115, macos-shared]
+      macos_cases:
+        description: Optional comma-separated Mac Journal IDs for diagnostics. Formal success requires empty input.
+        required: false
+        type: string
       app_ref:
         description: GeoPlatform-App branch or full commit SHA
         required: true
@@ -108,6 +112,7 @@ jobs:
           test-assets-ref: ${{ inputs.test_assets_ref }}
         env:
           GEOPLATFORM_CI_CONTROL_ROOT: ${{ github.workspace }}/.mac-regression-control
+          GEOPLATFORM_REGRESSION_CASES: ${{ inputs.macos_cases }}
           LIBSLICER_REF: ${{ inputs.libslicer_ref }}
           GEOPLATFORM_MAC_OWNERSHIP_ROOT: ${{ github.workspace }}/.mac-regression-control/.mac-guard/scripts/ci
           GEOPLATFORM_SOURCE_TOKEN: ${{ secrets.GPLATFORM_SOURCE_TOKEN }}

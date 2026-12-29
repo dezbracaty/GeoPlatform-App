@@ -1,28 +1,24 @@
 #include <UndoRedoManager.hpp>
 #include "DocumentRegistration.hpp"
-#include "transdb.h"
+#include <TransactionManager.hpp>
 #include <DocumentManager.hpp>
 #include <QQmlEngine>
 #include <QJSEngine>
 
-UndoRedoManager* UndoRedoManager::s_instance = nullptr;
-
 UndoRedoManager* UndoRedoManager::instance() {
-    if (!s_instance) {
-        s_instance = new UndoRedoManager();
-    }
-    return s_instance;
+    return DocumentManager::instance()->getUndoRedoManager();
 }
 
-UndoRedoManager::UndoRedoManager(QObject* parent)
-    : QObject(parent) {
-    // TransactionManager is now a singleton, no need to store it
+UndoRedoManager::UndoRedoManager(GeoPlatform::Document::BaseDocument& document, QObject* parent)
+    : QObject(parent), m_document(document) {
     setupConnections();
     updateState();
 }
 
 UndoRedoManager::~UndoRedoManager() {
-    // 清理
+    auto& history = TransactionManager::instance();
+    history.onUndoStackChanged = {};
+    history.onRedoStackChanged = {};
 }
 
 void UndoRedoManager::setupConnections() {
@@ -89,10 +85,7 @@ bool UndoRedoManager::undo() {
 
     QString description = m_undoDescription;
 
-    if (TransactionManager::instance().undo()) {
-        // 通知DocumentManager刷新渲染
-        DocumentManager::instance()->flushPendingChanges();
-
+    if (m_document.undo()) {
         emit undoExecuted(description);
         updateState();
         return true;
@@ -107,10 +100,7 @@ bool UndoRedoManager::redo() {
 
     QString description = m_redoDescription;
 
-    if (TransactionManager::instance().redo()) {
-        // 通知DocumentManager刷新渲染
-        DocumentManager::instance()->flushPendingChanges();
-
+    if (m_document.redo()) {
         emit redoExecuted(description);
         updateState();
         return true;

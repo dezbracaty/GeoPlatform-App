@@ -1,5 +1,6 @@
 #include <utility>
 #include "ModelColorPaintHandler.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 
 REGISTER_INTERACTION_ACTION(
@@ -1635,7 +1636,7 @@ void ModelColorPaintHandler::startDocumentObservation() {
                 notification.id == partId ||
                 notification.id == geometryId;
             bool colorsChanged = false;
-            if (notification.dbType == TypeID::MODEL_SURFACE_COLOR_DB &&
+            if (notification.dbType == AppDBTypes::MODEL_SURFACE_COLOR_DB &&
                 notification.changeType != ChangeType::OBJECT_DELETED) {
                 const DBInstanceID owner = currentDocument
                     ? currentDocument->getOwner(notification.id)

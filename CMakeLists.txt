@@ -1,17 +1,45 @@
 cmake_minimum_required(VERSION 3.24)
 include(cmake/GeoPlatformBuildInputs.cmake)
-geoplatform_initialize_sources()
-if(_geoplatform_selected_app)
-    project(GeoPlatform LANGUAGES NONE)
-    geoplatform_configure_selected_app()
-    return()
-endif()
-if("$ENV{GEOPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
-    message(STATUS "GEOPLATFORM_TASK_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}")
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    if(GEOPLATFORM_BUILD_INSTALLER)
+        # The preset supplies the current environment value. CMake gives -D
+        # priority, and the saved file selection is used only without a new
+        # path. SDK_REF is resolved below without updating that selection.
+        if(NOT GEOPLATFORM_SDK_ROOT OR NOT "$ENV{SDK_REF}" STREQUAL "")
+            if(EXISTS "${CMAKE_BINARY_DIR}/CMakeCache.txt")
+                load_cache("${CMAKE_BINARY_DIR}" READ_WITH_PREFIX _previous_sdk_ GEOPLATFORM_SDK_ROOT)
+            endif()
+            set(GEOPLATFORM_SDK_ROOT "${_previous_sdk_GEOPLATFORM_SDK_ROOT}")
+        endif()
+        if(GEOPLATFORM_SDK_ROOT)
+            get_filename_component(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" ABSOLUTE)
+        endif()
+        set(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package" FORCE)
+    elseif(NOT DEFINED GEOPLATFORM_SDK_ROOT AND NOT "$ENV{GEOPLATFORM_SDK_ROOT}" STREQUAL "")
+        set(GEOPLATFORM_SDK_ROOT "$ENV{GEOPLATFORM_SDK_ROOT}" CACHE PATH "Selected SDK package")
+    endif()
+    if(GEOPLATFORM_SDK_ROOT)
+        get_filename_component(GEOPLATFORM_SDK_ROOT "${GEOPLATFORM_SDK_ROOT}" ABSOLUTE)
+    endif()
+    geoplatform_initialize_sources()
+    # The local Windows and thin Mac installer tasks reuse the very same
+    # actual Release preset as a developer or a selected checkout.
+    if(NOT _geoplatform_selected_app AND GEOPLATFORM_BUILD_INSTALLER AND NOT GEOPLATFORM_UNIVERSAL_BUILD)
+        file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _geoplatform_selected_app)
+    endif()
+    if(_geoplatform_selected_app)
+        project(GeoPlatform LANGUAGES NONE)
+        geoplatform_configure_selected_app()
+        return()
+    endif()
 endif()
 if(GEOPLATFORM_UNIVERSAL_BUILD)
     include(cmake/GeoPlatformUniversal.cmake)
     return()
+endif()
+if("$ENV{GEOPLATFORM_CI_TASK_KEY}" MATCHES "^[0-9]+-[0-9]+-[0-9]+-(regression|installer)$")
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" _geoplatform_task_build)
+    message(STATUS "GEOPLATFORM_TASK_BUILD_DIRECTORY=${_geoplatform_task_build}")
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -20,6 +48,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
 endif()
 project(GeoPlatform VERSION 0.0.7)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    geoplatform_validate_build_inputs()
+endif()
 if(APPLE AND NOT CMAKE_OBJCXX_COMPILER_LOADED)
     enable_language(OBJCXX)
 endif()
@@ -31,9 +62,7 @@ endif()
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(GeoPlatformSDK_FOUND)
-    include(cmake/ApplicationFoundation.cmake)
-endif()
+include(cmake/ApplicationFoundation.cmake)
 
 include(cmake/GeoPlatformProduct.cmake)
 set(PROJECT_COMPANY "${PROJECT_APP_NAME}")
@@ -75,6 +104,11 @@ find_package(spdlog REQUIRED)
 # Add cmake module path
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ApplicationModuleComposition)
+include(cmake/RendererBackendModules.cmake)
+option(GEOPLATFORM_BUILD_SDK_CHECKS "Verify application extensions against the binary SDK" OFF)
+if(GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_SDK_CHECKS)
+    enable_testing()
+endif()
 
 set(QT_SDK_DIR "${Qt6_DIR}/../../..")
 cmake_path(SET QT_SDK_DIR NORMALIZE ${QT_SDK_DIR})
@@ -232,6 +266,8 @@ if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # Upper-layer features, exported with the App subtree.
+add_subdirectory(src/Utils)
+add_subdirectory(src/Parametric)
 add_subdirectory(src/AI)
 add_subdirectory(src/Slicing)
 add_subdirectory(src/ModelSlicing)
@@ -242,6 +278,7 @@ add_subdirectory(src/Printer)
 add_subdirectory(src/Bridge)
 add_subdirectory(src/Interaction)
 add_subdirectory(src/Rendering)
+geoplatform_has_app_filament(has_app_filament)
 
 set(GENERATED_APPLICATION_MODULE_REGISTRATION
     "${CMAKE_CURRENT_BINARY_DIR}/GeneratedApplicationModuleRegistration.cpp")
@@ -250,6 +287,8 @@ geoplatform_generate_application_module_registration(
 
 set(SOURCE_FILES
     src/Application/src/main.cpp
+    src/Application/src/RenderViewBindingService.cpp
+    src/Application/include/RenderViewBindingService.hpp
     src/Application/src/StartupCoordinator.cpp
     src/Application/src/ExternalOpenRequest.cpp
     src/Application/include/ExternalOpenRequest.hpp
@@ -326,7 +365,7 @@ if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(${PROJECT_NAME} PRIVATE GEOPLATFORM_DESKTOP_USES_WIDGETS=1)
 endif()
 
-geoplatform_add_renderer_resources(${PROJECT_NAME})
+geoplatform_add_app_renderer_resources(${PROJECT_NAME})
 
 qt_add_resources(${PROJECT_NAME} startup_resources
     PREFIX "/geoplatform/startup"
@@ -755,6 +794,28 @@ if (APPLE)
         COMMENT "Deploy, sign, audit and package the macOS application"
         USES_TERMINAL VERBATIM
     )
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CMAKE_BUILD_TYPE STREQUAL "Release")
+        file(REAL_PATH "${CMAKE_BINARY_DIR}" _mac_installer_build)
+        add_custom_target(GeoPlatform_installer
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=prepare -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/deploy_macos.py"
+                --source-bundle "$<TARGET_BUNDLE_DIR:GeoPlatform>"
+                --build-dir "${CMAKE_BINARY_DIR}" --qt-dir "${Qt6_DIR}"
+                --qml-dir "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+                --output-dir "${CMAKE_BINARY_DIR}/installer-stage"
+                --architectures ${_geoplatform_deploy_architectures} --dmg
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=record -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            DEPENDS GeoPlatform
+            COMMENT "Package the compiled macOS Release application"
+            USES_TERMINAL VERBATIM)
+        add_custom_target(GeoPlatform_installer_cleanup
+            COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_mac_installer_build}
+                -DTHIN=ON -DMODE=cleanup -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MacInstallerTask.cmake"
+            VERBATIM)
+    endif()
+
 endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(LINUXDEPLOY_URL "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage")
@@ -838,13 +899,10 @@ if(COMMAND geoplatform_deploy_sdk_runtime)
     geoplatform_deploy_sdk_runtime(${PROJECT_NAME})
 endif()
 
-option(GEOPLATFORM_BUILD_SDK_CHECKS "Verify application extensions against the binary SDK" OFF)
 if(GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_SDK_CHECKS)
-    enable_testing()
     add_subdirectory(tests)
 endif()
 if(GEOPLATFORM_BUILD_SDK_CHECKS)
-    enable_testing()
     add_executable(FileImportFormatCheck tests/FileImportFormatCheck.cpp)
     target_include_directories(FileImportFormatCheck PRIVATE src/Interaction/include)
     target_link_libraries(FileImportFormatCheck PRIVATE Qt6::Core)
@@ -855,31 +913,87 @@ if(GEOPLATFORM_BUILD_SDK_CHECKS)
     add_test(NAME StartupAdmissionCheck COMMAND StartupAdmissionCheck)
     set_tests_properties(StartupAdmissionCheck PROPERTIES TIMEOUT 30)
     add_executable(SDKConsumerExtensionCheck tests/SDKConsumerExtensionCheck.cpp)
-    target_link_libraries(SDKConsumerExtensionCheck PRIVATE BaseDB Document BaseGeometry BaseRender Render)
+    target_link_libraries(SDKConsumerExtensionCheck PRIVATE BaseDB Document BaseGeometry BaseRender)
     add_test(NAME SDKConsumerExtensionCheck COMMAND SDKConsumerExtensionCheck)
     set_tests_properties(SDKConsumerExtensionCheck PROPERTIES TIMEOUT 180)
-    add_executable(RendererDBSyncExtensionCheck tests/RendererDBSyncExtensionCheck.cpp)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(RenderViewBindingCheck
+        tests/RenderViewBindingCheck.cpp
+        src/Application/src/RenderViewBindingService.cpp
+        src/Application/include/RenderViewBindingService.hpp)
+    target_include_directories(RenderViewBindingCheck PRIVATE src/Application/include)
+    target_link_libraries(RenderViewBindingCheck PRIVATE
+        GeoPlatform::Core Render Renderplugin AppDB AppRendering Document
+        InteractionPick Qt6::Quick Qt6::Test)
+    geoplatform_link_self_registering_modules(RenderViewBindingCheck AppRendering DBRelations)
+    if(COMMAND vtk_module_autoinit)
+        vtk_module_autoinit(TARGETS RenderViewBindingCheck MODULES ${VTK_LIBRARIES})
+    endif()
+    add_test(NAME RenderViewBindingCheck COMMAND RenderViewBindingCheck)
+    set_tests_properties(RenderViewBindingCheck PROPERTIES TIMEOUT 45)
+    add_test(NAME RenderViewOnDemandCheck COMMAND RenderViewBindingCheck --on-demand)
+    set_tests_properties(RenderViewOnDemandCheck PROPERTIES TIMEOUT 45)
+    add_test(NAME RenderViewExplicitBackendCheck COMMAND RenderViewBindingCheck --explicit-backend)
+    set_tests_properties(RenderViewExplicitBackendCheck PROPERTIES TIMEOUT 45)
+    if(has_app_filament)
+        add_test(NAME RenderViewBindingFilamentCheck COMMAND RenderViewBindingCheck --filament)
+        set_tests_properties(RenderViewBindingFilamentCheck PROPERTIES TIMEOUT 45)
+        add_test(NAME RenderViewOnDemandFilamentCheck COMMAND RenderViewBindingCheck --filament --on-demand)
+        set_tests_properties(RenderViewOnDemandFilamentCheck PROPERTIES TIMEOUT 45)
+    endif()
+    add_executable(RendererDBSyncExtensionCheck
+        tests/RendererDBSyncExtensionCheck.cpp tests/VtkPreviewScopeCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
-        AppRendering RendererBackendVtk RendererBackendComposition
-        AppDB Document BaseRender Qt6::OpenGL ${VTK_LIBRARIES})
-    geoplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering)
+        AppRendering RendererBackendVtk
+        AppDB Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
+    geoplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering DBRelations)
     if(COMMAND vtk_module_autoinit)
         vtk_module_autoinit(TARGETS RendererDBSyncExtensionCheck MODULES ${VTK_LIBRARIES})
     endif()
     add_test(NAME RendererDBSyncExtensionCheck COMMAND RendererDBSyncExtensionCheck)
     set_tests_properties(RendererDBSyncExtensionCheck PROPERTIES TIMEOUT 25)
+    add_test(NAME VtkPreviewScopeCheck COMMAND RendererDBSyncExtensionCheck --vtk-preview-scope)
+    add_test(NAME VtkPreviewDefaultCheck COMMAND RendererDBSyncExtensionCheck --vtk-preview-default)
+    set_tests_properties(VtkPreviewScopeCheck VtkPreviewDefaultCheck PROPERTIES TIMEOUT 60)
+    foreach(dpr IN ITEMS 1 2)
+        add_test(NAME RendererDBSyncWidgetDpr${dpr}ExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --vtk-widget-dpr${dpr})
+        set_tests_properties(RendererDBSyncWidgetDpr${dpr}ExtensionCheck PROPERTIES TIMEOUT 35)
+    endforeach()
+    if(has_app_filament)
+        target_sources(RendererDBSyncExtensionCheck PRIVATE
+            tests/FilamentDBSyncExtensionCheck.cpp)
+        target_compile_definitions(RendererDBSyncExtensionCheck PRIVATE
+            GEOPLATFORM_TEST_FILAMENT_EXTENSION)
+        target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
+            Render RendererBackendFilament Filament::Filament)
+        add_test(NAME RendererDBSyncFilamentExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --filament)
+        add_test(NAME RendererDBSyncFilamentDefaultExtensionCheck
+            COMMAND RendererDBSyncExtensionCheck --filament-default)
+        add_test(NAME RendererDBSyncFilamentAppNonActorCheck
+            COMMAND RendererDBSyncExtensionCheck --filament-app-non-actor)
+        set_tests_properties(
+            RendererDBSyncFilamentExtensionCheck
+            RendererDBSyncFilamentDefaultExtensionCheck
+            RendererDBSyncFilamentAppNonActorCheck PROPERTIES
+            TIMEOUT 35 ENVIRONMENT "GEOPLATFORM_GRAPHICS_API=opengl")
+    endif()
 
     add_executable(PrimitivePickCheck tests/PrimitivePickCheck.cpp)
-    target_link_libraries(PrimitivePickCheck PRIVATE AppDB DBRelations Qt6::Core)
+    target_link_libraries(PrimitivePickCheck PRIVATE AppDB Qt6::Core)
+    geoplatform_link_registered_modules(PrimitivePickCheck DBRelations)
     add_test(NAME PrimitivePickCheck COMMAND PrimitivePickCheck)
     set_tests_properties(PrimitivePickCheck PROPERTIES TIMEOUT 30)
     add_executable(ModelCreationCheck tests/ModelCreationCheck.cpp)
     target_link_libraries(ModelCreationCheck PRIVATE Interaction)
+    geoplatform_link_registered_modules(ModelCreationCheck DBRelations)
     add_test(NAME ModelCreationCheck COMMAND ModelCreationCheck)
     set_tests_properties(ModelCreationCheck PROPERTIES TIMEOUT 60)
 
     add_executable(ModelImportCheck tests/ModelImportCheck.cpp)
     target_link_libraries(ModelImportCheck PRIVATE Interaction)
+    geoplatform_link_registered_modules(ModelImportCheck DBRelations)
     add_test(NAME ModelImportCheck COMMAND ModelImportCheck)
     set_tests_properties(ModelImportCheck PROPERTIES TIMEOUT 60)
 endif()

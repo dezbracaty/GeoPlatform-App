@@ -55,7 +55,7 @@ void SkyboxDB::afterPropertiesInitialized() {
     auto notifyChange = [weakThis](const std::string& propertyName) {
         if (auto self = weakThis.lock()) {
             if (auto* docManager = DocumentManager::instance()) {
-                docManager->notifyChange(self.get(), ChangeType::PROPERTY_CHANGED, propertyName);
+                docManager->notifyPropertyChanged(self.get(), propertyName);
             }
         }
     };
@@ -184,6 +184,6 @@ void SkyboxDB::applyTechnicalEnvironment() {
 
 void SkyboxDB::notifySkyboxChange(const std::string& propertyName) {
     if (auto* docManager = DocumentManager::instance()) {
-        docManager->notifyChange(this, ChangeType::PROPERTY_CHANGED, propertyName);
+        docManager->notifyPropertyChanged(this, propertyName);
     }
 }

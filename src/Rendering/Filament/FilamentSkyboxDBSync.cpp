@@ -1,4 +1,5 @@
 #include "FilamentSkyboxDBSync.hpp"
+#include <AppDBTypes.hpp>
 
 #include "FilamentEnvironmentController.hpp"
 #include "FilamentSceneAdapter.hpp"
@@ -22,7 +23,6 @@ public:
     ~FilamentSkyboxDBSync() override { shutdown(); }
 
     DBInstanceID objectId() const noexcept override { return m_id; }
-    TypeID dbType() const noexcept override { return TypeID::SKYBOX_DB; }
     void initialize() override { rebuild(); }
     void applyChanges(std::span<const DocumentChange>) override { rebuild(); }
     void synchronize(const QSize&) override { rebuild(); }
@@ -40,7 +40,7 @@ private:
         const auto& document = m_adapter.document();
         if (!m_themeDiscovered && document) {
             m_themeDiscovered = true;
-            const auto themes = document->getDBs(TypeID::THEME_DB);
+            const auto themes = document->getDBs(AppDBTypes::THEME_DB);
             if (!themes.empty() && themes.front()) {
                 m_themeId = themes.front()->getDBInstanceID();
             }

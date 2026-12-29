@@ -1,5 +1,7 @@
 #pragma once
 
+#include <AppDBTypes.hpp>
+
 #include <AutoRegisterDB.hpp>
 #include <array>
 #include <mutex>
@@ -42,8 +44,8 @@ public:
     FIELD_VALUE_SIMPLE(PrintBedTemplateDB, float, MaxTemperature)
     FIELD_VALUE_SIMPLE(PrintBedTemplateDB, bool, Heated)
 
-    TypeID getTypeID() const override {
-        return TypeID::PRINT_BED_TEMPLATE_DB;
+    trans::TypeID getTypeID() const override {
+        return AppDBTypes::PRINT_BED_TEMPLATE_DB;
     }
 
     bool needsVTKSync() const override { return false; }

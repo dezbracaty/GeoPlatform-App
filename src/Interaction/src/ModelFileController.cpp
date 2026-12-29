@@ -1,4 +1,5 @@
 #include "ModelFileController.hpp"
+#include <AppDBTypes.hpp>
 #include "InteractionRegistration.hpp"
 #include "SelectionBridge.hpp"
 #include "ModelCreationUtil.hpp"
@@ -41,7 +42,7 @@ ModelFileController::ModelFileController() {
     updateMenus();
     // One process-lifetime projection, like the other document singleton bridges.
     DocumentManager::instance()->addChangeListener([this](const auto& change) {
-        if (change.dbType != TypeID::MODEL_INSTANCE_DB && change.dbType != TypeID::PRINT_BED_DB && change.dbType != TypeID::SLICING_CONFIG_DB) return;
+        if (change.dbType != AppDBTypes::MODEL_INSTANCE_DB && change.dbType != AppDBTypes::PRINT_BED_DB && change.dbType != AppDBTypes::SLICING_CONFIG_DB) return;
         if (QThread::currentThread() == thread()) emit capabilitiesChanged();
         else QMetaObject::invokeMethod(this, [this] { emit capabilitiesChanged(); }, Qt::QueuedConnection);
     });
@@ -61,7 +62,7 @@ QVariantList ModelFileController::exportTargets(const QString& scope) const {
         for (auto id : ids) if (document->getDB<ModelInstanceDB>(id)) result.append(QString::number(id.getValue()));
     } else {
         const auto bed = ModelCreationUtil::resolvePrintBed();
-        for (const auto& db : document->getDBInstancesByType(TypeID::MODEL_INSTANCE_DB)) {
+        for (const auto& db : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
             const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(db);
             if (model && (scope == "project" || (bed && model->getParentPrintBedDBId() == bed->getDBInstanceID())))
                 result.append(QString::number(model->getDBInstanceID().getValue()));
