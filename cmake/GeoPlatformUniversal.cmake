@@ -49,7 +49,7 @@ add_custom_target(GeoPlatform ALL
     COMMENT "Build, deploy and verify macOS arm64 + x86_64 ${CMAKE_BUILD_TYPE}"
     USES_TERMINAL VERBATIM)
 add_custom_target(geoplatform_build DEPENDS GeoPlatform)
-if(_universal_target STREQUAL "GeoPlatform" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(GEOPLATFORM_BUILD_INSTALLER AND _universal_target STREQUAL "GeoPlatform")
     file(REAL_PATH "${CMAKE_BINARY_DIR}" _universal_build)
     add_custom_target(GeoPlatform_installer
         COMMAND "${CMAKE_COMMAND}" -DBUILD_DIRECTORY=${_universal_build}

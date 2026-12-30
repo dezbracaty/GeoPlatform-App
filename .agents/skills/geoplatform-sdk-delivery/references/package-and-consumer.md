@@ -6,7 +6,7 @@
 
 ## 生产侧
 
-`HOST_ROOT/cmake/sdk/GeoPlatformSDK.cmake` 生成 sdk-export 中的 settings、targets、UI 模块与 source-input 清单，正常构建的 `geoplatform_sdk_artifacts` 依赖应用和导出库。
+`HOST_ROOT/cmake/sdk/GeoPlatformSDK.cmake` 生成 sdk-export 中的 settings、targets、UI 模块与 source-input 清单。产品预设下的 `geoplatform_sdk_artifacts` 编译 SDK 所需的导出库。
 它记录宿主 `SOURCE_STATE`、App `APP_SOURCE_STATE` 以及 SmoothUI、SmoothUIDock、KDDockWidgets、Orca 四个 fork 的实际来源与内容。App 是真实独立 Git 仓库，宿主 gitlink dirty 不能替代其实际 diff。
 `HOST_ROOT/cmake/sdk/publish_sdk.py` 只处理已有导出产物，不负责下载、编译、Git 提交、LFS 推送或发布。
 
@@ -18,11 +18,7 @@
 `publish_sdk.py` 中已有 lock、synchronize、preserve_other_sdks 与最终 package 验证；沿用它们的锁和失败恢复，不另写一套替换/拷贝流程。消费端已有运行库部署函数，局部运行问题先确认实际加载链，不通过任意全局搜索或复制 DLL 兜底。
 仅需验证已有匹配包时直接检查/消费，无需重新生成无关架构；确需契约升级时完成必要 producer/consumer 配套，保留范围说明，不顺带迁移整个 SDK 布局或所有发布流程。
 
-生产导出前核对当前工作区和 settings 来源；完整标准构建产生所需 artifacts 后执行：
-
-```sh
-python3 cmake/sdk/publish_sdk.py --export <build>/sdk-export --output <build>/package
-```
+配置宿主产品预设后，构建同名预设的 `geoplatform_sdk_product_package` 目标。核对实际工作区、settings 来源及 `App/SDK` 中对应槽的清单。
 
 输出不能覆盖源码、export 目录、已有构建输入或机器缓存。当前只支持单配置、单架构和静态 UI；universal 应分别生产两个薄架构槽。
 导出带 output lock、暂存、旧包备份和失败恢复；保留经过校验的其他架构槽。遇到中断残留先读错误和状态，不直接删除不明旧包。

@@ -21,9 +21,9 @@ description: 导出、检查或验证 GeoPlatform SDK 与独立 App 消费。先
 
 ## 执行方法
 
-1. 生产：从宿主根运行 `cmake --workflow --preset sdk`，核对实际薄树的 `sdk-export/settings.json`、导出清单与来源。Mac 的双槽成功指针位于 `build-sdk-Release/sdk-package-root.txt`。
-2. 导出：workflow 的打包目标使用宿主唯一导出器 `cmake/sdk/publish_sdk.py --export <build>/sdk-export --output <build>/package`，核对包清单和校验结果。
-3. 消费：独立配置 App，以 `GEOPLATFORM_SDK_ROOT=<package>/SDK` 指向候选包。
+1. 生产时从宿主根配置所需的产品预设。macOS Release 选择 `release-arm64` 或 `release-x86_64`，Windows/Linux Release 选择 `release`。
+2. 构建该预设的 `geoplatform_sdk_product_package` 目标。核对该 SDK 构建目录的 `sdk-export/settings.json` 和 `sdk-package-root.txt`，以及 `App/SDK` 中对应槽的清单和来源。
+3. 独立配置 App 时，将 `GEOPLATFORM_SDK_ROOT` 指向要消费的 SDK 根目录。
 4. 本地验证：检查 App 真正消费候选槽位，运行相关 SDK 检查与应用场景，核对实际部署/加载的库和 QML 资源。
 上述为相关阶段的入口，不要求每个检查任务重新生产全部 SDK；已有匹配且可验证的包可直接用于所请求的消费检查。
 已授权的跨仓库任务，子仓库目标提交推送成功后，及时同步本次任务涉及的父仓库引用。分别报告引用同步、验证和正式发布状态。现有 SDK 仓库平台发布分支为 `macos`、`windows`；候选消费先固定完整 SHA（Git/LFS）或核对本地包来源，验证不等于发布，不把尚未实施的候选包交付设计当现有入口。见 [App README](../../../README.md)。

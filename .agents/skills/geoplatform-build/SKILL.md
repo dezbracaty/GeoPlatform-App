@@ -24,7 +24,7 @@ description: 配置、编译、运行或排查 GeoPlatform 构建。先核对现
 
 **严格要求：所有 build 必须使用项目已维护的正式 CMake presets。** 不得以临时 CMake 工程、手写编译/链接命令、手工复制 DLL、借用旧交付库等方式替代标准构建、部署或当前版本的验收。正式 preset 支持的配置参数和已注册测试目标可以按任务使用；诊断、清理后也要重新执行对应的标准 configure/build 流程。源码修改后必须重建实际被测程序，独立库结果不得冒充 App 验收。
 
-1. macOS 独立 App 使用 `release-arm64`、`release-x86_64`、`debug-arm64` 或 `debug-x86_64`。Windows/Linux 独立 App 和完整宿主的本机编译使用 `release/debug`。安装包由 App 根的 `installer` 及 Mac 固定薄架构 workflow 提供，SDK-only 从宿主根运行 `sdk`。
+1. macOS 独立 App 使用 `release-arm64`、`release-x86_64`、`debug-arm64` 或 `debug-x86_64`。Universal Release App 使用 `release-universal`。Windows/Linux 独立 App 和完整宿主的本机编译使用 `release/debug`。安装包由 App 根的 `installer` 及 Mac 固定薄架构 workflow 提供。仅产 SDK 时在宿主产品预设下构建 `geoplatform_sdk_product_package`。
 2. 在所选源码根目录可运行 `cmake --workflow --preset <preset>`，或执行 `cmake --preset <preset>`，再执行 `cmake --build --preset <preset>`。并发数按当前资源和用户要求选择，不固定在技能中。
 3. 完整宿主标准目标是 `geoplatform_build`，包含应用与 SDK 导出所需产物；独立 App 标准目标是 `GeoPlatform`。
 4. Orca 单独构建改读 `ThirdParty/OrcaSlicer/AGENTS.md` 和其 presets，不能使用宿主 preset 名。
@@ -33,9 +33,9 @@ description: 配置、编译、运行或排查 GeoPlatform 构建。先核对现
 
 ## 运行和验证
 
-从实际 build tree/CMake 目标定位可执行文件；主仓库 App 的 binary 子目录与独立 App 不同，不能只按历史路径猜测。macOS `.app` 的命令行执行文件在 `Contents/MacOS/`。
+从 App 实际使用的构建目录和 CMake 目标定位可执行文件。完整宿主的产品构建也使用对应的 `App/` 构建目录。macOS `.app` 的命令行执行文件在 `Contents/MacOS/`。
 普通启动按用户请求执行；请求真实流程验收时使用 `geoplatform-journal` 的正式入口，不把程序启动成功当作功能通过。
-完整宿主测试使用 `GEOPLATFORM_BUILD_TESTS`，独立 App 的 SDK 检查使用 `GEOPLATFORM_BUILD_SDK_CHECKS`；先构建相关测试目标，再用 `ctest --test-dir <build> -N` 核实已注册项目，执行适用子集；未注册的 libslicer API 测试不能算全量已覆盖。正式回归使用 `cmake --workflow --preset regression`（以当前 App presets 为准），先完成本轮候选构建部署，再执行原生与 Journal 检查，局部验证不能替代完整验收。见 [应用验收](../../../docs/acceptance.md)。
+验证 SDK 文件包可使用宿主的 `cmake/sdk/consumer-probe`。App 的 SDK 检查使用 `GEOPLATFORM_BUILD_SDK_CHECKS`。先构建相关测试目标，再用 `ctest --test-dir <build> -N` 核实已注册项目并执行适用子集。按实际注册和运行的范围报告 libslicer API 测试结果。正式回归使用 `cmake --workflow --preset regression`（以当前 App presets 为准），先完成本轮候选构建部署，再执行原生与 Journal 检查，局部验证不能替代完整验收。见 [应用验收](../../../docs/acceptance.md)。
 
 ## 排错和说明
 

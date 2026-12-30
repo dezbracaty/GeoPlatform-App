@@ -48,6 +48,7 @@ Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
 | --- | --- | --- |
 | macOS arm64 | `release-arm64` · `build-arm64-Release/` | `debug-arm64` · `build-arm64-Debug/` |
 | macOS x86_64 | `release-x86_64` · `build-x86_64-Release/` | `debug-x86_64` · `build-x86_64-Debug/` |
+| macOS Universal | `release-universal` · `build-universal-Release/` | — |
 | Windows / Linux | `release` · `build-Release/` | `debug` · `build-Debug/` |
 
 以下命令以 macOS arm64 为例。
@@ -56,6 +57,8 @@ Windows 使用 MSVC 开发环境，macOS 最低版本为 15。
 export GEOPLATFORM_SDK_ROOT=/absolute/path/to/GeoPlatform-SDK
 cmake --workflow --preset release-arm64
 ```
+
+双架构 App 使用 `cmake --workflow --preset release-universal`。所选 SDK 根应包含 `arm64/Release` 和 `x86_64/Release` 两槽。成品为 `build-universal-Release/GeoPlatform.app`。
 
 也可传入固定完整 `SDK_REF`、可选 `APP_REF`，由 App 通过 Git/LFS 初始化实际选定源码和 SDK。未设置 `GEOPLATFORM_CI_SOURCE_ROOT` 时，选定检出放在控制 App 的 `build-selected/{App,SDK}`，同一候选的 Release 和 Installer 可复用实际编译树。
 
@@ -315,6 +318,6 @@ Zed 用户可将 `zed-template/` 复制为本地 `.zed/`。Configure 和 Build �
 
 ## Orca 原生探针
 
-探针适配器及原生 CMake 目标位于 `tests/orca/`。使用完整宿主的正式 preset 并设置
-`GEOPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON` 可构建原生候选探针，并从 CTest 执行已有检查。
+探针适配器及原生 CMake 目标位于 `tests/orca/`。从 App 根目录使用本平台的产品预设配置并启用
+`GEOPLATFORM_BUILD_ORCA_NATIVE_PROBES=ON`，然后构建所需探针。用 CTest 执行检查时同时启用 `GEOPLATFORM_BUILD_TESTS=ON`。
 原版探针的历史导入记录保存在 `tools/orca/first_orca_import.json`。
