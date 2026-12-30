@@ -75,12 +75,6 @@ def sha(path):
     return digest.hexdigest()
 
 
-def sdk_provenance(sdk_root, configuration, architectures):
-    return {"sdkRoot": str(sdk_root), "sdkSlotManifests": {
-        arch: sha(sdk_root / arch / configuration / "sdk-manifest.json") for arch in architectures
-    }}
-
-
 def check_deployment(bundle, log):
     # macdeployqt copies these optional drivers even though GeoPlatform has no
     # external SQL-server integration. They require clients absent from Qt's

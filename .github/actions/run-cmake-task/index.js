@@ -158,20 +158,24 @@ async function runProtectedTask() {
 
 function launchTask() {
   const macos = process.platform === 'darwin';
-  const launcher = macos ? (process.env.GEOPLATFORM_PYTHON || 'python3') : process.env.GEOPLATFORM_TASK_LAUNCHER;
-  const command = macos
-    ? [resolve(controlRoot, 'scripts', 'ci', 'mac_task.py'), 'run', '--']
-    : ['run', '--'];
-  if (!launcher || (!macos && !isAbsolute(launcher)) || !process.env.GEOPLATFORM_CI_SOURCE_ROOT) {
-    throw new Error('Configure the protected task launcher and source root on this Runner');
+  if (!macos && process.platform !== 'win32') {
+    throw new Error('Unsupported CMake task platform');
   }
-  const source = realpathSync(process.env.GEOPLATFORM_CI_SOURCE_ROOT);
-  const workspace = realpathSync(controlRoot);
-  if (inside(source, workspace) || inside(workspace, source)) {
-    throw new Error('The Runner must keep control and product checkouts separate');
+  const launcher = process.env.GEOPLATFORM_PYTHON || (macos ? 'python3' : 'python');
+  const script = resolve(controlRoot, 'scripts', 'ci', macos ? 'mac_task.py' : 'run_task.py');
+  if (macos) {
+    if (!process.env.GEOPLATFORM_CI_SOURCE_ROOT) {
+      throw new Error('Configure the protected task source root on this Runner');
+    }
+    const source = realpathSync(process.env.GEOPLATFORM_CI_SOURCE_ROOT);
+    const workspace = realpathSync(controlRoot);
+    if (inside(source, workspace) || inside(workspace, source)) {
+      throw new Error('The Runner must keep control and product checkouts separate');
+    }
   }
+  const command = [script, 'run', '--', process.execPath, actionFile, '--inside-task'];
   return new Promise((resolveExit, reject) => {
-    const child = spawn(launcher, [...command, process.execPath, actionFile, '--inside-task'], {
+    const child = spawn(launcher, command, {
       stdio: ['pipe', 'inherit', 'inherit'],
       windowsHide: true,
     });

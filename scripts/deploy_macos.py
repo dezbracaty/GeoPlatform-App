@@ -11,7 +11,7 @@ import tempfile
 
 from macos_bundle import (ARCHITECTURES, BuildError, audit_bundle,
                           clean_bundle_rpaths, create_disk_image, deploy_bundle, run,
-                          sdk_provenance, thin_bundle)
+                          thin_bundle)
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
     sdk = re.search(r"^GEOPLATFORM_SDK_ROOT:[^=]*=(.*)$", values, re.MULTILINE)
     if not config or not source_dir:
         raise BuildError(f"Missing configured source or build type: {build}")
-    provenance = sdk_provenance(Path(sdk[1]).resolve(), config[1], args.architectures) if sdk and sdk[1] else {}
+    provenance = {"sdkRoot": str(Path(sdk[1]).resolve())} if sdk and sdk[1] else {}
     git_head = subprocess.run(["git", "-C", source_dir[1], "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=False)
     task_key = os.environ.get("GEOPLATFORM_CI_TASK_KEY", "")

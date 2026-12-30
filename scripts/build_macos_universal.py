@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 
 from macos_bundle import (ARCHITECTURES, BuildError, audit_bundle, capture,
-                          create_disk_image, deploy_bundle, merge_bundles, run, sdk_provenance)
+                          create_disk_image, deploy_bundle, merge_bundles, run)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -206,7 +206,7 @@ def main(argv=None, default_source=None):
                       "qmlStaticArchivesDeployed": False,
                       "runtimeTested": False, "signing": "local ad-hoc; not notarized"}
             if sdk_root:
-                report.update(sdk_provenance(sdk_root, args.config, ARCHITECTURES))
+                report["sdkRoot"] = str(sdk_root)
             (work / "report.json").write_text(json.dumps(report, indent=2) + "\n")
             print(f"Universal application: {output} ({len(binaries)} checked binaries)")
 
