@@ -641,9 +641,15 @@ if(WIN32)
                 list(PREPEND qt_deploy "${CMAKE_COMMAND}" -E env "WindowsSdkDir=${windows_sdk_dir}/" --)
             endif()
         endif()
+        # Use the same QML module roots as the build-time import scanner.
+        set(qml_import_arguments)
+        foreach(import_root IN LISTS GEOPLATFORM_QML_IMPORT_ROOTS)
+            list(APPEND qml_import_arguments --qmlimport "${import_root}")
+        endforeach()
         # Deploy the selected Qt SDK's runtime before adding the WebP plugin.
         list(APPEND commands COMMAND ${qt_deploy}
             --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" --qmlimporttimeout 300000
+            ${qml_import_arguments}
             --no-translations "${compiler_runtime}"
             "${destination}/$<TARGET_FILE_NAME:${PROJECT_NAME}>")
         list(APPEND commands
