@@ -66,7 +66,7 @@ def checked_path(root, path, *, exists=True):
     return path
 
 
-def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root=None):
+def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root=None, early_log_root=None):
     env = os.environ.copy()
     env.pop('GEOPLATFORM_SOURCE_TOKEN', None)
     env['GEOPLATFORM_CI_TASK_KEY'] = task_key
@@ -86,12 +86,21 @@ def cmake(path, task_key, *arguments, variables=None, keep_log=True, result_root
             if message.startswith(BUILD_DIRECTORY_PREFIX):
                 build_directory = checked_path(result_root, Path(message.removeprefix(BUILD_DIRECTORY_PREFIX)))
         log_directory = receipt.parent if receipt else build_directory
+        log_name = 'ci-configure.log' if arguments[0] == '--preset' else 'ci-command.log'
+        if log_directory is None and process.returncode and early_log_root is not None:
+            log_directory = early_log_root
+            log_name = f'ci-{task_key}-command.log'
         if log_directory and keep_log:
-            log_name = 'ci-configure.log' if arguments[0] == '--preset' else 'ci-command.log'
             log = checked_path(log_directory, log_directory / log_name, exists=False)
+            auth = env.get('GEOPLATFORM_SOURCE_GIT_AUTH', '')
+            credential = auth.removeprefix('Authorization: Basic ').encode()
             output.seek(0)
             with log.open('wb') as target:
-                shutil.copyfileobj(output, target)
+                if credential:
+                    for line in output:
+                        target.write(line.replace(credential, b'[redacted]'))
+                else:
+                    shutil.copyfileobj(output, target)
     return process.returncode, receipt
 
 
@@ -164,7 +173,7 @@ def run_regression(root, args, env):
     control, app, sdk, refs = source_inputs(root, args, env)
     assets = checked_path(app, app / 'tests' / 'TestAssets', exists=False)
     status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
-                            variables=refs, result_root=app)
+                            variables=refs, result_root=app, early_log_root=root)
     if receipt is None:
         return result(args.task_key, None, 'failed', {})
     summary = read_json(receipt)
@@ -230,7 +239,7 @@ def run_installer(root, args, env):
     control, app, sdk, refs = source_inputs(root, args, env)
     try:
         status, receipt = cmake(control, args.task_key, '--workflow', '--preset', args.preset,
-                                variables=refs, result_root=app)
+                                variables=refs, result_root=app, early_log_root=root)
         if receipt is None:
             return result(args.task_key, None, 'failed', {})
         installer_result = read_json(receipt)

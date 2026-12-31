@@ -65,7 +65,8 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: ./.github/actions/run-cmake-task
+      - name: Run Windows regression with the repository Python entry
+        uses: ./.github/actions/run-cmake-task
         with:
           task: regression
           preset: regression

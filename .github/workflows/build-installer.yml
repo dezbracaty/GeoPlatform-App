@@ -56,7 +56,8 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - uses: ./.github/actions/run-cmake-task
+      - name: Build the Windows installer with the repository Python entry
+        uses: ./.github/actions/run-cmake-task
         with:
           task: installer
           preset: installer
