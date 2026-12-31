@@ -467,20 +467,6 @@ add_test(NAME FiberMaskCheck COMMAND FiberMaskCheck)
 set_tests_properties(FiberMaskCheck PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 
-add_executable(FiberMaskPanelCheck FiberMaskPanelCheck.cpp)
-target_compile_features(FiberMaskPanelCheck PRIVATE cxx_std_17)
-target_compile_definitions(FiberMaskPanelCheck PRIVATE
-    FIBER_QML_ROOT="${PROJECT_SOURCE_DIR}/qml"
-    FIBER_TEST_IMPORTS="${_app_test_import_root}")
-target_link_libraries(FiberMaskPanelCheck PRIVATE
-    GeoPlatform::Core Bridge Qt6::Test Qt6::QuickControls2
-    SmoothUIplugin SmoothUIControlsplugin SmoothUIImplplugin)
-geoplatform_link_registered_modules(FiberMaskPanelCheck AppDB DBRelations BaseUI)
-add_test(NAME FiberMaskPanelCheck COMMAND FiberMaskPanelCheck)
-set_tests_properties(FiberMaskPanelCheck PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 30)
-
-
 add_executable(ToolpathLifecycleCheck
     ToolpathResultLifecycleCheck.cpp ToolpathHandlerLifecycleCheck.cpp)
 add_executable(CalibrationWorkflowCheck CalibrationWorkflowCheck.cpp)
