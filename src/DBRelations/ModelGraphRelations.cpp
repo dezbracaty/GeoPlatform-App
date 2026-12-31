@@ -1,7 +1,6 @@
 #include "DBRelationsRegistration.hpp"
 #include <AppDBTypes.hpp>
 
-#include <ActorDB.hpp>
 #include <DocumentManager.hpp>
 #include <ModelInstanceDB.hpp>
 #include <ModelPartDB.hpp>
@@ -38,84 +37,30 @@ void invalidateDetachedDependencyTarget(DBRelationDetachContext& context) {
     }
 }
 
-void observeOwnedModelChanges(DocumentManager* document) {
-    static DocumentManager::ListenerID listenerId = 0;
-    if (!document || listenerId != 0) return;
-
-    listenerId = document->addChangeListener(
-        [](const DocumentManager::ChangeNotification& change) {
-            if (change.changeType != ChangeType::PROPERTY_CHANGED) return;
-            auto* current = DocumentManager::instance();
-            if (!current) return;
-
-            auto notify = [current](
-                DBInstanceID id, const char* relationName) {
-                const auto target = current->getDBInstance(id);
-                if (target) {
-                    current->notifyDerivedPropertyChanged(
-                        target.get(),
-                        relationName);
-                }
-            };
-
-            if (change.dbType == AppDBTypes::MODEL_GEOMETRY_DB) {
-                notify(current->getOwner(change.id),
-                       ModelPartDB::kGeometryRelation);
-                return;
-            }
-            if (change.dbType == AppDBTypes::MODEL_SURFACE_COLOR_DB) {
-                notify(current->getOwner(change.id),
-                       ModelPartDB::kSurfaceColorsRelation);
-                return;
-            }
-            if (change.dbType == AppDBTypes::MATERIAL_DB) {
-                const DBInstanceID ownerId = current->getOwner(change.id);
-                if (current->getDB<ModelPartDB>(ownerId)) {
-                    notify(ownerId, ModelPartDB::kMaterialRelation);
-                } else if (current->getDB<ActorDB>(ownerId)) {
-                    notify(ownerId, ActorDB::kMaterialRelation);
-                }
-                return;
-            }
-            if (change.dbType == AppDBTypes::MODEL_PART_DB) {
-                notify(current->getOwner(change.id),
-                       ModelPartDB::kObjectRelation);
-                return;
-            }
-            if (change.dbType == AppDBTypes::MODEL_OBJECT_DB) {
-                for (const DBInstanceID instanceId :
-                     current->getOwnedChildren(
-                         change.id, ModelInstanceDB::kObjectRelation)) {
-                    notify(instanceId, ModelInstanceDB::kObjectRelation);
-                }
-            }
-        });
-}
-
 void registerModelGraphRelations() {
+    using GeoPlatform::Document::DBOwnershipChangePropagation;
     auto* document = DocumentManager::instance();
     if (!document) return;
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_PART_DB,
         ModelPartDB::kObjectRelation, true,
-        DBRelationDeletePolicy::CascadeDelete);
+        DBRelationDeletePolicy::CascadeDelete, DBOwnershipChangePropagation::ChildToParent);
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_OBJECT_DB, AppDBTypes::MODEL_INSTANCE_DB,
         ModelInstanceDB::kObjectRelation, true,
-        DBRelationDeletePolicy::CascadeDelete);
+        DBRelationDeletePolicy::CascadeDelete, DBOwnershipChangePropagation::ParentToChild);
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_GEOMETRY_DB,
         ModelPartDB::kGeometryRelation, false,
-        DBRelationDeletePolicy::CascadeDelete);
+        DBRelationDeletePolicy::CascadeDelete, DBOwnershipChangePropagation::ChildToParent);
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_PART_DB, AppDBTypes::MATERIAL_DB,
         ModelPartDB::kMaterialRelation, false,
-        DBRelationDeletePolicy::CascadeDelete);
+        DBRelationDeletePolicy::CascadeDelete, DBOwnershipChangePropagation::ChildToParent);
     document->registerOwnershipRelation(
         AppDBTypes::MODEL_PART_DB, AppDBTypes::MODEL_SURFACE_COLOR_DB,
         ModelPartDB::kSurfaceColorsRelation, false,
-        DBRelationDeletePolicy::CascadeDelete);
-    observeOwnedModelChanges(document);
+        DBRelationDeletePolicy::CascadeDelete, DBOwnershipChangePropagation::ChildToParent);
 
     // SlicingConfig is shared reference data rather than an owned child. The
     // Instance stores the single reference ID; the live dependency is derived

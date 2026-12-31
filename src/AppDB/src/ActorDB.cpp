@@ -32,7 +32,8 @@ void ActorDB::onFullyInitialized() {
     if (!document) return;
     if (!document->registerOwnershipRelation(
             getTypeID(), AppDBTypes::MATERIAL_DB, kMaterialRelation,
-            false, DBRelationDeletePolicy::CascadeDelete)) {
+            false, DBRelationDeletePolicy::CascadeDelete,
+            GeoPlatform::Document::DBOwnershipChangePropagation::ChildToParent)) {
         LOG_ERROR("ActorDB::onFullyInitialized - Failed to register material relation for type {}",
                   getTypeID().getValue());
         return;

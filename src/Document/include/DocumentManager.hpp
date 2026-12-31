@@ -24,7 +24,6 @@ public:
     ~DocumentManager() override;
 
     void notifyPropertyChanged(AutoRegisterDB* object, const std::string& fieldName = {}) override;
-    void notifyDerivedPropertyChanged(AutoRegisterDB* object, const std::string& fieldName);
     void notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object, const std::string& fieldName);
     void flushPendingChanges();
 
@@ -56,7 +55,9 @@ public:
 
     bool registerOwnershipRelation(trans::TypeID parentType, trans::TypeID childType,
                                    const std::string& relationName, bool many,
-                                   DBRelationDeletePolicy deletePolicy = DBRelationDeletePolicy::CascadeDelete);
+                                   DBRelationDeletePolicy deletePolicy = DBRelationDeletePolicy::CascadeDelete,
+                                   GeoPlatform::Document::DBOwnershipChangePropagation propagation =
+                                       GeoPlatform::Document::DBOwnershipChangePropagation::Disabled);
     bool registerDependencyRule(trans::TypeID sourceType, trans::TypeID targetType,
                                 const std::string& relationName, const std::string& ruleName,
                                 std::set<std::string> watchedProperties, DBRelationUpdateFunction update,

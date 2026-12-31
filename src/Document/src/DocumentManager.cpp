@@ -39,10 +39,6 @@ void DocumentManager::notifyPropertyChanged(AutoRegisterDB* object, const std::s
     if (object) m_document.notifyPropertyChanged(object->getDBInstanceID(), *object, fieldName);
 }
 
-void DocumentManager::notifyDerivedPropertyChanged(AutoRegisterDB* object, const std::string& fieldName) {
-    if (object) m_document.notifyDerivedPropertyChanged(object->getDBInstanceID(), *object, fieldName);
-}
-
 void DocumentManager::notifyPropertyChangeIsolatingListeners(AutoRegisterDB* object, const std::string& fieldName) {
     if (object) {
         m_document.notifyPropertyChanged(object->getDBInstanceID(), *object, fieldName,
@@ -131,8 +127,9 @@ trans::TypeID DocumentManager::getDBInstanceType(const DBInstanceID& id) const {
 
 bool DocumentManager::registerOwnershipRelation(trans::TypeID parentType, trans::TypeID childType,
                                                 const std::string& relationName, bool many,
-                                                DBRelationDeletePolicy deletePolicy) {
-    return m_document.registerOwnershipRule(parentType, childType, relationName, many, deletePolicy);
+                                                DBRelationDeletePolicy deletePolicy,
+                                                GeoPlatform::Document::DBOwnershipChangePropagation propagation) {
+    return m_document.registerOwnershipRule(parentType, childType, relationName, many, deletePolicy, propagation);
 }
 
 bool DocumentManager::registerDependencyRule(trans::TypeID sourceType, trans::TypeID targetType,
