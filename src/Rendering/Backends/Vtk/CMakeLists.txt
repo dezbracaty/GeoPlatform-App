@@ -41,8 +41,16 @@ target_sources(RendererBackendVtk
         src/private/DBSync/VtkDBSyncFactory.cpp
 )
 
-# Only the App renderer extension headers are visible to consumers.
-# Session, render thread, and adapter implementations stay private.
+# App integration tests can use these headers and definitions without linking
+# the archive a second time. AppRendering owns the product archive linkage.
+add_library(RendererBackendVtkContract INTERFACE)
+target_include_directories(RendererBackendVtkContract INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>)
+target_link_libraries(RendererBackendVtkContract INTERFACE AppRendererBackend)
+if(GEOPLATFORM_BUILD_TESTS)
+    target_compile_definitions(RendererBackendVtkContract INTERFACE GEOPLATFORM_VTK_FRAME_TESTS)
+endif()
+
 target_include_directories(RendererBackendVtk
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>
     PRIVATE
@@ -53,7 +61,7 @@ target_include_directories(RendererBackendVtk
 )
 
 target_link_libraries(RendererBackendVtk
-    PUBLIC AppRendererBackend
+    PUBLIC RendererBackendVtkContract
     PRIVATE
         BaseTypes
         GeoPlatform::RendererBackendSDK
@@ -64,9 +72,6 @@ target_link_libraries(RendererBackendVtk
 )
 
 target_compile_features(RendererBackendVtk PUBLIC cxx_std_20)
-if(GEOPLATFORM_BUILD_TESTS)
-    target_compile_definitions(RendererBackendVtk PUBLIC GEOPLATFORM_VTK_FRAME_TESTS)
-endif()
 
 set_target_properties(RendererBackendVtk PROPERTIES
     AUTOMOC ON
@@ -96,7 +101,6 @@ if(GEOPLATFORM_BUILD_TESTS OR GEOPLATFORM_BUILD_SDK_CHECKS)
         ${VTK_BACKEND_DBSYNC_DIR}
     )
     target_link_libraries(RendererViewContractCheck PRIVATE
-        RendererBackendVtk
         GeoPlatform::RendererBackendSDK
         AppDB
         Document

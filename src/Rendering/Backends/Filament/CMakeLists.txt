@@ -278,8 +278,16 @@ target_sources(RendererBackendFilament
         ${FILAMENT_SHOWCASE_RESOURCE_H}
 )
 
-# No Filament or backend implementation header is part of this target's public
-# interface. Host code sees only the contracts from RendererBackendSDK.
+# App integration tests can consume the extension API without adding a second
+# archive link. Filament and backend implementation headers stay private.
+add_library(RendererBackendFilamentContract INTERFACE)
+target_include_directories(RendererBackendFilamentContract INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>)
+target_link_libraries(RendererBackendFilamentContract INTERFACE AppRendererBackend)
+if(GEOPLATFORM_BUILD_TESTS)
+    target_compile_definitions(RendererBackendFilamentContract INTERFACE GEOPLATFORM_FILAMENT_FRAME_TESTS)
+endif()
+
 target_include_directories(RendererBackendFilament
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/include>
     PRIVATE
@@ -290,7 +298,7 @@ target_include_directories(RendererBackendFilament
 )
 
 target_link_libraries(RendererBackendFilament
-    PUBLIC AppRendererBackend
+    PUBLIC RendererBackendFilamentContract
     PRIVATE
         BaseTypes
         GeoPlatform::RendererBackendSDK
@@ -303,9 +311,6 @@ target_link_libraries(RendererBackendFilament
 )
 
 target_compile_features(RendererBackendFilament PUBLIC cxx_std_20)
-if(GEOPLATFORM_BUILD_TESTS)
-    target_compile_definitions(RendererBackendFilament PUBLIC GEOPLATFORM_FILAMENT_FRAME_TESTS)
-endif()
 
 set_target_properties(RendererBackendFilament PROPERTIES
     AUTOMOC ON

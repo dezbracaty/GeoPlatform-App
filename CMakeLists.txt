@@ -924,7 +924,7 @@ if(GEOPLATFORM_BUILD_SDK_CHECKS)
         src/Application/include/RenderViewBindingService.hpp)
     target_include_directories(RenderViewBindingCheck PRIVATE src/Application/include)
     target_link_libraries(RenderViewBindingCheck PRIVATE
-        GeoPlatform::Core Render Renderplugin AppDB AppRendering Document
+        GeoPlatform::Core Render Renderplugin AppDB Document
         InteractionPick Qt6::Quick Qt6::Test)
     geoplatform_link_self_registering_modules(RenderViewBindingCheck AppRendering DBRelations)
     if(COMMAND vtk_module_autoinit)
@@ -945,7 +945,7 @@ if(GEOPLATFORM_BUILD_SDK_CHECKS)
     add_executable(RendererDBSyncExtensionCheck
         tests/RendererDBSyncExtensionCheck.cpp tests/VtkPreviewScopeCheck.cpp)
     target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
-        AppRendering RendererBackendVtk
+        RendererBackendVtkContract
         AppDB Document BaseRender Qt6::OpenGL Qt6::Test ${VTK_LIBRARIES})
     geoplatform_link_self_registering_modules(RendererDBSyncExtensionCheck AppRendering DBRelations)
     if(COMMAND vtk_module_autoinit)
@@ -967,7 +967,7 @@ if(GEOPLATFORM_BUILD_SDK_CHECKS)
         target_compile_definitions(RendererDBSyncExtensionCheck PRIVATE
             GEOPLATFORM_TEST_FILAMENT_EXTENSION)
         target_link_libraries(RendererDBSyncExtensionCheck PRIVATE
-            Render RendererBackendFilament Filament::Filament)
+            Render RendererBackendFilamentContract Filament::Filament)
         add_test(NAME RendererDBSyncFilamentExtensionCheck
             COMMAND RendererDBSyncExtensionCheck --filament)
         add_test(NAME RendererDBSyncFilamentDefaultExtensionCheck

@@ -29,7 +29,7 @@ if(has_app_filament)
     add_executable(FilamentAppSceneRegistrationCheck FilamentAppSceneRegistrationCheck.cpp)
     target_compile_features(FilamentAppSceneRegistrationCheck PRIVATE cxx_std_20)
     target_link_libraries(FilamentAppSceneRegistrationCheck PRIVATE
-        AppRendering RendererBackendFilament GeoPlatform::RendererBackendSDK)
+        RendererBackendFilamentContract GeoPlatform::RendererBackendSDK)
     geoplatform_link_self_registering_modules(FilamentAppSceneRegistrationCheck AppRendering)
     add_test(NAME FilamentAppSceneRegistrationCheck COMMAND FilamentAppSceneRegistrationCheck)
 endif()
@@ -461,7 +461,7 @@ add_executable(FiberMaskCheck FiberMaskCheck.cpp)
 target_compile_features(FiberMaskCheck PRIVATE cxx_std_17)
 target_compile_definitions(FiberMaskCheck PRIVATE
     FIBER_MODELS_DIR="${PROJECT_SOURCE_DIR}/ThirdParty/OrcaSlicer/models/continuous_fiber")
-target_link_libraries(FiberMaskCheck PRIVATE Interaction Qt6::Gui AppRendering)
+target_link_libraries(FiberMaskCheck PRIVATE Interaction Qt6::Gui)
 geoplatform_link_registered_modules(FiberMaskCheck AppDB DBRelations Interaction)
 add_test(NAME FiberMaskCheck COMMAND FiberMaskCheck)
 set_tests_properties(FiberMaskCheck PROPERTIES
@@ -626,8 +626,8 @@ if(TARGET AppRendering)
         target_compile_features("${target}" PRIVATE cxx_std_20)
         target_include_directories("${target}" PRIVATE
             "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk" "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-        target_link_libraries("${target}" PRIVATE RendererBackend${backend}
-            GeoPlatform::RendererBackendSDK AppRendering Interaction DBRelations Qt6::OpenGL)
+        target_link_libraries("${target}" PRIVATE RendererBackend${backend}Contract
+            GeoPlatform::RendererBackendSDK Interaction DBRelations Qt6::OpenGL)
         geoplatform_link_registered_modules("${target}" AppDB DBRelations Interaction)
         geoplatform_link_self_registering_modules("${target}" AppRendering)
         add_test(NAME "${target}" COMMAND "${target}")
@@ -642,7 +642,7 @@ endif()
 if(TARGET RendererBackendVtk)
     target_compile_definitions(FiberMaskCheck PRIVATE FIBER_TEST_VTK=1)
     target_include_directories(FiberMaskCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk")
-    target_link_libraries(FiberMaskCheck PRIVATE RendererBackendVtk)
+    target_link_libraries(FiberMaskCheck PRIVATE RendererBackendVtkContract)
 endif()
 
 add_custom_target(geoplatform_app_specialized_checks)

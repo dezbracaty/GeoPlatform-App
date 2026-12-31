@@ -144,13 +144,15 @@ foreach(case IN ITEMS popup theme notifications)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()
 
+if(TARGET AppRendering)
+    geoplatform_link_registered_modules(DesktopCheck AppRendering AppDB DBRelations)
+endif()
+
 if(TARGET RendererBackendVtk AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_PLATE)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/PrintWorkspace")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
+    target_link_libraries(DesktopCheck PRIVATE
         GeoPlatform::RendererBackendSDK Qt6::OpenGL Qt6::Svg)
-    geoplatform_link_registered_modules(DesktopCheck AppDB DBRelations)
-    geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
     # The missing-icon cases remove one resource from the production toolbar.
     qt_add_resources(DesktopCheck "plate_toolbar_companions" PREFIX "/qt/qml/GeoPlatform"
         BASE "${PROJECT_SOURCE_DIR}" FILES
@@ -172,10 +174,8 @@ endif()
 if(has_app_filament AND TARGET AppRendering)
     target_compile_definitions(DesktopCheck PRIVATE DESKTOP_FILAMENT_APP)
     target_include_directories(DesktopCheck PRIVATE "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-    target_link_libraries(DesktopCheck PRIVATE AppRendering DBRelations
+    target_link_libraries(DesktopCheck PRIVATE
         GeoPlatform::RendererBackendSDK Render Qt6::OpenGL)
-    geoplatform_link_registered_modules(DesktopCheck DBRelations)
-    geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
     geoplatform_add_basic_test(Desktop.filament-pick DesktopCheck 30 filament)
     set_tests_properties(Basic.Desktop.filament-pick PROPERTIES
         ENVIRONMENT "GEOPLATFORM_GRAPHICS_API=opengl;GEOPLATFORM_LOG_CONSOLE=1;GEOPLATFORM_LOG_FILE=0")
@@ -186,9 +186,8 @@ if(TARGET RendererBackendVtk AND has_app_filament)
     target_include_directories(DesktopCheck PRIVATE
         "${PROJECT_SOURCE_DIR}/src/Rendering/Vtk"
         "${PROJECT_SOURCE_DIR}/src/Rendering/Common")
-    target_link_libraries(DesktopCheck PRIVATE RendererBackendVtk RendererBackendFilament
-        GeoPlatform::RendererBackendSDK AppDB Document AppRendering Filament::Filament)
-    geoplatform_link_self_registering_modules(DesktopCheck AppRendering)
+    target_link_libraries(DesktopCheck PRIVATE RendererBackendVtkContract RendererBackendFilamentContract
+        GeoPlatform::RendererBackendSDK Document Filament::Filament)
     # Match the application's resource URIs in both renderer modes.
     geoplatform_add_app_renderer_resources(DesktopCheck)
     if(COMMAND vtk_module_autoinit)
