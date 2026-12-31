@@ -20,6 +20,7 @@ public:
     bool canSaveProject() const;
     Q_INVOKABLE QVariantList exportTargets(const QString& scope) const;
     void setProjectPath(const QString& path);
+    void swapProjectPath(QString& path) noexcept { m_projectPath.swap(path); }
 signals:
     void projectFileChanged();
     void capabilitiesChanged();

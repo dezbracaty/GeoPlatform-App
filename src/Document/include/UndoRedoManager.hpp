@@ -9,7 +9,7 @@ namespace GeoPlatform::Document { class BaseDocument; }
 /**
  * @brief UndoRedoManager - QML桥接类，提供撤销/重做功能
  *
- * 将TransactionManager的功能暴露给QML界面
+ * 将文档历史功能暴露给QML界面
  */
 class UndoRedoManager : public QObject {
     Q_OBJECT
@@ -60,7 +60,7 @@ public Q_SLOTS:
     /**
      * @brief 清空撤销/重做栈
      */
-    void clear();
+    bool clear();
 
     /**
      * @brief 测试连接 - 用于调试
@@ -122,6 +122,11 @@ private:
 
 private:
     GeoPlatform::Document::BaseDocument& m_document;
+
+    std::size_t m_undoSubscription = 0;
+    std::size_t m_redoSubscription = 0;
+    std::size_t m_beginSubscription = 0;
+    std::size_t m_settledSubscription = 0;
 
     // 缓存状态
     bool m_canUndo = false;

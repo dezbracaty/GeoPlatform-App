@@ -8,7 +8,6 @@
 #include "EnvironmentSwitchHandler.hpp"
 #include <DocumentManager.hpp>
 #include <UndoRedoManager.hpp>
-#include <TransactionManager.hpp>
 #include <ModelGraphUtil.hpp>
 #include <MeshConvexHull.hpp>
 #include <Eigen/Geometry>
@@ -330,7 +329,7 @@ DBInstanceID requiredPrintBedId(const QVariant& requestedId) {
 void ensurePrintBedEditAvailable(const char* busyMessage) {
     auto* preview = SlicingPreviewBridge::instance();
     if (TaskStateNotifier::instance()->isBusy() || preview->isLoading() ||
-        TransactionManager::instance().isInTransaction())
+        DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)
         throw std::runtime_error(busyMessage);
 }
 
@@ -342,21 +341,10 @@ QVariantMap togglePrintBedLock(const QVariant& requestedId) {
     if (!bed) throw std::runtime_error("The requested print plate does not exist");
 
     const bool locked = !bed->getLocked();
-    auto& history = TransactionManager::instance();
-    TransactionGuard transaction("Toggle Print Plate Lock");
-    auto commitResult = TransactionCommitResult::NotRecorded;
-    try {
-        if (!history.isInTransaction())
-            throw std::runtime_error("Unable to begin the print plate lock transaction");
-        bed->setLocked(locked);
-        transaction.commitWithResult(commitResult);
-    } catch (...) {
-        if (commitResult == TransactionCommitResult::NotRecorded) {
-            transaction.rollback();
-        }
-        if (commitResult != TransactionCommitResult::Recorded) throw;
-        LOG_WARN("Print plate {} lock changed, but a transaction observer failed", id.getValue());
-    }
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Toggle Print Plate Lock");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+    bed->setLocked(locked);
+    transaction->commit();
     return {{"printBedId", id.toQString()}, {"locked", locked}};
 }
 
@@ -384,21 +372,10 @@ QVariantMap renamePrintBed(const QVariant& requestedId, const QVariant& requeste
     }
     if (trimmed == stored) return result;
 
-    auto& history = TransactionManager::instance();
-    TransactionGuard transaction("Rename Print Plate");
-    auto commitResult = TransactionCommitResult::NotRecorded;
-    try {
-        if (!history.isInTransaction())
-            throw std::runtime_error("Unable to begin the print plate rename transaction");
-        bed->setPlateName(trimmed.toStdString());
-        transaction.commitWithResult(commitResult);
-    } catch (...) {
-        if (commitResult == TransactionCommitResult::NotRecorded) {
-            transaction.rollback();
-        }
-        if (commitResult != TransactionCommitResult::Recorded) throw;
-        LOG_WARN("Print plate {} name changed, but a transaction observer failed", id.getValue());
-    }
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Rename Print Plate");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+    bed->setPlateName(trimmed.toStdString());
+    transaction->commit();
     result.insert("changed", true);
     return result;
 }
@@ -433,33 +410,17 @@ QVariantMap addPrintBed(const QVariant& requestedId) {
     });
     const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
     std::shared_ptr<PrintBedDB> newBed;
-    auto& history = TransactionManager::instance();
-    const auto previousCommitId = history.getUndoTransactionSummary().id;
-    TransactionGuard transaction("Add Print Plate");
-    try {
-        if (!history.isInTransaction())
-            throw std::runtime_error("Unable to begin the print plate transaction");
-        newBed = trans::TransDB::create<PrintBedDB>();
-        if (!newBed || document->getDB<PrintBedDB>(newBed->getDBInstanceID()) != newBed)
-            throw std::runtime_error("Cannot create the new print plate");
-        newBed->setTemplateDBId(definition->getDBInstanceID());
-        newBed->setPosition(position);
-        if (activate) config->setActivePrintBedDBId(newBed->getDBInstanceID());
-        transaction.commit();
-    } catch (...) {
-        if (history.getUndoTransactionSummary().id == previousCommitId) {
-            transaction.rollback();
-            document->rebuildRelationsFromReferenceFields();
-            document->flushPendingChanges();
-            throw;
-        }
-        // A commit observer can throw after the new entry has been installed.
-        transaction.commit(); // Close the moved-from current transaction.
-        LOG_WARN("Print plate added, but a transaction observer failed");
-    }
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Add Print Plate");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+    newBed = trans::TransDB::create<PrintBedDB>();
+    if (!newBed || document->getDB<PrintBedDB>(newBed->getDBInstanceID()) != newBed)
+        throw std::runtime_error("Cannot create the new print plate");
+    newBed->setTemplateDBId(definition->getDBInstanceID());
+    newBed->setPosition(position);
+    if (activate) config->setActivePrintBedDBId(newBed->getDBInstanceID());
+    transaction->commit();
 
     try {
-        document->flushPendingChanges();
         if (activate) SelectionBridge::instance()->clearSelection();
         if (auto camera = CameraNavigationController::currentCamera())
             CameraNavigationController::fitScene(camera);
@@ -579,21 +540,10 @@ QVariantMap movePrintBedToFront(const QVariant& requestedId) {
     }
     if (move.writes.empty()) throw std::runtime_error("The print plates cannot be reordered");
 
-    auto& history = TransactionManager::instance();
-    TransactionGuard transaction("Move Print Plate to Front");
-    auto commitResult = TransactionCommitResult::NotRecorded;
-    try {
-        if (!history.isInTransaction())
-            throw std::runtime_error("Unable to begin the print plate move transaction");
-        for (const auto& write : move.writes) write.actor->setTransform(write.transform);
-        transaction.commitWithResult(commitResult);
-    } catch (...) {
-        if (commitResult == TransactionCommitResult::NotRecorded) {
-            transaction.rollback();
-        }
-        if (commitResult != TransactionCommitResult::Recorded) throw;
-        LOG_WARN("Print plate moved, but a transaction observer failed");
-    }
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Move Print Plate to Front");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+    for (const auto& write : move.writes) write.actor->setTransform(write.transform);
+    transaction->commit();
 
     auto* preview = SlicingPreviewBridge::instance();
     preview->queuePrintBedRecheck(move.changedBeds);
@@ -711,29 +661,14 @@ QVariantMap deletePrintBed(DBInstanceID id) {
     // until the queued deletion or rollback notifications have drained.
     const auto material = deletion.target->getMaterial();
     auto* document = DocumentManager::instance();
-    auto& history = TransactionManager::instance();
-    TransactionGuard transaction("Delete Print Plate");
-    auto commitResult = TransactionCommitResult::NotRecorded;
-    try {
-        if (!history.isInTransaction())
-            throw std::runtime_error("Unable to begin the print plate transaction");
-        if (deletion.previousActive != deletion.nextActive)
-            deletion.config->setActivePrintBedDBId(deletion.nextActive);
-        for (const auto& write : move.writes) write.actor->setTransform(write.transform);
-        if (!document->unregisterDBInstance(id))
-            throw std::runtime_error("Cannot remove the requested print plate");
-        transaction.commitWithResult(commitResult);
-    } catch (...) {
-        if (commitResult == TransactionCommitResult::NotRecorded) {
-            transaction.rollback();
-            if (!history.isInTransaction()) {
-                document->rebuildRelationsFromReferenceFields();
-                document->flushPendingChanges();
-            }
-        }
-        if (commitResult != TransactionCommitResult::Recorded) throw;
-        LOG_WARN("Print plate deleted, but a transaction observer failed");
-    }
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Delete Print Plate");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+    if (deletion.previousActive != deletion.nextActive)
+        deletion.config->setActivePrintBedDBId(deletion.nextActive);
+    for (const auto& write : move.writes) write.actor->setTransform(write.transform);
+    if (!document->unregisterDBInstance(id))
+        throw std::runtime_error("Cannot remove the requested print plate");
+    transaction->commit();
 
     const auto refresh = [](const char* step, const auto& update) {
         try {
@@ -913,24 +848,11 @@ QVariantMap autoOrientPrintBed(const QVariant& requestedId) {
     std::vector<DBInstanceID> changedModels;
     changedModels.reserve(placements.size());
     if (!placements.empty()) {
-        auto& history = TransactionManager::instance();
-        const auto previousCommitId = history.getUndoTransactionSummary().id;
         {
-            TransactionGuard transaction("Auto Orient Print Plate");
-            try {
-                if (!history.isInTransaction())
-                    throw std::runtime_error("Unable to begin the orientation transaction");
-                for (const auto& placement : placements) placement.model->setTransform(placement.after);
-                transaction.commit();
-            } catch (...) {
-                if (history.getUndoTransactionSummary().id == previousCommitId) {
-                    transaction.rollback();
-                    DocumentManager::instance()->flushPendingChanges();
-                    throw;
-                }
-                transaction.commit();
-                LOG_WARN("Print plate oriented, but a transaction observer failed");
-            }
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Auto Orient Print Plate");
+            if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+            for (const auto& placement : placements) placement.model->setTransform(placement.after);
+            transaction->commit();
         }
         for (const auto& placement : placements) {
             if (placement.model->getTransform() != placement.before)
@@ -1219,7 +1141,7 @@ void ProjectImportHandler::commit() {
     const bool configurationChanged = m_candidate.configuration_changed;
     try {
         if (m_cancelled->load()) throw std::runtime_error("Project request was cancelled");
-        if (TransactionManager::instance().isInTransaction()) throw std::runtime_error("A document edit is still in progress");
+        if (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle) throw std::runtime_error("A document edit is still in progress");
         const auto config = documentConfig();
         if (backend.configurationRevision() != m_revision) throw std::runtime_error("Slicing configuration changed; prepare the project again");
         std::optional<SliceSettingsBridge::PreparedConfiguration> preparedView;
@@ -1263,7 +1185,6 @@ void ProjectImportHandler::commit() {
         // The normal document queue contains raw pointers. Keep the replaced
         // graph alive through commit/rollback and the corresponding queue flush.
         auto retainedObjects = document->getDBInstancesByType(trans::TypeID{});
-        document->flushPendingChanges();
         // Factories may clean up a newly created graph before returning an
         // error. Retain those objects too, until rollback drains raw pointers.
         const auto retention = document->addChangeListener([&](const auto& change) {
@@ -1271,13 +1192,30 @@ void ProjectImportHandler::commit() {
                 if (auto object = document->getDBInstance(change.id)) retainedObjects.push_back(std::move(object));
         });
         const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
-        TransactionGuard transaction(opening ? "Open 3MF Project" : "Import 3MF Models");
-        bool durable = false, installed = false;
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction(
+            opening ? "Open 3MF Project" : "Import 3MF Models",
+            opening ? GeoPlatform::Document::HistoryPolicy::ResetOnCommit : GeoPlatform::Document::HistoryPolicy::Record);
+        if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+        bool durable = false, installed = false, viewSwapped = false, pathSwapped = false;
+        auto* fileController = ModelFileController::instance();
+        auto* settings = SliceSettingsBridge::instance();
+        auto* preview = SlicingPreviewBridge::instance();
+        QString projectPath = m_path;
         libslicer::ConfigurationState previous;
         std::uint64_t installedRevision = m_revision;
+        const auto oldEpoch = preview->publicationEpoch();
+        const auto oldOutput = preview->currentOutput();
+        std::vector<std::shared_ptr<const GeoPlatform::SliceOutputRecord>> oldOutputs;
+        if (opening) {
+            if (oldOutput) oldOutputs.push_back(oldOutput);
+            for (const auto& bed : oldBeds) {
+                const auto output = preview->outputOnPrintBed(bed->getDBInstanceID());
+                if (output && output != oldOutput) oldOutputs.push_back(output);
+            }
+        }
+        auto* selection = SelectionBridge::instance();
+        const auto oldSelection = selection->getSelectedIds();
         try {
-            if (!TransactionManager::instance().isInTransaction())
-                throw std::runtime_error("Unable to begin the project document transaction");
             auto definition = opening ? projectTemplate(m_candidate.configuration.machine()) : currentBed->getTemplateDB();
             float nextX = 0;
             std::shared_ptr<PrintBedDB> firstBed;
@@ -1389,56 +1327,58 @@ void ProjectImportHandler::commit() {
                 auto lease = backend.beginProjectCommit(m_revision);
                 if (!lease) throw std::runtime_error("Slicing is busy or the configuration changed");
             }
-            // Preserve the existing synchronous transaction notifications.
-            auto& history = TransactionManager::instance();
-            const auto previousCommitId = history.getUndoTransactionSummary().id;
-            QString publicationWarning;
-            try { transaction.commit(); }
-            catch (...) {
-                // TransDB may already have appended the transaction before an
-                // observer throws. An installed history entry cannot be rolled back.
-                if (history.getUndoTransactionSummary().id == previousCommitId) throw;
-                durable = true;
-                try { throw; }
-                catch (const std::exception& error) { publicationWarning = QString::fromUtf8(error.what()); }
-                catch (...) { publicationWarning = tr("Project publication failed."); }
-                transaction.commit(); // Finish the moved-from current transaction.
+            if (configurationChanged) {
+                settings->swapCommittedConfiguration(*preparedView, projectPalette ? std::optional<bool>(true) : std::nullopt);
+                viewSwapped = true;
             }
+            if (opening) {
+                fileController->swapProjectPath(projectPath);
+                pathSwapped = true;
+            }
+            transaction->commit();
             durable = true;
-            if (opening) ModelFileController::instance()->setProjectPath(m_path);
             m_completion.insert("objectIds",created);
             if (!created.empty()) { m_completion.insert("objectId",created.front()); m_completion.insert("modelId",created.front()); }
-            if (configurationChanged)
-                SliceSettingsBridge::instance()->installCommittedConfiguration(
-                    std::move(*preparedView), projectPalette ? std::optional<bool>(true) : std::nullopt);
-            if (opening) document->getUndoRedoManager()->clear();
+            const auto projectUrl = QUrl::fromLocalFile(m_path).toString();
+            const auto currentProject = [&] { return !opening || fileController->projectFile() == projectUrl; };
+            std::uint64_t expectedEpoch = oldEpoch;
             if (opening) {
-                SelectionBridge::instance()->clearSelection();
-                SlicingPreviewBridge::instance()->clearAllDBReferences();
+                auto selected = selection->getSelectedIds();
+                const auto count = selected.size();
+                selected.erase(std::remove_if(selected.begin(), selected.end(), [&](const auto id) {
+                    return std::find(oldSelection.begin(), oldSelection.end(), id) != oldSelection.end() &&
+                        !document->getDBInstance(id);
+                }), selected.end());
+                if (selected.size() != count) selection->setSelectedObjects(selected);
+                if (preview->acceptsPublication(oldEpoch) && preview->currentOutput() == oldOutput) ++expectedEpoch;
+                preview->retireReplacedProjectOutputs(oldEpoch, oldOutput, oldOutputs);
+                if (currentProject() && projectPath != m_path) emit fileController->projectFileChanged();
             }
-            document->flushPendingChanges();
-            if (configurationChanged) SliceSettingsBridge::instance()->publishCommittedConfiguration();
-            else SliceSettingsBridge::instance()->markNeedsReslice();
+            if (currentProject() && backend.configurationRevision() == installedRevision) {
+                if (configurationChanged) settings->publishCommittedConfiguration();
+                else settings->markNeedsReslice();
+            }
             // Publish the terminal outcome only after the editor transition and
             // camera update, so their failures retain a publication diagnostic.
+            if (!currentProject() || preview->publicationEpoch() != expectedEpoch) {
+                finish("succeeded", {}, {});
+                return;
+            }
             EnvironmentSwitchHandler::switchEnvironment("normal");
             if (ActionManager::getInstance()->currentEnvironment() != QStringLiteral("normal"))
                 throw std::runtime_error(tr("Project publication failed.").toStdString());
             if (auto camera = CameraNavigationController::currentCamera()) CameraNavigationController::fitScene(camera);
-            finish("succeeded",publicationWarning.isEmpty() ? QString{} : "project.publication_warning",publicationWarning);
+            finish("succeeded", {}, {});
         } catch (...) {
             QString failure = tr("Project publication failed.");
             try { throw; } catch (const std::exception& error) { failure = QString::fromUtf8(error.what()); } catch (...) {}
             if (durable) {
-                // Refresh failures cannot undo an already installed transaction.
-                // Limit tolerance to this import boundary, never ordinary observers.
-                try { document->flushPendingChanges(); }
-                catch (const std::exception& error) { failure += "\n" + QString::fromUtf8(error.what()); }
-                catch (...) { failure += "\n" + tr("Project publication failed."); }
                 finish("succeeded","project.publication_warning",failure);
             } else {
                 // Rollback can unregister every newly created child before the
                 // queued property notifications are drained.
+                if (pathSwapped) fileController->swapProjectPath(projectPath);
+                if (viewSwapped) settings->swapCommittedConfiguration(*preparedView);
                 std::uint64_t restoredRevision = m_revision;
                 bool restoredContent = true;
                 if (installed) {
@@ -1450,14 +1390,21 @@ void ProjectImportHandler::commit() {
                         if (restored) restoredRevision = restored.revision;
                     } catch (...) { restoredContent = false; }
                 }
-                transaction.rollback();
                 if (installed && restoredContent) {
-                    TransientUpdateGuard derived;
-                    config->setFilaments(SliceSettingsBridge::documentFilaments(previous.view().filament_slots));
-                    config->setActiveRevision(restoredRevision);
+                    try {
+                        TransientUpdateGuard derived;
+                        config->setFilaments(SliceSettingsBridge::documentFilaments(previous.view().filament_slots));
+                        config->setActiveRevision(restoredRevision);
+                    } catch (...) {
+                        restoredContent = false;
+                    }
                 }
-                document->rebuildRelationsFromReferenceFields();
-                document->flushPendingChanges();
+                try {
+                    transaction->rollback();
+                } catch (const std::exception& error) {
+                    finish("failed", "project.recovery_failed", QString::fromUtf8(error.what()));
+                    return;
+                }
                 finish("failed",restoredContent ? "project.commit_failed" : "project.recovery_failed",failure);
             }
         }

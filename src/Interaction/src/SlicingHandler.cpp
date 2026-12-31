@@ -50,7 +50,6 @@ REGISTER_INTERACTION_ACTION(
 #include <QDateTime>
 #include <QTimer>
 #include <QScopedValueRollback>
-#include <TransactionManager.hpp>
 #include <chrono>
 #include <algorithm>
 #include <vtkCellArray.h>
@@ -421,7 +420,7 @@ ActionState SlicingHandler::onEnter(std::shared_ptr<ActionContext> context) {
 }
 
 void SlicingHandler::startPlateBatch() {
-    if (TransactionManager::instance().isInTransaction()) {
+    if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
         m_context->setError(ActionErrorCode::Internal, tr("Finish the current edit before slicing all plates."));
         return;
     }
@@ -538,7 +537,7 @@ void SlicingHandler::finishPlateBatch(BatchEnd end) {
             if (next != batch.targets.end()) selected = next->id;
         }
         if (DocumentManager::instance()->getDB<PrintBedDB>(selected) &&
-            !TransactionManager::instance().isInTransaction()) {
+            (DocumentManager::instance()->transactionDocument().transactionState() == GeoPlatform::Document::TransactionState::Idle)) {
             if (const auto config = batchSlicingConfig(); config && config->getActivePrintBedDBId() != selected) {
                 TransientUpdateGuard derived;
                 config->setActivePrintBedDBId(selected);
@@ -558,6 +557,8 @@ void SlicingHandler::finishPlateBatch(BatchEnd end) {
     if (end == BatchEnd::Cancelled) summary += QStringLiteral(" ") + tr("Slicing cancelled.");
     if (end == BatchEnd::InputsChanged) summary += QStringLiteral(" ") + tr("Project or slice settings changed. Slicing stopped.");
     if (end == BatchEnd::Superseded) summary += QStringLiteral(" ") + tr("Slicing was superseded.");
+    if (end == BatchEnd::RecoveryFailed) summary += QStringLiteral(" ") +
+        tr("Document recovery failed. Reopen the project before slicing.");
     if (batch.skipped) summary += QStringLiteral(" ") + tr("Skipped %1 empty or unprintable plates.").arg(batch.skipped);
     if (!batch.failures.isEmpty()) summary += QLatin1Char('\n') + batch.failures.join(QLatin1Char('\n'));
     QVariantMap result{{"plates", batch.results}, {"success", success}, {"cancelled", !finished},
@@ -1180,6 +1181,8 @@ void SlicingHandler::onTaskCompleted() {
     try { m_taskWatcher->future().waitForFinished(); }
     catch (const std::exception& error) { m_success = false; m_errorMessage = QString::fromUtf8(error.what()); }
     catch (...) { m_success = false; m_errorMessage = QStringLiteral("Unexpected slicing task failure"); }
+    const auto documentState = DocumentManager::instance()->transactionDocument().transactionState();
+    const bool recoveryRequired = documentState == GeoPlatform::Document::TransactionState::RecoveryRequired;
     if (m_batch) {
         if (!SlicingPreviewBridge::instance()->acceptsPublication(m_publicationEpoch)) {
             finishPlateBatch(BatchEnd::Superseded);
@@ -1189,7 +1192,11 @@ void SlicingHandler::onTaskCompleted() {
             finishPlateBatch(BatchEnd::Cancelled);
             return;
         }
-        if (TransactionManager::instance().isInTransaction()) {
+        if (recoveryRequired) {
+            finishPlateBatch(BatchEnd::RecoveryFailed);
+            return;
+        }
+        if (documentState != GeoPlatform::Document::TransactionState::Idle) {
             m_waitingForDocument = true;
             return;
         }
@@ -1215,7 +1222,11 @@ void SlicingHandler::onTaskCompleted() {
         std::chrono::steady_clock::now() - m_taskStartTime).count();
     if (!m_waitingForDocument)
         LOG_INFO("[SLICING TIMING] Backend ready task={} elapsed={}ms", m_taskId.toStdString(), duration);
-    if (m_success && TransactionManager::instance().isInTransaction()) {
+    if (m_success && recoveryRequired) {
+        m_success = false;
+        m_errorMessage = tr("Document recovery failed. Reopen the project before slicing.");
+    }
+    if (m_success && documentState != GeoPlatform::Document::TransactionState::Idle) {
         m_waitingForDocument = true;
         return;
     }
@@ -1234,6 +1245,7 @@ void SlicingHandler::onTaskCompleted() {
     // 只处理切片模式（导入由 GCodeImportHandler 处理）
     if (m_mode == Mode::Slice) {
         const auto completedTaskEpoch = m_publicationEpoch;
+        const auto completedTaskId = m_taskId;
         const auto completedOutput = m_pendingOutput;
         if (m_success && m_localProcessRevision != SliceSettingsBridge::instance()->localProcessRevision()) {
             m_success = false;
@@ -1241,10 +1253,13 @@ void SlicingHandler::onTaskCompleted() {
         }
         if (m_success) {
             // 在主线程中创建可视化
+            if (completedOutput) completedOutput->localProcessRevision = m_localProcessRevision;
             try { createToolpathPreview(); }
             catch (const std::exception& error) { m_success = false; m_errorMessage = QString::fromUtf8(error.what()); }
             catch (...) { m_success = false; m_errorMessage = QStringLiteral("Unexpected toolpath publication failure"); }
         }
+
+        if (m_publicationEpoch != completedTaskEpoch || m_taskId != completedTaskId) return;
 
         if (m_batch) {
             auto* bridge = SlicingPreviewBridge::instance();
@@ -1443,7 +1458,11 @@ QString SlicingHandler::getOrExportSupportMeshSTL() {
 
 void SlicingHandler::createToolpathPreview() {
     if (!m_success || !m_pendingOutput) return;
-    auto published = GeoPlatform::publishToolpathResult(m_pendingOutput, std::move(m_preparedPreview), m_publicationEpoch);
+    const auto output = m_pendingOutput;
+    const auto taskId = m_taskId;
+    const auto epoch = m_publicationEpoch;
+    auto published = GeoPlatform::publishToolpathResult(output, std::move(m_preparedPreview), epoch);
+    if (m_pendingOutput != output || m_taskId != taskId || m_publicationEpoch != epoch) return;
     m_success = published.accepted;
     if (!m_success) { m_errorMessage = published.error; return; }
     m_sliceWarnings = m_pendingOutput->warnings;

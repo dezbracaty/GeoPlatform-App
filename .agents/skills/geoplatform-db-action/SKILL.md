@@ -39,7 +39,7 @@ QML/正式调用者 → ActionManager 或现有 Bridge/服务
 ## 必须核对的当前行为
 
 - `AutoRegisterDB::onCreated()` 是 `final`：扩展初始化钩子，不能依照旧注释重新覆盖它。
-- `TransactionGuard` 析构默认提交；需要撤销部分写入的失败路径显式 `rollback()`，不能假定异常自动回滚。
+- `BaseDocument::beginTransaction()` 返回编辑句柄后才能开始这笔事务。成功路径显式调用 `commit()`，未结算的句柄在析构时尝试回滚。需要确认取消是否已恢复时，检查 `rollback()` 的结果和文档状态。
 - `DocumentManager` 的监听回调在发布通知的调用线程运行；监听容器有锁不代表回调自动进入 GUI 线程。
 - `triggerAction()` 的布尔返回及 `accepted` 不等于异步业务完成；检查结果与完成信号。
 

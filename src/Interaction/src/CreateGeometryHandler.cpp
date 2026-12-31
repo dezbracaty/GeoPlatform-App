@@ -21,7 +21,6 @@ REGISTER_INTERACTION_ACTION(
 #include "ActionHandlerRegistry.hpp"
 #include "AIDescriptorHelper.hpp"
 #include <DocumentManager.hpp>
-#include <TransactionManager.hpp>
 #include <PrintBedDB.hpp>
 #include "SlicingPreviewBridge.hpp"
 #include <cmath>
@@ -397,7 +396,8 @@ bool CreateGeometryHandler::executeParametricCommand(const QString& commandType,
 void CreateGeometryHandler::updatePrintBedGrid(const QVariantMap& params) {
     // LOG_INFO("Updating PrintBed grid visibility");
 
-    TransactionGuard guard("Update PrintBed Grid");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Update PrintBed Grid");
+    if (!guard) return;
 
     // Get DocumentManager instance
     auto* docManager = DocumentManager::instance();
@@ -418,12 +418,14 @@ void CreateGeometryHandler::updatePrintBedGrid(const QVariantMap& params) {
             // setShowGrid() 通过 markGeometryChanged() 自动触发 VTK 几何体更新
         }
     }
+    guard->commit();
 }
 
 void CreateGeometryHandler::updatePrintBedBounds(const QVariantMap& params) {
     // LOG_INFO("Updating PrintBed bounds visibility");
 
-    TransactionGuard guard("Update PrintBed Bounds");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Update PrintBed Bounds");
+    if (!guard) return;
 
     // Get DocumentManager instance
     auto* docManager = DocumentManager::instance();
@@ -444,16 +446,14 @@ void CreateGeometryHandler::updatePrintBedBounds(const QVariantMap& params) {
             // setShowBounds() 通过 markGeometryChanged() 自动触发 VTK 几何体更新
         }
     }
+    guard->commit();
 }
 
 void CreateGeometryHandler::clearAll() {
-    TransactionGuard guard("Clear All");
-
-    // 获取DocumentManager实例
-    auto* docManager = DocumentManager::instance();
-
-    // 清空所有几何体
-    docManager->clearAllGeometry();
+    if (!DocumentManager::instance()->clearAllGeometry()) {
+        m_context->setError(ActionErrorCode::ContractValidation, "Could not clear document geometry");
+        return;
+    }
     // The bridge observes only its primary selection; an unordered multi-object
     // deletion can otherwise leave another deleted ID selected.
     SelectionBridge::instance()->clearSelection();

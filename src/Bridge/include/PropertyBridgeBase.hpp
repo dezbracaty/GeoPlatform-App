@@ -6,8 +6,6 @@
 #include <functional>
 #include <any>
 #include <DocumentManager.hpp>
-#include <Transaction.hpp>
-#include <TransactionManager.hpp>
 
 /**
  * @brief Base class for property bridges between QML and C++ with transaction support
@@ -75,7 +73,7 @@ protected:
      * @param transactionName Name for the undo/redo operation
      * @param action The action to execute within the transaction
      */
-    void executeInTransaction(const QString& transactionName,
+    bool executeInTransaction(const QString& transactionName,
                               std::function<void()> action);
 
     /**

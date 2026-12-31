@@ -1,6 +1,5 @@
 #include <PrintBedPlacementUtil.hpp>
 #include "AlignmentHandler.hpp"
-#include <QScopeGuard>
 #include "InteractionRegistration.hpp"
 
 REGISTER_PERSISTENT_INTERACTION_ACTION(
@@ -14,7 +13,6 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(
 #include <ModelInstanceDB.hpp>
 #include <PrintBedCollisionDetector.hpp>
 #include <PrintBedDB.hpp>
-#include <TransactionManager.hpp>
 #include <SelectionBridge.hpp>
 #include "Foundation/Log.h"
 #include "NotificationManager.h"
@@ -358,7 +356,8 @@ AlignmentHandler::AlignmentResult AlignmentHandler::alignToBed(
     }
 
     try {
-        TransactionGuard guard("Align to Bed");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Align to Bed");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
         const BedDimensions bed = getBedDimensions(modelIds);
 
         // 计算所有模型的边界框
@@ -429,11 +428,11 @@ AlignmentHandler::AlignmentResult AlignmentHandler::alignToBed(
 
         result.newTransforms = newTransforms;
         result.combinedBounds = m_boundsCalculator->calculateCombinedBounds(modelIds);
+        guard->commit();
         result.success = (result.processedCount == modelIds.size());
 
-        guard.commit();
-
     } catch (const std::exception& e) {
+        result.processedCount = 0;
         result.errorMessage = QString("Alignment failed: %1").arg(e.what());
         LOG_ERROR("AlignToBed failed: {}", e.what());
     }
@@ -456,7 +455,8 @@ AlignmentHandler::AlignmentResult AlignmentHandler::centerToBed(
     }
 
     try {
-        TransactionGuard guard("Center to Bed");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Center to Bed");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
 
         // 计算组合边界框
         auto combinedBounds = m_boundsCalculator->calculateCombinedBounds(modelIds);
@@ -510,11 +510,11 @@ AlignmentHandler::AlignmentResult AlignmentHandler::centerToBed(
 
         result.newTransforms = newTransforms;
         result.combinedBounds = m_boundsCalculator->calculateCombinedBounds(modelIds);
+        guard->commit();
         result.success = (result.processedCount == modelIds.size());
 
-        guard.commit();
-
     } catch (const std::exception& e) {
+        result.processedCount = 0;
         result.errorMessage = QString("Centering failed: %1").arg(e.what());
         LOG_ERROR("CenterToBed failed: {}", e.what());
     }
@@ -559,11 +559,9 @@ AlignmentHandler::AlignmentResult AlignmentHandler::smartPlace(
             return result;
         }
 
-        // Compute and validate the final placement before publishing anything.
-        // Calling alignToBed/centerToBed here would open nested transactions;
-        // TransDB commits the active transaction when a new one starts.
-        TransactionGuard guard("Smart Place");
-        const auto rollback = qScopeGuard([&] { guard.rollback(); });
+        // Apply the validated placement for all models in one transaction.
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Smart Place");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
         for (std::size_t i = 0; i < modelIds.size(); ++i) {
             if (!applyTransformToModel(modelIds[i], transforms[i])) {
                 result.errorMessage = "Failed to apply Smart Place transform";
@@ -571,11 +569,11 @@ AlignmentHandler::AlignmentResult AlignmentHandler::smartPlace(
             }
         }
 
-        result.success = true;
         result.processedCount = modelIds.size();
         result.combinedBounds = m_boundsCalculator->calculateCombinedBounds(modelIds);
         result.newTransforms = std::move(transforms);
-        guard.commit();
+        guard->commit();
+        result.success = true;
 
     } catch (const std::exception& e) {
         result.success = false;
@@ -603,7 +601,8 @@ AlignmentHandler::AlignmentResult AlignmentHandler::alignOnAxis(
     }
 
     try {
-        TransactionGuard guard("Axis Alignment");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Axis Alignment");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
 
         // 计算目标位置
         float targetValue = 0.0f;
@@ -674,13 +673,14 @@ AlignmentHandler::AlignmentResult AlignmentHandler::alignOnAxis(
             }
         }
 
-        result.success = (result.processedCount == modelIds.size());
         result.newTransforms = newTransforms;
         result.combinedBounds = m_boundsCalculator->calculateCombinedBounds(modelIds);
 
-        guard.commit();
+        guard->commit();
+        result.success = (result.processedCount == modelIds.size());
 
     } catch (const std::exception& e) {
+        result.processedCount = 0;
         result.errorMessage = QString("Axis alignment failed: %1").arg(e.what());
         LOG_ERROR("AlignOnAxis failed: {}", e.what());
     }

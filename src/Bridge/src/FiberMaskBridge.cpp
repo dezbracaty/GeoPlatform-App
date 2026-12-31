@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include "FiberMaskBridge.hpp"
 #include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
@@ -6,7 +7,6 @@
 #include <FiberMaskDB.hpp>
 #include <ModelInstanceDB.hpp>
 #include <QTimer>
-#include <TransactionManager.hpp>
 #include <algorithm>
 
 FiberMaskBridge::FiberMaskBridge(QObject* parent) : BridgeBase(parent) {
@@ -81,7 +81,7 @@ void FiberMaskBridge::setMaskVisible(qulonglong value, bool visible) {
     const auto mask = document ? document->getDB<FiberMaskDB>(DBInstanceID(value)) : nullptr;
     if (!mask || mask->getVisible() == visible)
         return;
-    if (TransactionManager::instance().isInTransaction()) {
+    if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
         m_state.insert("error", tr("Cannot change mask visibility while another document operation is active."));
         emit changed();
         // Refresh even when the data is unchanged to undo an optimistic switch toggle.
@@ -90,8 +90,10 @@ void FiberMaskBridge::setMaskVisible(qulonglong value, bool visible) {
         return;
     }
     {
-        TransactionGuard transaction("Show or hide fiber mask");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Show or hide fiber mask");
+        if (!transaction) return;
         mask->setVisible(visible);
+        transaction->commit();
     }
     refreshModelGroups();
     if (active())

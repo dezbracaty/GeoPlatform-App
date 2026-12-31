@@ -10,7 +10,6 @@
 #include <ActionManager.hpp>
 #include <ActionHandlerRegistry.hpp>
 #include <DocumentManager.hpp>
-#include <TransactionManager.hpp>
 #include <PrintBedDB.hpp>
 #include "TestModelGraphFixture.hpp"
 #include <QGuiApplication>
@@ -289,7 +288,7 @@ void checkToolpathHandlerCompletion() {
     auto* document = DocumentManager::instance();
     document->unregisterDBInstance(bed->getDBInstanceID());
     document->flushPendingChanges();
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
     notifier->configureDesktopNotifications(nullptr, {});
     std::cout << "Handler completion and import checks passed\n";
 }

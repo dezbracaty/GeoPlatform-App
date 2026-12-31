@@ -121,7 +121,7 @@ private:
         QStringList failures;
         QVariantList results;
     };
-    enum class BatchEnd { Finished, Cancelled, InputsChanged, Superseded };
+    enum class BatchEnd { Finished, Cancelled, InputsChanged, Superseded, RecoveryFailed };
     std::optional<PlateBatch> m_batch;
 
     void startPlateBatch();

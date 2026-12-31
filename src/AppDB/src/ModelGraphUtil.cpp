@@ -7,7 +7,6 @@
 #include <ModelInstanceDB.hpp>
 #include <ModelObjectDB.hpp>
 #include <ModelSurfaceColorDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -24,11 +23,12 @@ void setError(std::string* output, const std::string& message) {
     if (output) *output = message;
 }
 
-std::unique_ptr<TransactionGuard> transactionIfNeeded(
-    const std::string& description) {
-    return TransactionManager::instance().isInTransaction()
-        ? nullptr
-        : std::make_unique<TransactionGuard>(description);
+std::optional<TransactionGuard> transactionIfNeeded(const std::string& description) {
+    auto& document = DocumentManager::instance()->transactionDocument();
+    if (document.transactionState() == GeoPlatform::Document::TransactionState::Editing) return std::nullopt;
+    auto transaction = document.beginTransaction(description);
+    if (!transaction) throw std::logic_error("Document is unavailable for model graph edits");
+    return transaction;
 }
 
 bool sameTriangleGeometry(const ModelGeometryDB::ReadHandle& previous,
@@ -674,7 +674,10 @@ bool ModelGraphUtil::removePart(DBInstanceID id, std::string* error) {
     auto transaction = transactionIfNeeded("Remove Model Part");
     const bool removed = document->unregisterDBInstance(id);
     if (removed && owner) owner->setUseSourceAppearance(false);
-    if (transaction) removed ? transaction->commit() : transaction->rollback();
+    if (transaction) {
+        if (removed) transaction->commit();
+        else transaction->rollback();
+    }
     if (!removed) setError(error, "Unable to remove ModelPartDB");
     return removed;
 }
@@ -713,7 +716,10 @@ bool ModelGraphUtil::removeObject(DBInstanceID id, std::string* error) {
     }
     auto transaction = transactionIfNeeded("Remove Model Object");
     const bool removed = document->unregisterDBInstance(id);
-    if (transaction) removed ? transaction->commit() : transaction->rollback();
+    if (transaction) {
+        if (removed) transaction->commit();
+        else transaction->rollback();
+    }
     return removed;
 }
 

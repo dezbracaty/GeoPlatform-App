@@ -3,7 +3,6 @@
 #include "BridgeRegistration.hpp"
 #include <DocumentManager.hpp>
 #include <MaterialDB.hpp>
-#include <TransactionManager.hpp>
 #include "Foundation/Log.h"
 
 PrintBedPropertyBridge::PrintBedPropertyBridge(QObject* parent)
@@ -495,12 +494,13 @@ void PrintBedPropertyBridge::setOpacity(float opacity) {
 void PrintBedPropertyBridge::setMaterialPreset(int preset) {
     if (m_materialPreset == preset) return;
 
-    executeInTransaction(tr("Apply Material Preset"), [this, preset]() {
-        if (auto printBed = getPrintBedDB()) {
-            printBed->applyMaterialPreset(static_cast<PrintBedDB::MaterialPreset>(preset));
-        }
-    });
-    m_materialPreset = preset;
+    bool applied = false;
+    if (executeInTransaction(tr("Apply Material Preset"), [this, preset, &applied] {
+            if (auto printBed = getPrintBedDB())
+                applied = printBed->writeMaterialPreset(static_cast<PrintBedDB::MaterialPreset>(preset));
+        }) && applied) {
+        m_materialPreset = preset;
+    }
 }
 
 void PrintBedPropertyBridge::setRenderingMode(int mode) {

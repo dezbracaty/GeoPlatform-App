@@ -31,7 +31,6 @@
 #include <PrintBedDefinition.hpp>
 #include <PrintBedCollisionDetector.hpp>
 #include <PrintBedTemplateDB.hpp>
-#include <TransactionManager.hpp>
 #include <QScopeGuard>
 #include <cmath>
 #include <vtkCubeSource.h>
@@ -137,6 +136,7 @@
 #include <QPromise>
 #include <PrintBedRelations.hpp>
 #include <ProjectImportHandler.hpp>
+#include <ModelFileController.hpp>
 #include <ToolpathPreviewRelations.hpp>
 #include <miniz.h>
 #include <functional>
@@ -995,7 +995,6 @@ QString importAndWait(const QString& filename, const QString& intent,
     require(QTest::qWaitFor([&]{return completions==1 && !TaskStateNotifier::instance()->isBusy();},20000),
             "Concrete 3MF task did not complete exactly once and release its busy state");
     require(source == bytes(path), "Application import modified its controlled input");
-    DocumentManager::instance()->flushPendingChanges();
     return warnings.join('\n');
 }
 
@@ -1037,6 +1036,55 @@ void checkSharedInstances() {
     require(std::abs(std::abs(delta.x) - 60) < 1e-4 && std::abs(delta.y) < 1e-4 && std::abs(delta.z) < 1e-4,
             "Geometry append changed the source relative placement");
 }
+void checkProjectHistorySwitch(const QString& path) {
+    auto* document = DocumentManager::instance();
+    auto& history = document->transactionDocument();
+    auto* actions = ActionManager::getInstance();
+    bool saved = false;
+    const auto save = QObject::connect(actions, &ActionManager::actionCompleted, actions,
+        [&](const QString& action, bool success) { if (action == "project.save") saved = success; });
+    const auto stopSave = qScopeGuard([&] { QObject::disconnect(save); });
+    const auto receipt = actions->invokeActionWithReceipt("project.save", {{"filePath", path}, {"format", "3mf"}});
+    require(receipt.value("accepted").toBool() && QTest::qWaitFor([&] { return saved; }, 15000) && QFile::exists(path),
+            "Could not save the real project replacement fixture");
+
+    const auto oldInstances = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
+    require(!oldInstances.empty(), "Project replacement needs an existing model");
+    auto seed = history.beginTransaction("Previous project redo").value();
+    oldInstances.front()->setPosition(oldInstances.front()->getPosition() + Vector3{1, 0, 0});
+    seed.commit();
+    require(history.undo() && history.getRedoStackSize() == 1, "Could not seed previous project redo");
+
+    auto* bridge = SlicingPreviewBridge::instance();
+    const auto oldEpoch = bridge->beginOutputTask();
+    std::uint64_t nextEpoch = 0;
+    std::optional<TransactionGuard> nextEdit;
+    bool historySwitched = false;
+    const auto listener = history.addTransactionCommittedListener([&](const auto& event) {
+        if (event.summary.description != "Open 3MF Project") return;
+        historySwitched = !event.recorded && !history.getUndoStackSize() && !history.getRedoStackSize() &&
+            ModelFileController::instance()->projectFile() == QUrl::fromLocalFile(path).toString();
+        nextEdit.emplace(history.beginTransaction("First edit in replacement project").value());
+        nextEpoch = bridge->beginOutputTask();
+        const auto newInstances = objects<ModelInstanceDB>(AppDBTypes::MODEL_INSTANCE_DB);
+        if (!newInstances.empty()) {
+            const auto& model = newInstances.front();
+            model->setPosition(model->getPosition() + Vector3{2, 0, 0});
+        }
+    });
+    const auto stopListening = qScopeGuard([&] { history.removeTransactionCommittedListener(listener); });
+    importAndWait(path, "project", "project.open");
+    require(historySwitched && nextEdit && nextEdit->isActive() && nextEpoch != oldEpoch &&
+            bridge->publicationEpoch() == nextEpoch && !bridge->currentOutput() &&
+            !document->getDBInstance(oldInstances.front()->getDBInstanceID()) &&
+            !history.getUndoStackSize() && !history.getRedoStackSize(),
+            "Project Open touched the new project's edit, pending slice, or history");
+    nextEdit->commit();
+    require(history.getUndoStackSize() == 1 &&
+            history.getNextUndoDescription() == "First edit in replacement project" && !history.canRedo(),
+            "Project Open cleared the reentrant edit's history");
+}
+
 }
 
 int run(int argc, char** argv) {
@@ -1074,6 +1122,7 @@ int run(int argc, char** argv) {
                 objects<ModelObjectDB>(AppDBTypes::MODEL_OBJECT_DB).empty(), "Undo left a shared 3MF model graph");
         require(ActionManager::getInstance()->triggerAction("edit.redo"), "Cannot redo shared 3MF append");
         checkSharedInstances();
+        checkProjectHistorySwitch(settings.filePath("replacement.3mf"));
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         status = 1;
@@ -1408,9 +1457,10 @@ int run(int argc, char** argv) {
         require(config != nullptr, "Invalid slicing DB");
         TestModelGraphFixture model;
         {
-            TransactionGuard transaction("Floating config model fixture");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Floating config model fixture").value();
             model = createTestModelGraph(testModelTriangle(), "Popup real model");
             require(static_cast<bool>(model), "Cannot create real model graph");
+            transaction.commit();
         }
         QQmlEngine engine;
         auto switchWindow = PrinterSwitchTestSupport::ensureWindow(engine);
@@ -1659,8 +1709,9 @@ int run(int argc, char** argv) {
                     {{flowKey, initialSlotFlow}}).isEmpty(), "Could not restore the slot fixture value");
         require(settings->setFilamentColor(3, QColor("#419063")), "Cannot color retained slot");
         {
-            TransactionGuard transaction("Assign retained material");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Assign retained material").value();
             model.object->setDefaultFilamentSlot(4);
+            transaction.commit();
         }
         require(settings->removeFilamentSlot(2), "Cannot remove the middle base-material slot");
         const auto afterRemoval = settings->filamentSlots();
@@ -2349,7 +2400,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
     using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
     auto* menu = document->getUndoRedoManager();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     auto* selection = SelectionBridge::instance();
     auto* preview = SlicingPreviewBridge::instance();
     auto* actions = ActionManager::getInstance();
@@ -2498,7 +2549,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
     invoke(b, false);
     document->removeChangeListener(rejectDeletion);
     verifyRestored();
-    check(interruptedAfterWrite && !history.isInTransaction() && !menu->canUndo() &&
+    check(interruptedAfterWrite && !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !menu->canUndo() &&
           history.getRedoStackSize() == redoCount && config->getActivePrintBedDBId() == bId,
           "Pre-install failure did not restore history, active plate and graph");
     config->setActivePrintBedDBId(c->getDBInstanceID());
@@ -2520,18 +2571,19 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
         });
         invoke(b);
         verifyMiddle();
-        check(lateTransform == 1 && lateBounds == 1 && !history.isInTransaction(),
+        check(lateTransform == 1 && lateBounds == 1 && !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle),
               "Committed Transform exception lost the late observer or left the transaction open");
     }
     menu->undo();
     verifyRestored();
     {
-        const auto original = history.onTransactionCommitted;
-        const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
-        history.onTransactionCommitted = [](const auto&) { throw std::runtime_error("Before document dispatch"); };
+        const auto throwing = history.addTransactionCommittedListener([](const auto&) {
+            throw std::runtime_error("Commit observer failed");
+        });
+        const auto restore = qScopeGuard([&] { history.removeTransactionCommittedListener(throwing); });
         invoke(b);
         verifyMiddle();
-        check(!history.isInTransaction(), "Pre-dispatch commit observer left history open");
+        check(!(history.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Pre-dispatch commit observer left history open");
     }
     menu->undo();
     {
@@ -2541,7 +2593,7 @@ void checkCompactPrintPlate(const QTemporaryDir& fixture) {
         const auto remove = qScopeGuard([&] { history.removeTransactionCommittedListener(late); });
         invoke(b);
         verifyMiddle();
-        check(!history.isInTransaction(), "Post-dispatch commit observer left history open");
+        check(!(history.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Post-dispatch commit observer left history open");
     }
     menu->undo();
     verifyRestored();
@@ -2624,7 +2676,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     auto* actions = ActionManager::getInstance();
     auto* bridge = SlicingPreviewBridge::instance();
     auto* menu = document->getUndoRedoManager();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     const auto* action = rename ? "plate.rename" : "plate.toggle_lock";
     registerSharedActionHandler<ProjectControlHandler>({action});
     GeoPlatform::DBRelations::registerModule();
@@ -2714,7 +2766,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         const auto checkNoOp = [&](const std::string& stored, const QString& submitted) {
             target->setPlateName(stored);
             menu->clear();
-            { TransactionGuard previous("Previous name edit"); target->setPlateName("next"); previous.commit(); }
+            { auto previous = DocumentManager::instance()->transactionDocument().beginTransaction("Previous name edit").value(); target->setPlateName("next"); previous.commit(); }
             menu->undo();
             const auto previousNotifications = notifications.size();
             const auto result = edit(submitted, true);
@@ -2736,7 +2788,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         edit(QStringLiteral("valid"), false);
         tasks->endTask(busy);
         {
-            TransactionGuard blocked("Rename fixture active transaction");
+            auto blocked = DocumentManager::instance()->transactionDocument().beginTransaction("Rename fixture active transaction").value();
             edit(QStringLiteral("valid"), false);
             blocked.rollback();
         }
@@ -2755,7 +2807,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         const auto changed = edit(u' ' + literal + u' ', true);
         check(changed.value("changed").toBool() && changed.value("printBedId") == id.toQString() &&
               history.getUndoTransactionSummary().changeCount == 1 && commitFailures == 1 &&
-              !history.isInTransaction() && menu->canUndo() && !menu->canRedo() &&
+              !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && menu->canUndo() && !menu->canRedo() &&
               menu->undoDescription() == "Rename Print Plate", "Rename did not finish the committed transaction");
         nameIs(literal.toStdString());
         menu->undo();
@@ -2779,7 +2831,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         const auto installed = history.getUndoTransactionSummary().id;
         { ImmediateNotifyGuard immediate; edit(QStringLiteral("rollback"), false); }
         nameIs(literal.toStdString());
-        check(!history.isInTransaction() && history.getUndoTransactionSummary().id == installed && commitFailures == 1,
+        check(!(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && history.getUndoTransactionSummary().id == installed && commitFailures == 1,
               "Pre-commit failure kept a partially published name or history entry");
         std::cout << "Plate rename Action passed legacy no-op, redo, validation, busy, observers and output invariants\n";
         return;
@@ -2797,7 +2849,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     invoke(params, false);
     tasks->endTask(busy);
     {
-        TransactionGuard blocked("Lock fixture active transaction");
+        auto blocked = DocumentManager::instance()->transactionDocument().beginTransaction("Lock fixture active transaction").value();
         invoke(params, false);
         blocked.rollback();
     }
@@ -2842,7 +2894,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     counts({true,false,true,false});
 
     menu->clear();
-    { TransactionGuard previous("Previous lock edit"); target->setLocked(true); previous.commit(); }
+    { auto previous = DocumentManager::instance()->transactionDocument().beginTransaction("Previous lock edit").value(); target->setLocked(true); previous.commit(); }
     menu->undo();
     check(!menu->canUndo() && menu->canRedo() && menu->undoDescription().isEmpty() &&
           menu->redoDescription() == "Previous lock edit", "Prepare a Redo-only menu state");
@@ -2853,7 +2905,7 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
     });
     auto removeCommit = qScopeGuard([&] { history.removeTransactionCommittedListener(commit); });
     toggled(true);
-    check(injected == 1 && !history.isInTransaction() && menu->canUndo() && !menu->canRedo() &&
+    check(injected == 1 && !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && menu->canUndo() && !menu->canRedo() &&
           menu->undoDescription() == "Toggle Print Plate Lock" && menu->redoDescription().isEmpty(),
           "Committed exception left stale menu state or an open transaction");
     counts({true,false,true,false,true,false,true});
@@ -2880,17 +2932,17 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         armed = false;
     }
     counts({true,false,true,false,true,false,true,false,false});
-    check(!target->getLocked() && !target->lockedForRendering() && !history.isInTransaction() &&
+    check(!target->getLocked() && !target->lockedForRendering() && !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) &&
           injected == 1 && !menu->canUndo() && menu->canRedo(), "Pre-install failure did not roll back cleanly");
 
     {
-        const auto original = history.onTransactionCommitted;
-        const auto restore = qScopeGuard([&] { history.onTransactionCommitted = original; });
-        history.onTransactionCommitted = [&](const auto&) {
-            history.beginTransaction("Next print plate edit");
+        std::optional<TransactionGuard> nextEdit;
+        const auto throwing = history.addTransactionCommittedListener([&](const auto&) {
+            nextEdit.emplace(history.beginTransaction("Next print plate edit").value());
             document->notifyPropertyChangeIsolatingListeners(target.get(), "NextPlateHint");
             throw std::runtime_error("Injected before subsequent history observers");
-        };
+        });
+        const auto restore = qScopeGuard([&] { history.removeTransactionCommittedListener(throwing); });
         int nextHints = 0;
         const auto hint = document->addChangeListener([&](const auto& change) {
             if (change.id == id && change.propertyName == "NextPlateHint") ++nextHints;
@@ -2898,10 +2950,10 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         const auto removeHint = qScopeGuard([&] { document->removeChangeListener(hint); });
         toggled(true);
         counts({true,false,true,false,true,false,true,false,false,true});
-        check(injected == 2 && history.isInTransaction() && nextHints == 0 && menu->canUndo() && !menu->canRedo(),
+        check(injected == 2 && (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && nextHints == 0 && !menu->canUndo() && !menu->canRedo(),
               "Committed exception interrupted history observers or consumed the next edit");
-        history.commitTransaction();
-        check(!history.isInTransaction() && nextHints == 1, "The next edit lost its own document batch");
+        nextEdit->commit();
+        check(!(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && nextHints == 1, "The next edit lost its own document batch");
     }
 
     QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
@@ -2931,16 +2983,12 @@ void checkPlateEdit(const QTemporaryDir& fixture, bool rename) {
         document->removeChangeListener(firstTransform);
         document->removeChangeListener(lastTransform);
     });
-    TransactionGuard move("Fixture Transform observer isolation boundary");
+    auto move = DocumentManager::instance()->transactionDocument().beginTransaction("Fixture Transform observer isolation boundary").value();
     graph.instance->setPosition(graph.instance->getPosition() + Vector3{1,0,0});
-    bool transformException = false;
-    try {
-        move.commit();
-    } catch (const std::runtime_error& error) {
-        transformException = QString::fromUtf8(error.what()) == "Injected Transform observer failure";
-    }
-    check(transformException && earlyTransform == 1 && lateTransform == 1 && !history.isInTransaction(),
-          "Committed Transform failed to finish its batch and propagate the observer exception");
+    move.commit();
+    check(earlyTransform == 1 && lateTransform == 1 &&
+          history.transactionState() == GeoPlatform::Document::TransactionState::Idle,
+          "A throwing observer interrupted Transform dispatch or left the edit open");
     std::cout << "Plate lock Action admission, isolated replay, committed exception menu refresh, pre-install rollback and output isolation passed\n";
 }
 void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& bridge,
@@ -3015,7 +3063,7 @@ void checkOutputChooser(const QTemporaryDir& fixture, SlicingPreviewBridge& brid
 void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* bridge) {
     using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     const auto drain = [&] {
         document->flushPendingChanges();
         QCoreApplication::sendPostedEvents(bridge, QEvent::MetaCall);
@@ -3036,7 +3084,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
     const auto config = SlicingConfigDB::createDefault();
     config->setActivePrintBedDBId(aId);
     drain();
-    history.clear();
+    history.clearHistory();
 
     const auto deleteAction = std::make_shared<ActionContext>();
     deleteAction->setActionCode("plate.delete");
@@ -3103,7 +3151,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
         bridge->beginOutputTask(), [&](auto stage) {
             if (stage != PreviewPublicationStage::AfterRemovePrevious) return;
             noTransactionHook = true;
-            check(!history.isInTransaction() && document->unregisterDBInstance(aId),
+            check(!(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && document->unregisterDBInstance(aId),
                   "File-only publication hook did not remove the source outside a transaction");
         });
     drain();
@@ -3126,7 +3174,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
         bridge->beginOutputTask(), [&](auto stage) {
             if (stage != PreviewPublicationStage::Commit) return;
             commitHook = true;
-            check(history.isInTransaction() && !document->getDBInstance(previousId) &&
+            check((history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !document->getDBInstance(previousId) &&
                   document->unregisterDBInstance(aId), "Commit hook did not remove the source after retiring the prior preview");
         });
     drain();
@@ -3139,7 +3187,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
           "Commit-time source loss did not roll back the old preview, its material and file");
     const auto previewEpoch = bridge->beginOutputTask();
     {
-        TransactionGuard removal("Roll back preview plate removal");
+        auto removal = DocumentManager::instance()->transactionDocument().beginTransaction("Roll back preview plate removal").value();
         check(document->unregisterDBInstance(bId) && !document->getDBInstance(previousId) &&
               !bridge->currentOutput(), "Removing a plate did not cascade to its owned preview");
         removal.rollback();
@@ -3149,7 +3197,7 @@ void checkPlateOutputReplay(const QTemporaryDir& fixture, SlicingPreviewBridge* 
           document->getOwner(previousId) == bId && bridge->acceptsPublication(previewEpoch),
           "Queued deletion invalidated the restored plate's current preview");
     {
-        TransactionGuard removal("Remove preview plate");
+        auto removal = DocumentManager::instance()->transactionDocument().beginTransaction("Remove preview plate").value();
         check(document->unregisterDBInstance(bId) && !document->getDBInstance(previousId),
               "The preview was not owned by its deleted plate");
         removal.commit();
@@ -3172,7 +3220,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
                                DBInstanceID& throwFor, unsigned& thrown) {
     using namespace GeoPlatform;
     auto* document = DocumentManager::instance();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     const auto drain = [&] {
         for (int pass = 0; pass < 3; ++pass) QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     };
@@ -3209,7 +3257,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     check(bool(other), "Share the same model geometry across print beds");
     const auto otherTransform = other->getTransform();
     drain();
-    history.clear();
+    history.clearHistory();
 
     const auto output = [&](const QString& name, bool temporary = true, bool sourced = true) {
         const auto path = fixture.filePath(name + ".gcode");
@@ -3257,7 +3305,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     throwFor = id;
     check(orient() == 1, "Observer failure changed the outcome of orientation");
     throwFor = INVALID_DB_ID;
-    check(thrown == 1 && !history.isInTransaction() && history.getNextUndoDescription() == "Auto Orient Print Plate",
+    check(thrown == 1 && !(history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && history.getNextUndoDescription() == "Auto Orient Print Plate",
           "Observer failure did not leave one installed Transform transaction");
     const auto after = model->getTransform();
     const auto afterBounds = model->modelPartBoundsAt(after.getMatrix());
@@ -3291,12 +3339,12 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
 
     // Processing a queued check during the gesture cannot retire a rollback-restored result.
     {
-        TransactionGuard tool("Rollback transform");
+        auto tool = DocumentManager::instance()->transactionDocument().beginTransaction("Rollback transform").value();
         ImmediateNotifyGuard immediate;
         translate();
         bridge->queueDocumentRecheck({id});
         drain();
-        check(history.isInTransaction() && bridge->currentOutput() == sliceAfter &&
+        check((history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && bridge->currentOutput() == sliceAfter &&
               !bridge->printOutputReady(), "An open tool transaction retired or exposed the source");
         tool.rollback();
     }
@@ -3322,13 +3370,13 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
             check(!bridge->currentOutput() && !bridge->currentToolpathPreview(),
                   "Candidate completion notified before detaching old Preview");
         });
-        TransactionGuard tool("Tool remains open across clear");
+        auto tool = DocumentManager::instance()->transactionDocument().beginTransaction("Tool remains open across clear").value();
         ToolpathHandlerTestAccess::backendFinished(handler, exit ? "exit-task" : "clear-task", std::move(pending), context);
         check(ToolpathHandlerTestAccess::waiting(handler), "Finished backend did not enter publication wait");
         bool sawStop = false;
         const auto stop = QObject::connect(bridge, &SlicingPreviewBridge::playbackStopRequested, bridge, [&] {
             sawStop = true;
-            check(!bridge->currentOutput() && terminal == QStringList{"cancelled"} && history.isInTransaction(),
+            check(!bridge->currentOutput() && terminal == QStringList{"cancelled"} && (history.transactionState() != GeoPlatform::Document::TransactionState::Idle),
                   "Stop observed an old result, stale task, or closed tool transaction");
         });
         ToolpathHandlerTestAccess::action(handler, exit ? "slicing.exit" : "slicing.clearAllSliceData");
@@ -3356,13 +3404,13 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
         const auto path = pending->gcode.path;
         QStringList terminal;
         auto context = std::make_shared<ActionContext>([&](const QString& event) { terminal << event; });
-        TransactionGuard tool("Wait while cancelling ready backend");
+        auto tool = DocumentManager::instance()->transactionDocument().beginTransaction("Wait while cancelling ready backend").value();
         ToolpathHandlerTestAccess::backendFinished(handler, "cancel-wait", std::move(pending), context);
         check(ToolpathHandlerTestAccess::waiting(handler), "Second task did not wait for the tool");
         if (epoch) bridge->beginOutputTask();
         else ToolpathHandlerTestAccess::cancel(handler);
         drain();
-        check(history.isInTransaction() && terminal == QStringList{"cancelled"} && !QFile::exists(path) &&
+        check((history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && terminal == QStringList{"cancelled"} && !QFile::exists(path) &&
               !TaskStateNotifier::instance()->isBusy(), "Cancellation or epoch invalidation waited on the document");
         tool.rollback();
         bridge->notifyDocumentEditFinished();
@@ -3391,7 +3439,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
         const std::weak_ptr<ToolpathPreviewDB> weakPreview = original.preview;
         const std::weak_ptr<MaterialDB> weakMaterial = original.preview->getMaterial();
         {
-            TransactionGuard motion("Commit source transform before replacing Preview");
+            auto motion = DocumentManager::instance()->transactionDocument().beginTransaction("Commit source transform before replacing Preview").value();
             translate();
             motion.commit();
         }
@@ -3434,7 +3482,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
         }
         const auto nextMaterial = next->getMaterial();
         original.preview.reset();
-        history.clear();
+        history.clearHistory();
         drain();
         check(weakPreview.expired() && weakMaterial.expired() && document->getDBInstance(next->getDBInstanceID()) == next &&
               nextMaterial && document->getDBInstance(nextMaterial->getDBInstanceID()) == nextMaterial,
@@ -3454,7 +3502,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     check(publishToolpathResult(source, geometry, bridge->beginOutputTask()).accepted, "Publish the lease-bearing Preview A");
     source.reset();
     {
-        TransactionGuard motion("Invalidate the lease-bearing A");
+        auto motion = DocumentManager::instance()->transactionDocument().beginTransaction("Invalidate the lease-bearing A").value();
         translate();
         motion.commit();
     }
@@ -3515,7 +3563,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     const std::weak_ptr<TemporaryPrintOutput> importLease = old->gcode.lease;
     check(publishToolpathResult(std::move(old), geometry, bridge->beginOutputTask()).accepted, "Install import source A");
     {
-        TransactionGuard motion("Invalidate A before G-code import reentry");
+        auto motion = DocumentManager::instance()->transactionDocument().beginTransaction("Invalidate A before G-code import reentry").value();
         translate();
         motion.commit();
     }
@@ -3551,11 +3599,11 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     std::unique_ptr<TransactionGuard> reentrantTool;
     const auto observation = document->addChangeListener([&](const auto& change) {
         if (change.changeType == ChangeType::OBJECT_DELETED && change.id == materialId)
-            reentrantTool = std::make_unique<TransactionGuard>("Tool opens during material deletion");
+            reentrantTool = std::make_unique<TransactionGuard>(history.beginTransaction("Tool opens during material deletion").value());
     });
     bridge->clearPreview();
     document->removeChangeListener(observation);
-    check(reentrantTool && history.isInTransaction() && !bridge->currentOutput() &&
+    check(reentrantTool && (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !bridge->currentOutput() &&
           document->getDBInstance(retiredId) == installed.preview && !document->getDBInstance(materialId),
           "Remaining Preview cleanup ran inside a reentrant document transaction");
     reentrantTool->rollback();
@@ -3570,9 +3618,9 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     const auto latePath = stale->gcode.path;
     const auto staleEpoch = bridge->beginOutputTask();
     {
-        TransactionGuard tool("Model edit concurrent with a finished backend");
+        auto tool = DocumentManager::instance()->transactionDocument().beginTransaction("Model edit concurrent with a finished backend").value();
         translate();
-        check(!publishToolpathResult(stale, {}, staleEpoch).accepted && history.isInTransaction(),
+        check(!publishToolpathResult(stale, {}, staleEpoch).accepted && (history.transactionState() != GeoPlatform::Document::TransactionState::Idle),
               "Direct publication committed an already open model edit");
         tool.commit();
     }
@@ -3615,7 +3663,7 @@ void checkOrientOutputLifecycle(const QTemporaryDir& fixture, SlicingPreviewBrid
     const auto second = ModelGraphUtil::createInstance(graph.object->getDBInstanceID(), info);
     check(bool(second), "Could not add a second instance to the target plate");
     model->setTransform(info.transform);
-    history.clear();
+    history.clearHistory();
     check(orient() == 2, "One orientation action did not update both instances");
     const auto committedTransform = model->getTransform();
     const auto supportZ = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
@@ -3916,7 +3964,7 @@ ModelGraphUtil::CreateResult createTestBoxModel() {
         ModelGraphUtil::InstanceCreateInfo{});
 }
 void checkSemantics() {
-    TransactionGuard transaction("semantic fixture");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("semantic fixture").value();
     auto graph = createTestBoxModel();
     require(bool(graph), "cannot create model fixture");
     graph.object->setDefaultFilamentSlot(2);
@@ -3955,10 +4003,10 @@ void checkSemantics() {
 
 void checkPublication() {
     auto* doc = DocumentManager::instance();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     ModelGraphUtil::CreateResult original;
-    { TransactionGuard transaction("old project"); original = createTestBoxModel(); transaction.commit(); }
-    { TransactionGuard edit("old edit"); original.object->setDefaultFilamentSlot(2); edit.commit(); }
+    { auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("old project").value(); original = createTestBoxModel(); transaction.commit(); }
+    { auto edit = DocumentManager::instance()->transactionDocument().beginTransaction("old edit").value(); original.object->setDefaultFilamentSlot(2); edit.commit(); }
     require(history.undo(), "cannot prepare redo history");
     doc->flushPendingChanges();
     const auto oldUndo = history.getUndoStackSize(), oldRedo = history.getRedoStackSize();
@@ -3986,7 +4034,7 @@ void checkPublication() {
         if (checkingCommit) coherent = coherent && publishedStateCoherent();
     });
     {
-        TransactionGuard transaction("rejected project");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("rejected project").value();
         original.object->setDefaultFilamentSlot(3);
         require(ModelGraphUtil::removeObject(originalId), "cannot stage old project deletion");
         auto added = createTestBoxModel();
@@ -4022,13 +4070,13 @@ void checkPublication() {
     require(history.getUndoStackSize() == oldUndo && history.getRedoStackSize() == oldRedo,
             "rollback changed old undo/redo history");
     {
-        TransactionGuard transaction("committed project");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("committed project").value();
         auto bed = trans::TransDB::create<PrintBedDB>();
         publishedBed = bed;
         publishedConfig = GeoPlatform::SlicingConfigDB::createDefault();
         publishedConfig->setActivePrintBedDBId(bed->getDBInstanceID());
         publishedConfig->setDefaultFilamentSlot(2);
-        require(history.isInTransaction() && history.getUndoStackSize() == oldUndo,
+        require((history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && history.getUndoStackSize() == oldUndo,
                 "bed initialization prematurely committed the project transaction");
         require(ModelGraphUtil::removeObject(originalId), "cannot replace old project");
         auto graph = createTestBoxModel();
@@ -4038,7 +4086,7 @@ void checkPublication() {
         checkingCommit = true;
         transaction.commit();
         require(events > 0 && callbacks == 1, "normal notifications or transaction callback were lost");
-        history.clear();
+        history.clearHistory();
         doc->flushPendingChanges();
         require(!history.canUndo() && !history.canRedo(), "project boundary retained old history");
     }
@@ -4050,7 +4098,7 @@ void checkPublication() {
 
 void checkCoordinates() {
     auto* doc = DocumentManager::instance();
-    TransactionGuard transaction("second plate");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("second plate").value();
     auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     definition->setWidth(200); definition->setHeight(200); definition->setOrigin({10,20,0});
     auto bed = trans::TransDB::create<PrintBedDB>();
@@ -4110,8 +4158,8 @@ int fail(const char* message) {
 int lifetime() {
     GeoPlatform::DBRelations::registerModule();
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
 
     auto persistent = AutoRegisterDB::create<GlbDB>();
     if (!persistent || persistent->isTempDB() ||
@@ -4164,7 +4212,7 @@ int lifetime() {
             return fail("Preview GlbDB was visible when OBJECT_CREATED was published");
         }
 
-        transactions.clear();
+        transactions.clearHistory();
         first->setVisible(false);
         if (transactions.getUndoStackSize() != 0) {
             return fail("A change outside TransactionGuard entered undo history");
@@ -4172,8 +4220,9 @@ int lifetime() {
         first->setVisible(true);
 
         {
-            TransactionGuard guard("temporary instance visibility");
+            auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("temporary instance visibility").value();
             first->setVisible(false);
+            guard.commit();
         }
         if (transactions.getUndoStackSize() != 1 || first->getVisible()) {
             return fail("Temporary instance change was not recorded by TransactionGuard");
@@ -4185,7 +4234,7 @@ int lifetime() {
             return fail("Temporary instance property change could not be redone");
         }
 
-        transactions.clear();
+        transactions.clearHistory();
         scopedTempIds = scope.ids();
         if (scopedTempIds.size() != 4) {
             return fail("TempDBScope did not track the temporary DB instances");
@@ -4203,16 +4252,17 @@ int lifetime() {
         }
     }
 
-    transactions.clear();
+    transactions.clearHistory();
     TempDBScope lifecycleScope;
     DBInstanceID lifecycleId;
     {
-        TransactionGuard guard("temporary instance creation");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("temporary instance creation").value();
         const auto temporary = lifecycleScope.create<GlbDB>();
         if (!temporary) {
             return fail("Could not create temporary DB inside TransactionGuard");
         }
         lifecycleId = temporary->getDBInstanceID();
+        guard.commit();
     }
     if (transactions.getUndoStackSize() != 1 ||
         !document->getDBInstance(lifecycleId)) {
@@ -4227,16 +4277,23 @@ int lifetime() {
     if (!transactions.redo() || !document->getDBInstance(lifecycleId)) {
         return fail("Temporary DB creation could not be redone while scope was alive");
     }
-    // A transactional temporary object requires its owner to outlive the
-    // history that can replay it. TempDBScope never rewrites global history.
-    transactions.clear();
+    transactions.clearHistory();
     {
-        TransientUpdateGuard cleanupGuard;
+        auto guard = transactions.beginTransaction("temporary instance removal").value();
         lifecycleScope.clear();
+        guard.commit();
     }
     if (document->getDBInstance(lifecycleId)) {
         return fail("TempDBScope did not unregister the temporary DB");
     }
+    if (transactions.getUndoStackSize() != 1 ||
+        !transactions.undo() || !document->getDBInstance(lifecycleId)) {
+        return fail("Temporary DB removal could not be undone");
+    }
+    if (!transactions.redo() || document->getDBInstance(lifecycleId)) {
+        return fail("Temporary DB removal could not be redone");
+    }
+    transactions.clearHistory();
 
     document->unregisterDBInstance(persistent->getDBInstanceID());
     return 0;
@@ -4380,13 +4437,14 @@ int versioning(int argc, char** argv) {
             "geometry with a usable triangle and a degenerate facet was rejected");
     }
 
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
     {
-        TransactionGuard guard("replace model geometry");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("replace model geometry").value();
         if (!geometry->replacePolyData(triangle(20.0), "third", &error)) {
             return fail("transactional geometry replacement failed");
         }
+        guard.commit();
     }
     const std::uint64_t thirdRevision = geometry->read().revision();
     if (transactions.getUndoStackSize() != 1 ||
@@ -4407,7 +4465,7 @@ int versioning(int argc, char** argv) {
         return fail("redo did not restore geometry, bounds, and BVH together");
     }
 
-    transactions.clear();
+    transactions.clearHistory();
     const auto concurrentBase = geometry->read();
     std::atomic_bool stop{false};
     std::atomic_bool consistent{true};
@@ -4694,8 +4752,8 @@ int graph(int argc, char** argv) {
               shared.object->getDBInstanceID(),
               {identity, DBInstanceID{}, true, 1, DBInstanceID{}})
         : nullptr;
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
     const DBInstanceID sharedObjectId = shared.object
         ? shared.object->getDBInstanceID()
         : DBInstanceID{};
@@ -4748,7 +4806,7 @@ int graph(int argc, char** argv) {
     const DBInstanceID lifecycleMaterialId = lifecycle.material->getDBInstanceID();
     const DBInstanceID lifecycleFirstId = lifecycle.instance->getDBInstanceID();
     const DBInstanceID lifecycleSecondId = lifecycleSibling->getDBInstanceID();
-    transactions.clear();
+    transactions.clearHistory();
     if (!ModelGraphUtil::removeInstance(lifecycleFirstId) ||
         document->getDBInstance(lifecycleFirstId) ||
         !document->getDBInstance(lifecycleSecondId) ||
@@ -4790,7 +4848,7 @@ void require(bool ok, const std::string& message) {
     if (!ok) throw std::runtime_error(message);
 }
 auto* document() { return DocumentManager::instance(); }
-auto& history() { return TransactionManager::instance(); }
+auto& history() { return DocumentManager::instance()->transactionDocument(); }
 void action(const QString& code, const QVariantMap& params = {}, bool expectedSuccess = true) {
     auto* manager = ActionManager::getInstance();
     // Parameter transforms are the production one-shot API. The corresponding
@@ -4926,7 +4984,7 @@ struct Fixture {
     std::shared_ptr<CameraDB> camera;
     std::shared_ptr<WindowDB> view;
     Fixture(bool withShared, bool mirrored) {
-        TransactionGuard setup("Editing acceptance fixture");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Editing acceptance fixture").value();
         const std::vector<GeomTriangle> mesh{{{0,0,0}, {9,0,2}, {2,7,3}}};
         auto bedTemplate = trans::TransDB::create<PrintBedTemplateDB>();
         bedTemplate->setWidth(200); bedTemplate->setHeight(200);
@@ -4960,7 +5018,7 @@ struct Fixture {
         camera->setOrthographicSize(200);
         require(view->bindCameraId(camera->getDBInstanceID()), "Cannot bind view camera");
         view->getCoordinateSystem()->setLogicalViewportSize({800,600});
-        setup.commit(); history().clear();
+        setup.commit(); history().clearHistory();
         // A real view and its center pointer give a deterministic production ray,
         // independent of the user's cursor and desktop visibility.
         ViewportInputRouter::getInstance()->pushMouseEvent(view->getDBInstanceID().getValue(), "move",
@@ -4977,7 +5035,7 @@ void modifierCase(const Fixture& f) {
     require(bool(f.shared), "Modifier acceptance needs a shared instance");
     std::shared_ptr<ModelPartDB> left, right;
     {
-        TransactionGuard setup("Modifier fixture");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Modifier fixture").value();
         auto cube = vtkSmartPointer<vtkCubeSource>::New();
         cube->SetXLength(4); cube->SetYLength(4); cube->SetZLength(4);
         auto triangles = vtkSmartPointer<vtkTriangleFilter>::New();
@@ -4994,7 +5052,7 @@ void modifierCase(const Fixture& f) {
         require(left && right, "Cannot create modifier parts");
         setup.commit();
     }
-    history().clear();
+    history().clearHistory();
     require(startDefaultInteractionHandlers(), "Cannot start production pointer handlers");
     TestPickViewport::Attachment attachment;
     attachment.viewId = f.view->getDBInstanceID(); attachment.generation = 1;
@@ -5074,7 +5132,7 @@ void modifierCase(const Fixture& f) {
     action("edit.undo"); QCoreApplication::processEvents();
     require(snapshot() == before && !selected->hasActiveTarget(), "Undo failed to restore graph or clear stale clone selection");
     action("edit.redo"); require(snapshot() == after, "Redo did not restore modifier edit");
-    action("edit.undo"); QCoreApplication::processEvents(); history().clear();
+    action("edit.undo"); QCoreApplication::processEvents(); history().clearHistory();
     // A cancelled first drag must roll back the COW graph as well as its matrix.
     mouse("press",press); mouse("move",moved);
     action("modelInteraction.cancelDrag"); mouse("release",moved);
@@ -5218,7 +5276,7 @@ void checkPaste(const std::vector<DBInstanceID>& sources, std::size_t newObjects
     auto changed = vtkSmartPointer<vtkPolyData>::New();
     changed->DeepCopy(const_cast<vtkPolyData*>(&read.polyData()));
     double point[3]; changed->GetPoint(0,point); point[0]+=5; changed->GetPoints()->SetPoint(0,point);
-    TransactionGuard update("Edit pasted geometry and material");
+    auto update = DocumentManager::instance()->transactionDocument().beginTransaction("Edit pasted geometry and material").value();
     copied->parts().front()->getMaterial()->setDiffuseColor({0.8f,0.7f,0.6f});
     require(geometry->replacePolyData(changed), "Cannot edit copied geometry"); update.commit();
     const auto independent = snapshot();
@@ -5233,7 +5291,7 @@ void copyAcrossPlates(const Fixture& fixture) {
     const auto bOffset = Vector3(240, 0, 7);
     std::shared_ptr<PrintBedDB> target;
     {
-        TransactionGuard setup("Second print plate");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Second print plate").value();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(200);
         definition->setHeight(200);
@@ -5278,7 +5336,7 @@ void copyAcrossPlates(const Fixture& fixture) {
             if (!previousIds.count(id)) added.push_back(document()->getDB<ModelInstanceDB>(DBInstanceID(id)));
         return added;
     };
-    history().clear();
+    history().clearHistory();
 
     // The fixture ray still points at (100, 100) on the source plate. The
     // active plate starts at x=240 and has a different scene floor.
@@ -5307,12 +5365,12 @@ void copyAcrossPlates(const Fixture& fixture) {
 
     action("edit.undo");
     {
-        TransactionGuard setup("One source on each plate");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("One source on each plate").value();
         second->setPosition(second->getPosition() + bOffset);
         second->setParentPrintBedDBId(target->getDBInstanceID());
         setup.commit();
     }
-    history().clear();
+    history().clearHistory();
     pick({source->getDBInstanceID(), second->getDBInstanceID()});
     action("edit.copy");
     const auto mixedBefore = snapshot();
@@ -5327,7 +5385,7 @@ void copyAcrossPlates(const Fixture& fixture) {
     cycle(mixedBefore, snapshot());
     action("edit.undo");
     {
-        TransactionGuard setup("Fill the active print plate");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Fill the active print plate").value();
         auto transform = second->getTransform();
         auto& matrix = transform.getMatrix();
         matrix(0, 0) = 10000;
@@ -5342,7 +5400,7 @@ void copyAcrossPlates(const Fixture& fixture) {
     require(filled.valid && filled.min.x <= targetVolume.minX && filled.min.y <= targetVolume.minY &&
             filled.max.x >= targetVolume.maxX && filled.max.y >= targetVolume.maxY,
             "The generated blocking footprint does not cover the active plate");
-    history().clear();
+    history().clearHistory();
     pick({source->getDBInstanceID()});
     action("edit.copy");
     const auto full = snapshot();
@@ -5425,19 +5483,19 @@ int run(int argc, char** argv) {
             copySelection({a, peer});
             checkPaste({a, peer}, 1);
             action("edit.undo");
-            history().clear();
+            history().clearHistory();
             copySelection({a});
             checkPaste({a}, 1);
         } else if (id == "copy-mixed-stale") {
             copySelection({a, b});
             pick({a});
             action("edit.delete");
-            history().clear();
+            history().clearHistory();
             checkPaste({b}, 1);
             action("edit.undo");
             pick({b});
             action("edit.delete");
-            history().clear();
+            history().clearHistory();
             checkPaste({}, 0);
         } else if (id == "delete-multiple") {
             deleteCase({a, b}, 0);
@@ -5445,7 +5503,7 @@ int run(int argc, char** argv) {
             const auto peer = f.shared->getDBInstanceID();
             deleteCase({a}, 2);
             action("edit.undo");
-            history().clear();
+            history().clearHistory();
             deleteCase({a, peer}, 1);
         } else if (id == "clear-models") clearCase(f);
         else if (id == "history-sequence") historyCase(f);
@@ -5478,7 +5536,7 @@ int checkPlateLock() {
         return fail("Locked must default to false and be stored on each real bed");
 
     {
-        TransactionGuard edit("Rollback dynamic lock write");
+        auto edit = DocumentManager::instance()->transactionDocument().beginTransaction("Rollback dynamic lock write").value();
         if (!bed->setPropertyAny(PrintBedDB::PROP_Locked(), true) ||
             !bed->getLocked() || !bed->lockedForRendering())
             return fail("Generic property write did not publish Locked");
@@ -5521,7 +5579,7 @@ int checkPlateName() {
         !nameIs(" raw ") || !bed->lockedForRendering())
         return fail("The external key did not take precedence or interfered with Locked");
     {
-        TransactionGuard edit("Rollback dynamic name write");
+        auto edit = DocumentManager::instance()->transactionDocument().beginTransaction("Rollback dynamic name write").value();
         if (!bed->setPropertyAny(PrintBedDB::PROP_PlateName(), std::string("dynamic")) || !nameIs("dynamic"))
             return fail("Generic name write did not publish the snapshot");
         edit.rollback();
@@ -5551,7 +5609,7 @@ int checkPlateName() {
 
 int run(int argc, char** argv) {
     auto* document = DocumentManager::instance();
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
     GeoPlatform::DBRelations::registerModule();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-lock-only") return checkPlateLock();
     if (argc == 2 && std::string_view(argv[1]) == "--plate-name-only") return checkPlateName();
@@ -5742,9 +5800,10 @@ int run(int argc, char** argv) {
         return fail("switching plates did not derive appearance independently of serialized beds");
     }
     {
-        TransactionGuard deletion("Remove active print plate");
+        auto deletion = DocumentManager::instance()->transactionDocument().beginTransaction("Remove active print plate").value();
         if (!document->unregisterDBInstance(secondBed->getDBInstanceID()))
             return fail("failed to remove active print plate");
+        deletion.commit();
     }
     document->flushPendingChanges();
     if (config->getActivePrintBedDBId() != bed->getDBInstanceID()) {
@@ -5808,7 +5867,7 @@ ActorDB::BoundingBox transformedVertexBounds(
 
 int bounds() {
     auto* document = DocumentManager::instance();
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
     GeoPlatform::DBRelations::registerModule();
 
     const auto cubeGraph = createTestBoxModel({2.0f, 3.0f, 4.0f}, {2.0f, 4.0f, 6.0f});
@@ -5853,7 +5912,7 @@ int bounds() {
     transformed.rotateWXYZ(45.0f, Vector3(1.0f, 0.0f, 0.0f));
     transformed.setPosition(Vector3(10.0f, 20.0f, 5.0f));
     {
-        TransactionGuard transaction("transform linked model");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("transform linked model").value();
         mesh->setTransform(transformed);
         transaction.commit();
     }
@@ -5868,7 +5927,7 @@ int bounds() {
         return fail("rotation did not produce exact model/selection bounds");
     }
 
-    if (!TransactionManager::instance().undo()) {
+    if (!DocumentManager::instance()->transactionDocument().undo()) {
         return fail("failed to undo model rotation");
     }
     const auto undoExpected = transformedVertexBounds(
@@ -5880,7 +5939,7 @@ int bounds() {
         !sameBounds(undoBox, undoExpected)) {
         return fail("undo did not restore model/selection bounds");
     }
-    if (!TransactionManager::instance().redo()) {
+    if (!DocumentManager::instance()->transactionDocument().redo()) {
         return fail("failed to redo model rotation");
     }
     const auto redoExpected = transformedVertexBounds(
@@ -5920,9 +5979,9 @@ int fail(const char* message) {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
 
-    transactions.clear();
+    transactions.clearHistory();
     GeoPlatform::DBRelations::registerModule();
 
     auto graph = createTestModelGraph();
@@ -5930,7 +5989,7 @@ int ownership() {
     auto part = graph.part;
     if (!document || !mesh || !part) return fail("failed to create model");
 
-    transactions.beginTransaction("create model surface colors");
+    auto createColors = transactions.beginTransaction("create model surface colors").value();
     auto colors = trans::TransDB::create<ModelSurfaceColorDB>();
     if (!colors) return fail("failed to create surface colors");
     if (!document->attachOwnedChild(
@@ -5941,7 +6000,7 @@ int ownership() {
     }
     colors->setSurfaceColorData("encoded-colors");
     colors->setRevision(1);
-    transactions.commitTransaction();
+    createColors.commit();
 
     if (document->getOwner(colors->getDBInstanceID()) != part->getDBInstanceID()) {
         return fail("surface colors were not owned by their part");
@@ -6012,7 +6071,7 @@ int ownership() {
 
     DBCopyResult copyResult;
     {
-        TransactionGuard guard("copy colored model aggregate");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("copy colored model aggregate").value();
         DBCopyService copyService(*document);
         copyResult = copyService.copy({graph.object->getDBInstanceID()});
         if (!copyResult.success) {
@@ -6056,11 +6115,11 @@ int ownership() {
         return fail("copy operation did not preserve surface-color payload");
     }
 
-    transactions.beginTransaction("delete colored model");
+    auto deleteColored = transactions.beginTransaction("delete colored model").value();
     if (!document->unregisterDBInstance(graph.object->getDBInstanceID())) {
         return fail("failed to delete colored model");
     }
-    transactions.commitTransaction();
+    deleteColored.commit();
     if (document->getDBInstance(colors->getDBInstanceID())) {
         return fail("surface colors survived cascade model deletion");
     }
@@ -6119,8 +6178,8 @@ std::shared_ptr<const IndexedTriangleMesh> triangle() {
 
 int ownership() {
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
     GeoPlatform::DBRelations::registerModule();
 
     auto model = createTestModelGraph().instance;
@@ -6128,7 +6187,7 @@ int ownership() {
 
     std::shared_ptr<ManualSupportDB> support;
     {
-        TransactionGuard guard("create manual support aggregate");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("create manual support aggregate").value();
         support = trans::TransDB::create<ManualSupportDB>();
         if (!support || !document->attachOwnedChild(
                 model->getDBInstanceID(), support->getDBInstanceID(),
@@ -6162,7 +6221,7 @@ int ownership() {
     }
 
     {
-        TransactionGuard guard("edit manual support selection");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("edit manual support selection").value();
         support->replaceSelectionSnapshot("selection-v2", 2);
         guard.commit();
     }
@@ -6189,7 +6248,7 @@ int ownership() {
 
     DBCopyResult copyResult;
     {
-        TransactionGuard guard("copy manual support aggregate");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("copy manual support aggregate").value();
         DBCopyService copyService(*document);
         copyResult = copyService.copy({model->getDBInstanceID()});
         if (!copyResult.success) {
@@ -6217,7 +6276,7 @@ int ownership() {
     }
 
     {
-        TransactionGuard guard("delete manual support source model");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("delete manual support source model").value();
         if (!document->unregisterDBInstance(model->getDBInstanceID())) {
             guard.rollback();
             return fail("failed to delete manual support source model");
@@ -6248,8 +6307,9 @@ int runGCodeImportProbe(int argc, char* argv[]) {
     registerApplicationModules();
     MenuData::getInstance()->loadMenusFromFile(args.value(4));
     {
-        TransactionGuard transaction("File import fixture");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("File import fixture").value();
         AutoRegisterDB::create<PrintBedDB>();
+        transaction.commit();
     }
     const auto importer = std::dynamic_pointer_cast<GCodeImportHandler>(
         ActionHandlerRegistry::instance().getOrCreateHandler("load_gcode_file"));

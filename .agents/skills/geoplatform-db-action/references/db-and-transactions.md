@@ -1,6 +1,6 @@
 # DB、关系与事务
 
-路径相对 `APP_ROOT`；TransDB 内部实现位于存在时的 `HOST_ROOT/ThirdParty/TransDB/rttr_version`，独立 App 使用 SDK 公开接口。
+路径相对 `APP_ROOT`。独立 App 使用 SDK 公开接口。完整源码宿主中的事务管理器位于 `HOST_ROOT/ThirdParty/TransDB/private`。
 
 ## 先查同类操作与可复用工具
 
@@ -38,9 +38,9 @@
 ## 事务行为
 
 从实际操作确认事务边界，例如 `src/Interaction/src/MirrorHandler.cpp` 的 `executeMirror()` 与 `src/Interaction/src/UndoRedoHandler.cpp`。
-TransactionGuard 的实现位于宿主 TransDB 的 `TransactionManager.cpp`：构造 begin，未显式结束的析构默认 commit。需要撤销部分修改时显式 rollback；对捕获异常后继续返回成功的旧模式先分析，不作为新功能模板。
+通过 `BaseDocument::beginTransaction()` 取得 `TransactionGuard`，并在业务修改成功后显式 `commit()`。句柄未结算时，析构会尝试回滚本次编辑。需要确认恢复结果时显式调用 `rollback()`：返回 `Pending` 表示仍在等待恢复，以结算事件和文档状态确认终态。
 批量编辑保留合适的用户历史粒度；撤销需要同时恢复属性、对象生命周期、归属和派生消费者。不要把手工发通知当作实际属性或关系变化的替代。
-`DocumentManager::notifyListeners()` 复制监听列表后在调用线程执行；事务完成会排空 pending changes。处理线程、通知批次与对象保活，避免异步访问已删除 DB 或在回滚通知排空前销毁必要对象。
+`BaseDocument` 的结算观察者在文档线程运行。提交先结算历史，再派发该笔编辑的通知。观察者异常由 SDK 诊断。处理通知批次与对象保活时，按对应编辑的结算时序释放对象。
 
 ## 临时对象
 

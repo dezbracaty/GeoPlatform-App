@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include <FiberMaskGeometryUtils.hpp>
 #include <AppDBTypes.hpp>
 #include <FiberMaskDB.hpp>
@@ -20,7 +21,6 @@
 #include <SliceSessionBuilder.hpp>
 #include <SliceSession.hpp>
 #include <STLLoader.hpp>
-#include <TransactionManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
@@ -253,9 +253,9 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     TestPickViewport::attach(attachment);
     // Ordinary models still use the original handler and transaction lifecycle.
     auto& ordinaryDispatch = *ActionManager::getInstance();
-    auto& ordinaryTx = TransactionManager::instance();
+    auto& ordinaryTx = DocumentManager::instance()->transactionDocument();
     require(ordinaryDispatch.triggerAction("selection.clear"), "Cannot activate ordinary selection");
-    ordinaryTx.clear();
+    ordinaryTx.clearHistory();
     const auto ordinaryPose = graph.instance->getTransform();
     const auto ordinaryCamera = camera->getPosition();
     const auto ordinaryGrab = screen(window, anchor).toPoint();
@@ -277,7 +277,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Ordinary model movement cannot redo");
     require(ordinaryTx.undo(), "Cannot restore ordinary model pose");
     SelectionBridge::instance()->setSelectedObjects({graph.instance->getDBInstanceID()});
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
     require(bridge->enterSelectedModel(), name + ": QML bridge/action entry failed");
     auto handlerPointer = std::dynamic_pointer_cast<FiberMaskHandler>(
         ActionHandlerRegistry::instance().getHandler(QStringLiteral("model.fiberMask")));
@@ -286,9 +286,9 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(camera->getPosition().z > center.z &&
                 std::hypot(camera->getPosition().x - center.x, camera->getPosition().y - center.y) < .001,
             "Entering the tool did not switch the active camera to top view");
-    require(!TransactionManager::instance().canUndo(), "Camera entry polluted undo history");
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    require(!DocumentManager::instance()->transactionDocument().canUndo(), "Camera entry polluted undo history");
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
     require(doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation)
                 .empty(),
             "Opening tool created a mask");
@@ -542,7 +542,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(!transactions.canUndo(), "Free drawing created more than one transaction");
     QCoreApplication::processEvents();
     // Settle deferred selection-widget cleanup from the preceding fixture before measuring drafts.
-    transactions.clear();
+    transactions.clearHistory();
     bridge->request("new", {{"shape", 0}});
     const auto beforeGlobal = GeoPlatform::SlicingBackend::instance().configSnapshot();
     const auto parameter = [&](const QString& key) {
@@ -839,11 +839,10 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     dispatch.onKeyPressEvent(KeyInputEvent{std::uint64_t(window->getDBInstanceID().getValue()), &thresholdCancel});
     bool temporaryPropertyRecorded = false;
     const auto historyListener = transactions.addTransactionCommittedListener(
-        [&](const TransactionManager::Transaction& transaction) {
+        [&](const GeoPlatform::Document::TransactionCommit& transaction) {
             for (const auto& change : transaction.changes)
-                if (const auto* property = std::get_if<TransactionManager::PropertyChange>(&change))
-                    if (const auto actor = std::dynamic_pointer_cast<AutoRegisterDB>(property->object.lock()))
-                        temporaryPropertyRecorded |= actor->isTempDB();
+                if (change.type == GeoPlatform::Document::TransactionChangeType::PROPERTY_CHANGE)
+                    temporaryPropertyRecorded |= DBInstanceID(change.instanceId.getValue()).isTemp();
         });
     const auto endGrab = grab + QPoint(0, -24);
     const auto planeHit = [&](QPoint mouse) {
@@ -856,7 +855,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     bridge->request("parameter", {{"key", "fiber_corner_stabilization_length"}, {"value", "4"}});
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, grab, Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, endGrab, Qt::NoModifier);
-    require(!transactions.isInTransaction(), "Preview drag holds a persistent transaction");
+    require(!(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Preview drag holds a persistent transaction");
     require(mask->getTransform() == beforeMove &&
                 std::abs(bridge->state().value("y").toFloat() - expected.y) < .003f &&
                 bridge->state().value("name") == "Moved with pending edit",
@@ -892,7 +891,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(bridge->selectMask(secondId.getValue()), "Cannot prepare an unselected mask drag");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, grab, Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, grab + QPoint(1, 1), Qt::NoModifier);
-    require(!transactions.isInTransaction(), "Unselected mask lost the ordinary drag threshold");
+    require(!(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Unselected mask lost the ordinary drag threshold");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, endGrab, Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, endGrab, Qt::NoModifier);
     require(selectedPreview() && bridge->state().value("selectedMaskId").toULongLong() == ids.front().getValue() &&
@@ -909,7 +908,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     require(bridge->state().value("error").toString().isEmpty(), "Overlapping shared drag was rejected");
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, overlapEnd, Qt::NoModifier);
     require(mask->getTransform() != beforeMove && selectedPreview()->getTransformMatrix().isApprox(mask->worldTransform()) &&
-                transactions.getNextUndoDescription() == "Edit fiber mask" && !transactions.isInTransaction(),
+                transactions.getNextUndoDescription() == "Edit fiber mask" && !(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle),
             "Overlapping mask move did not save through the tool");
     require(transactions.undo(), "Overlapping mask move cannot undo");
     QCoreApplication::processEvents();
@@ -919,26 +918,26 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     // but saving must neither join nor commit that transaction.
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, grab, Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, endGrab, Qt::NoModifier);
-    require(!transactions.isInTransaction(), "Preview gesture reserves the document transaction");
+    require(!(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Preview gesture reserves the document transaction");
     {
         const auto materialColor = graph.material->getDiffuseColor();
-        TransactionGuard unrelated("Unrelated document operation");
+        auto unrelated = DocumentManager::instance()->transactionDocument().beginTransaction("Unrelated document operation").value();
         graph.material->setDiffuseColor({.4f, .5f, .6f});
         bridge->setMaskVisible(mask->getDBInstanceID().getValue(), false);
         bridge->request("remove");
-        require(transactions.isInTransaction() && mask->getVisible() &&
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && mask->getVisible() &&
                     doc->getDB<FiberMaskDB>(mask->getDBInstanceID()) == mask,
                 "Mask visibility/deletion replaced an unrelated transaction");
-        require(transactions.isInTransaction(), "Cannot start a transaction during a preview gesture");
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Cannot start a transaction during a preview gesture");
         send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonRelease, endGrab, Qt::NoModifier);
-        require(transactions.isInTransaction() && mask->getTransform() == beforeMove &&
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && mask->getTransform() == beforeMove &&
                     selectedPreview()->getTransformMatrix().isApprox(mask->worldTransform()),
                 "Preview release joined or committed another operation's transaction");
         unrelated.rollback();
         require(graph.material->getDiffuseColor() == materialColor,
                 "The unrelated edit was committed instead of remaining rollbackable");
     }
-    require(!transactions.isInTransaction() && transactions.getNextUndoDescription() == beforeOverlapUndo,
+    require(!(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && transactions.getNextUndoDescription() == beforeOverlapUndo,
             "Rejected preview commit changed document history");
     require(bridge->state().value("canConfirm").toBool(),
             "Restoring a valid drag position retained its previous geometry error");
@@ -948,7 +947,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     QKeyEvent cancelMove(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     require(dispatch.onKeyPressEvent(KeyInputEvent{std::uint64_t(window->getDBInstanceID().getValue()), &cancelMove}),
             "Escape did not cancel the shared mask drag");
-    require(bridge->active() && !transactions.isInTransaction() && mask->getTransform() == beforeMove &&
+    require(bridge->active() && !(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && mask->getTransform() == beforeMove &&
                 std::abs(bridge->state().value("y").toFloat() - beforeMove.getPosition().y) < .003f,
             "Escape exited the mask tool or failed to restore its draft");
     QMouseEvent cancelledRelease(QEvent::MouseButtonRelease, endGrab, endGrab, endGrab,
@@ -958,7 +957,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     send(dispatch, window->getDBInstanceID(), QEvent::MouseButtonPress, grab, Qt::NoModifier);
     send(dispatch, window->getDBInstanceID(), QEvent::MouseMove, endGrab, Qt::NoModifier);
     bridge->cancel();
-    require(!bridge->active() && !transactions.isInTransaction() && mask->getTransform() == beforeMove &&
+    require(!bridge->active() && !(transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && mask->getTransform() == beforeMove &&
                 SelectionBridge::instance()->selectedId() == graph.instance->getDBInstanceID(),
             "Tool exit left a live drag transaction or failed to restore owner selection");
     require(doc->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB).empty(),
@@ -1071,10 +1070,11 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Copied mask did not receive a later coverage order");
     {
         // Ownership insertion order can change; modifier precedence must not.
-        TransactionGuard transaction("Reattach first mask");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Reattach first mask").value();
         require(doc->detachOwnedChild(ids.front()) &&
                     doc->attachOwnedChild(graph.instance->getDBInstanceID(), ids.front(), FiberMaskDB::kOwnerRelation),
                 "Cannot reattach the first mask");
+        transaction.commit();
     }
     SliceSessionBuilder::Request overlapRequest;
     overlapRequest.modelIds = {graph.instance->getDBInstanceID()};
@@ -1088,7 +1088,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Reattaching a mask changed native modifier precedence");
     bridge->request("select", {{"id", QVariant::fromValue<qulonglong>(ids.front().getValue())}});
     {
-        TransactionGuard transaction("Copy owner with masks");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Copy owner with masks").value();
         const auto copied = DBCopyService(*doc).copy({graph.instance->getDBInstanceID()});
         require(copied.success && copied.idMap.count(ids.front()),
                 "Model copy omitted owned masks");
@@ -1099,6 +1099,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         require(doc->getOwner(copiedMask->getDBInstanceID()) == copied.rootIds.front(),
                 "Copied mask retained old owner");
         doc->unregisterDBInstance(copied.rootIds.front());
+        transaction.commit();
     }
     auto sourceSerialized = mask->serialize();
     auto restored = trans::TransDB::create<FiberMaskDB>();
@@ -1165,7 +1166,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     const auto countBeforeCancel =
         doc->getOwnedChildren(graph.instance->getDBInstanceID(), FiberMaskDB::kOwnerRelation)
             .size();
-    transactions.clear();
+    transactions.clearHistory();
     QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     dispatch.onKeyPressEvent(&escape);
     require(!transactions.canUndo(), "Cancel created an undo transaction");
@@ -1347,7 +1348,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         require(doc->getDB<FiberMaskDB>(dragId)->getTransform() == localPoseBefore,
                 "Undo did not restore the transformed mask's local pose");
         bridge->request("remove");
-        transactions.clear();
+        transactions.clearHistory();
         require(bridge->finish() && !transactions.canUndo(), "Finishing an idle tool created an undo entry");
     }
     SelectionBridge::instance()->setSelectedObjects({graph.instance->getDBInstanceID()});
@@ -1359,12 +1360,12 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     });
     const auto materialBeforeCleanup = graph.material->getDiffuseColor();
     {
-        TransactionGuard unrelated("Unrelated edit during preview cleanup");
+        auto unrelated = DocumentManager::instance()->transactionDocument().beginTransaction("Unrelated edit during preview cleanup").value();
         graph.material->setDiffuseColor({.3f, .6f, .8f});
         bridge->request("position", {{"x", bridge->state().value("x").toFloat() + .25f}});
         require(immediateTransforms > 0, "Preview Transform was queued behind an unrelated transaction");
         bridge->cancel();
-        require(!doc->getDBInstance(temporaryId) && transactions.isInTransaction(),
+        require(!doc->getDBInstance(temporaryId) && (transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle),
                 "Preview cleanup left the object registered or replaced the unrelated transaction");
         unrelated.rollback();
     }
@@ -1372,7 +1373,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Preview cleanup committed an unrelated material edit");
     doc->removeChangeListener(temporaryListener);
     // Drain pending formal notifications after the temporary object has been removed.
-    { TransactionGuard drain("Flush formal notifications"); graph.material->setAmbient(.4f); }
+    { auto drain = DocumentManager::instance()->transactionDocument().beginTransaction("Flush formal notifications").value(); graph.material->setAmbient(.4f); drain.commit(); }
     require(bridge->selectMask(ids.front().getValue()), "Cannot reopen mask for action transition");
     bridge->request("name", {{"value", "Saved before switching tools"}});
     bool enteredAfterSave = false;
@@ -1391,25 +1392,26 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     SelectionBridge::instance()->setSelectedObjects({ownerId});
     const auto originalAmbient = graph.material->getAmbient();
     {
-        TransactionGuard external("Selection without widgets");
+        auto external = DocumentManager::instance()->transactionDocument().beginTransaction("Selection without widgets").value();
         graph.material->setAmbient(.61f);
         SelectionBridge::instance()->clearSelection();
-        require(transactions.isInTransaction(), "Empty widget cleanup committed the external transaction");
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle), "Empty widget cleanup committed the external transaction");
         external.rollback();
     }
     require(graph.material->getAmbient() == originalAmbient, "Selection cleanup committed a material edit");
     std::shared_ptr<ModelTranslateWidgetDB> persistentWidget;
     {
-        TransactionGuard createWidget("Create real selection widget");
+        auto createWidget = DocumentManager::instance()->transactionDocument().beginTransaction("Create real selection widget").value();
         persistentWidget = trans::TransDB::create<ModelTranslateWidgetDB>(ownerId, graph.instance->getPosition());
+        createWidget.commit();
     }
     const auto widgetId = persistentWidget->getDBInstanceID();
     SelectionBridge::instance()->setSelectedObjects({ownerId});
     {
-        TransactionGuard external("Selection cleanup rollback");
+        auto external = DocumentManager::instance()->transactionDocument().beginTransaction("Selection cleanup rollback").value();
         graph.material->setAmbient(.72f);
         SelectionBridge::instance()->setSelectedObjects({});
-        require(transactions.isInTransaction() && !doc->getDBInstance(widgetId),
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !doc->getDBInstance(widgetId),
                 "Real widget cleanup replaced the external transaction or did not delete the widget");
         external.rollback();
     }
@@ -1422,9 +1424,9 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
             "Rollback restored an orphan widget or committed the unrelated edit");
     SelectionBridge::instance()->setSelectedObjects({ownerId});
     {
-        TransactionGuard external("Selection cleanup commit");
+        auto external = DocumentManager::instance()->transactionDocument().beginTransaction("Selection cleanup commit").value();
         SelectionBridge::instance()->clearSelection();
-        require(transactions.isInTransaction() && !doc->getDBInstance(widgetId),
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !doc->getDBInstance(widgetId),
                 "Real widget clearSelection did not borrow the external transaction");
         external.commit();
     }
@@ -1438,10 +1440,10 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
         }
         const auto temporaryWidgetId = temporaryWidget->getDBInstanceID();
         SelectionBridge::instance()->setSelectedObjects({ownerId});
-        TransactionGuard external("Temporary widget cleanup");
+        auto external = DocumentManager::instance()->transactionDocument().beginTransaction("Temporary widget cleanup").value();
         graph.material->setAmbient(.83f);
         SelectionBridge::instance()->clearSelection();
-        require(transactions.isInTransaction() && !doc->getDBInstance(temporaryWidgetId),
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) && !doc->getDBInstance(temporaryWidgetId),
                 "Temporary widget cleanup replaced the external transaction");
         external.rollback();
         require(!doc->getDBInstance(temporaryWidgetId) && graph.material->getAmbient() == originalAmbient,
@@ -1478,10 +1480,11 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     // Add a disposable mask so actual shortcut deletion cannot disrupt later checks.
     std::shared_ptr<FiberMaskDB> disposable;
     {
-        TransactionGuard createMask("Shortcut target");
+        auto createMask = DocumentManager::instance()->transactionDocument().beginTransaction("Shortcut target").value();
         disposable = std::dynamic_pointer_cast<FiberMaskDB>(mask->clone());
         require(doc->attachOwnedChild(ownerId, disposable->getDBInstanceID(), FiberMaskDB::kOwnerRelation),
                 "Cannot attach shortcut target");
+        createMask.commit();
     }
     require(bridge->selectMask(disposable->getDBInstanceID().getValue()), "Cannot select shortcut target");
     const auto disposableId = disposable->getDBInstanceID();
@@ -1543,20 +1546,22 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
     TestModelGraphFixture deletedOwner;
     std::shared_ptr<FiberMaskDB> deletedOwnerMask;
     {
-        TransactionGuard setup("Owner deletion fixture");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Owner deletion fixture").value();
         deletedOwner = createTestModelGraph(testModelTriangle(), "deleted mask owner");
         deletedOwnerMask = trans::TransDB::create<FiberMaskDB>();
         require(deletedOwner && doc->attachOwnedChild(deletedOwner.instance->getDBInstanceID(),
                     deletedOwnerMask->getDBInstanceID(), FiberMaskDB::kOwnerRelation),
                 "Cannot attach owner deletion fixture");
+        setup.commit();
     }
     require(bridge->selectMask(deletedOwnerMask->getDBInstanceID().getValue()),
             "Cannot enter owner deletion fixture");
     const auto deletedOwnerPreview = SelectionBridge::instance()->selectedId();
     SelectionBridge::instance()->setSelectedObjects({ownerId});
     {
-        TransactionGuard removeOwner("Delete active mask owner");
+        auto removeOwner = DocumentManager::instance()->transactionDocument().beginTransaction("Delete active mask owner").value();
         doc->unregisterDBInstance(deletedOwner.instance->getDBInstanceID());
+        removeOwner.commit();
     }
     QCoreApplication::processEvents();
     require(!bridge->active() && !doc->getDBInstance(deletedOwnerPreview) &&
@@ -1572,7 +1577,7 @@ void interactionCheck(const TestModelGraphFixture& graph, const std::string& nam
 void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
     auto* doc = DocumentManager::instance();
     auto* bridge = FiberMaskBridge::instance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     const auto owner = createTestModelGraph(faces, "mask pose save owner");
     const auto mask = trans::TransDB::create<FiberMaskDB>();
     const auto other = trans::TransDB::create<FiberMaskDB>();
@@ -1604,13 +1609,14 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
         Transform local;
         local.setPosition({x, 0, 0});
         {
-            TransactionGuard setup("Pose save fixture");
+            auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Pose save fixture").value();
             owner.instance->setTransform(parent);
             mask->setTransform(local);
+            setup.commit();
         }
         QCoreApplication::processEvents();
         require(bridge->selectMask(id.getValue()), "Cannot enter pose save mask");
-        transactions.clear();
+        transactions.clearHistory();
         return local;
     };
     const auto checkPose = [&](const Transform& expected) {
@@ -1717,14 +1723,14 @@ void poseSaveCheck(const std::vector<GeomTriangle>& faces) {
             "Pose fixtures did not exercise both float round-trip representations");
     TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
-    transactions.clear();
+    transactions.clearHistory();
     std::cout << "Mask pose save: small rotations, large translation, save entries, undo/redo and no-op parent transforms passed\n";
 }
 void cleanupCheck(const std::vector<GeomTriangle>& faces) {
     auto* doc = DocumentManager::instance();
     auto* bridge = FiberMaskBridge::instance();
     auto& dispatch = *ActionManager::getInstance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     const auto owner = createTestModelGraph(faces, "mask cleanup owner");
     const auto other = createTestModelGraph(faces, "mask cleanup other owner");
     other.instance->setPosition({100, 0, 0});
@@ -1787,7 +1793,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
     bridge->request("position", {{"x", 1.f}});
     require(preview()->getGeometry() == unchangedGeometry,
             "Pose/name/parameter edit rebuilt unchanged local geometry");
-    transactions.clear();
+    transactions.clearHistory();
     const auto initialMaskPose = mask->getTransform();
     bridge->request("confirm");
     require(transactions.canUndo() && mask->getPosition().x == 1, "Cleanup edit was not saved");
@@ -1806,10 +1812,11 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
     const auto oldPreviewId = preview()->getDBInstanceID();
     const auto formalPose = mask->getTransform();
     {
-        TransactionGuard transfer("Transfer mask owner");
+        auto transfer = DocumentManager::instance()->transactionDocument().beginTransaction("Transfer mask owner").value();
         require(doc->detachOwnedChild(mask->getDBInstanceID()) &&
                 doc->attachOwnedChild(other.instance->getDBInstanceID(), mask->getDBInstanceID(),
                                        FiberMaskDB::kOwnerRelation), "Cannot transfer cleanup mask");
+        transfer.commit();
     }
     bridge->request("confirm");
     require(mask->getTransform() == formalPose, "Old owner tool wrote a reparented mask");
@@ -1822,7 +1829,7 @@ void cleanupCheck(const std::vector<GeomTriangle>& faces) {
         TestPickViewport::detach(window->getDBInstanceID(), 1);
     doc->unregisterDBInstance(owner.instance->getDBInstanceID());
     doc->unregisterDBInstance(other.instance->getDBInstanceID());
-    transactions.clear();
+    transactions.clearHistory();
     std::cout << "Mask cleanup: cross-view isolation, geometry reuse, undo-during-drag and reparent passed\n";
 }
 } // namespace

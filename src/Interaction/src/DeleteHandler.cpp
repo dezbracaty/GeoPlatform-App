@@ -63,7 +63,8 @@ void DeleteHandler::deleteSelectedModels() {
     int deletedCount = 0;
     // 在事务中删除选中的对象
     {
-        TransactionGuard guard("Delete Selected Models");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Delete Selected Models");
+        if (!guard) return;
 
         for (const auto& id : selectedIds) {
             auto instance = docManager->getDBInstance(id);
@@ -96,6 +97,7 @@ void DeleteHandler::deleteSelectedModels() {
                 LOG_WARN("Could not find object with ID: {}", id.getValue());
             }
         }
+        guard->commit();
     }
 
     // 清除选择状态

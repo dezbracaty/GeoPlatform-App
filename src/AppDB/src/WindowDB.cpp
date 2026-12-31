@@ -1,7 +1,6 @@
 #include "WindowDB.hpp"
 #include <AppDBTypes.hpp>
 #include <DocumentManager.hpp>
-#include "TransactionManager.hpp"
 #include "CameraDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
 #include "Foundation/Log.h"

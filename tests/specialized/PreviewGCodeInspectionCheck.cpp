@@ -11,7 +11,6 @@
 #include <WindowDB.hpp>
 #include <CameraDB.hpp>
 #include <SnapPreviewDB.hpp>
-#include <TransactionManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <LibSlicerToolpathAdapter.hpp>
 #include <ToolpathPreviewPreparation.hpp>
@@ -589,7 +588,7 @@ namespace {
         TestPickViewport::attach(attachment);
         const auto pump = [] {QElapsedTimer timer;timer.start();while(timer.elapsed()<70) {QCoreApplication::processEvents();QThread::msleep(1);} };
         transient.reset();
-        TransactionManager::instance().clear();
+        DocumentManager::instance()->transactionDocument().clearHistory();
         {
             auto ownedHandler = std::make_shared<ToolpathInspectHandler>();
             auto& handler = *ownedHandler;
@@ -599,7 +598,8 @@ namespace {
             auto* actions = ActionManager::getInstance();
             check(actions->triggerAction("test.previewInspect"), "Could not activate preview input handler");
             actions->setEnvironment("preview");
-            std::optional<TransactionGuard> hoverTransaction(std::in_place, "Inspect G-code");
+            auto hoverTransaction = DocumentManager::instance()->transactionDocument().beginTransaction("Inspect G-code");
+            check(hoverTransaction.has_value(), "Could not begin inspection fixture edit");
             QMouseEvent event(QEvent::MouseMove, QPointF(400, 300), QPointF(400, 300), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
             static_cast<IActionHandlerBase&>(handler).onMouseMoveEvent(MouseInputEvent{std::uint64_t(view.getValue()), &event});
             pump();
@@ -763,7 +763,7 @@ namespace {
             }
             pump();
             check(!hint->isVisible() && bridge->gcodeLines()->highlightedLine() == 0, "Hidden preview left stale hover");
-            check(TransactionManager::instance().getUndoStackSize() == 0, "Hover polluted undo history");
+            check(DocumentManager::instance()->transactionDocument().getUndoStackSize() == 0, "Hover polluted undo history");
             // Exercise the actual QML -> router -> ActionManager chain with the
             // default types tab, not only synthetic direct handler calls.
             {
@@ -809,7 +809,7 @@ Item {
             actions->cleanupBeforeShutdown();
             registry.clearCache();
         }
-        check(TransactionManager::instance().getUndoStackSize() == 0, "Hover committed an undo transaction");
+        check(DocumentManager::instance()->transactionDocument().getUndoStackSize() == 0, "Hover committed an undo transaction");
         check(document->getDBInstancesByType(AppDBTypes::SNAP_PREVIEW_DB).empty(), "Temporary hint leaked on handler destruction");
         TestPickViewport::detach(view, 1);
         bridge->clearAllToolpathPreviews();

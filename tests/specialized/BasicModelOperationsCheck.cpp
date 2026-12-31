@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include "ApplicationModuleRegistration.hpp"
 #include <AppDBTypes.hpp>
 #include "ActionHandlerRegistry.hpp"
@@ -12,7 +13,6 @@
 #include "../TestPickViewport.hpp"
 #include "SelectionBridge.hpp"
 #include "TestModelGraphFixture.hpp"
-#include "TransactionManager.hpp"
 #include "TransDBSerialization.hpp"
 
 #include <QDir>
@@ -131,7 +131,7 @@ struct Fixture {
     TestModelGraphFixture subject, control;
     Mesh source;
     explicit Fixture(Shape shape, bool group) {
-        TransactionGuard setup("Basic operation fixture");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Basic operation fixture").value();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(200);
         definition->setHeight(200);
@@ -145,7 +145,7 @@ struct Fixture {
         control.instance->setPosition(group ? Vector3(50, 0, 15) : Vector3(400, 400, 0));
         if (group) control.instance->setParentPrintBedDBId(bed->getDBInstanceID());
         setup.commit();
-        TransactionManager::instance().clear();
+        DocumentManager::instance()->transactionDocument().clearHistory();
         require(subject.instance->getTransformMatrix().isIdentity() &&
                 subject.part->getLocalTransform().getMatrix().isIdentity(),
                 "Fixture is not in source coordinates");
@@ -245,7 +245,7 @@ void numericCase(const Fixture& fixture, const NumericReference& reference) {
     checkOracle(fixture, reference);
     traceStage("numeric-oracle.end");
     const auto edited = trans::serializeState(*fixture.subject.instance);
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     require(history.getUndoStackSize() == 1 && history.getRedoStackSize() == 0,
             "One business operation did not produce exactly one history entry (undo=" +
             std::to_string(history.getUndoStackSize()) + ", redo=" +
@@ -301,7 +301,7 @@ void smartPlaceGroup(const Fixture& fixture) {
                 b.max == Vector3(135, 115, 55), "Smart Place group bounds are incorrect");
     };
     check();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     require(history.getUndoStackSize() == 1, "Smart Place group was split across history entries");
     invoke("edit.undo");
     require(trans::serializeState(*fixture.subject.instance) == initialFirst &&
@@ -316,7 +316,7 @@ void compoundTransforms(const Fixture& fixture) {
     const auto id = fixture.subject.instance->getDBInstanceID();
     const auto control = graphState(fixture.control);
     const auto controlMesh = points(worldMesh(fixture.control.instance->getDBInstanceID()));
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     Eigen::Matrix4d expected = Eigen::Matrix4d::Identity();
     std::vector<trans::SerializedState> checkpoints{trans::serializeState(*fixture.subject.instance)};
     const auto check = [&] {
@@ -397,22 +397,22 @@ void toolLifecycle(const Fixture& fixture) {
     require(graphState(fixture.subject)==original,"Closing transform tools modified model data");
     for (auto type : {AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,AppDBTypes::MODEL_SCALE_WIDGET_DB})
         require(DocumentManager::instance()->getDBInstancesByType(type).empty(),"Transform tool left an orphan widget");
-    require(TransactionManager::instance().getUndoStackSize()==0,"Opening/closing transform tools polluted business undo history");
-    require(TransactionManager::instance().getRedoStackSize()==1,"Opening/closing transform tools erased a pending redo branch");
+    require(DocumentManager::instance()->transactionDocument().getUndoStackSize()==0,"Opening/closing transform tools polluted business undo history");
+    require(DocumentManager::instance()->transactionDocument().getRedoStackSize()==1,"Opening/closing transform tools erased a pending redo branch");
     // Tool projections must neither replace an unrelated caller's transaction
     // nor leave queued notifications pointing at a deleted widget.
     for (const char* action : {"model.translate","model.rotate","model.scale"}) {
-        TransactionGuard external("Unrelated material edit during tool lifecycle");
+        auto external = DocumentManager::instance()->transactionDocument().beginTransaction("Unrelated material edit during tool lifecycle").value();
         fixture.subject.material->setAmbient(.42f);
         require(actions->triggerAction(action,{{"modelId",id.getValue()}}),"Cannot activate tool inside external transaction");
         actions->deactivateActiveHandler();
-        require(TransactionManager::instance().isInTransaction(),"Tool lifecycle replaced the external transaction");
+        require(external.isActive(),"Tool lifecycle replaced the external transaction");
         external.rollback();
         require(graphState(fixture.subject)==original,"Tool lifecycle committed the unrelated material edit");
         for (auto type : {AppDBTypes::MODEL_TRANSLATE_WIDGET_DB,AppDBTypes::MODEL_ORIENTATION_WIDGET_DB,AppDBTypes::MODEL_SCALE_WIDGET_DB})
             require(DocumentManager::instance()->getDBInstancesByType(type).empty(),"External rollback resurrected a deleted transform widget");
     }
-    require(TransactionManager::instance().getRedoStackSize()==1,"Tool lifecycle consumed the external redo branch");
+    require(DocumentManager::instance()->transactionDocument().getRedoStackSize()==1,"Tool lifecycle consumed the external redo branch");
 }
 
 // Supplies only the picked part. Projection, input handling, DB edits and history
@@ -443,7 +443,7 @@ void worldScaleFrame(const Fixture& fixture) {
     const auto control = graphState(fixture.control);
     const auto sourceMesh = trans::serializeState(*fixture.subject.geometry);
     auto* actions = ActionManager::getInstance();
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     auto view = trans::TransDB::create<WindowDB>();
     auto camera = trans::TransDB::create<CameraDB>();
     DocumentManager::instance()->registerDBInstance(view, AppDBTypes::WINDOW_DB);
@@ -477,13 +477,14 @@ void worldScaleFrame(const Fixture& fixture) {
         if (poseIndex==5) pose.getMatrix().row(0) *= 1.2f; // Existing world-scaled affine pose.
         pose.setPosition({100,100,50});
         {
-            TransactionGuard setup("Rotated world scale frame fixture");
+            auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Rotated world scale frame fixture").value();
             actor->setTransform(pose);
             auto position = actor->getPosition();
             position.z -= actor->worldBounds().min.z;
             actor->setPosition(position);
+            setup.commit();
         }
-        history.clear();
+        history.clearHistory();
         const auto original = trans::serializeState(*actor);
         require(actions->triggerAction("model.scale",{{"modelId",actor->getDBInstanceID().getValue()}}),"Cannot open rotated scale widget");
         const auto widgets = DocumentManager::instance()->getDBInstancesByType(AppDBTypes::MODEL_SCALE_WIDGET_DB);
@@ -564,7 +565,7 @@ void worldScaleFrame(const Fixture& fixture) {
             require(actions->onKeyPressEvent(&escape),"World scale ESC was not consumed");
             require(trans::serializeState(*actor)==original && history.getUndoStackSize()==0 &&
                     history.getRedoStackSize()==1,"Cancelled world scale changed model/history");
-            history.clear();
+            history.clearHistory();
             require(actions->triggerAction("model.scale",{{"modelId",actor->getDBInstanceID().getValue()}}),
                     "Cannot reopen scale tool after ESC");
             // ESC closes the tool; use its newly created widget on the next drag.
@@ -581,10 +582,11 @@ void worldScaleFrame(const Fixture& fixture) {
 
 void smartPlaceRejection(const Fixture& fixture) {
     {
-        TransactionGuard setup("Oversized Smart Place fixture");
+        auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Oversized Smart Place fixture").value();
         fixture.subject.instance->setScale({13, 1, 1});
+        setup.commit();
     }
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
     const auto original = trans::serializeState(*fixture.subject.instance);
     const auto originalMesh = points(worldMesh(fixture.subject.instance->getDBInstanceID()));
     const auto control = graphState(fixture.control);
@@ -597,8 +599,8 @@ void smartPlaceRejection(const Fixture& fixture) {
             points(worldMesh(fixture.subject.instance->getDBInstanceID())) == originalMesh &&
             graphState(fixture.control) == control,
             "Rejected Smart Place left a partially placed model");
-    require(TransactionManager::instance().getUndoStackSize() == 0 &&
-            TransactionManager::instance().getRedoStackSize() == 0,
+    require(DocumentManager::instance()->transactionDocument().getUndoStackSize() == 0 &&
+            DocumentManager::instance()->transactionDocument().getRedoStackSize() == 0,
             "Rejected Smart Place changed business history");
 }
 }
@@ -646,7 +648,7 @@ static int runCheck(int argc, char** argv) {
                 // Undo both mirror operations before reusing the original fixture.
                 invoke("edit.undo");
                 invoke("edit.undo");
-                TransactionManager::instance().clear();
+                DocumentManager::instance()->transactionDocument().clearHistory();
             }
         } else if (hasReference) numericCase(fixture, *reference);
         else if (group) smartPlaceGroup(fixture);

@@ -22,7 +22,6 @@ REGISTER_INTERACTION_ACTION(
 #include "ModelPartDB.hpp"
 #include "SlicingConfigDB.hpp"
 #include "CameraDB.hpp"
-#include "TransactionManager.hpp"
 #include "SurfaceBrushProjection.hpp"
 #include "CameraNavigationController.hpp"
 #include "DocumentManager.hpp"
@@ -1415,7 +1414,8 @@ bool ModelColorPaintHandler::setDefaultFilamentSlotCommand(int slot) {
     if (part->getFilamentBindingMode() == static_cast<int>(requestedMode) &&
         part->getDefaultFilamentSlot() == slot) return true;
 
-    TransactionGuard guard("Change Model Default Filament");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Change Model Default Filament");
+    if (!guard) return false;
     const auto unique =
         ModelGraphUtil::ensureUniqueObjectForInstance(m_targetModelId);
     const DBInstanceID targetPartId = unique.mapPart(m_targetPartId);
@@ -1423,7 +1423,7 @@ bool ModelColorPaintHandler::setDefaultFilamentSlotCommand(int slot) {
         ? document->getDB<ModelPartDB>(targetPartId)
         : nullptr;
     if (!unique || !part) {
-        guard.rollback();
+        guard->rollback();
         return false;
     }
     m_targetPartId = targetPartId;
@@ -1431,6 +1431,7 @@ bool ModelColorPaintHandler::setDefaultFilamentSlotCommand(int slot) {
     m_stateDB = part->surfaceColors();
     part->setDefaultFilamentSlot(slot);
     part->setFilamentBindingMode(static_cast<int>(requestedMode));
+    guard->commit();
     ModelColorPaintBridge::instance()->setDefaultFilamentSlotProjection(slot);
     return true;
 }
@@ -1707,12 +1708,13 @@ bool ModelColorPaintHandler::persistState(
     if (!encodeState(state, &blob)) return false;
 
     if (transaction) {
-        TransactionGuard guard(description ? description : "Model Surface Colors");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(description ? description : "Model Surface Colors");
+        if (!guard) return false;
         const auto unique =
             ModelGraphUtil::ensureUniqueObjectForInstance(m_targetModelId);
         const DBInstanceID targetPartId = unique.mapPart(m_targetPartId);
         if (!unique || !targetPartId.isValid()) {
-            guard.rollback();
+            guard->rollback();
             return false;
         }
         if (auto* document = DocumentManager::instance()) {
@@ -1728,7 +1730,7 @@ bool ModelColorPaintHandler::persistState(
         }
         ensureStateDB(true);
         if (!m_stateDB) {
-            guard.rollback();
+            guard->rollback();
             return false;
         }
         const int revision = m_stateDB->getRevision() + 1;
@@ -1738,6 +1740,7 @@ bool ModelColorPaintHandler::persistState(
         m_stateDB->setDataVersion(
             static_cast<int>(ModelSurfaceColorCodec::DataVersion));
         m_stateDB->setRevision(revision);
+        guard->commit();
         m_loadedStateRevision = revision;
     } else {
         return true;

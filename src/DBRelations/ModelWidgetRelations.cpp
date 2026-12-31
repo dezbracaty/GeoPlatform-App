@@ -10,7 +10,6 @@
 #include "ModelScaleWidgetDB.hpp"
 #include "ModelTranslateWidgetDB.hpp"
 #include "SelectionBoxWidgetDB.hpp"
-#include "TransactionManager.hpp"
 #include <ImmediateNotifyGuard.hpp>
 #include <QCoreApplication>
 #include <QTimer>

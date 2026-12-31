@@ -26,7 +26,6 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(
 #include <DocumentManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <SelectionBoxWidgetDB.hpp>
-#include <TransactionManager.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 
@@ -651,9 +650,11 @@ void ModelInteractionHandler::updateDrag(
         const auto part = DocumentManager::instance()->getDB<ModelPartDB>(m_drag.partId);
         if (!part || next == part->getLocalTransform()) return;
         if (!m_drag.transaction) {
-            if (TransactionManager::instance().isInTransaction()) { finishDrag(false); return; }
-            m_drag.transaction = std::make_unique<TransactionGuard>("Direct Modifier Translation");
+            auto edit = DocumentManager::instance()->transactionDocument().beginTransaction("Direct Modifier Translation");
+            if (!edit) { finishDrag(false); return; }
+            m_drag.transaction = std::make_unique<TransactionGuard>(std::move(*edit));
         }
+        if (!m_drag.transaction->isActive()) { finishDrag(false); return; }
         std::string error;
         // Isolate/map before immediate geometry notifications are published.
         ImmediateNotifyGuard immediate;
@@ -682,21 +683,14 @@ void ModelInteractionHandler::updateDrag(
     }
 
     if (!actor->isTempDB() && !m_drag.transaction) {
-        auto& transactions = TransactionManager::instance();
-        if (transactions.isInTransaction()) {
-            LOG_WARN("ModelInteractionHandler refused to replace an active transaction");
+        auto edit = DocumentManager::instance()->transactionDocument().beginTransaction("Direct Model Translation");
+        if (!edit) {
             finishDrag(false);
             return;
         }
-        m_drag.transaction =
-            std::make_unique<TransactionGuard>("Direct Model Translation");
-        if (!transactions.isInTransaction()) {
-            m_drag.transaction.reset();
-            LOG_ERROR("ModelInteractionHandler could not start a transaction");
-            finishDrag(false);
-            return;
-        }
+        m_drag.transaction = std::make_unique<TransactionGuard>(std::move(*edit));
     }
+    if (m_drag.transaction && !m_drag.transaction->isActive()) { finishDrag(false); return; }
     m_drag.moved = true;
     ImmediateNotifyGuard notifyImmediately;
     if (actor->isTempDB()) {
@@ -760,13 +754,16 @@ void ModelInteractionHandler::finishDrag(bool commit) {
     auto* selection = SelectionBridge::instance();
     const bool restoreModifier = !commit && completed.originalPartId.isValid() &&
         selection->activeInstanceId() == completed.actorId && selection->activePartId() == completed.partId;
-    const bool editedDocument = bool(completed.transaction);
     if (completed.transaction) {
+        commit = commit && completed.transaction->isActive() &&
+            DocumentManager::instance()->getDBInstance(completed.actorId);
         if (commit) completed.transaction->commit();
         else completed.transaction->rollback();
         completed.transaction.reset();
     }
-    if (restoreModifier)
+    if (m_drag.armed) return;
+    if (restoreModifier && selection->activeInstanceId() == completed.actorId &&
+        selection->activePartId() == completed.partId)
         selection->setSelectedModifier(completed.actorId, completed.originalPartId);
     const auto actor = DocumentManager::instance()->getDB<ActorDB>(completed.actorId);
     if (!commit && actor && actor->isTempDB()) {
@@ -776,7 +773,6 @@ void ModelInteractionHandler::finishDrag(bool commit) {
     }
     if (scope && scope->finished)
         scope->finished(completed.actorId, commit && completed.moved, completed.initialTransform);
-    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 void ModelInteractionHandler::setPointerScope(QObject* owner, PointerScope scope) {

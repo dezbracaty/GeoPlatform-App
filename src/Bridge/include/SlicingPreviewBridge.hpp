@@ -99,6 +99,11 @@ public:
         std::shared_ptr<GeoPlatform::ToolpathPreviewDB> preview,
         std::uint64_t epoch, QString* error) const;
     void installCommittedOutput(PreparedOutputPublication prepared);
+    void retireUnpublishedPreview(const std::shared_ptr<GeoPlatform::ToolpathPreviewDB>& preview,
+                                  std::shared_ptr<const GeoPlatform::SliceOutputRecord> output);
+    void retireReplacedProjectOutputs(std::uint64_t epoch,
+        const std::shared_ptr<const GeoPlatform::SliceOutputRecord>& previousCurrent,
+        const std::vector<std::shared_ptr<const GeoPlatform::SliceOutputRecord>>& previousOutputs);
     bool geometryAvailable() const { return bool(getCurrentPreview()); }
     QString currentPrintBedId() const;
     QVariantMap plateResults() const;
@@ -326,7 +331,7 @@ private:
     bool m_thumbnailDirty = false;
     bool m_documentCheckQueued = false;
     bool m_clearingPreview = false;
-    std::size_t m_committedListenerId = 0;
+    std::size_t m_settledListenerId = 0;
     DocumentManager::ListenerID m_documentListenerId{0};
     PreparedOutputPublication makeOutputPublication(
         std::shared_ptr<GeoPlatform::SliceOutputRecord> output,

@@ -15,7 +15,6 @@
 #include <TransientPolyDataActorDB.hpp>
 #include <TempDBScope.hpp>
 #include <ImmediateNotifyGuard.hpp>
-#include <TransactionManager.hpp>
 #include "TestModelGraphFixture.hpp"
 
 #include <QGuiApplication>

@@ -17,7 +17,6 @@
 #include "ModelSurfaceColorDB.hpp"
 #include "SelectionBridge.hpp"
 #include "SlicingBackend.hpp"
-#include "TransactionManager.hpp"
 #include "TaskStateNotifier.hpp"
 
 #include <QCoreApplication>
@@ -395,6 +394,11 @@ SliceSettingsBridge::PreparedConfiguration SliceSettingsBridge::prepareConfigura
 
 void SliceSettingsBridge::installCommittedConfiguration(
     PreparedConfiguration&& prepared, std::optional<bool> projectPalette) noexcept {
+    swapCommittedConfiguration(prepared, projectPalette);
+}
+
+void SliceSettingsBridge::swapCommittedConfiguration(
+    PreparedConfiguration& prepared, std::optional<bool> projectPalette) noexcept {
     QWriteLocker locker(&m_lock);
     using std::swap;
     swap(m_selection, prepared.view.selection);
@@ -409,11 +413,22 @@ void SliceSettingsBridge::installCommittedConfiguration(
     m_schemaByKey.swap(prepared.schemaByKey);
     m_filamentSlots.swap(prepared.filamentSlots);
     m_projectMachine.swap(prepared.machine);
-    if (projectPalette) m_projectPalette = *projectPalette;
-    m_schemaLoaded = !m_schemaSettings.isEmpty();
-    ++m_schemaRevision;
-    m_hasPendingReslice = true;
-    m_configurationError.clear();
+    ConfigurationPublicationState previous{m_projectPalette, m_schemaLoaded, m_schemaRevision,
+                                           m_hasPendingReslice, std::move(m_configurationError)};
+    if (prepared.previousPublication) {
+        auto& state = *prepared.previousPublication;
+        m_projectPalette = state.projectPalette;
+        m_schemaLoaded = state.schemaLoaded;
+        m_schemaRevision = state.schemaRevision;
+        m_hasPendingReslice = state.pendingReslice;
+        m_configurationError.swap(state.error);
+    } else {
+        if (projectPalette) m_projectPalette = *projectPalette;
+        m_schemaLoaded = !m_schemaSettings.isEmpty();
+        ++m_schemaRevision;
+        m_hasPendingReslice = true;
+    }
+    prepared.previousPublication.emplace(std::move(previous));
 }
 
 void SliceSettingsBridge::publishCommittedConfiguration(bool machineChanged) {
@@ -849,7 +864,7 @@ QVariantList SliceSettingsBridge::buildPlateOptions() const {
 QVariantMap SliceSettingsBridge::savePreset(const QString& type, int filamentSlot, const QString& revision,
     bool saveAs, const QString& name, bool validateOnly, bool overwriteConfirmed)
 {
-    if (configurationMutationBlocked("preset save") || m_printerSwitchActive || TransactionManager::instance().isInTransaction())
+    if (configurationMutationBlocked("preset save") || m_printerSwitchActive || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle))
         return {{"valid", false}, {"message", tr("Settings cannot be changed during the current task.")}};
     using Preset = libslicer::PrinterSwitchPreset;
     Preset domain;
@@ -1257,7 +1272,7 @@ QVariantList SliceSettingsBridge::draftProcessSettings(const std::vector<libslic
 
 QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, const QString& partId,
     const QString& key, const QVariant& value, bool inherit) {
-    if (configurationMutationBlocked("local process edit") || TransactionManager::instance().isInTransaction())
+    if (configurationMutationBlocked("local process edit") || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle))
         return tr("Wait for the current task to finish.");
     const auto target = localProcessTarget(modelId, partId);
     if (!target) return tr("Select a model or modifier to edit its slicing parameters.");
@@ -1280,15 +1295,16 @@ QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, con
             : translatedSettingText(QString::fromStdString(result.diagnostics.front().message));
     if (changed == target.semantics()) return {};
 
-    TransactionGuard transaction(target.part ? "Edit modifier slicing parameter" : "Edit model slicing parameter");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction(target.part ? "Edit modifier slicing parameter" : "Edit model slicing parameter");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     const auto instance = selectedParameterInstance(modelId);
     if (!instance) {
-        transaction.rollback();
+        transaction->rollback();
         return tr("The selected model is no longer available.");
     }
     const auto unique = ModelGraphUtil::ensureUniqueObjectForInstance(instance->getDBInstanceID());
     if (!unique) {
-        transaction.rollback();
+        transaction->rollback();
         return tr("Unable to isolate the selected model for editing.");
     }
     auto* document = DocumentManager::instance();
@@ -1296,7 +1312,7 @@ QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, con
         const auto partId = unique.mapPart(target.part->getDBInstanceID());
         const auto part = document->getDB<ModelPartDB>(partId);
         if (!part) {
-            transaction.rollback();
+            transaction->rollback();
             return tr("The selected modifier is no longer available.");
         }
         part->setProjectSemantics(changed);
@@ -1307,7 +1323,7 @@ QString SliceSettingsBridge::editLocalProcessSetting(const QString& modelId, con
     } else {
         document->getDB<ModelObjectDB>(unique.objectId)->setProjectSemantics(changed);
     }
-    transaction.commit();
+    transaction->commit();
     markNeedsReslice();
     return {};
 }
@@ -1864,7 +1880,7 @@ void stageDocumentFilamentChanges(DocumentManager& document, std::size_t count,
 } // namespace
 
 bool SliceSettingsBridge::removeFilamentSlot(int slotIndex) {
-    if (configurationMutationBlocked("remove material slot") || TransactionManager::instance().isInTransaction())
+    if (configurationMutationBlocked("remove material slot") || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle))
         return false;
     const auto materials = filamentSlots();
     if (slotIndex < 0 || slotIndex >= materials.size())
@@ -1942,7 +1958,7 @@ bool SliceSettingsBridge::removeFilamentSlot(int slotIndex) {
 
 bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
 {
-    if (configurationMutationBlocked("machine selection") || TransactionManager::instance().isInTransaction()) {
+    if (configurationMutationBlocked("machine selection") || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
         if (pending.completion)
             pending.completion(PrinterSwitchStatus::Failed, tr("The configuration is busy. Choose the printer again."));
         return false;
@@ -2014,7 +2030,8 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
 
     // Printer configuration is independent of document Undo/Redo. Use the
     // transaction to batch observers and reverse the transient writes on error.
-    TransactionGuard transaction("Apply Printer Configuration");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Apply Printer Configuration");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     std::size_t applied = 0;
     try {
         TransientUpdateGuard transient;
@@ -2041,7 +2058,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
                 if (restored && projection) projection->setActiveRevision(restored.revision);
             }
         }
-        transaction.rollback();
+        transaction->rollback();
         lease.release();
         flushDocumentChanges();
         return reject(message);
@@ -2050,7 +2067,7 @@ bool SliceSettingsBridge::applyPrinterSwitch(PendingPrinterSwitch&& pending)
     const bool rememberSourceColors = !m_projectPalette;
     prepared.view.revision = installed.revision;
     installCommittedConfiguration(std::move(prepared), false);
-    transaction.commit();
+    transaction->commit();
     lease.release();
     flushDocumentChanges();
     if (fitCamera) {

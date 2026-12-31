@@ -2,9 +2,11 @@
 
 #include <AppDBTypes.hpp>
 #include <Foundation/Log.h>
-#include <TransactionManager.hpp>
 
+#include <cstdio>
 #include <mutex>
+#include <QCoreApplication>
+#include <QMetaObject>
 #include <utility>
 
 using GeoPlatform::Document::BaseDocument;
@@ -21,10 +23,14 @@ DocumentManager::DocumentManager() {
         [this](const ChangeNotification& change) { updateActiveWindowAfterRemoval(change); });
     m_undoRedoManager = new UndoRedoManager(m_document);
     setDocumentRegistry(this);
+    m_tempSettledSubscription = m_document.addTransactionSettledListener([this](const auto&) {
+        scheduleTemporaryCleanup();
+    });
 }
 
 DocumentManager::~DocumentManager() {
     if (documentRegistry() == this) setDocumentRegistry(nullptr);
+    m_document.removeTransactionSettledListener(m_tempSettledSubscription);
     m_document.unsubscribe(m_windowSubscription);
     delete m_undoRedoManager;
 }
@@ -59,6 +65,46 @@ DBInstanceID DocumentManager::registerDBInstance(std::shared_ptr<AutoRegisterDB>
 
 bool DocumentManager::unregisterDBInstance(const DBInstanceID& id) {
     return m_document.removeObject(id);
+}
+
+void DocumentManager::unregisterDestroyedInstance(const DBInstanceID& id, const AutoRegisterDB* expected) noexcept {
+    try {
+        if (getDBInstance(id).get() == expected) unregisterDBInstance(id);
+    } catch (...) {
+        std::fputs("DocumentManager: object destruction cleanup failed\n", stderr);
+    }
+}
+
+void DocumentManager::removeTemporaryInstance(const std::shared_ptr<AutoRegisterDB>& instance) noexcept {
+    if (!instance || !instance->isTempDB()) return;
+    try {
+        const auto id = instance->getDBInstanceID();
+        if (getDBInstance(id) != instance) return;
+        try {
+            if (unregisterDBInstance(id)) return;
+        } catch (...) {
+            std::fputs("DocumentManager: temporary object removal failed\n", stderr);
+        }
+        if (getDBInstance(id) == instance) m_pendingTemporaryCleanup[id] = instance;
+    } catch (...) {
+        std::fputs("DocumentManager: could not retain temporary cleanup request\n", stderr);
+    }
+}
+
+void DocumentManager::scheduleTemporaryCleanup() {
+    if (m_pendingTemporaryCleanup.empty() || m_tempCleanupQueued || m_document.transactionState() != GeoPlatform::Document::TransactionState::Idle) return;
+    if (auto* application = QCoreApplication::instance()) {
+        m_tempCleanupQueued = QMetaObject::invokeMethod(application, [this] {
+            m_tempCleanupQueued = false;
+            if (m_document.transactionState() != GeoPlatform::Document::TransactionState::Idle) return;
+            auto pending = std::exchange(m_pendingTemporaryCleanup, {});
+            TransientUpdateGuard transient;
+            for (const auto& [id, object] : pending) {
+                if (auto instance = object.lock(); getDBInstance(id) == instance) removeTemporaryInstance(instance);
+            }
+        }, Qt::QueuedConnection);
+    }
+    if (!m_tempCleanupQueued) std::fputs("DocumentManager: could not schedule temporary cleanup\n", stderr);
 }
 
 std::shared_ptr<AutoRegisterDB> DocumentManager::getDBInstance(const DBInstanceID& id) const {
@@ -194,8 +240,9 @@ void DocumentManager::updateActiveWindowAfterRemoval(const ChangeNotification& c
     notifyActiveWindowListeners(change.id, replacement);
 }
 
-void DocumentManager::clearAllGeometry() {
-    TransactionManager::instance().beginTransaction("Clear All Geometry");
+bool DocumentManager::clearAllGeometry() {
+    auto edit = m_document.beginTransaction("Clear All Geometry");
+    if (!edit) return false;
 
     const trans::TypeID geometryTypes[] = {
         AppDBTypes::GLB_DB,
@@ -204,11 +251,12 @@ void DocumentManager::clearAllGeometry() {
     for (const trans::TypeID type : geometryTypes) {
         const auto ids = getAllDBInstanceIds(type);
         for (const auto& id : ids) {
-            unregisterDBInstance(id);
+            if (getDBInstance(id) && !unregisterDBInstance(id)) return false;
         }
     }
 
-    TransactionManager::instance().commitTransaction();
+    edit->commit();
+    return true;
 }
 
 bool DocumentManager::undo() {

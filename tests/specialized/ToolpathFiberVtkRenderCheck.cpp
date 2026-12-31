@@ -11,7 +11,6 @@
 #include <FPSMonitor.hpp>
 #include <Foundation/Log.h>
 #include <ImmediateNotifyGuard.hpp>
-#include <TransactionManager.hpp>
 #include <VtkDBSyncFactory.hpp>
 
 #include <vtkActor.h>

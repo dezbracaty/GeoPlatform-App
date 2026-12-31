@@ -11,7 +11,8 @@
 // 静态成员已移除，直接使用单例
 namespace {
 thread_local size_t g_documentLoadDepth = 0;
-thread_local std::vector<std::vector<DBInstanceID>*> g_tempCreationCollectors;
+using TemporaryRegistration = std::pair<DBInstanceID, std::weak_ptr<AutoRegisterDB>>;
+thread_local std::vector<std::vector<TemporaryRegistration>*> g_tempCreationCollectors;
 }
 
 AutoRegisterDB::AutoRegisterDB()
@@ -25,7 +26,7 @@ AutoRegisterDB::AutoRegisterDB()
 }
 
 AutoRegisterDB::~AutoRegisterDB() {
-    unregisterFromDocumentManager();
+    if (auto* registry = documentRegistry()) registry->unregisterDestroyedInstance(m_dbInstanceId, this);
 }
 
 SnapGeometryPtr AutoRegisterDB::snapGeometry() const {
@@ -226,16 +227,16 @@ DocumentLoadGuard::~DocumentLoadGuard() {
 }
 
 AutoRegisterDB::TempCreationGuard::TempCreationGuard(
-    std::vector<DBInstanceID>* createdIds) {
-    AutoRegisterDB::pushTempCreation(createdIds);
+    std::vector<TemporaryRegistration>* registrations) {
+    AutoRegisterDB::pushTempCreation(registrations);
 }
 
 AutoRegisterDB::TempCreationGuard::~TempCreationGuard() {
     AutoRegisterDB::popTempCreation();
 }
 
-void AutoRegisterDB::pushTempCreation(std::vector<DBInstanceID>* createdIds) {
-    g_tempCreationCollectors.push_back(createdIds);
+void AutoRegisterDB::pushTempCreation(std::vector<TemporaryRegistration>* registrations) {
+    g_tempCreationCollectors.push_back(registrations);
 }
 
 void AutoRegisterDB::popTempCreation() {
@@ -248,17 +249,10 @@ bool AutoRegisterDB::isTempCreationActive() {
     return !g_tempCreationCollectors.empty();
 }
 
-void AutoRegisterDB::recordTempCreation(const DBInstanceID& id) {
-    if (!id.isTemp()) return;
-    for (auto it = g_tempCreationCollectors.rbegin();
-         it != g_tempCreationCollectors.rend(); ++it) {
-        auto* ids = *it;
-        if (!ids) continue;
-        if (std::find(ids->begin(), ids->end(), id) == ids->end()) {
-            ids->push_back(id);
-        }
-        return;
-    }
+void AutoRegisterDB::recordTempCreation() {
+    if (!m_dbInstanceId.isTemp() || g_tempCreationCollectors.empty()) return;
+    auto self = std::static_pointer_cast<AutoRegisterDB>(shared_from_this());
+    g_tempCreationCollectors.back()->emplace_back(m_dbInstanceId, self);
 }
 
 void AutoRegisterDB::notifyPropertyChanged(const trans::Prop& prop) {
@@ -289,8 +283,8 @@ void AutoRegisterDB::onCreated() {
 
     // 4. 自动注册到 DocumentManager（固定流程）
     if (shouldAutoRegister()) {
+        recordTempCreation();
         autoRegisterToDocumentManager();
-        recordTempCreation(m_dbInstanceId);
     }
 
     // 5. 所有初始化完成后的钩子

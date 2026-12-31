@@ -1,5 +1,8 @@
 #pragma once
 
+#include <TransactionScope.hpp>
+#include <optional>
+
 #include "StandardActionHandler.hpp"
 #include "TransformHandleHover.hpp"
 #include "PickTypes.hpp"
@@ -88,8 +91,9 @@ private:
         float radius = 1.0f;
 
         // 事务管理 - 一次完整的拖拽操作对应一个事务
-        bool hasActiveTransaction = false;  // 标记是否有活跃的事务
     } m_dragState;
+    std::optional<TransactionGuard> m_dragTransaction;
+    std::uint64_t m_dragGeneration = 0;
 
     // Widget管理
     DBInstanceID m_activeModelId;             // 当前活跃的模型ID

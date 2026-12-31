@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include "FiberMaskHandler.hpp"
 #include <AppDBTypes.hpp>
 #include <TransientPolyDataActorDB.hpp>
@@ -12,7 +13,6 @@
 #include <ModelInstanceDB.hpp>
 #include <SelectionBridge.hpp>
 #include <SliceSettingsBridge.hpp>
-#include <TransactionManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <WindowDB.hpp>
 #include <CameraDB.hpp>
@@ -1550,7 +1550,7 @@ bool FiberMaskHandler::commit() {
     }
     if (m_editId.isValid() && !hasPendingEdit())
         return true;
-    if (TransactionManager::instance().isInTransaction()) {
+    if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
         m_error = tr("Cannot save the mask while another document operation is active.");
         publish();
         return false;
@@ -1570,13 +1570,14 @@ bool FiberMaskHandler::commit() {
     m_committing = true;
     const bool boxCreated = isBoxCreation();
     {
-        TransactionGuard transaction(m_editId.isValid() ? "Edit fiber mask" : "Create fiber mask");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction(m_editId.isValid() ? "Edit fiber mask" : "Create fiber mask");
+        if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
         auto mask = m_editId.isValid() ? doc->getDB<FiberMaskDB>(m_editId)
                                        : trans::TransDB::create<FiberMaskDB>();
         if (!mask || (m_editId.isValid() && doc->getOwner(m_editId) != m_modelId) ||
             (!m_editId.isValid() && !doc->attachOwnedChild(m_modelId, mask->getDBInstanceID(),
                                                            FiberMaskDB::kOwnerRelation))) {
-            transaction.rollback();
+            transaction->rollback();
             m_committing = false;
             m_error = tr("Cannot attach the mask to its model.");
             publish();
@@ -1594,6 +1595,7 @@ bool FiberMaskHandler::commit() {
         m_editId = mask->getDBInstanceID();
         if (!boxCreated)
             m_previews[m_editId] = m_preview;
+        transaction->commit();
     }
     m_committing = false;
     m_error.clear();
@@ -1730,7 +1732,7 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         if (selected == masks.end() || (direction != -1 && direction != 1) ||
             index + direction < 0 || index + direction >= std::ssize(masks))
             return;
-        if (TransactionManager::instance().isInTransaction()) {
+        if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
             m_error = tr("Cannot change mask order while another document operation is active.");
             publish();
             return;
@@ -1738,9 +1740,11 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         std::iter_swap(selected, selected + direction);
         m_committing = true;
         {
-            TransactionGuard transaction("Reorder fiber masks");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Reorder fiber masks");
+            if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
             for (size_t i = 0; i < masks.size(); ++i)
                 masks[i]->setOrder(static_cast<int>(i + 1));
+            transaction->commit();
         }
         m_committing = false;
         FiberMaskBridge::instance()->refreshModelGroups();
@@ -1780,15 +1784,22 @@ void FiberMaskHandler::request(const QString& operation, const QVariantMap& valu
         return;
     }
     if (operation == "remove" && m_editId.isValid()) {
-        if (TransactionManager::instance().isInTransaction()) {
+        if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
             m_error = tr("Cannot delete the mask while another document operation is active.");
             publish();
             return;
         }
         m_committing = true;
         {
-            TransactionGuard transaction("Delete fiber mask");
-            DocumentManager::instance()->unregisterDBInstance(m_editId);
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Delete fiber mask");
+            if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
+            if (!DocumentManager::instance()->unregisterDBInstance(m_editId)) {
+                m_committing = false;
+                m_error = tr("Cannot delete the selected mask.");
+                publish();
+                return;
+            }
+            transaction->commit();
         }
         m_committing = false;
         FiberMaskBridge::instance()->refreshModelGroups();

@@ -3,7 +3,6 @@
 #include "DocumentManager.hpp"
 #include "Foundation/Log.h"
 #include <ImmediateNotifyGuard.hpp>
-#include <TransactionManager.hpp>
 #include <algorithm>
 #include <functional>
 #include <unordered_set>
@@ -49,7 +48,7 @@ DBCopyService::DBCopyService(DocumentManager& document)
 DBCopyResult DBCopyService::copy(
     const std::vector<DBInstanceID>& sourceRootIds) const {
     DBCopyResult result;
-    if (!TransactionManager::instance().isInTransaction()) {
+    if ((DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Editing)) {
         result.error = "DBCopyService requires an active transaction";
         return result;
     }

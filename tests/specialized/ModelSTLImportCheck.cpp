@@ -10,7 +10,6 @@
 #include "PrintBedDB.hpp"
 #include "PrintBedTemplateDB.hpp"
 #include "TaskStateNotifier.hpp"
-#include "TransactionManager.hpp"
 #include "TransDBSerialization.hpp"
 #include "UnifiedModelImportHandler.hpp"
 #include "CameraDB.hpp"
@@ -191,14 +190,15 @@ void flattenChecks() {
     registerApplicationModules();
     auto* document = DocumentManager::instance();
     auto* actions = ActionManager::getInstance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     std::shared_ptr<PrintBedDB> bed;
     {
-        TransactionGuard transaction("Flatten bed fixture");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Flatten bed fixture").value();
         const auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
         bed->setOrigin({0, 0, 7});
+        transaction.commit();
     }
     // Existing importCompleted and foreground-cleanup signals own the wait.
     // No ActionManager tracking/cache or test-only production API is involved.
@@ -236,7 +236,7 @@ void flattenChecks() {
             type == AppDBTypes::MODEL_GEOMETRY_DB || type == AppDBTypes::MATERIAL_DB)
             immutable.emplace(id, state);
     }
-    transactions.clear();
+    transactions.clearHistory();
     require(actions->triggerAction("model.flatten"), "Cannot enter flatten tool");
     require(QTest::qWaitFor([&] {
         for (const auto id : document->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
@@ -325,7 +325,7 @@ void roundFlattenChecks() {
     registerApplicationModules();
     auto* document = DocumentManager::instance();
     auto* actions = ActionManager::getInstance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     auto definition = trans::TransDB::create<PrintBedTemplateDB>();
     auto bed = trans::TransDB::create<PrintBedDB>();
     bed->setTemplateDBId(definition->getDBInstanceID());
@@ -393,7 +393,7 @@ Item {
         std::shared_ptr<ModelPartDB> supportPart;
         std::shared_ptr<ModelGeometryDB> supportGeometry;
         {
-            TransactionGuard setup("Round flatten fixture");
+            auto setup = DocumentManager::instance()->transactionDocument().beginTransaction("Round flatten fixture").value();
             graph = createTestModelGraph(triangles, "round flatten");
             require(bool(graph), "Cannot construct round-mesh model graph");
             graph.instance->setParentPrintBedDBId(bed->getDBInstanceID());
@@ -422,6 +422,7 @@ Item {
                                                ModelPartDB::kGeometryRelation) &&
                     document->attachOwnedChild(supportPart->getDBInstanceID(), supportMaterial->getDBInstanceID(),
                                                ModelPartDB::kMaterialRelation), "Cannot attach support modifier fixture");
+            setup.commit();
         }
         const auto initial = graph.instance->getTransformMatrix();
         const auto center = printableBoundsAt(initial).getCenter();
@@ -447,7 +448,7 @@ Item {
             immutable.emplace(object->getDBInstanceID().getValue(), trans::serializeState(*object));
         immutable.emplace(supportPart->getDBInstanceID().getValue(), trans::serializeState(*supportPart));
         immutable.emplace(supportGeometry->getDBInstanceID().getValue(), trans::serializeState(*supportGeometry));
-        transactions.clear();
+        transactions.clearHistory();
         require(actions->triggerAction("model.flatten"), "Cannot enter round-mesh flatten Handler");
         require(QTest::qWaitFor([&] {
             for (const auto id : document->getAllDBInstanceIds(AppDBTypes::TRANSIENT_POLY_DATA_ACTOR_DB)) {
@@ -508,15 +509,17 @@ Item {
     };
     require(actions->triggerAction("model.flatten"), "Cannot start role invalidation check");
     {
-        TransactionGuard change("Change role during candidate calculation");
+        auto change = DocumentManager::instance()->transactionDocument().beginTransaction("Change role during candidate calculation").value();
         lastGraph.part->setRole(static_cast<int>(ModelPartRole::SupportEnforcer));
+        change.commit();
     }
     finishCandidateBuilds();
     require(!candidateBounds().valid, "Candidate from a former printable role was published");
     require(actions->triggerAction("model.remove_flatten"), "Cannot leave role invalidation check");
     {
-        TransactionGuard change("Restore printable role");
+        auto change = DocumentManager::instance()->transactionDocument().beginTransaction("Restore printable role").value();
         lastGraph.part->setRole(static_cast<int>(ModelPartRole::Model));
+        change.commit();
     }
 
     const auto replacement = trans::TransDB::create<ModelGeometryDB>();
@@ -531,10 +534,11 @@ Item {
             "Geometry identity fixture does not have equal revisions");
     require(actions->triggerAction("model.flatten"), "Cannot start geometry identity check");
     {
-        TransactionGuard change("Replace geometry during candidate calculation");
+        auto change = DocumentManager::instance()->transactionDocument().beginTransaction("Replace geometry during candidate calculation").value();
         require(document->detachOwnedChild(lastGraph.geometry->getDBInstanceID()) &&
                 document->attachOwnedChild(lastGraph.part->getDBInstanceID(), replacement->getDBInstanceID(),
                                            ModelPartDB::kGeometryRelation), "Cannot replace geometry fixture");
+        change.commit();
     }
     finishCandidateBuilds();
     const auto replacedBounds = candidateBounds();
@@ -549,18 +553,19 @@ void integrationChecks() {
     MenuData::getInstance()->loadMenusFromFile(QStringLiteral(STL_IMPORT_MENUS));
     auto* document = DocumentManager::instance();
     {
-        TransactionGuard transaction("STL bed fixture");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("STL bed fixture").value();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         auto bed = trans::TransDB::create<PrintBedDB>();
         require(definition && bed, "Cannot create test print bed");
         bed->setTemplateDBId(definition->getDBInstanceID());
+        transaction.commit();
     }
     const auto first = importAndWait(fixture("box_20x30x40.stl"));
     if (!first.success || first.id.isEmpty()) {
         throw std::runtime_error("Initial valid STL import failed: " + first.error.toStdString());
     }
     const auto baseline = documentState();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     const auto undoCount = transactions.getUndoStackSize();
     const auto redoCount = transactions.getRedoStackSize();
     require(document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size() == 1,

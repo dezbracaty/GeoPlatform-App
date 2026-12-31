@@ -66,7 +66,7 @@ signals:
 
 private:
     explicit AIChatBridge(QObject* parent = nullptr);
-    ~AIChatBridge() override = default;
+    ~AIChatBridge() override;
 
     AIChatBridge(const AIChatBridge&) = delete;
     AIChatBridge& operator=(const AIChatBridge&) = delete;
@@ -118,6 +118,7 @@ private:
     QVariantList m_messages;
     QVariantMap m_lastActionExecution;
     QHash<QString, QVariantMap> m_turnLedger;
+    std::size_t m_transactionSubscription = 0;
     QString m_activeTurnId;
     QString m_latestRetryableTurnId;
     QString m_latestCompletedTurnId;

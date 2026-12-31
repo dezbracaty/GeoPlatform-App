@@ -2,7 +2,6 @@
 #include "ToolpathPreviewUtils.hpp"
 
 #include "Foundation/Log.h"
-#include <TransactionManager.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <limits>

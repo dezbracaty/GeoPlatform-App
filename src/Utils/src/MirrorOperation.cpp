@@ -1,6 +1,5 @@
 #include "MirrorOperation.hpp"
 #include "transdb.h"
-#include "Transaction.hpp"
 #include "Foundation/Log.h"
 #include <DocumentManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
@@ -103,11 +102,12 @@ void MirrorOperation::applyMirrorToActor(std::shared_ptr<ActorDB> actor, MirrorA
         return;
     }
     const auto sourceParts = instance->parts();
-    TransactionGuard transaction("Mirror Model Instance");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Mirror Model Instance");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     const auto unique = ModelGraphUtil::ensureUniqueObjectForInstance(
         instance->getDBInstanceID());
     if (!unique) {
-        transaction.rollback();
+        transaction->rollback();
         LOG_WARN("MirrorOperation::applyMirrorToActor - {}", unique.error);
         return;
     }
@@ -116,7 +116,7 @@ void MirrorOperation::applyMirrorToActor(std::shared_ptr<ActorDB> actor, MirrorA
     for (const auto& part : sourceParts) {
         auto mesh = part ? mirroredMesh(*part, axis) : nullptr;
         if (!part || !mesh) {
-            transaction.rollback();
+            transaction->rollback();
             LOG_WARN("MirrorOperation::applyMirrorToActor - Unable to mirror every part");
             return;
         }
@@ -124,7 +124,7 @@ void MirrorOperation::applyMirrorToActor(std::shared_ptr<ActorDB> actor, MirrorA
             part->getDBInstanceID());
         const std::string fingerprint = topologyFingerprint(mesh);
         if (!targetPartId.isValid() || fingerprint.empty()) {
-            transaction.rollback();
+            transaction->rollback();
             LOG_WARN("MirrorOperation::applyMirrorToActor - Invalid mirrored topology");
             return;
         }
@@ -135,7 +135,7 @@ void MirrorOperation::applyMirrorToActor(std::shared_ptr<ActorDB> actor, MirrorA
     const bool mirrored = ModelGraphUtil::replaceInstancePartGeometries(
         instance->getDBInstanceID(), std::move(replacements), &error);
     if (!mirrored) {
-        transaction.rollback();
+        transaction->rollback();
         LOG_WARN("MirrorOperation::applyMirrorToActor - {}", error);
         return;
     }
@@ -149,7 +149,7 @@ void MirrorOperation::applyMirrorToActor(std::shared_ptr<ActorDB> actor, MirrorA
         colors->setTopologyFingerprint(fingerprint);
         colors->setRevision(colors->getRevision() + 1);
     }
-    transaction.commit();
+    transaction->commit();
     LOG_INFO("MirrorOperation::applyMirrorToActor - Mirrored {} part(s) for instance {}",
              instance->parts().size(), actor->getDBInstanceID().toString());
 }
@@ -175,12 +175,13 @@ std::shared_ptr<ActorDB> MirrorOperation::createMirroredCopy(std::shared_ptr<Act
     }
     auto* document = DocumentManager::instance();
     if (!document) return nullptr;
-    TransactionGuard transaction("Create Mirrored Model Copy");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Create Mirrored Model Copy");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     std::vector<ModelGraphUtil::PartCreateInfo> partInfos;
     for (const auto& part : instance->parts()) {
         auto mesh = part ? mirroredMesh(*part, axis) : nullptr;
         if (!part || !mesh) {
-            transaction.rollback();
+            transaction->rollback();
             return nullptr;
         }
         partInfos.push_back({part->getDisplayName(), mesh,
@@ -201,7 +202,7 @@ std::shared_ptr<ActorDB> MirrorOperation::createMirroredCopy(std::shared_ptr<Act
             instance->getPrintable(), instance->getArrangeOrder(),
             instance->getSlicingConfigDBId()});
     if (!result) {
-        transaction.rollback();
+        transaction->rollback();
         return nullptr;
     }
     const auto sourceParts = instance->parts();
@@ -226,7 +227,7 @@ std::shared_ptr<ActorDB> MirrorOperation::createMirroredCopy(std::shared_ptr<Act
                 const_cast<vtkPolyData*>(&targetRead.polyData()));
             if (!targetColors || fingerprint.empty()) {
                 LOG_WARN("MirrorOperation::createMirroredCopy - Unable to copy surface colors");
-                transaction.rollback();
+                transaction->rollback();
                 return nullptr;
             }
             document->attachOwnedChild(
@@ -236,7 +237,7 @@ std::shared_ptr<ActorDB> MirrorOperation::createMirroredCopy(std::shared_ptr<Act
             if (document->getOwner(targetColors->getDBInstanceID()) !=
                 result.parts[i]->getDBInstanceID()) {
                 LOG_WARN("MirrorOperation::createMirroredCopy - Unable to own copied surface colors");
-                transaction.rollback();
+                transaction->rollback();
                 return nullptr;
             }
             targetColors->setTopologyFingerprint(fingerprint);
@@ -247,6 +248,6 @@ std::shared_ptr<ActorDB> MirrorOperation::createMirroredCopy(std::shared_ptr<Act
     result.instance->setPickable(instance->getPickable());
     result.instance->setDragable(instance->getDragable());
     result.instance->setOpacity(instance->getOpacity());
-    transaction.commit();
+    transaction->commit();
     return result.instance;
 }

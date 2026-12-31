@@ -12,7 +12,6 @@
 #include <ModelGraphUtil.hpp>
 #include <ModelFilamentSlotResolver.hpp>
 #include <SlicingConfigDB.hpp>
-#include <TransactionManager.hpp>
 #include "Foundation/Log.h"
 
 #include <algorithm>
@@ -335,20 +334,21 @@ void ModelPropertyBridge::setPosition(const QVector3D& pos) {
     if (m_selectedPartId.isValid()) {
         auto* document = DocumentManager::instance();
         const auto part = document->getDB<ModelPartDB>(m_selectedPartId);
-        if (!part || TransactionManager::instance().isInTransaction()) return;
+        if (!part || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) return;
         Transform next = part->getLocalTransform();
         next.setPosition({pos.x(), pos.y(), pos.z()});
-        TransactionGuard transaction("Set Modifier Position");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Set Modifier Position");
+        if (!transaction) return;
         std::string error;
         const auto targetId = ModelGraphUtil::setInstancePartLocalTransform(
             m_selectedId, m_selectedPartId, next, &error);
         if (!targetId.isValid()) {
-            transaction.rollback();
+            transaction->rollback();
             LOG_WARN("Cannot set modifier position: {}", error);
             return;
         }
         SelectionBridge::instance()->setSelectedModifier(m_selectedId, targetId);
-        transaction.commit();
+        transaction->commit();
         updateFromPart();
         return;
     }

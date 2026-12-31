@@ -7,7 +7,6 @@
 #include "ManualSupportDB.hpp"
 #include "ManualSupportRelations.hpp"
 #include "DocumentManager.hpp"
-#include "TransactionManager.hpp"
 #include "Foundation/Log.h"
 #include <algorithm>
 #include <QtGlobal>
@@ -101,12 +100,14 @@ void SlicingHandlerBridge::setShowOriginalModel(bool show) {
 
     LOG_INFO("🎨 原始模型可见性: {}", show ? "显示" : "隐藏");
 
-    TransactionGuard guard(tr("Toggle original model visibility").toStdString());
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(tr("Toggle original model visibility").toStdString());
+    if (!guard) return;
     m_showOriginalModel = show;
     if (m_currentOriginalModelActor) {
         m_currentOriginalModelActor->setVisible(show);
     }
 
+    guard->commit();
     if (changed) {
         emit showOriginalModelChanged();
     }
@@ -117,12 +118,14 @@ void SlicingHandlerBridge::setShowSlicingModel(bool show) {
 
     LOG_INFO("🎨 toolpath preview visibility: {}", show ? "show" : "hide");
 
-    TransactionGuard guard(tr("Toggle sliced model visibility").toStdString());
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(tr("Toggle sliced model visibility").toStdString());
+    if (!guard) return;
     if (m_currentPreview) {
         m_currentPreview->setVisible(show);
     }
 
     m_showSlicingModel = show;
+    guard->commit();
     emit showSlicingModelChanged();
 }
 
@@ -131,7 +134,8 @@ void SlicingHandlerBridge::setShowDebugData(bool show) {
 
     LOG_INFO("🎨 调试数据可见性: {}", show ? "显示" : "隐藏");
 
-    TransactionGuard guard(tr("Toggle debug data visibility").toStdString());
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(tr("Toggle debug data visibility").toStdString());
+    if (!guard) return;
     for (auto& debugActor : m_debugActors) {
         if (debugActor) {
             debugActor->setVisible(show);
@@ -139,6 +143,7 @@ void SlicingHandlerBridge::setShowDebugData(bool show) {
     }
 
     m_showDebugData = show;
+    guard->commit();
     emit showDebugDataChanged();
 }
 
@@ -319,8 +324,10 @@ void SlicingHandlerBridge::setManualDebugShowContactPatch(bool enabled) {
 void SlicingHandlerBridge::setOriginalModelActor(std::shared_ptr<ActorDB> actor) {
     m_currentOriginalModelActor = actor;
     if (m_currentOriginalModelActor) {
-        TransactionGuard guard(tr("Synchronize original model visibility").toStdString());
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(tr("Synchronize original model visibility").toStdString());
+        if (!guard) return;
         m_currentOriginalModelActor->setVisible(m_showOriginalModel);
+        guard->commit();
     }
 }
 

@@ -21,7 +21,6 @@
 #include <DocumentManager.hpp>
 #include <TempDBScope.hpp>
 #include <ThemeDB.hpp>
-#include <TransactionManager.hpp>
 #include <SystemTypes.hpp>
 #include <TransDBSerialization.hpp>
 #include <QGuiApplication>
@@ -394,6 +393,11 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
 
     NotificationManager::initialize(app);
     auto* notificationManager = NotificationManager::instance();
+    GeoPlatform::Document::BaseDocument::SubscriptionId recoveryNotice = 0;
+    const auto disconnectRecoveryNotice = qScopeGuard([&] {
+        if (recoveryNotice)
+            DocumentManager::instance()->transactionDocument().removeTransactionSettledListener(recoveryNotice);
+    });
 #ifdef GEOPLATFORM_DESKTOP_USES_WIDGETS
 #ifdef Q_OS_MACOS
     QIcon trayIcon(QStringLiteral(":/qt/qml/GeoPlatform/res/icons/favicon/LoftTemplate.png"));
@@ -585,6 +589,16 @@ static int runApplication(int argc, char* argv[], QString& restartExecutable,
             startup.preparePresets([&] {
             startup.enqueue("Modules", StartupCoordinator::tr("Loading application modules…"), [&] {
                 registerApplicationModules();
+                recoveryNotice = DocumentManager::instance()->transactionDocument().addTransactionSettledListener(
+                    [notificationManager](const auto& event) {
+                        if (event.outcome != GeoPlatform::Document::TransactionOutcome::RecoveryRequired) return;
+                        QMetaObject::invokeMethod(notificationManager, [notificationManager] {
+                            if (DocumentManager::instance()->transactionDocument().transactionState() !=
+                                GeoPlatform::Document::TransactionState::RecoveryRequired) return;
+                            notificationManager->showError(QObject::tr("Document recovery failed"),
+                                QObject::tr("Quit the application and reopen the project before continuing."));
+                        }, Qt::QueuedConnection);
+                    });
                 if (const auto& error = GeoPlatform::Rendering::registerAppRendererFactories(); !error.isEmpty()) {
                     startup.fail(error);
                     return;

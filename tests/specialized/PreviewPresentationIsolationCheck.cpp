@@ -5,7 +5,6 @@
 #include <ToolpathPreviewDB.hpp>
 #include <ToolpathPreviewRelations.hpp>
 #include <PrintBedDB.hpp>
-#include <TransactionManager.hpp>
 #include <ModelPreviewService.h>
 
 #include <QCoreApplication>
@@ -36,7 +35,7 @@ int main(int argc, char** argv) {
 
     auto* document = DocumentManager::instance();
     if (!document) return fail("DocumentManager is unavailable");
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
 
     const auto modelGraph = createTestModelGraph();
     auto model = modelGraph.instance;

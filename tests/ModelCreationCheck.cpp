@@ -10,7 +10,6 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
-#include <TransactionManager.hpp>
 #include <DBRelationsRegistration.hpp>
 #include <PrintBedRelations.hpp>
 #include <Foundation/Log.h>
@@ -50,15 +49,16 @@ auto create(const QString& shape, QVariantMap params = {}) {
 }
 
 void checkOwnedModelForwarding(DocumentManager& document) {
-    auto& history = TransactionManager::instance();
+    auto& history = DocumentManager::instance()->transactionDocument();
     DBInstanceID geometryId;
     std::shared_ptr<PrintBedTemplateDB> unrelated;
     bool startNext = false;
+    std::optional<TransactionGuard> next;
     const auto interleaver = document.addChangeListener([&](const auto& change) {
         if (!startNext || change.id != geometryId || change.changeType != ChangeType::PROPERTY_CHANGED ||
             change.propertyName != "Geometry") return;
         startNext = false;
-        history.beginTransaction("Independent bed edit");
+        next.emplace(history.beginTransaction("Independent bed edit").value());
         unrelated->setWidth(31);
         document.notifyPropertyChanged(unrelated.get(), "IndependentHint");
     });
@@ -92,7 +92,7 @@ void checkOwnedModelForwarding(DocumentManager& document) {
     });
     const auto removeObserver = qScopeGuard([&] { document.removeChangeListener(observer); });
     for (const bool commitNext : {false, true}) {
-        history.clear();
+        history.clearHistory();
         chain.clear();
         nextEvents.clear();
         startNext = true;
@@ -107,15 +107,15 @@ void checkOwnedModelForwarding(DocumentManager& document) {
             vtkNew<vtkPolyData> mesh;
             mesh->SetPoints(points);
             mesh->SetPolys(polygons);
-            TransactionGuard first("Edit geometry");
+            auto first = DocumentManager::instance()->transactionDocument().beginTransaction("Edit geometry").value();
             require(geometry->replacePolyData(mesh), "Could not publish geometry for the forwarding fixture");
             first.commit();
         }
         const std::vector expectedChain{partId, objectId, instanceId};
-        require(history.isInTransaction() && chain == expectedChain && nextEvents.empty(),
+        require((history.transactionState() != GeoPlatform::Document::TransactionState::Idle) && chain == expectedChain && nextEvents.empty(),
                 "ModelGraphRelations lost an invalidation or published the independent edit early");
-        if (commitNext) history.commitTransaction();
-        else history.rollbackTransaction();
+        if (commitNext) next->commit();
+        else next->rollback();
         const auto expectedNext = commitNext ? std::vector<std::string>{"Width", "IndependentHint"}
                                              : std::vector<std::string>{"Width"};
         require(chain == expectedChain && nextEvents == expectedNext && unrelated->getWidth() == (commitNext ? 31 : 20) &&
@@ -124,7 +124,7 @@ void checkOwnedModelForwarding(DocumentManager& document) {
     }
     document.unregisterDBInstance(objectId);
     document.unregisterDBInstance(unrelated->getDBInstanceID());
-    history.clear();
+    history.clearHistory();
     std::cout << "PASS production Geometry -> Part -> Object -> Instance forwarding with independent commit and rollback\n";
 }
 }
@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
     try {
         auto* document = DocumentManager::instance();
         checkOwnedModelForwarding(*document);
-        auto& history = TransactionManager::instance();
+        auto& history = DocumentManager::instance()->transactionDocument();
         auto definition = trans::TransDB::create<PrintBedTemplateDB>();
         definition->setWidth(220);
         definition->setHeight(220);
@@ -143,7 +143,7 @@ int main(int argc, char** argv) {
         auto bed = trans::TransDB::create<PrintBedDB>();
         bed->setTemplateDBId(definition->getDBInstanceID());
         auto config = trans::TransDB::create<GeoPlatform::SlicingConfigDB>();
-        history.clear();
+        history.clearHistory();
 
         for (const QString shape : {"cube", "sphere", "cylinder", "cone"}) {
             const auto before = document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB).size();

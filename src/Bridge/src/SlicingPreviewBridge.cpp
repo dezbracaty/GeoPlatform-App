@@ -1,3 +1,4 @@
+#include <SliceSettingsBridge.hpp>
 #include "SlicingPreviewBridge.hpp"
 #include <AppDBTypes.hpp>
 #include "BridgeRegistration.hpp"
@@ -19,7 +20,6 @@
 #include <Printer/PrinterQtFacade.hpp>
 #include "ToolpathPreviewDB.hpp"
 #include "ToolpathPreviewUtils.hpp"
-#include <TransactionManager.hpp>
 #include <ToolpathPreviewRelations.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <QPointer>
@@ -136,6 +136,77 @@ bool sliceInputsCurrent(const GeoPlatform::SliceOutputRecord& output) {
     return config && output.profileRevision == config->getActiveRevision();
 }
 
+struct LegacySliceInputs {
+    GeoPlatform::SliceOutputRecord provenance;
+    std::shared_ptr<PrintBedDB> bed;
+    std::shared_ptr<GeoPlatform::SlicingConfigDB> config;
+    std::uint64_t profileRevision = 0;
+    std::uint64_t processRevision = 0;
+    std::vector<std::shared_ptr<ModelInstanceDB>> models;
+    std::vector<std::uint64_t> geometryRevisions;
+    std::vector<DBInstanceID> printableModels;
+};
+
+std::vector<DBInstanceID> printableModelsOnBed(DBInstanceID bedId) {
+    auto* document = DocumentManager::instance();
+    std::vector<DBInstanceID> ids;
+    for (const auto& entry : document->getDBInstancesByType(AppDBTypes::MODEL_INSTANCE_DB)) {
+        const auto model = std::dynamic_pointer_cast<ModelInstanceDB>(entry);
+        if (model && model->isValid() && model->getPrintable() && model->getParentPrintBedDBId() == bedId)
+            ids.push_back(model->getDBInstanceID());
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+LegacySliceInputs captureLegacySliceInputs(const GeoPlatform::SliceOutputRecord& output) {
+    auto* document = DocumentManager::instance();
+    LegacySliceInputs inputs;
+    inputs.provenance.sourceScope = output.sourceScope;
+    inputs.provenance.printBedId = output.printBedId;
+    inputs.provenance.sourceModelIds = output.sourceModelIds;
+    inputs.bed = document->getDB<PrintBedDB>(output.printBedId);
+    if (!inputs.bed) throw std::runtime_error("The output print bed is unavailable");
+    const auto offset = PrintBedPlacementUtil::sceneOffset(*inputs.bed);
+    inputs.provenance.sourceBedOffset = std::array<double, 3>{offset.x, offset.y, offset.z};
+    inputs.processRevision = SliceSettingsBridge::instance()->localProcessRevision();
+    inputs.config = slicingConfig();
+    inputs.profileRevision = inputs.config ? inputs.config->getActiveRevision() : 0;
+    auto& transforms = inputs.provenance.sourceTransforms.emplace();
+    for (const auto id : output.sourceModelIds) {
+        auto model = document->getDB<ModelInstanceDB>(id);
+        if (!model) throw std::runtime_error("Legacy slice source model disappeared");
+        const auto matrix = PrintBedPlacementUtil::instancePlateMatrix(*model);
+        GeoPlatform::SliceOutputRecord::SourceTransform transform{id, {}, model->geometryRevision(), {}};
+        for (int row = 0; row < 4; ++row)
+            for (int col = 0; col < 4; ++col)
+                transform.matrix[row * 4 + col] = matrix(row, col);
+        transforms.push_back(std::move(transform));
+        inputs.geometryRevisions.push_back(model->geometryRevision());
+        inputs.models.push_back(std::move(model));
+    }
+    if (output.sourceScope == GeoPlatform::ToolpathPreviewSourceScope::Plate)
+        inputs.printableModels = printableModelsOnBed(output.printBedId);
+    return inputs;
+}
+
+bool legacySliceInputsCurrent(const LegacySliceInputs& inputs) {
+    auto* document = DocumentManager::instance();
+    const auto config = slicingConfig();
+    if (config != inputs.config || (config && config->getActiveRevision() != inputs.profileRevision) ||
+        inputs.processRevision != SliceSettingsBridge::instance()->localProcessRevision() ||
+        document->getDB<PrintBedDB>(inputs.provenance.printBedId) != inputs.bed ||
+        !inputs.provenance.matchesSourceTransforms()) return false;
+
+    for (std::size_t i = 0; i < inputs.models.size(); ++i) {
+        const auto& model = inputs.models[i];
+        if (document->getDBInstance(model->getDBInstanceID()) != model ||
+            model->geometryRevision() != inputs.geometryRevisions[i]) return false;
+    }
+    return inputs.provenance.sourceScope != GeoPlatform::ToolpathPreviewSourceScope::Plate ||
+        inputs.printableModels == printableModelsOnBed(inputs.provenance.printBedId);
+}
+
 bool plateSourceSetCurrent(const GeoPlatform::SliceOutputRecord& output) {
     if (!output.isModelSlice()) return true;
     auto* document = DocumentManager::instance();
@@ -235,15 +306,22 @@ SlicingPreviewBridge::SlicingPreviewBridge(QObject* parent)
         if (QThread::currentThread() == self->thread()) collect();
         else QMetaObject::invokeMethod(self.data(), collect, Qt::QueuedConnection);
     });
-    m_committedListenerId = TransactionManager::instance().addTransactionCommittedListener(
-        [self](const auto&) { if (self) self->queueDocumentRecheck(); });
+    m_settledListenerId = DocumentManager::instance()->transactionDocument().addTransactionSettledListener(
+        [self](const auto&) {
+            if (!self) return;
+            QMetaObject::invokeMethod(self.data(), [self] {
+                if (!self) return;
+                self->queueDocumentRecheck();
+                emit self->documentTransactionSettled();
+            }, Qt::QueuedConnection);
+        });
     LOG_INFO("SlicingPreviewBridge created");
 }
 
 SlicingPreviewBridge::~SlicingPreviewBridge() {
     if (m_documentListenerId) DocumentManager::instance()->removeChangeListener(m_documentListenerId);
-    if (m_committedListenerId)
-        TransactionManager::instance().removeTransactionCommittedListener(m_committedListenerId);
+    if (m_settledListenerId)
+        DocumentManager::instance()->transactionDocument().removeTransactionSettledListener(m_settledListenerId);
 }
 
 SlicingPreviewBridge* SlicingPreviewBridge::instance() {
@@ -333,9 +411,9 @@ void SlicingPreviewBridge::beginShutdown() {
         DocumentManager::instance()->removeChangeListener(m_documentListenerId);
         m_documentListenerId = 0;
     }
-    if (m_committedListenerId) {
-        TransactionManager::instance().removeTransactionCommittedListener(m_committedListenerId);
-        m_committedListenerId = 0;
+    if (m_settledListenerId) {
+        DocumentManager::instance()->transactionDocument().removeTransactionSettledListener(m_settledListenerId);
+        m_settledListenerId = 0;
     }
     advancePublicationEpoch();
 }
@@ -1905,8 +1983,6 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
         return false;
     }
     auto* document = DocumentManager::instance();
-    const auto previousOutput = m_currentOutput;
-    const auto candidateMaterial = preview->getMaterial();
     auto output = std::make_shared<GeoPlatform::SliceOutputRecord>();
     output->setArtifacts(printOutputPath, false,
         QString::fromStdString(preview->getPrintGCode3mfPath()), false, {},
@@ -1932,7 +2008,7 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
     output->printBedId = document->getOwner(preview->getDBInstanceID());
     output->displayModelId = modelId;
     output->stats = preview->getStats();
-    if (modelSlice && TransactionManager::instance().isInTransaction()) {
+    if (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle) {
         if (error) *error = QStringLiteral("A document edit is still in progress");
         return false;
     }
@@ -1952,9 +2028,14 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
         if (error) *error = QStringLiteral("Preview unavailable, cancelled or superseded");
         return false;
     }
+    std::optional<LegacySliceInputs> inputs;
+    const auto precedingOutput = m_currentOutput;
     {
-
-        TransactionGuard transaction("Replace legacy toolpath preview");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Replace legacy toolpath preview");
+        if (!transaction) {
+            if (error) *error = QStringLiteral("Document is unavailable for preview replacement");
+            return false;
+        }
         try {
             if (modelSlice) {
                 ImmediateNotifyGuard immediate;
@@ -1971,10 +2052,10 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
             if (modelSlice && (!ToolpathPreviewRelations::sourceModelsAvailable(output->sourceModelIds, output->printBedId) ||
                 !ToolpathPreviewRelations::sourceEdgesMatch(preview->getDBInstanceID(), output->sourceModelIds)))
                 throw std::runtime_error("Legacy slice source models or dependencies changed before publication");
-            transaction.commit();
+            if (modelSlice) inputs.emplace(captureLegacySliceInputs(*output));
+            transaction->commit();
         } catch (...) {
-            transaction.rollback();
-            document->flushPendingChanges();
+            transaction->rollback();
             try { throw; }
             catch (const std::bad_alloc&) { throw; }
             catch (const std::exception& exception) {
@@ -1983,6 +2064,16 @@ bool SlicingPreviewBridge::replaceLegacyToolpathPreview(int modelId, const QStri
             }
         }
     }
+    if (!acceptsPublication(epoch) || m_currentOutput != precedingOutput ||
+        m_activePreview != previousPreview || preview->isRetired() ||
+        document->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle ||
+        document->getDBInstance(preview->getDBInstanceID()) != preview ||
+        document->getOwner(preview->getDBInstanceID()) != output->printBedId ||
+        (inputs && !legacySliceInputsCurrent(*inputs))) {
+        if (error) *error = QStringLiteral("Preview replacement was superseded or its inputs changed");
+        return false;
+    }
+    if (readable && !prepareOutputPublication(output, preview, epoch, error)) return false;
     installCommittedOutput(std::move(*prepared));
     // The compatibility API also accepts standalone DB-owned artifacts. New
     // publication DBs borrow paths, so this does not own their record leases.
@@ -2023,8 +2114,6 @@ void SlicingPreviewBridge::queueDocumentRecheck(const std::vector<DBInstanceID>&
 }
 
 void SlicingPreviewBridge::notifyDocumentEditFinished() {
-    if (!TransactionManager::instance().isInTransaction())
-        DocumentManager::instance()->flushPendingChanges();
     queueDocumentRecheck();
 }
 
@@ -2046,14 +2135,14 @@ void SlicingPreviewBridge::queueRetiredPreview(RetiredPreview retired) {
 }
 
 bool SlicingPreviewBridge::cleanRetiredPreview(RetiredPreview& retired) {
-    auto& history = TransactionManager::instance();
-    if (history.isInTransaction()) return false;
+    auto& history = DocumentManager::instance()->transactionDocument();
+    if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
     auto* document = DocumentManager::instance();
     const auto id = retired.preview->getDBInstanceID();
     if (retired.output) m_outputLeaseScopes.push_back(retired.output);
     const auto scope = qScopeGuard([&] { if (retired.output) m_outputLeaseScopes.pop_back(); });
     document->flushPendingChanges();
-    if (history.isInTransaction()) return false;
+    if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
 
     const auto registered = [&] { return document->getDBInstance(id) == retired.preview; };
     if (!registered()) return true;
@@ -2061,7 +2150,7 @@ bool SlicingPreviewBridge::cleanRetiredPreview(RetiredPreview& retired) {
         retired.dataCleared = true;
         retired.preview->clearPreviewData();
     }
-    if (history.isInTransaction()) return false;
+    if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
 
     // Remove the captured material first. Its synchronous deletion observers
     // can open a tool transaction before the preview itself is unregistered.
@@ -2070,16 +2159,16 @@ bool SlicingPreviewBridge::cleanRetiredPreview(RetiredPreview& retired) {
         if (material && (!retired.material || material == retired.material)) {
             if (!retired.material) retired.material = material;
             retired.preview->removeMaterial();
-            if (history.isInTransaction()) return false;
+            if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
         } else if (material) {
             document->detachOwnedChild(material->getDBInstanceID());
         }
     }
-    if (history.isInTransaction()) return false;
+    if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
     if (registered()) document->unregisterDBInstance(id);
-    if (history.isInTransaction()) return false;
+    if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return false;
     document->flushPendingChanges();
-    return !history.isInTransaction();
+    return history.transactionState() == GeoPlatform::Document::TransactionState::Idle;
 }
 
 void SlicingPreviewBridge::retireCurrentOutput(bool clear, const std::function<void()>& beforeSignals) {
@@ -2103,6 +2192,38 @@ void SlicingPreviewBridge::retireCurrentOutput(bool clear, const std::function<v
     if (retired.preview && cleanRetiredPreview(retired)) retired.preview.reset();
     notifyCurrentOutput();
     notifyPlateThumbnails();
+}
+
+void SlicingPreviewBridge::retireUnpublishedPreview(
+    const std::shared_ptr<GeoPlatform::ToolpathPreviewDB>& preview,
+    std::shared_ptr<const GeoPlatform::SliceOutputRecord> output) {
+    if (!preview || m_activePreview == preview ||
+        std::any_of(m_plateOutputs.begin(), m_plateOutputs.end(),
+                    [&](const auto& entry) { return entry.second.preview == preview; })) return;
+    auto* document = DocumentManager::instance();
+    if (document->getDBInstance(preview->getDBInstanceID()) != preview) return;
+    preview->markRetired();
+    queueRetiredPreview({preview, preview->getMaterial(), std::move(output)});
+    {
+        ImmediateNotifyGuard immediate;
+        document->notifyPropertyChangeIsolatingListeners(preview.get(), "Visible");
+    }
+    queueDocumentRecheck();
+}
+
+void SlicingPreviewBridge::retireReplacedProjectOutputs(std::uint64_t epoch,
+    const std::shared_ptr<const GeoPlatform::SliceOutputRecord>& previousCurrent,
+    const std::vector<std::shared_ptr<const GeoPlatform::SliceOutputRecord>>& previousOutputs) {
+    if (acceptsPublication(epoch) && m_currentOutput == previousCurrent) {
+        const bool wasLoading = std::exchange(m_isLoading, false);
+        advancePublicationEpoch();
+        if (wasLoading && !m_isLoading) emit isLoadingChanged();
+    }
+    for (const auto& output : previousOutputs) {
+        if (m_currentOutput == output) retireCurrentOutput(false);
+        const auto it = m_plateOutputs.find(output->printBedId);
+        if (it != m_plateOutputs.end() && it->second.output == output) retirePlateOutput(it->first);
+    }
 }
 
 void SlicingPreviewBridge::retirePlateOutput(DBInstanceID id) {
@@ -2146,8 +2267,8 @@ void SlicingPreviewBridge::markPlateSliceFailed(DBInstanceID id) {
 
 void SlicingPreviewBridge::checkDocumentChanges() {
     m_documentCheckQueued = false;
-    auto& history = TransactionManager::instance();
-    if (m_shuttingDown.load() || history.isInTransaction()) return;
+    auto& history = DocumentManager::instance()->transactionDocument();
+    if (m_shuttingDown.load() || history.transactionState() != GeoPlatform::Document::TransactionState::Idle) return;
     const auto transforms = std::exchange(m_changedModels, {});
     auto beds = std::exchange(m_changedBeds, {});
     const auto deleted = std::exchange(m_deletedPreviews, {});
@@ -2218,7 +2339,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
     for (const auto& restored : restoredPreviews) {
         const auto item = restored.lock();
         if (!item) continue;
-        if (history.isInTransaction()) {
+        if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) {
             m_restoredPreviews.push_back(item);
             continue;
         }
@@ -2240,7 +2361,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
     for (auto& entry : retired)
         if (!cleanRetiredPreview(entry)) queueRetiredPreview(std::move(entry));
     for (const auto& bedId : beds) {
-        if (history.isInTransaction()) {
+        if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle) {
             m_changedBeds.insert(bedId);
             continue;
         }
@@ -2248,7 +2369,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
         if (!bed) continue;
         const auto children = document->getOwnedChildren(bedId, ToolpathPreviewRelations::PrintBedPreviewsRelation);
         for (const auto& id : children) {
-            if (history.isInTransaction() || document->getDBInstance(bedId) != bed) {
+            if (history.transactionState() != GeoPlatform::Document::TransactionState::Idle || document->getDBInstance(bedId) != bed) {
                 m_changedBeds.insert(bedId);
                 break;
             }
@@ -2269,7 +2390,7 @@ void SlicingPreviewBridge::checkDocumentChanges() {
             }
         }
     }
-    if (!history.isInTransaction()) {
+    if (history.transactionState() == GeoPlatform::Document::TransactionState::Idle) {
         if (std::exchange(m_activeBedChanged, false) && (!m_currentOutput || m_currentOutput->isModelSlice())) {
             if (const auto config = slicingConfig()) {
                 const auto id = config->getActivePrintBedDBId();
@@ -2282,15 +2403,14 @@ void SlicingPreviewBridge::checkDocumentChanges() {
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count(),
                 transforms.size(), movedSource);
-        emit documentTransactionSettled();
     }
 }
 
 bool SlicingPreviewBridge::retireInvalidOutputForReplacement(std::uint64_t epoch, QString* error) {
     const auto output = m_currentOutput;
     if (!output || !output->sourceTransforms) return true;
-    auto& history = TransactionManager::instance();
-    if (!history.isInTransaction()) {
+    auto& history = DocumentManager::instance()->transactionDocument();
+    if (history.transactionState() == GeoPlatform::Document::TransactionState::Idle) {
         if (output->matchesSourceTransforms()) return true;
         const auto preview = m_activePreview;
         if (m_plateOutputs.contains(output->printBedId))
@@ -2298,7 +2418,7 @@ bool SlicingPreviewBridge::retireInvalidOutputForReplacement(std::uint64_t epoch
         retireCurrentOutput(false);
         const bool oldStillRegistered = preview &&
             DocumentManager::instance()->getDBInstance(preview->getDBInstanceID()) == preview;
-        if (acceptsPublication(epoch) && !history.isInTransaction() &&
+        if (acceptsPublication(epoch) && history.transactionState() == GeoPlatform::Document::TransactionState::Idle &&
             !m_currentOutput && !m_activePreview && !oldStillRegistered) return true;
     }
     if (error) *error = QStringLiteral("Preview replacement cancelled or a document edit is in progress");

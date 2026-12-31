@@ -31,6 +31,8 @@ public:
     DBInstanceID registerDBInstance(std::shared_ptr<AutoRegisterDB> instance, trans::TypeID dbType,
                                     bool recordCreation = false) override;
     bool unregisterDBInstance(const DBInstanceID& id) override;
+    void unregisterDestroyedInstance(const DBInstanceID& id, const AutoRegisterDB* expected) noexcept override;
+    void removeTemporaryInstance(const std::shared_ptr<AutoRegisterDB>& instance) noexcept;
     std::shared_ptr<AutoRegisterDB> getDBInstance(const DBInstanceID& id) const;
     std::vector<std::shared_ptr<AutoRegisterDB>> getDBInstancesByType(trans::TypeID dbType) const;
     std::vector<DBInstanceID> getAllDBInstanceIds(trans::TypeID dbType = {}) const;
@@ -74,7 +76,9 @@ public:
     void unregisterHandlerFromWindow(std::weak_ptr<void> handler);
     bool setActiveWindow(const DBInstanceID& windowId);
     DBInstanceID getActiveWindowId() const;
-    void clearAllGeometry();
+    bool clearAllGeometry();
+    GeoPlatform::Document::BaseDocument* transactionDocumentPort() override { return &m_document; }
+    GeoPlatform::Document::BaseDocument& transactionDocument() { return m_document; }
 
     UndoRedoManager* getUndoRedoManager() const { return m_undoRedoManager; }
     bool undo();
@@ -89,6 +93,10 @@ public:
 
 private:
     DocumentManager();
+    void scheduleTemporaryCleanup();
+    ListenerID m_tempSettledSubscription = 0;
+    bool m_tempCleanupQueued = false;
+    std::map<DBInstanceID, std::weak_ptr<AutoRegisterDB>> m_pendingTemporaryCleanup;
     void updateActiveWindowAfterRemoval(const ChangeNotification& change);
     void notifyActiveWindowListeners(const DBInstanceID& oldWindowId, const DBInstanceID& newWindowId);
 

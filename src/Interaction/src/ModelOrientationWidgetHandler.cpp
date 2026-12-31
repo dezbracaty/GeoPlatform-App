@@ -1,3 +1,4 @@
+#include <utility>
 #include <SlicingPreviewBridge.hpp>
 #include <AppDBTypes.hpp>
 #include "ModelOrientationWidgetHandler.hpp"
@@ -20,7 +21,6 @@ REGISTER_INTERACTION_ACTION(
 #include "ActorDB.hpp"
 #include "SelectionBridge.hpp"
 #include "ModelTransformBridge.hpp"
-#include "TransactionManager.hpp"
 #include "AIDescriptorHelper.hpp"
 #include <ImmediateNotifyGuard.hpp>
 #include <QVariantList>
@@ -310,7 +310,8 @@ bool ModelOrientationWidgetHandler::executeAIRotate(std::shared_ptr<ActionContex
 
     int rotatedCount = 0;
     try {
-        TransactionGuard guard("AI Rotate Selected Models");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("AI Rotate Selected Models");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
         for (const auto& targetId : targetIds) {
             auto dbObject = docManager->getDBInstance(targetId);
             auto actor = std::dynamic_pointer_cast<ActorDB>(dbObject);
@@ -328,7 +329,7 @@ bool ModelOrientationWidgetHandler::executeAIRotate(std::shared_ptr<ActionContex
             }
             ++rotatedCount;
         }
-        guard.commit();
+        guard->commit();
     } catch (const std::exception& e) {
         context->setError(ActionErrorCode::Internal, QString("Rotation transaction failed: %1").arg(e.what()));
         LOG_ERROR("AI model.rotate exception: {}", e.what());
@@ -405,13 +406,14 @@ bool ModelOrientationWidgetHandler::applyNumericRotation(int axes, const QVector
     Transform result;
     result.setMatrix(rotationAroundPivot(delta, bounds.getCenter()) * initial.getMatrix());
     if (!result.getMatrix().allFinite()) return false;
-    TransactionGuard transaction("Model Rotation");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Model Rotation");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     actor->setTransform(result);
     if (!performSnapToGround(*actor)) {
-        transaction.rollback();
+        transaction->rollback();
         return false;
     }
-    transaction.commit();
+    transaction->commit();
     return true;
 }
 
@@ -635,6 +637,11 @@ bool ModelOrientationWidgetHandler::startDrag(const DBInstanceID& widgetId,
     }
 
     m_dragState.fallbackAngleRad = mouseAngleInRotationPlane(mousePos);
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Model Rotation");
+    if (!transaction) {
+        m_dragState = DragState();
+        return false;
+    }
     try {
         widget->setActiveRing(partId);
         widget->setAccumulatedRotation(Vector3());
@@ -646,15 +653,16 @@ bool ModelOrientationWidgetHandler::startDrag(const DBInstanceID& widgetId,
         return false;
     }
 
+    ++m_dragGeneration;
+    m_dragTransaction.emplace(std::move(*transaction));
     m_dragState.isDragging = true;
-    TransactionManager::instance().beginTransaction("Model Rotation");
-    m_dragState.hasActiveTransaction = true;
     m_handleHover.beginDrag(m_interactionViewId, widgetId, partId);
+
     return true;
 }
 
 void ModelOrientationWidgetHandler::updateDrag(const QPoint& currentPos) {
-    if (!m_dragState.isDragging) return;
+    if (!m_dragState.isDragging || !m_dragTransaction || !m_dragTransaction->isActive()) return;
 
     ImmediateNotifyGuard immediateGuard;
 
@@ -696,39 +704,27 @@ bool ModelOrientationWidgetHandler::onKeyPressEvent(QKeyEvent* event) {
 }
 
 void ModelOrientationWidgetHandler::endDrag(bool commit) {
-    if (!m_dragState.isDragging) {
-        return;
-    }
+    if (!m_dragState.isDragging) return;
+    const auto generation = m_dragGeneration;
     m_handleHover.clear();
+    auto* document = DocumentManager::instance();
 
-    const DBInstanceID widgetId = m_dragState.widgetId;
-    // 旋转会改变模型的世界包围盒；鼠标释放时必须主动重新贴底。
-    // 贴底发生在同一个事务提交前，因此一次撤销可同时恢复旋转和位移。
-    auto* docManager = DocumentManager::instance();
-    const auto actor = docManager ? docManager->getDB<ActorDB>(m_dragState.linkedActorId) : nullptr;
-    const bool success = commit && actor && performSnapToGround(*actor);
-    auto widget = docManager
-        ? std::dynamic_pointer_cast<ModelOrientationWidgetDB>(
-              docManager->getDBInstance(widgetId))
-        : nullptr;
-
-    const bool editedDocument = m_dragState.hasActiveTransaction;
-    if (editedDocument) {
-        if (success && docManager) {
-            TransactionManager::instance().commitTransaction();
-        } else {
-            TransactionManager::instance().rollbackTransaction();
-        }
+    const auto widget = document->getDB<ModelOrientationWidgetDB>(m_dragState.widgetId);
+    const auto actor = document->getDB<ActorDB>(m_dragState.linkedActorId);
+    m_dragState = DragState();
+    auto transaction = std::move(m_dragTransaction);
+    m_dragTransaction.reset();
+    if (transaction) {
+        if (transaction->isActive() && commit && actor && performSnapToGround(*actor)) transaction->commit();
+        else transaction->rollback();
     }
-
+    if (generation != m_dragGeneration) return;
     if (widget) {
+        TransientUpdateGuard widgetUpdate;
         widget->setActiveRing(NONE);
         widget->setIsDragging(false);
         widget->updateFromLinkedActor();
     }
-
-    m_dragState = DragState();
-    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
     if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Rotate)
         refreshNumericRotation();
 }

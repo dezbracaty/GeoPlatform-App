@@ -6,7 +6,6 @@
 #include <DocumentManager.hpp>
 #include <InteractionRegistration.hpp>
 #include <KeyboardShortcutManager.hpp>
-#include <TransactionManager.hpp>
 #include <ViewportInputRouter.hpp>
 #include <WindowDB.hpp>
 

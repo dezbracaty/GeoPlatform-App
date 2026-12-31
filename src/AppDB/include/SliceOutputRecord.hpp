@@ -42,6 +42,7 @@ struct SliceOutputRecord {
     std::optional<std::vector<SourceTransform>> sourceTransforms;
     std::optional<std::array<double, 3>> sourceBedOffset;
     std::uint64_t profileRevision = 0;
+    std::optional<std::uint64_t> localProcessRevision;
     bool isModelSlice() const;
     bool hasValidSourceTransforms() const;
     bool matchesSourceTransforms() const;

@@ -14,7 +14,6 @@
 
 // Forward declarations
 class DocumentManager;
-class TransactionManager;
 class DocumentLoadGuard;
 class TempDBScope;
 
@@ -255,20 +254,22 @@ private:
     friend class DocumentLoadGuard;
     friend class TempDBScope;
 
+    using TemporaryRegistration = std::pair<DBInstanceID, std::weak_ptr<AutoRegisterDB>>;
+
     /** Create a temporary graph for the owning TempDBScope. */
     template <typename T, typename... Args>
     static std::shared_ptr<T> createTempTracked(
-        std::vector<DBInstanceID>& createdIds,
+        std::vector<TemporaryRegistration>& registrations,
         Args&&... args) {
         static_assert(std::is_base_of<AutoRegisterDB, T>::value,
                       "T must inherit from AutoRegisterDB");
-        TempCreationGuard guard(&createdIds);
+        TempCreationGuard guard(&registrations);
         return trans::TransDB::create<T>(std::forward<Args>(args)...);
     }
 
     class TempCreationGuard {
     public:
-        explicit TempCreationGuard(std::vector<DBInstanceID>* createdIds);
+        explicit TempCreationGuard(std::vector<TemporaryRegistration>* registrations);
         ~TempCreationGuard();
         TempCreationGuard(const TempCreationGuard&) = delete;
         TempCreationGuard& operator=(const TempCreationGuard&) = delete;
@@ -276,10 +277,10 @@ private:
 
     static void pushDocumentLoad();
     static void popDocumentLoad();
-    static void pushTempCreation(std::vector<DBInstanceID>* createdIds);
+    static void pushTempCreation(std::vector<TemporaryRegistration>* registrations);
     static void popTempCreation();
     static bool isTempCreationActive();
-    static void recordTempCreation(const DBInstanceID& id);
+    void recordTempCreation();
 
     /**
      * @brief 注册到DocumentManager（在 onCreated 中调用）
@@ -295,7 +296,6 @@ private:
     DBInstanceID m_dbInstanceId; // DB实例ID
     std::string m_displayName;   // 显示名称
 
-    // DocumentManager 和 TransactionManager 都是单例，直接使用 instance() 访问
 };
 
 class DocumentLoadGuard {

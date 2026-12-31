@@ -15,7 +15,6 @@ REGISTER_INTERACTION_ACTION(
 #include "PrintBedDB.hpp"
 #include <DocumentManager.hpp>
 #include <CameraNavigationController.hpp>
-#include "TransactionManager.hpp"
 #include "CameraDB.hpp"
 #include "ModelCreationUtil.hpp"
 #include "Foundation/Log.h"

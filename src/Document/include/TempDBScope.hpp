@@ -22,12 +22,12 @@ public:
     template <typename T, typename... Args>
     std::shared_ptr<T> create(Args&&... args) {
         return AutoRegisterDB::createTempTracked<T>(
-            m_ids, std::forward<Args>(args)...);
+            m_registrations, std::forward<Args>(args)...);
     }
 
     void clear();
-    const std::vector<DBInstanceID>& ids() const noexcept { return m_ids; }
+    std::vector<DBInstanceID> ids() const;
 
 private:
-    std::vector<DBInstanceID> m_ids;
+    std::vector<AutoRegisterDB::TemporaryRegistration> m_registrations;
 };

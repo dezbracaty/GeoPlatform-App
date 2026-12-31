@@ -78,7 +78,7 @@ void UndoRedoHandler::performUndo() {
     auto* docManager = DocumentManager::instance();
     if (docManager) {
         if (docManager->canUndo()) {
-            const std::string desc = TransactionManager::instance().getNextUndoDescription();
+            const std::string desc = DocumentManager::instance()->transactionDocument().getNextUndoDescription();
             LOG_INFO("UndoRedoHandler::performUndo executing: '{}'", desc);
             const bool applied = docManager->undo();
             m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", applied}});
@@ -94,7 +94,7 @@ void UndoRedoHandler::performRedo() {
     auto* docManager = DocumentManager::instance();
     if (docManager) {
         if (docManager->canRedo()) {
-            const std::string desc = TransactionManager::instance().getNextRedoDescription();
+            const std::string desc = DocumentManager::instance()->transactionDocument().getNextRedoDescription();
             LOG_INFO("UndoRedoHandler::performRedo executing: '{}'", desc);
             const bool applied = docManager->redo();
             m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", applied}});
@@ -109,7 +109,8 @@ void UndoRedoHandler::performRedo() {
 void UndoRedoHandler::clearHistory() {
     auto* docManager = DocumentManager::instance();
     if (docManager && docManager->getUndoRedoManager()) {
-        docManager->getUndoRedoManager()->clear();
-        LOG_DEBUG("Undo/Redo history cleared");
+        const bool applied = docManager->getUndoRedoManager()->clear();
+        m_context->setResult(QVariantMap{{"actionCode", getActionCode()}, {"applied", applied}});
+        if (!applied) m_context->setError(ActionErrorCode::ContractValidation, "Document history is busy");
     }
 }

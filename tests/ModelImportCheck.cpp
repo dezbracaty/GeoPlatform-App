@@ -4,7 +4,6 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <SlicingConfigDB.hpp>
-#include <TransactionManager.hpp>
 #include <DBRelationsRegistration.hpp>
 #include <PrintBedRelations.hpp>
 #include <Foundation/Log.h>
@@ -103,7 +102,7 @@ int main(int argc, char** argv) {
                 std::pair{open,1.0f}}) {
             const QString hintPath = directory.filePath("hint.stl");
             writeStl(hintPath,test.first);
-            auto& history = TransactionManager::instance(); history.clear();
+            auto& history = DocumentManager::instance()->transactionDocument(); history.clearHistory();
             const auto count = document->getAllDBInstanceIds().size();
             const auto context = importModel(hintPath,{});
             if (test.second > 1) {
@@ -142,7 +141,7 @@ int main(int argc, char** argv) {
                 std::pair{QVariantMap{{"unit","m"}},20.0f},
                 std::pair{QVariantMap{{"unit","in"}},0.508f},
                 std::pair{QVariantMap{{"unit","m"},{"scale",2}},40.0f}}) {
-            auto& history = TransactionManager::instance(); history.clear();
+            auto& history = DocumentManager::instance()->transactionDocument(); history.clearHistory();
             const auto context = importModel(path,test.first);
             require(!context->hasError(), context->getError().toStdString().c_str());
             const auto id = DBInstanceID(context->getResult().toMap().value("modelId").toULongLong());

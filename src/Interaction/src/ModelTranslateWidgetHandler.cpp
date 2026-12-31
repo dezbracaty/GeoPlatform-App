@@ -1,3 +1,4 @@
+#include <utility>
 #include <SlicingPreviewBridge.hpp>
 #include "ModelTranslateWidgetHandler.hpp"
 #include "InteractionRegistration.hpp"
@@ -13,7 +14,6 @@ REGISTER_INTERACTION_ACTION(
 #include "WindowDBManager.hpp"
 #include "SelectionBridge.hpp"
 #include "ModelTransformBridge.hpp"
-#include "TransactionManager.hpp"
 #include "WindowDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
 #include "AIDescriptorHelper.hpp"
@@ -215,7 +215,8 @@ bool ModelTranslateWidgetHandler::executeAITranslation(std::shared_ptr<ActionCon
     QVariantList movedIds;
     QVariantList targetResults;
     try {
-        TransactionGuard guard("AI Translate Selected Models");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("AI Translate Selected Models");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
         for (const auto& targetId : targetIds) {
             auto dbObject = docManager->getDBInstance(targetId);
             auto actor = std::dynamic_pointer_cast<ActorDB>(dbObject);
@@ -250,7 +251,7 @@ bool ModelTranslateWidgetHandler::executeAITranslation(std::shared_ptr<ActionCon
                           }}
             });
         }
-        guard.commit();
+        guard->commit();
     } catch (const std::exception& e) {
         context->setError(ActionErrorCode::Internal, QString("Translation transaction failed: %1").arg(e.what()));
         LOG_ERROR("AI model.translate exception: {}", e.what());
@@ -320,9 +321,10 @@ bool ModelTranslateWidgetHandler::applyNumericPosition(int axes, const QVector3D
                            axes & 2 ? values.y() : current.y,
                            axes & 4 ? values.z() : current.z);
     if (position == current) return true;
-    TransactionGuard transaction("Translate Model");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Translate Model");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     actor->setPosition(position);
-    transaction.commit();
+    transaction->commit();
     return true;
 }
 
@@ -560,16 +562,15 @@ bool ModelTranslateWidgetHandler::startDrag(const DBInstanceID& widgetId, int pa
     }
     m_dragState.startProjection = *startProjection;
     m_dragState.currentDisplacement = Vector3(0.0f, 0.0f, 0.0f);
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Model Translation");
+    if (!transaction) {
+        m_dragState = DragState();
+        return false;
+    }
+    ++m_dragGeneration;
+    m_dragTransaction.emplace(std::move(*transaction));
     m_dragState.isDragging = true;
     m_handleHover.beginDrag(m_interactionViewId, widgetId, partId);
-
-    // 🔑 锁定 Pick - 拖动期间不再执行 Pick 操作
-
-    // 开始事务
-    if (!m_dragState.hasActiveTransaction) {
-        TransactionManager::instance().beginTransaction("Model Translation");
-        m_dragState.hasActiveTransaction = true;
-    }
 
     LOG_DEBUG("ModelTranslateWidgetHandler::startDrag - Drag started in mode: {}",
              static_cast<int>(m_dragState.translateMode));
@@ -577,7 +578,7 @@ bool ModelTranslateWidgetHandler::startDrag(const DBInstanceID& widgetId, int pa
 }
 
 void ModelTranslateWidgetHandler::updateDrag(const QPoint& currentPos, Qt::KeyboardModifiers modifiers) {
-    if (!m_dragState.isDragging) {
+    if (!m_dragState.isDragging || !m_dragTransaction || !m_dragTransaction->isActive()) {
         return;
     }
 
@@ -615,60 +616,32 @@ bool ModelTranslateWidgetHandler::onKeyPressEvent(QKeyEvent* event) {
 }
 
 void ModelTranslateWidgetHandler::endDrag(bool commit) {
-    if (!m_dragState.isDragging) {
-        return;
-    }
+    if (!m_dragState.isDragging) return;
+    const auto generation = m_dragGeneration;
     m_handleHover.clear();
+    auto* document = DocumentManager::instance();
 
-    LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Ending drag operation");
-
-    // 获取Widget并更新其当前位置
-    auto* docManager = DocumentManager::instance();
-    auto widget = docManager
-        ? std::dynamic_pointer_cast<ModelTranslateWidgetDB>(
-              docManager->getDBInstance(m_dragState.widgetId))
-        : nullptr;
-    const bool editedDocument = m_dragState.hasActiveTransaction;
-    if (!commit) {
-        if (m_dragState.hasActiveTransaction) TransactionManager::instance().rollbackTransaction();
-        m_dragState = DragState();
-        if (widget) widget->updateFromLinkedActor();
-        if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
-        if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Move)
-            refreshNumericPosition();
-        return;
-    }
-    if (widget) {
-        // 🔧 关键修复：更新Widget的当前位置为最终位置
-        TransientUpdateGuard widgetUpdate;
-        Vector3 finalPosition = m_dragState.startingBoxCenter + m_dragState.currentDisplacement;
-        widget->setWidgetCenter(finalPosition);
-        widget->setModelBoundsMin(m_dragState.initialBoundsMin + m_dragState.currentDisplacement);
-        widget->setModelBoundsMax(m_dragState.initialBoundsMax + m_dragState.currentDisplacement);
-        widget->updateHandlePositions();
-        LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Updated widget position to: ({:.3f}, {:.3f}, {:.3f})",
-                 finalPosition.x, finalPosition.y, finalPosition.z);
-    }
-
-    // 提交事务
-    if (m_dragState.hasActiveTransaction) {
-        if (docManager) {
-            TransactionManager::instance().commitTransaction();
-        } else {
-            LOG_ERROR("ModelTranslateWidgetHandler::endDrag - DocumentManager unavailable; rolling back drag");
-            TransactionManager::instance().rollbackTransaction();
+    const auto completed = std::exchange(m_dragState, DragState());
+    auto transaction = std::move(m_dragTransaction);
+    m_dragTransaction.reset();
+    const auto widget = document->getDB<ModelTranslateWidgetDB>(completed.widgetId);
+    const auto actor = document->getDB<ActorDB>(completed.linkedActorId);
+    if (transaction && commit && widget && actor && transaction->isActive()) {
+        {
+            TransientUpdateGuard widgetUpdate;
+            widget->setWidgetCenter(completed.startingBoxCenter + completed.currentDisplacement);
+            widget->setModelBoundsMin(completed.initialBoundsMin + completed.currentDisplacement);
+            widget->setModelBoundsMax(completed.initialBoundsMax + completed.currentDisplacement);
+            widget->updateHandlePositions();
         }
-        m_dragState.hasActiveTransaction = false;
+        transaction->commit();
+    } else if (transaction) {
+        transaction->rollback();
     }
-
-
-    // 重置拖拽状态
-    m_dragState.isDragging = false;
+    if (generation != m_dragGeneration) return;
+    if (widget) widget->updateFromLinkedActor();
     if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Move)
         refreshNumericPosition();
-
-    LOG_DEBUG("ModelTranslateWidgetHandler::endDrag - Drag operation completed");
-    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
 }
 
 std::optional<float> ModelTranslateWidgetHandler::calculateAxisParameterFromMouseRay(

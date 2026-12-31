@@ -1,7 +1,6 @@
 #include "CameraDB.hpp"
 #include "SceneBounds.hpp"
 #include <DocumentManager.hpp>
-#include <TransactionManager.hpp>
 #include <ChangeTypes.hpp>
 #include "Foundation/Log.h"
 #include <algorithm>

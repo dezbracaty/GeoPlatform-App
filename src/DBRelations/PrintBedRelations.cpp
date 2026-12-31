@@ -10,7 +10,6 @@
 #include <SlicingConfigDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include "DBRelationMacros.hpp"
-#include <TransactionManager.hpp>
 #include <cstdint>
 
 namespace GeoPlatform::DBRelations::PrintBedRelations {

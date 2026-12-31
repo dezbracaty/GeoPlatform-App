@@ -8,12 +8,12 @@
 #include "ModelPartDB.hpp"
 #include "ModelSurfaceColorCodec.hpp"
 #include "ModelSurfaceColorDB.hpp"
-#include "TransactionManager.hpp"
 #include <QElapsedTimer>
 #include <QMetaObject>
 #include <QPointer>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <set>
 #include <transdb.h>
 
@@ -405,13 +405,17 @@ void ModelColorPaintComputeCoordinator::finishOnGuiThread(
     }
 
     if (result->changed) {
-        {
-            TransactionGuard guard("Model Surface Color Stroke");
+        try {
+            auto guard = document->transactionDocument().beginTransaction("Model Surface Color Stroke");
+            if (!guard) {
+                fail(QStringLiteral("Document is unavailable for this edit"));
+                return;
+            }
             const auto unique =
                 ModelGraphUtil::ensureUniqueObjectForInstance(request->modelId);
             const DBInstanceID targetPartId = unique.mapPart(request->partId);
             if (!unique || !targetPartId.isValid()) {
-                guard.rollback();
+                guard->rollback();
                 fail(QString::fromStdString(
                     unique.error.empty()
                         ? "Unable to resolve the editable model Part"
@@ -422,7 +426,7 @@ void ModelColorPaintComputeCoordinator::finishOnGuiThread(
             state = stateForPart(*document, targetPartId);
             if (!state) state = trans::TransDB::create<ModelSurfaceColorDB>();
             if (!state) {
-                guard.rollback();
+                guard->rollback();
                 fail(QStringLiteral("Unable to create model surface-color data"));
                 return;
             }
@@ -431,12 +435,12 @@ void ModelColorPaintComputeCoordinator::finishOnGuiThread(
                 !document->attachOwnedChild(
                     targetPartId, state->getDBInstanceID(),
                     ModelPartDB::kSurfaceColorsRelation)) {
-                guard.rollback();
+                guard->rollback();
                 fail(QStringLiteral("Unable to attach model surface-color data"));
                 return;
             }
             if (!targetPart || targetPart->surfaceColors() != state) {
-                guard.rollback();
+                guard->rollback();
                 fail(QStringLiteral("Unable to attach model surface-color data"));
                 return;
             }
@@ -451,6 +455,13 @@ void ModelColorPaintComputeCoordinator::finishOnGuiThread(
                     request->sourceTriangleCount),
                 result->renderProjection);
             state->setRevision(currentRevision + 1);
+            guard->commit();
+        } catch (const std::exception& error) {
+            fail(QString::fromUtf8(error.what()));
+            return;
+        } catch (...) {
+            fail(QStringLiteral("Unexpected surface-color commit failure"));
+            return;
         }
         result->committedRevision = currentRevision + 1;
     } else {

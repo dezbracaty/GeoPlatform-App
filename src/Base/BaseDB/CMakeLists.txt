@@ -29,7 +29,6 @@ set(BASEDB_HEADERS
     include/ImmediateNotifyGuard.hpp
     include/SystemTypes.hpp
     include/AppDBTypes.hpp
-    include/Transaction.hpp
     include/Transform.hpp
 )
 
@@ -37,7 +36,6 @@ set(BASEDB_SOURCES
     src/SnapGeometry.cpp
     src/AutoRegisterDB.cpp
     src/IDocumentRegistry.cpp
-    src/Transaction.cpp
     src/Transform.cpp
 )
 

@@ -5,7 +5,6 @@
 #include "ModelColorPaintComputeCoordinator.hpp"
 #include "ModelSurfaceColorCodec.hpp"
 #include "ModelSurfaceColorDB.hpp"
-#include "TransactionManager.hpp"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -25,7 +24,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     auto* document = DocumentManager::instance();
     GeoPlatform::DBRelations::registerModule();
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
 
     auto topology = std::make_shared<OrcaIndexedMesh>();
     std::vector<GeomTriangle> source;
@@ -167,6 +166,28 @@ int main(int argc, char** argv) {
     if (staleToken == 0 || !finished || !committed || committed->success ||
         state->getRevision() != 2) {
         return fail("stale stroke revision was not rejected");
+    }
+
+    {
+        auto& history = document->transactionDocument();
+        auto activeEdit = history.beginTransaction("Competing document edit");
+        if (!activeEdit) return fail("could not start competing edit");
+        const auto undoCount = history.getUndoStackSize();
+        ModelColorStrokeRequest busyRequest = request;
+        busyRequest.baseRevision = 2;
+        busyRequest.baseState = revisionTwoState;
+        finished = false;
+        committed.reset();
+        const auto busyToken = coordinator->submit(std::move(busyRequest));
+        QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+        loop.exec();
+        if (busyToken == 0 || !finished || !committed || !committed->changed ||
+            committed->success || committed->error.isEmpty() ||
+            state->getRevision() != 2 || !activeEdit->isActive() ||
+            history.getUndoStackSize() != undoCount) {
+            return fail("busy document changed or failed to reject asynchronous paint");
+        }
+        activeEdit->commit();
     }
 
     // Gap candidates use the same worker service, but remain preview-only and

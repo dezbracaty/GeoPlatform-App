@@ -10,8 +10,8 @@
 #include <DBRelationsRegistration.hpp>
 #include <DocumentManager.hpp>
 #include <PrintBedDB.hpp>
+#include <SlicingConfigDB.hpp>
 #include <ToolpathPreviewRelations.hpp>
-#include <TransactionManager.hpp>
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <QSettings>
@@ -79,7 +79,7 @@ void checkToolpathResults(QGuiApplication& app) {
         require(bridge->defaultPrintOutputFileName("gcode") == item.expected, "print filename changed the captured title");
         require(bridge->defaultPrintOutputFileName("gcode-3mf") == item.expected + ".3mf", "compound print suffix duplicated");
         require(read(external) == code, "naming changed source G-code bytes");
-        bridge->clearPreview(); TransactionManager::instance().clear();
+        bridge->clearPreview(); DocumentManager::instance()->transactionDocument().clearHistory();
     }
     {
         auto legacy = trans::TransDB::create<ToolpathPreviewDB>();
@@ -92,7 +92,7 @@ void checkToolpathResults(QGuiApplication& app) {
         bridge->addToolpathPreview(17, "foo.v2.stl", legacy);
         require(bridge->currentToolpathPreview() == legacy && bridge->defaultPrintOutputFileName("gcode") == "foo.v2.gcode",
                 "legacy raw model name did not strip its known suffix exactly once");
-        bridge->clearPreview(); TransactionManager::instance().clear();
+        bridge->clearPreview(); DocumentManager::instance()->transactionDocument().clearHistory();
     }
     for (const auto scalar : {DBInstanceID{}, bed->getDBInstanceID()}) {
         auto legacy = trans::TransDB::create<ToolpathPreviewDB>();
@@ -107,10 +107,99 @@ void checkToolpathResults(QGuiApplication& app) {
         require(bridge->currentToolpathPreview() == legacy && bridge->canResliceCurrentModel() &&
             bridge->currentOutput()->sourceModelId == source.instance->getDBInstanceID() &&
             legacy->getSourceModelDBId() == source.instance->getDBInstanceID(), "legacy vector did not normalize scalar provenance");
-        bridge->clearPreview(); TransactionManager::instance().clear();
+        bridge->clearPreview(); DocumentManager::instance()->transactionDocument().clearHistory();
     }
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    auto* settingsForPublication = SliceSettingsBridge::instance();
+    const auto configs = document->getDBInstancesByType(AppDBTypes::SLICING_CONFIG_DB);
+    const auto config = configs.empty() ? SlicingConfigDB::createDefault()
+        : std::dynamic_pointer_cast<SlicingConfigDB>(configs.front());
+    const auto makeLegacy = [&](const QString& path) {
+        auto preview = trans::TransDB::create<ToolpathPreviewDB>();
+        preview->setSourceScope(ToolpathPreviewSourceScope::SingleModel);
+        preview->setSourceModelDBId(source.instance->getDBInstanceID());
+        preview->setPrintGCodePath(path.toStdString());
+        require(document->attachOwnedChild(bed->getDBInstanceID(), preview->getDBInstanceID(),
+            ToolpathPreviewRelations::PrintBedPreviewsRelation), "attach legacy publication fixture");
+        return preview;
+    };
+    for (const bool moveSource : {true, false}) {
+        auto candidate = makeLegacy(external);
+        const auto epoch = bridge->publicationEpoch();
+        const auto initialTransform = source.instance->getTransform();
+        const auto initialRevision = config->getActiveRevision();
+        const auto before = transactions.getUndoStackSize();
+        bool ran = false;
+        const auto listener = transactions.addTransactionCommittedListener([&](const auto& event) {
+            if (event.summary.description != "Replace legacy toolpath preview") return;
+            auto edit = transactions.beginTransaction("Change inputs in commit callback").value();
+            if (moveSource) source.instance->setPosition(source.instance->getPosition() + Vector3{2, 0, 0});
+            else config->setActiveRevision(initialRevision + 1);
+            edit.commit();
+            ran = true;
+        });
+        bridge->addToolpathPreview(17, "Obsolete legacy result", candidate);
+        transactions.removeTransactionCommittedListener(listener);
+        require(ran && bridge->publicationEpoch() == epoch && !bridge->currentOutput() &&
+                document->getDBInstance(candidate->getDBInstanceID()) == candidate &&
+                transactions.getUndoStackSize() == before + 2 && QFile::exists(external),
+                "legacy replacement installed a stale same-epoch result or lost the committed records");
+        source.instance->setTransform(initialTransform);
+        config->setActiveRevision(initialRevision);
+        document->unregisterDBInstance(candidate->getDBInstanceID());
+        transactions.clearHistory();
+    }
+    {
+        const auto unavailable = dir.filePath("not-readable.gcode");
+        auto candidate = makeLegacy(unavailable);
+        bridge->addToolpathPreview(17, "Unreadable legacy result", candidate);
+        require(bridge->currentToolpathPreview() == candidate && !bridge->printOutputReady(),
+                "legacy replacement changed the initially unreadable path contract");
+        bridge->clearPreview();
+        transactions.clearHistory();
+    }
+    for (const bool keepEditing : {false, true}) {
+        const auto output = record(external, false);
+        output->profileRevision = config->getActiveRevision();
+        output->localProcessRevision = settingsForPublication->localProcessRevision();
+        const auto originalSemantics = source.part->getProjectSemantics();
+        const auto epoch = bridge->beginOutputTask();
+        std::shared_ptr<ToolpathPreviewDB> candidate;
+        const auto observeCreation = document->addChangeListener([&](const auto& event) {
+            if (event.changeType == ChangeType::OBJECT_CREATED && event.dbType == AppDBTypes::TOOLPATH_PREVIEW_DB)
+                candidate = document->getDB<ToolpathPreviewDB>(event.id);
+        });
+        std::optional<TransactionGuard> next;
+        const auto listener = transactions.addTransactionCommittedListener([&](const auto& event) {
+            if (event.summary.description != "Publish toolpath preview") return;
+            next.emplace(transactions.beginTransaction("Change only local process").value());
+            {
+                ImmediateNotifyGuard immediate;
+                source.part->setProjectSemantics(originalSemantics + " ");
+            }
+            if (!keepEditing) next->commit();
+        });
+        const auto result = publishToolpathResult(output, prepared, epoch);
+        transactions.removeTransactionCommittedListener(listener);
+        document->removeChangeListener(observeCreation);
+        require(next && next->isActive() == keepEditing && settingsForPublication->localProcessRevision() != *output->localProcessRevision &&
+                config->getActiveRevision() == output->profileRevision && bridge->publicationEpoch() == epoch &&
+                !result.accepted && !bridge->currentOutput() && candidate && candidate->isRetired() &&
+                document->getDBInstance(candidate->getDBInstanceID()) == candidate &&
+                transactions.getUndoTransactionSummary(keepEditing ? 0 : 1).description == "Publish toolpath preview" &&
+                QFile::exists(external),
+                "formal publication installed a superseded local process or cleaned inside the next edit");
+        if (keepEditing) next->rollback();
+        else {
+            TransientUpdateGuard transient;
+            source.part->setProjectSemantics(originalSemantics);
+        }
+        for (int i = 0; i < 3; ++i) QCoreApplication::processEvents();
+        require(!document->getDBInstance(candidate->getDBInstanceID()) && QFile::exists(external),
+                "retired candidate did not clean up after settlement");
+        transactions.clearHistory();
+    }
     const auto installImportedA = [&] {
         auto a = publishToolpathResult(record(external, false, ToolpathPreviewSourceScope::ImportedGCode), prepared, bridge->beginOutputTask());
         require(a.accepted && a.preview && a.preview->getMaterial(), "install rollback fixture A");
@@ -124,10 +213,9 @@ void checkToolpathResults(QGuiApplication& app) {
         bool recordedA = false, recordedMaterial = false;
         const auto listener = transactions.addTransactionCommittedListener([&](const auto& transaction) {
             for (const auto& change : transaction.changes) {
-                const auto* life = std::get_if<TransactionManager::ObjectLifecycleChange>(&change);
-                if (!life || life->created) continue;
-                recordedA |= life->instanceId.getValue() == aId.getValue();
-                recordedMaterial |= life->instanceId.getValue() == aMaterialId.getValue();
+                if (change.type != GeoPlatform::Document::TransactionChangeType::OBJECT_DELETED) continue;
+                recordedA |= change.instanceId.getValue() == aId.getValue();
+                recordedMaterial |= change.instanceId.getValue() == aMaterialId.getValue();
             }
         });
         auto b = publishToolpathResult(record(bPath, false, ToolpathPreviewSourceScope::ImportedGCode),
@@ -144,7 +232,7 @@ void checkToolpathResults(QGuiApplication& app) {
             "replacement redo did not restore B and its ownership");
         require(bridge->exportCurrentPrintOutputAs("gcode", dir.filePath("undo-b-export.gcode")) &&
             read(dir.filePath("undo-b-export.gcode")) == code + "; B\n" && QFile::exists(external) && QFile::exists(bPath), "replacement changed external bytes");
-        bridge->clearPreview(); transactions.clear();
+        bridge->clearPreview(); transactions.clearHistory();
     }
     const auto assertA = [&](const auto& a, const auto& oldOutput, DBInstanceID materialId) {
         require(bridge->currentOutput() == oldOutput && bridge->currentToolpathPreview() == a &&
@@ -239,7 +327,7 @@ void checkToolpathResults(QGuiApplication& app) {
         require(finished.isEmpty() && outputChanged.isEmpty() && bridge->currentOutput() == acceptedOutput &&
             document->getDBInstance(candidate->getDBInstanceID()) && document->getDBInstance(candidateMaterialId), "legacy add failure changed active output");
         document->unregisterDBInstance(declined->getDBInstanceID());
-        bridge->clearPreview(); transactions.clear();
+        bridge->clearPreview(); transactions.clearHistory();
     }
     // A01/A10: source-copy failure never deletes valid plastic geometry/output.
     GCodeCaptureIO noCopy; noCopy.create = [] { return std::shared_ptr<QTemporaryFile>(); };
@@ -412,14 +500,14 @@ void checkToolpathResults(QGuiApplication& app) {
     require(QFile::exists(external), "external input deleted");
     document->unregisterDBInstance(bed->getDBInstanceID());
     document->flushPendingChanges();
-    transactions.clear();
+    transactions.clearHistory();
     std::cout << "Output publication, source fallback, ownership and revision checks passed\n";
 }
 
 void checkSourceInvalidation() {
     auto* document = DocumentManager::instance();
     auto* bridge = SlicingPreviewBridge::instance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     QTemporaryDir dir;
     auto library = libslicer::Library::open();
     const auto input = dir.filePath("two-layers.gcode");
@@ -470,13 +558,14 @@ void checkSourceInvalidation() {
         bridge->setLayerRange(1, 1);
         require(bridge->layerRangeStart() == 1 && bridge->layerRangeEnd() == 1, "layer range did not change before source deletion");
         {
-            TransactionGuard transaction("delete unrelated instance");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("delete unrelated instance").value();
             require(document->unregisterDBInstance(models.back().instance->getDBInstanceID()), "delete unrelated instance");
+            transaction.commit();
         }
         drain();
         require(bridge->currentOutput() == output && document->getDBInstance(previewId), "unrelated deletion invalidated plate");
         {
-            TransactionGuard transaction("rollback source deletion");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("rollback source deletion").value();
             require(document->unregisterDBInstance(ids[victim]), "delete rollback source");
             transaction.rollback();
             document->flushPendingChanges();
@@ -487,8 +576,9 @@ void checkSourceInvalidation() {
         // again at publication, independently from whether A had a preview DB.
         const auto pendingEpoch = bridge->beginOutputTask();
         {
-            TransactionGuard transaction("delete participating instance");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("delete participating instance").value();
             require(document->unregisterDBInstance(ids[victim]), "delete participating instance");
+            transaction.commit();
         }
         output.reset(); accepted.preview.reset();
         require(QTest::qWaitFor([&] { return !bridge->currentOutput(); }, 1000), "source cascade did not retire Bridge output");
@@ -528,13 +618,14 @@ void checkSourceInvalidation() {
         const auto fileOnlyPath = fileOnly->gcode.path;
         fileOnly.reset();
         {
-            TransactionGuard transaction("delete file-only source");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("delete file-only source").value();
             require(document->unregisterDBInstance(remaining), "delete file-only source");
+            transaction.commit();
         }
         require(QTest::qWaitFor([&] { return !bridge->currentOutput(); }, 1000) && !QFile::exists(fileOnlyPath),
             "file-only output survived source deletion");
         require(document->unregisterDBInstance(bed->getDBInstanceID()), "cleanup source test bed");
-        drain(); transactions.clear();
+        drain(); transactions.clearHistory();
     }
     for (const auto scope : {ToolpathPreviewSourceScope::ImportedGCode, ToolpathPreviewSourceScope::Calibration}) {
         auto bed = trans::TransDB::create<PrintBedDB>();
@@ -546,15 +637,16 @@ void checkSourceInvalidation() {
         require(result.accepted && result.preview &&
             ToolpathPreviewRelations::sourceEdgesMatch(result.preview->getDBInstanceID(), {}), "non-model output gained model dependencies");
         {
-            TransactionGuard transaction("delete model unrelated to imported/calibration output");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("delete model unrelated to imported/calibration output").value();
             require(document->unregisterDBInstance(graph.instance->getDBInstanceID()), "delete isolated source fixture");
+            transaction.commit();
         }
         drain();
         require(bridge->currentOutput() == output && document->getDBInstance(result.preview->getDBInstanceID()),
             "ordinary source deletion invalidated imported/calibration output");
         bridge->clearPreview();
         document->unregisterDBInstance(bed->getDBInstanceID());
-        drain(); transactions.clear();
+        drain(); transactions.clearHistory();
     }
     require(QFile::exists(input), "source invalidation deleted caller-owned G-code");
     std::cout << "Multi-source dependency deletion, rollback, history, publication guards and output-only checks passed\n";

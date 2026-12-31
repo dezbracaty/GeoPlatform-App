@@ -15,7 +15,6 @@ REGISTER_PERSISTENT_INTERACTION_ACTION(
 #include <PrintBedDB.hpp>
 #include <TransientPolyDataActorDB.hpp>
 #include <SelectionBridge.hpp>
-#include <TransactionManager.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 #include "Foundation/Log.h"
@@ -549,9 +548,10 @@ bool FlattenHandler::flattenGroup(int groupIndex) {
         return false;
     }
 
-    TransactionGuard transaction("Place on face");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Place on face");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     instance->setTransform(finalTransform);
-    transaction.commit();
+    transaction->commit();
     LOG_INFO("FlattenHandler: placed model {} on group {} angle={:.2f} groundZ={:.3f}",
              m_modelId.getValue(), groupIndex, angleDegrees, groundZ);
     startCandidateBuild(instance);

@@ -5,7 +5,6 @@
 #include "ViewportInputRouter.hpp"
 #include <DocumentManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
-#include <TransactionManager.hpp>
 #include <WidgetDB.hpp>
 #include <QCursor>
 #include <QGuiApplication>

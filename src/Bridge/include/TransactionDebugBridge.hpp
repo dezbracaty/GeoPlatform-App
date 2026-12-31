@@ -116,6 +116,7 @@ private:
     DocumentManager::ListenerID m_docListenerId = 0;
     size_t m_txBegunListenerId = 0;
     size_t m_txCommittedListenerId = 0;
+    std::size_t m_settledListenerId = 0;
     size_t m_undoStackChangedListenerId = 0;
     size_t m_redoStackChangedListenerId = 0;
 };

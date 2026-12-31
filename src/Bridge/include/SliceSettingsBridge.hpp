@@ -49,6 +49,13 @@ class SliceSettingsBridge final : public bridge::BridgeBase {
     QML_SINGLETON
 
 public:
+    struct ConfigurationPublicationState {
+        bool projectPalette = false;
+        bool schemaLoaded = false;
+        int schemaRevision = 0;
+        bool pendingReslice = false;
+        QString error;
+    };
     struct PreparedConfiguration {
         libslicer::ActiveConfigView view;
         QVariantMap machine;
@@ -58,6 +65,7 @@ public:
         QVariantList schemaSettings, schemaPages, filamentSlots;
         QHash<QString, QVariantMap> schemaByKey;
         bool projectLocal{false};
+        std::optional<ConfigurationPublicationState> previousPublication;
     };
     static PreparedConfiguration prepareConfiguration(libslicer::ActiveConfigView,
         const std::optional<libslicer::ProjectMachine>& = {});
@@ -65,6 +73,8 @@ public:
         const std::vector<libslicer::FilamentSlotInfo>&);
     void installCommittedConfiguration(PreparedConfiguration&&,
         std::optional<bool> projectPalette = std::nullopt) noexcept;
+    void swapCommittedConfiguration(PreparedConfiguration&,
+                                    std::optional<bool> projectPalette = std::nullopt) noexcept;
     void publishCommittedConfiguration(bool machineChanged = true);
     // Capture persisted selection on the GUI thread, load only backend data in
     // a worker, then supply the result before module registration constructs us.

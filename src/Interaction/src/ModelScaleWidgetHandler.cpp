@@ -1,3 +1,4 @@
+#include <utility>
 #include <SlicingPreviewBridge.hpp>
 #include <AppDBTypes.hpp>
 #include "ModelScaleWidgetHandler.hpp"
@@ -17,7 +18,6 @@ REGISTER_INTERACTION_ACTION(ModelScaleWidgetHandler, "model.scale", "model.remov
 #include "ActorDB.hpp"
 #include "SelectionBridge.hpp"
 #include "ModelTransformBridge.hpp"
-#include "TransactionManager.hpp"
 #include "WindowDB.hpp"
 #include "ViewportCoordinateSystem.hpp"
 #include "AIDescriptorHelper.hpp"
@@ -410,7 +410,8 @@ bool ModelScaleWidgetHandler::executeAIScale(std::shared_ptr<ActionContext> cont
 
     int scaledCount = 0;
     try {
-        TransactionGuard guard("AI Scale Selected Models");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("AI Scale Selected Models");
+        if (!guard) throw std::runtime_error("Document is unavailable for this edit");
         for (const auto& targetId : targetIds) {
             auto dbObject = docManager->getDBInstance(targetId);
             auto actor = std::dynamic_pointer_cast<ActorDB>(dbObject);
@@ -437,7 +438,7 @@ bool ModelScaleWidgetHandler::executeAIScale(std::shared_ptr<ActionContext> cont
             actor->setScale(newScale);
             ++scaledCount;
         }
-        guard.commit();
+        guard->commit();
     } catch (const std::exception& e) {
         context->setError(ActionErrorCode::Internal, QString("Scale transaction failed: %1").arg(e.what()));
         LOG_ERROR("AI model.scale exception: {}", e.what());
@@ -527,13 +528,14 @@ bool ModelScaleWidgetHandler::applyNumericScale(int axes, const QVector3D& value
     result.setMatrix(delta * initial.getMatrix());
     if (!candidate.valid || !result.getMatrix().allFinite()) return false;
 
-    TransactionGuard transaction("Scale Model");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Scale Model");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     actor->setTransform(result);
     if (!performSnapToGround(*actor, candidate)) {
-        transaction.rollback();
+        transaction->rollback();
         return false;
     }
-    transaction.commit();
+    transaction->commit();
     return true;
 }
 
@@ -770,13 +772,14 @@ bool ModelScaleWidgetHandler::startDrag(const DBInstanceID& widgetId, int handle
         return false;
     }
 
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Scale Model");
+    if (!transaction) {
+        m_dragState = DragState();
+        return false;
+    }
+    ++m_dragGeneration;
+    m_dragTransaction.emplace(std::move(*transaction));
     m_dragState.isDragging = true;
-
-    // 🔑 锁定 Pick - 拖动期间不再执行 Pick 操作
-
-    // 关键：使用 TransactionManager 开始事务
-    TransactionManager::instance().beginTransaction("Scale Model");
-    m_dragState.hasActiveTransaction = true;
     m_handleHover.beginDrag(m_interactionViewId, widgetId, handleId);
 
     LOG_DEBUG("[StartDrag] 拖拽初始化成功 - Handle: {} ({}) 初始缩放: ({},{},{}) 事务已开始",
@@ -790,7 +793,7 @@ bool ModelScaleWidgetHandler::startDrag(const DBInstanceID& widgetId, int handle
 }
 
 void ModelScaleWidgetHandler::updateDrag(const QPoint& currentPos, Qt::KeyboardModifiers modifiers) {
-    if (!m_dragState.isDragging) {
+    if (!m_dragState.isDragging || !m_dragTransaction || !m_dragTransaction->isActive()) {
         return;
     }
 
@@ -838,40 +841,30 @@ bool ModelScaleWidgetHandler::onKeyPressEvent(QKeyEvent* event) {
 }
 
 void ModelScaleWidgetHandler::endDrag(bool commit) {
-    if (!m_dragState.isDragging) {
-        return;
-    }
+    if (!m_dragState.isDragging) return;
+    const auto generation = m_dragGeneration;
     m_handleHover.clear();
+    auto* document = DocumentManager::instance();
 
-    const DBInstanceID widgetId = m_dragState.widgetId;
-    // 缩放和 transform-only 贴底属于同一次用户操作，应在同一事务中提交。
-    auto* docManager = DocumentManager::instance();
-    const auto actor = docManager ? docManager->getDB<ActorDB>(m_dragState.linkedActorId) : nullptr;
+    const auto widget = document->getDB<ModelScaleWidgetDB>(m_dragState.widgetId);
+    const auto actor = document->getDB<ActorDB>(m_dragState.linkedActorId);
     ActorDB::BoundingBox candidate;
-    const bool success = commit && calculateScaleDragCandidateBounds(actor, &candidate)
-                         && performSnapToGround(*actor, candidate);
-    auto widget = docManager
-        ? std::dynamic_pointer_cast<ModelScaleWidgetDB>(docManager->getDBInstance(widgetId))
-        : nullptr;
-
-    const bool editedDocument = m_dragState.hasActiveTransaction;
-    if (editedDocument) {
-        if (success && docManager) {
-            TransactionManager::instance().commitTransaction();
-        } else {
-            TransactionManager::instance().rollbackTransaction();
-        }
+    const bool canSnap = commit && actor && calculateScaleDragCandidateBounds(actor, &candidate);
+    m_dragState = DragState();
+    auto transaction = std::move(m_dragTransaction);
+    m_dragTransaction.reset();
+    if (transaction) {
+        if (transaction->isActive() && canSnap && performSnapToGround(*actor, candidate)) transaction->commit();
+        else transaction->rollback();
     }
-
+    if (generation != m_dragGeneration) return;
     if (widget) {
+        TransientUpdateGuard widgetUpdate;
         widget->setActiveHandle(NONE);
         widget->setConstrainedHandle(NONE);
         widget->setIsDragging(false);
         widget->updateFromLinkedActor();
     }
-
-    m_dragState = DragState();
-    if (editedDocument) SlicingPreviewBridge::instance()->notifyDocumentEditFinished();
     if (ModelTransformBridge::instance()->mode() == ModelTransformBridge::Scale)
         refreshNumericScale();
 }

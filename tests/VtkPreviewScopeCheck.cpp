@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include "OffscreenRendererFixture.hpp"
 #include <AppDBTypes.hpp>
 #include "TestModelGraphFixture.hpp"
@@ -8,7 +9,6 @@
 #include <ImmediateNotifyGuard.hpp>
 #include <PrintBedDB.hpp>
 #include <ToolpathPreviewDB.hpp>
-#include <TransactionManager.hpp>
 #include <VtkDBSyncFactory.hpp>
 #include <WindowDB.hpp>
 
@@ -227,14 +227,14 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
         before = first.observed.frame;
         {
             ImmediateNotifyGuard immediate;
-            TransactionGuard move("Move model to B");
+            auto move = DocumentManager::instance()->transactionDocument().beginTransaction("Move model to B").value();
             left.instance->setParentPrintBedDBId(bedBId);
             move.commit();
         }
         if (!expectFrame("model re-enters B", first, before, kBoth, kRight) ||
             !expectPick(first, .3, .5, &left)) return false;
         before = first.observed.frame;
-        if (!TransactionManager::instance().undo() ||
+        if (!DocumentManager::instance()->transactionDocument().undo() ||
             !expectFrame("undo model move", first, before, kRight, kRight) ||
             !expectPick(first, .3, .5)) return false;
 
@@ -246,7 +246,7 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
         document.notifyPropertyChanged(first.db.get());
         {
             ImmediateNotifyGuard immediate;
-            TransactionGuard remove("Remove lower Toolpath");
+            auto remove = DocumentManager::instance()->transactionDocument().beginTransaction("Remove lower Toolpath").value();
             if (!document.unregisterDBInstance(lowerId)) return false;
             remove.commit();
         }
@@ -255,7 +255,7 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
             second.observed.models != kBoth || second.observed.paths != kRight ||
             !expectPick(first, .3, .5, &left) || !expectPick(first, .7, .5)) return false;
         before = first.observed.frame;
-        if (!TransactionManager::instance().undo() ||
+        if (!DocumentManager::instance()->transactionDocument().undo() ||
             !expectFrame("undo path removal", first, before, kLeft, kLeft)) return false;
 
         first.session->setSuspended(true);
@@ -263,10 +263,10 @@ int runVtkPreviewScopeCheck(QGuiApplication& app, bool defaultPolicy) {
         before = first.observed.frame;
         {
             ImmediateNotifyGuard immediate;
-            TransactionGuard remove("Remove and restore lower Toolpath while paused");
+            auto remove = DocumentManager::instance()->transactionDocument().beginTransaction("Remove and restore lower Toolpath while paused").value();
             if (!document.unregisterDBInstance(lowerId)) return false;
             remove.commit();
-            if (!TransactionManager::instance().undo()) return false;
+            if (!DocumentManager::instance()->transactionDocument().undo()) return false;
         }
         first.session->setSuspended(false);
         if (!expectFrame("resume after same-ID delete and undo", first, before, kLeft, kLeft)) return false;

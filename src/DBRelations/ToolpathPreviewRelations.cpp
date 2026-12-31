@@ -5,7 +5,6 @@
 #include "DocumentManager.hpp"
 #include <ModelInstanceDB.hpp>
 #include <PrintBedDB.hpp>
-#include <TransactionManager.hpp>
 #include <QCoreApplication>
 #include <QThread>
 #include <set>
@@ -40,7 +39,7 @@ void sourceDetached(DBRelationDetachContext& context) {
     // Recheck after that operation returns, so rollback can restore the source.
     QMetaObject::invokeMethod(application, [id] {
         Q_ASSERT(QThread::currentThread() == QCoreApplication::instance()->thread());
-        Q_ASSERT(!TransactionManager::instance().isInTransaction());
+        Q_ASSERT((DocumentManager::instance()->transactionDocument().transactionState() == GeoPlatform::Document::TransactionState::Idle));
         auto* document = DocumentManager::instance();
         const auto preview = document->getDB<GeoPlatform::ToolpathPreviewDB>(id);
         if (!preview) return;

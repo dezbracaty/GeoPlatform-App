@@ -9,7 +9,6 @@ REGISTER_INTERACTION_ACTION(
     "model.mirror.z",
     "model.remove_mirror_widget")
 #include "ActionHandlerRegistry.hpp"
-#include "Transaction.hpp"
 #include "Foundation/Log.h"
 #include "transdb.h"
 #include "AIDescriptorHelper.hpp"
@@ -250,8 +249,6 @@ void MirrorHandler::executeMirror(const std::vector<std::shared_ptr<ActorDB>>& a
     }
 
     try {
-        TransactionGuard guard("Mirror Model");
-
         if (keepOriginal) {
             // 创建镜像副本
             for (const auto& actor : actors) {

@@ -8,7 +8,6 @@
 #include <ModelInstanceDB.hpp>
 #include <ModelPartDB.hpp>
 #include <SlicingConfigDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -94,12 +93,13 @@ bool ModelFilamentAssignmentHandler::apply(
         return false;
     }
 
-    TransactionGuard guard(useDefault
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(useDefault
         ? "Use Project Default Filament"
         : "Assign Model Filament");
+    if (!guard) throw std::runtime_error("Document is unavailable for this edit");
     const auto unique = ModelGraphUtil::ensureUniqueObjectForInstance(modelId);
     if (!unique) {
-        guard.rollback();
+        guard->rollback();
         context->setError(
             ActionErrorCode::Internal,
             QString::fromStdString(unique.error));
@@ -111,7 +111,7 @@ bool ModelFilamentAssignmentHandler::apply(
         const DBInstanceID targetPartId = unique.mapPart(sourcePartId);
         auto part = document->getDB<ModelPartDB>(targetPartId);
         if (!part) {
-            guard.rollback();
+            guard->rollback();
             context->setError(
                 ActionErrorCode::Internal,
                 QStringLiteral("Unable to resolve unique model part"));
@@ -126,6 +126,7 @@ bool ModelFilamentAssignmentHandler::apply(
             targetPartId.getValue()));
     }
 
+    guard->commit();
     context->setResult(QVariantMap{
         {QStringLiteral("modelId"),
          QVariant::fromValue<qulonglong>(modelId.getValue())},

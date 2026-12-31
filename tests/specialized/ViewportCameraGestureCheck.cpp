@@ -8,7 +8,6 @@
 #include <DocumentManager.hpp>
 #include <PanRotateBGHandler.hpp>
 #include <QuickActionController.hpp>
-#include <TransactionManager.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <ViewportInputRouter.hpp>
 #include <WindowDB.hpp>

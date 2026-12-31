@@ -37,12 +37,13 @@ void removeLinkedWidgets(const std::vector<DBInstanceID>& actors) {
     collectLinkedWidgets<ModelTranslateWidgetDB>(*document, AppDBTypes::MODEL_TRANSLATE_WIDGET_DB, actors, widgets);
     if (widgets.empty()) return;
 
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = document->transactionDocument();
     const bool hasPersistentWidget = std::any_of(widgets.begin(), widgets.end(),
         [](const auto& widget) { return !widget->isTempDB(); });
-    std::unique_ptr<TransactionGuard> transaction;
-    if (hasPersistentWidget && !transactions.isRecordingSuppressed() && !transactions.isInTransaction())
-        transaction = std::make_unique<TransactionGuard>("Remove Model Widgets");
+    const bool needsEdit = hasPersistentWidget && !DerivedUpdateGuard::isActive() &&
+        transactions.transactionState() != GeoPlatform::Document::TransactionState::Editing;
+    auto transaction = needsEdit ? transactions.beginTransaction("Remove Model Widgets") : std::nullopt;
+    if (needsEdit && !transaction) return;
 
     // Persistent widget deletion belongs to the caller's transaction when one
     // exists. Record its material and relations too, so rollback restores a
@@ -56,6 +57,7 @@ void removeLinkedWidgets(const std::vector<DBInstanceID>& actors) {
             document->unregisterDBInstance(widget->getDBInstanceID());
         }
     }
+    if (transaction) transaction->commit();
 }
 } // namespace
 

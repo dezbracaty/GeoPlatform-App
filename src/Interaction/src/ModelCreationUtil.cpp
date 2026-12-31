@@ -8,7 +8,6 @@
 #include <ModelPositionUtil.hpp>
 #include <PrintBedDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
-#include <TransactionManager.hpp>
 #include <SlicingConfigDB.hpp>
 #include <algorithm>
 #include <QColor>
@@ -139,7 +138,8 @@ ModelGraphUtil::CreateResult ModelCreationUtil::createModel(
             return failure("Model color components must be between zero and one");
     }
 
-    TransactionGuard transaction("Create Model");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Create Model");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     try {
         Transform transform;
         transform.identity();
@@ -149,11 +149,11 @@ ModelGraphUtil::CreateResult ModelCreationUtil::createModel(
             ModelGraphUtil::InstanceCreateInfo{
                 transform, bed->getDBInstanceID(), true, 0, activeSlicingConfigId()});
         if (!graph || !graph.instance || graph.parts.empty()) {
-            transaction.rollback();
+            transaction->rollback();
             return failure(graph.error.empty() ? "Failed to create model graph" : graph.error);
         }
         if (sourceAsset && !graph.object->publishGlbSourceAsset(std::move(sourceAsset))) {
-            transaction.rollback();
+            transaction->rollback();
             return failure("Failed to retain the GLB source appearance");
         }
         if (auto material = graph.parts.front()->getMaterial()) {
@@ -162,13 +162,13 @@ ModelGraphUtil::CreateResult ModelCreationUtil::createModel(
         }
         graph.parts.front()->setFilamentBindingMode(
             static_cast<int>(ModelFilamentBindingMode::InheritProjectDefault));
-        transaction.commit();
+        transaction->commit();
         return graph;
     } catch (const std::exception& error) {
-        transaction.rollback();
+        transaction->rollback();
         return failure(error.what());
     } catch (...) {
-        transaction.rollback();
+        transaction->rollback();
         return failure("Failed to create model graph");
     }
 }

@@ -1,3 +1,4 @@
+#include <SliceSettingsBridge.hpp>
 #include "ToolpathResultPublication.hpp"
 #include <AppDBTypes.hpp>
 #include <SlicingPreviewBridge.hpp>
@@ -5,7 +6,6 @@
 #include <PrintBedDB.hpp>
 #include <PrintBedPlacementUtil.hpp>
 #include <ToolpathPreviewRelations.hpp>
-#include <TransactionManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <stdexcept>
 
@@ -19,7 +19,7 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
         result.error = QStringLiteral("Task cancelled or superseded"); return result;
     }
     const bool modelSlice = output->isModelSlice();
-    if (modelSlice && TransactionManager::instance().isInTransaction()) {
+    if (modelSlice && DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle) {
         result.error = QStringLiteral("A document edit is still in progress");
         return result;
     }
@@ -58,13 +58,21 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
     const auto attempt = [&](bool withPreview) {
         std::shared_ptr<ToolpathPreviewDB> candidate;
         std::shared_ptr<MaterialDB> candidateMaterial;
-        std::unique_ptr<TransactionGuard> transaction;
+        std::optional<TransactionGuard> transaction;
         std::optional<SlicingPreviewBridge::PreparedOutputPublication> publication;
         bool mayDegrade = withPreview;
+        std::shared_ptr<const SliceOutputRecord> precedingOutput, precedingPlateOutput;
+        std::shared_ptr<ToolpathPreviewDB> precedingPreview;
         try {
             const bool previousRegistered = previousPreview && document->getDBInstance(previousPreview->getDBInstanceID()) == previousPreview;
-            if (withPreview || previousRegistered)
-                transaction = std::make_unique<TransactionGuard>("Publish toolpath preview");
+            if (withPreview || previousRegistered) {
+                auto edit = document->transactionDocument().beginTransaction("Publish toolpath preview");
+                if (!edit) {
+                    result.error = QStringLiteral("Document is unavailable for toolpath publication");
+                    return Attempt::Rejected;
+                }
+                transaction.emplace(std::move(*edit));
+            }
             if (withPreview) {
                 before(PreviewPublicationStage::Create);
                 candidate = trans::TransDB::create<ToolpathPreviewDB>();
@@ -129,13 +137,18 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
             if (modelSlice && candidate &&
                 !ToolpathPreviewRelations::sourceEdgesMatch(candidate->getDBInstanceID(), output->sourceModelIds))
                 throw std::runtime_error("Slice source models or dependencies changed before publication");
-            if (transaction) transaction->commit();
+            if (transaction) {
+                precedingOutput = bridge->currentOutput();
+                precedingPlateOutput = bridge->outputOnPrintBed(output->printBedId);
+                precedingPreview = bridge->currentToolpathPreview();
+                transaction->commit();
+            }
         } catch (const std::bad_alloc&) {
-            if (transaction) { transaction->rollback(); document->flushPendingChanges(); }
+            if (transaction) transaction->rollback();
             throw;
         }
         catch (const std::exception& error) {
-            if (transaction) { transaction->rollback(); document->flushPendingChanges(); }
+            if (transaction) transaction->rollback();
             result.error = QString::fromUtf8(error.what());
             if (mayDegrade && bridge->acceptsPublication(epoch) && SliceOutputRecord::readable(output->gcode.path)) {
                 output->previewError = result.error;
@@ -143,10 +156,28 @@ ToolpathPublicationResult publishToolpathResult(std::shared_ptr<SliceOutputRecor
             }
             return Attempt::Rejected;
         } catch (...) {
-            if (transaction) { transaction->rollback(); document->flushPendingChanges(); }
+            if (transaction) transaction->rollback();
             throw;
         }
-        // No rejectable work or failure hooks remain after the commit.
+        if (transaction) {
+            const bool current = bridge->acceptsPublication(epoch) &&
+                bridge->currentOutput() == precedingOutput &&
+                bridge->outputOnPrintBed(output->printBedId) == precedingPlateOutput &&
+                bridge->currentToolpathPreview() == precedingPreview &&
+                document->transactionDocument().transactionState() == GeoPlatform::Document::TransactionState::Idle &&
+                (!output->localProcessRevision || *output->localProcessRevision ==
+                    SliceSettingsBridge::instance()->localProcessRevision()) &&
+                (!candidate || (document->getDBInstance(candidate->getDBInstanceID()) == candidate &&
+                    document->getOwner(candidate->getDBInstanceID()) == output->printBedId &&
+                    (!modelSlice || ToolpathPreviewRelations::sourceEdgesMatch(
+                        candidate->getDBInstanceID(), output->sourceModelIds))));
+            if (!current || !(publication = bridge->prepareOutputPublication(output, candidate, epoch, &result.error))) {
+                if (result.error.isEmpty())
+                    result.error = QStringLiteral("Toolpath publication was superseded or its inputs changed");
+                bridge->retireUnpublishedPreview(candidate, output);
+                return Attempt::Rejected;
+            }
+        }
         bridge->installCommittedOutput(std::move(*publication));
         result.preview = std::move(candidate);
         result.accepted = true;

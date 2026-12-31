@@ -6,7 +6,6 @@
 #include <CameraDB.hpp>
 #include <DocumentManager.hpp>
 #include <DocumentManagerReadView.hpp>
-#include <Transaction.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 #include <WindowDBManager.hpp>

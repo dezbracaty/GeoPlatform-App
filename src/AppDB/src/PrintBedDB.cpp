@@ -2,7 +2,6 @@
 #include "../include/PrintBedTemplateDB.hpp"
 #include <DocumentManager.hpp>
 #include "Foundation/Log.h"
-#include <TransactionManager.hpp>
 #include <cmath>
 
 PrintBedDB::PrintBedDB()
@@ -193,12 +192,17 @@ void PrintBedDB::notifyTemplateChanged(const std::string& propertyName) {
     notifyGeometryChange(propertyName);
 }
 
-void PrintBedDB::applyMaterialPreset(MaterialPreset preset) {
-    auto material = getMaterial();
-    if (!material) return;
+bool PrintBedDB::applyMaterialPreset(MaterialPreset preset) {
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Switch PrintBed Material Preset");
+    if (!guard || !writeMaterialPreset(preset)) return false;
+    guard->commit();
+    return true;
+}
 
-    // 使用事务包装材质修改，确保渲染层收到更新通知
-    TransactionGuard guard("Switch PrintBed Material Preset");
+bool PrintBedDB::writeMaterialPreset(MaterialPreset preset) {
+    auto material = getMaterial();
+    if (!material || (preset != MaterialPreset::MIRROR_METAL &&
+                      preset != MaterialPreset::SEMI_METAL && preset != MaterialPreset::PLASTIC)) return false;
 
     // 默认使用青灰色 RGB(171, 197, 184) - 优雅的金属质感
     material->setDiffuseColor(Vector3(171.0f/255.0f, 197.0f/255.0f, 184.0f/255.0f));
@@ -232,11 +236,12 @@ void PrintBedDB::applyMaterialPreset(MaterialPreset preset) {
                      getDBInstanceID().toString());
             break;
     }
+    return true;
 }
 
-void PrintBedDB::cycleToNextMaterialPreset() {
+bool PrintBedDB::cycleToNextMaterialPreset() {
     auto material = getMaterial();
-    if (!material) return;
+    if (!material) return false;
 
     // 根据当前材质状态判断预设类型
     float metallic = material->getMetallic();
@@ -253,7 +258,7 @@ void PrintBedDB::cycleToNextMaterialPreset() {
 
     // 切换到下一个预设
     MaterialPreset nextPreset = static_cast<MaterialPreset>((static_cast<int>(currentPreset) + 1) % 3);
-    applyMaterialPreset(nextPreset);
+    return applyMaterialPreset(nextPreset);
 }
 
 // === ActorDB接口实现 ===

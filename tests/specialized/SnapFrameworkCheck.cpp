@@ -7,7 +7,6 @@
 #include <DocumentManager.hpp>
 #include <AutoRegisterDB.hpp>
 #include <CameraDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <QCoreApplication>
 
@@ -93,11 +92,12 @@ namespace {
               "Duplicate feature IDs were accepted");
         check(first == db->snapGeometry(), "Invalid publication replaced current data");
 
-        auto& transactions = TransactionManager::instance();
-        transactions.clear();
+        auto& transactions = DocumentManager::instance()->transactionDocument();
+        transactions.clearHistory();
         {
-            TransactionGuard guard("Edit authored snap anchor");
+            auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Edit authored snap anchor").value();
             db->setAnchor(2);
+            guard.commit();
         }
         check(transactions.getUndoStackSize() == 1, "Snapshot added its own transaction");
         check(transactions.undo() && db->snapGeometry()->features[0].first.x == 1,
@@ -105,7 +105,7 @@ namespace {
         check(transactions.redo() && db->snapGeometry()->features[0].first.x == 2,
               "Provider did not restore snapshot on redo");
         check(first->features[0].first.x == 1, "Published data mutated through an old reader");
-        transactions.clear();
+        transactions.clearHistory();
 
         std::atomic<bool> done{false};
         std::atomic<bool> failed{false};

@@ -1,14 +1,16 @@
 #pragma once
 
-#include <TransactionManager.hpp>
+#include <BaseDocument/BaseDocument.hpp>
+#include <IDocumentRegistry.hpp>
+#include <utility>
 
 #include <QString>
 #include <QVariantMap>
 
-inline TransactionManager::TransactionMetadata buildActionTransactionMetadata(
+inline GeoPlatform::Document::TransactionMetadata buildActionTransactionMetadata(
     const QString& actionCode,
     const QVariantMap& metadata) {
-    TransactionManager::TransactionMetadata transactionMetadata;
+    GeoPlatform::Document::TransactionMetadata transactionMetadata;
     transactionMetadata.emplace("actionCode", actionCode.toStdString());
 
     const auto addIfPresent = [&metadata, &transactionMetadata](const char* key) {
@@ -29,15 +31,14 @@ inline TransactionManager::TransactionMetadata buildActionTransactionMetadata(
 class ScopedTransactionContextMetadata final {
 public:
     explicit ScopedTransactionContextMetadata(
-        const TransactionManager::TransactionMetadata& metadata,
-        bool enabled = true)
-        : m_enabled(enabled) {
-        if (!m_enabled) {
-            return;
-        }
-        auto& manager = TransactionManager::instance();
-        m_previous = manager.currentContextMetadata();
-        manager.setCurrentContextMetadata(metadata);
+        const GeoPlatform::Document::TransactionMetadata& metadata,
+        bool enabled = true) {
+        auto* registry = enabled ? documentRegistry() : nullptr;
+        if (!registry) return;
+        m_document = registry->transactionDocumentPort();
+        if (!m_document) return;
+        m_previous = m_document->currentContextMetadata();
+        m_document->setCurrentContextMetadata(metadata);
     }
 
     ScopedTransactionContextMetadata(const QString& actionCode,
@@ -48,15 +49,13 @@ public:
     }
 
     ~ScopedTransactionContextMetadata() {
-        if (m_enabled) {
-            TransactionManager::instance().setCurrentContextMetadata(m_previous);
-        }
+        if (m_document) m_document->setCurrentContextMetadata(std::move(m_previous));
     }
 
     ScopedTransactionContextMetadata(const ScopedTransactionContextMetadata&) = delete;
     ScopedTransactionContextMetadata& operator=(const ScopedTransactionContextMetadata&) = delete;
 
 private:
-    bool m_enabled = false;
-    TransactionManager::TransactionMetadata m_previous;
+    GeoPlatform::Document::BaseDocument* m_document = nullptr;
+    GeoPlatform::Document::TransactionMetadata m_previous;
 };

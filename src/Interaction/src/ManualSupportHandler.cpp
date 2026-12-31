@@ -19,9 +19,9 @@ REGISTER_INTERACTION_ACTION(
 #include "SelectionBridge.hpp"
 #include <libslicer/api/Library.hpp>
 #include <QKeyEvent>
+#include <QScopedValueRollback>
 #include "SurfaceBrushProjection.hpp"
 #include "OrcaIndexedMeshBuilder.hpp"
-#include "TransactionManager.hpp"
 #include "Foundation/Log.h"
 #include "TaskStateNotifier.hpp"
 
@@ -1322,10 +1322,12 @@ bool ManualSupportHandler::persistSupportStateSnapshot(bool useTransaction, cons
     }
 
     const int nextRevision = std::max(0, m_manualSupportDB->getRevision()) + 1;
-    m_ignoreSupportStateNotifications = true;
+    const QScopedValueRollback<bool> ignoreNotifications(m_ignoreSupportStateNotifications, true);
     if (useTransaction) {
-        TransactionGuard guard(description ? description : "Manual Support Snapshot");
+        auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(description ? description : "Manual Support Snapshot");
+        if (!guard) return false;
         m_manualSupportDB->replaceSelectionSnapshot(blob, nextRevision);
+        guard->commit();
     } else {
         TransientUpdateGuard transientUpdate;
         m_manualSupportDB->replaceSelectionSnapshot(blob, nextRevision);
@@ -1333,7 +1335,6 @@ bool ManualSupportHandler::persistSupportStateSnapshot(bool useTransaction, cons
     if (m_state != State::Inactive) {
         queueSupportRegionComputation(true);
     }
-    m_ignoreSupportStateNotifications = false;
     m_lastAppliedSupportStateBlob = blob;
     LOG_INFO("ManualSupportHandler::persistSupportStateSnapshot persisted revision={} useTransaction={} desc='{}'",
              nextRevision,
@@ -1792,7 +1793,7 @@ void ManualSupportHandler::handleSettledPose() {
         return;
     }
     if (m_state == State::Inactive || !m_scaffoldSource ||
-        TransactionManager::instance().isInTransaction()) return;
+        (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) return;
     const bool posePending = std::exchange(m_poseCheckPending, false);
     const bool revisionPending = std::exchange(m_supportRevisionPending, false);
     if (!posePending || sourceMatches(*m_scaffoldSource, true)) {
@@ -4030,15 +4031,21 @@ bool ManualSupportHandler::applyNativePaint() {
         return false;
     }
     if (edits.empty()) return true;
+    QScopedValueRollback<State> paintState(m_state);
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Paint Manual Supports");
+    if (!transaction) {
+        m_context->setError(ActionErrorCode::Internal, tr("The document is unavailable for editing."));
+        return false;
+    }
     // Exit checks during the transaction must not treat our own writes as conflicts.
     m_state = State::Inactive;
-    TransactionGuard transaction("Paint Manual Supports");
     for (const auto& [paint, annotations] : edits) {
         paint->part->setAnnotationsTopologyFingerprint(paint->fingerprint);
         paint->part->setAnnotationsSourceTriangleCount(paint->triangleCount);
         paint->part->setSurfaceAnnotations(annotations);
     }
-    transaction.commit();
+    transaction->commit();
+    paintState.commit();
     LOG_INFO("Native support paint committed {} shared parts", edits.size());
     return true;
 }

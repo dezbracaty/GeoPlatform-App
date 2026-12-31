@@ -1,3 +1,4 @@
+#include <DocumentManager.hpp>
 #include "../include/PropertyBridgeBase.hpp"
 #include "Foundation/Log.h"
 
@@ -69,8 +70,11 @@ void PropertyBridgeBase::clearListeners() {
     // LOG_INFO("Cleared all DB instance listeners");
 }
 
-void PropertyBridgeBase::executeInTransaction(const QString& transactionName,
+bool PropertyBridgeBase::executeInTransaction(const QString& transactionName,
                                               std::function<void()> action) {
-    TransactionGuard guard(transactionName.toStdString());
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction(transactionName.toStdString());
+    if (!guard) return false;
     action();
+    guard->commit();
+    return true;
 }

@@ -13,7 +13,6 @@ GEOPLATFORM_ADD_MODULE_REGISTRATION(
 #include "ActionHandlerRegistry.hpp"
 #include "SliceSettingsBridge.hpp"
 #include <DocumentManager.hpp>
-#include <TransactionManager.hpp>
 #include <SkyboxDB.hpp>
 #include <PrintBedDB.hpp>
 #include <PrintBedDefinition.hpp>
@@ -218,12 +217,13 @@ ActionState SceneHandler::initScene(const QVariantMap& params) {
         }
     }
     auto* document = DocumentManager::instance();
-    if (!document || TransactionManager::instance().isInTransaction()) {
+    if (!document || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle)) {
         m_context->setError(ActionErrorCode::SystemUnavailable,
                             tr("Scene initialization requires an idle document"));
         return ActionState::FinishedAndExit;
     }
-    TransactionGuard transaction("Initialize print scene");
+    auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Initialize print scene");
+    if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
     try {
         auto sky = params.value("skybox").toMap();
         if (!sky.contains("preset")) sky.insert("preset", "print-studio");
@@ -237,12 +237,12 @@ ActionState SceneHandler::initScene(const QVariantMap& params) {
         const bool matches = definition && PrintBedDefinition::read(*definition) == expected;
         const bool cameraReady = !document->getDBInstancesByType(AppDBTypes::CAMERA_DB).empty();
         if (!skyReady || !bedReady || !lightsReady || !matches || !cameraReady) {
-            transaction.rollback();
+            transaction->rollback();
             m_context->setError(ActionErrorCode::Internal,
                                 tr("Print scene initialization is incomplete or does not match the machine"));
             return ActionState::FinishedAndExit;
         }
-        transaction.commit();
+        transaction->commit();
         m_context->setResult(QVariantMap{{"sceneReady", true},
             {"printBedId", QString::number(bed->getDBInstanceID().getValue())},
             {"machineModelId", bedParams.value("modelId")},
@@ -250,7 +250,7 @@ ActionState SceneHandler::initScene(const QVariantMap& params) {
             {"skyboxReady", skyReady}, {"lightsReady", lightsReady}});
         LOG_INFO("SceneHandler::initScene - Scene initialized successfully");
     } catch (...) {
-        transaction.rollback();
+        transaction->rollback();
         throw;
     }
     // Core scene readiness is available immediately; explicitly requested
@@ -274,9 +274,10 @@ bool SceneHandler::createSkybox(const QVariantMap& params) {
         return DocumentManager::instance()->getDBInstancesByType(AppDBTypes::SKYBOX_DB).size() == 1;
     }
 
-    std::unique_ptr<TransactionGuard> transaction;
-    if (!TransactionManager::instance().isInTransaction())
-        transaction = std::make_unique<TransactionGuard>("Create Skybox");
+    auto& document = DocumentManager::instance()->transactionDocument();
+    const bool needsEdit = document.transactionState() != GeoPlatform::Document::TransactionState::Editing;
+    auto transaction = needsEdit ? document.beginTransaction("Create Skybox") : std::nullopt;
+    if (needsEdit && !transaction) return false;
 
     auto skyboxDB = trans::TransDB::create<SkyboxDB>();
     if (!skyboxDB) {
@@ -333,6 +334,7 @@ bool SceneHandler::createSkybox(const QVariantMap& params) {
 
     LOG_INFO("SceneHandler::createSkybox - Created SkyboxDB with preset '{}', IBL={}",
              preset.toStdString(), useIBL);
+    if (transaction) transaction->commit();
     return true;
 }
 
@@ -531,7 +533,8 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
             // 50% - begin publishing the model graph
             TaskStateNotifier::instance()->updateProgress(taskId, 0.5f);
 
-            TransactionGuard guard("Create Printer Model");
+            auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Create Printer Model");
+            if (!guard) throw std::runtime_error("Document is unavailable for this edit");
             try {
                 ModelGraphUtil::InstanceCreateInfo instanceInfo;
                 instanceInfo.printable = false;
@@ -541,7 +544,7 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
                 if (!graph || !graph.instance || graph.parts.empty()) {
                     LOG_ERROR("SceneHandler::createPrinterModel - Failed to create model graph: {}",
                               graph.error);
-                    guard.rollback();
+                    guard->rollback();
                     TaskStateNotifier::instance()->endTask(taskId);
                     context->setError(ActionErrorCode::Internal, QString::fromStdString(graph.error));
                     handler->completeInvocation(context, CompletionDisposition::Exit);
@@ -604,12 +607,12 @@ bool SceneHandler::createPrinterModel(const QVariantMap& params) {
                 // 95% - 相机调整完成
                 TaskStateNotifier::instance()->updateProgress(taskId, 0.95f);
 
-                guard.commit();
+                guard->commit();
                 auto result = context->getResult().toMap();
                 result.insert("printerModelId", model->getDBInstanceID().toQString());
                 context->setResult(result);
             } catch (const std::exception& error) {
-                guard.rollback();
+                guard->rollback();
                 context->setError(ActionErrorCode::Internal, QString::fromUtf8(error.what()));
             }
             TaskStateNotifier::instance()->endTask(taskId);
@@ -695,7 +698,8 @@ void SceneHandler::setSkyboxPreset(const QVariantMap& params) {
 
     QString preset = params.value("preset", "normal").toString();
 
-    TransactionGuard guard("Set Skybox Preset");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Set Skybox Preset");
+    if (!guard) throw std::runtime_error("Document is unavailable for this edit");
 
     if (preset == "print-studio") {
         skyboxDB->applyPrintStudioPreset();
@@ -712,6 +716,7 @@ void SceneHandler::setSkyboxPreset(const QVariantMap& params) {
         skyboxDB->applyNormalEnvironment();
     }
 
+    guard->commit();
     LOG_INFO("SceneHandler::setSkyboxPreset - Applied preset '{}'", preset.toStdString());
 }
 
@@ -737,7 +742,8 @@ void SceneHandler::setSkyboxColors(const QVariantMap& params) {
         return;
     }
 
-    TransactionGuard guard("Set Skybox Colors");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Set Skybox Colors");
+    if (!guard) throw std::runtime_error("Document is unavailable for this edit");
 
     if (params.contains("skyColorTop")) {
         Vector3 color = extractVector3(params, "skyColorTop", Vector3(200, 210, 220));
@@ -752,6 +758,7 @@ void SceneHandler::setSkyboxColors(const QVariantMap& params) {
         skyboxDB->setGroundColor(color);
     }
 
+    guard->commit();
     LOG_INFO("SceneHandler::setSkyboxColors - Colors updated");
 }
 

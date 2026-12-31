@@ -299,9 +299,11 @@ void CopyPasteHandler::pasteModels(ActionContext& context) {
             if (auto object = document->getDBInstance(change.id)) retained.push_back(std::move(object));
     });
     const auto stopRetention = qScopeGuard([&] { document->removeChangeListener(retention); });
-    auto& history = TransactionManager::instance();
-    const auto previousCommit = history.getUndoTransactionSummary().id;
-    TransactionGuard guard("Paste Objects");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("Paste Objects");
+    if (!guard) {
+        reject(tr("The document is unavailable for editing."));
+        return;
+    }
     try {
         // Copy the owning graph once, including shared parts, then retain only
         // the selected instances from each copied object.
@@ -330,18 +332,10 @@ void CopyPasteHandler::pasteModels(ActionContext& context) {
             }
             cloned->setTransform(item.transform);
         }
-        guard.commit();
+        guard->commit();
         LOG_INFO("Pasted {} actors on print plate {}", placement->size(), targetId.getValue());
     } catch (...) {
-        if (history.getUndoTransactionSummary().id != previousCommit) {
-            guard.commit();
-            document->flushPendingChanges();
-            LOG_WARN("Paste completed, but a document observer failed");
-            return;
-        }
-        guard.rollback();
-        document->rebuildRelationsFromReferenceFields();
-        document->flushPendingChanges();
+        guard->rollback();
         try { throw; }
         catch (const std::exception& error) { reject(QString::fromUtf8(error.what())); }
         catch (...) { reject(tr("Could not paste the selected objects.")); }

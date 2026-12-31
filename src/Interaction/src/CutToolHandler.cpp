@@ -20,7 +20,6 @@ REGISTER_INTERACTION_ACTION(CutToolHandler, "model.cut")
 #include <ModelPartDB.hpp>
 #include <PrintBedDB.hpp>
 #include <SelectionBridge.hpp>
-#include <TransactionManager.hpp>
 #include <ViewportCoordinateSystem.hpp>
 #include <WindowDB.hpp>
 
@@ -776,7 +775,8 @@ void CutToolHandler::performCut() {
             if (bed) groundZ = PrintBedPlacementUtil::plateToScene(*bed, bed->getOrigin()).z;
         }
 
-        TransactionGuard transaction("Cut Model");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Cut Model");
+        if (!transaction) throw std::runtime_error("Document is unavailable for this edit");
         std::vector<std::shared_ptr<ModelInstanceDB>> pieces;
         if (options.keepUpper) {
             if (auto piece = createCutPiece(
@@ -794,7 +794,7 @@ void CutToolHandler::performCut() {
             static_cast<std::size_t>(options.keepUpper) +
               static_cast<std::size_t>(options.keepLower);
         if (pieces.size() != expectedPieces) {
-            transaction.rollback();
+            transaction->rollback();
             CutToolBridge::instance()->projectError(
                 tr("Could not create the cut model objects"));
             return;
@@ -855,13 +855,13 @@ void CutToolHandler::performCut() {
 
         std::string removeError;
         if (!ModelGraphUtil::removeInstance(sourceId, &removeError)) {
-            transaction.rollback();
+            transaction->rollback();
             CutToolBridge::instance()->projectError(
                 QString::fromStdString(removeError.empty()
                     ? "Unable to replace the source model" : removeError));
             return;
         }
-        transaction.commit();
+        transaction->commit();
 
         std::vector<DBInstanceID> resultIds;
         resultIds.reserve(pieces.size());

@@ -8,7 +8,6 @@
 #include <AppRendererBackend.hpp>
 #include <RendererInstanceContext.hpp>
 #include <RenderingContext.hpp>
-#include <TransactionManager.hpp>
 #include <VtkDBSyncFactory.hpp>
 #include <WindowDB.hpp>
 #include <WindowDBManager.hpp>
@@ -152,7 +151,7 @@ int main(int argc, char** argv) {
     auto* document = DocumentManager::instance();
     auto documentReadView =
         std::make_shared<DocumentManagerReadView>(*document);
-    TransactionManager::instance().clear();
+    DocumentManager::instance()->transactionDocument().clearHistory();
 
     std::shared_ptr<WindowDB> firstWindow;
     std::shared_ptr<WindowDB> secondWindow;
@@ -198,7 +197,7 @@ int main(int argc, char** argv) {
     if (firstWindow->bindCameraId(secondCamera->getDBInstanceID())) {
         return fail(5, "WindowDB accepted a second camera binding");
     }
-    if (TransactionManager::instance().canUndo()) {
+    if (DocumentManager::instance()->transactionDocument().canUndo()) {
         return fail(6, "Transient view creation polluted Undo history");
     }
 

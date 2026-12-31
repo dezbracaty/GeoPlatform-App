@@ -2,7 +2,6 @@
 
 #include <MeshRayQuery.hpp>
 #include "Foundation/Log.h"
-#include <TransactionManager.hpp>
 
 #include <QVector3D>
 #include <Eigen/Geometry>
@@ -425,11 +424,8 @@ bool ModelGeometryDB::replacePolyData(
     {
         std::unique_lock lock(m_runtime->mutex);
         const auto previous = m_runtime->currentVersion;
-        if (TransactionManager::instance().isInTransaction()) {
-            TransactionManager::instance().recordPropertyChange(
-                shared_from_this(), PROP_GeometryVersion(),
+        recordPropertyChange(PROP_GeometryVersion(),
                 std::any(previous), std::any(published));
-        }
         m_runtime->currentVersion = std::move(published);
         ++m_runtime->revision;
     }

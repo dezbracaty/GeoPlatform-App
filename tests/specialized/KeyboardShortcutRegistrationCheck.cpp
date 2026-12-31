@@ -1,10 +1,10 @@
+#include <DocumentManager.hpp>
 #include "ApplicationModuleRegistration.hpp"
 #include "ActionHandlerRegistry.hpp"
 #include "ActionManager.hpp"
 #include "KeyboardShortcutManager.hpp"
 #include "ViewportInputRouter.hpp"
 #include "TestModelGraphFixture.hpp"
-#include "TransactionManager.hpp"
 #include "TransDBSerialization.hpp"
 
 #include <QCoreApplication>
@@ -70,16 +70,18 @@ int main(int argc, char** argv) {
 
         TestModelGraphFixture graph;
         {
-            TransactionGuard transaction("Shortcut model fixture");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Shortcut model fixture").value();
             graph = createTestModelGraph();
+            transaction.commit();
         }
         require(static_cast<bool>(graph), "Cannot create relation-backed model");
-        auto& transactions = TransactionManager::instance();
-        transactions.clear();
+        auto& transactions = DocumentManager::instance()->transactionDocument();
+        transactions.clearHistory();
         const auto initial = trans::serializeState(*graph.instance);
         {
-            TransactionGuard transaction("Move shortcut target");
+            auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("Move shortcut target").value();
             graph.instance->setPosition(Vector3(10.0f, -5.0f, 7.0f));
+            transaction.commit();
         }
         const auto moved = trans::serializeState(*graph.instance);
         require(initial != moved && transactions.getUndoStackSize() == 1,

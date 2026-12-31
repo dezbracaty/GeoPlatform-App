@@ -45,7 +45,7 @@ target_include_directories(BaseInteraction
 target_link_libraries(BaseInteraction
     PUBLIC
         Foundation::QmlRegistration
-        TransDB
+        BaseDB
         Qt6::Core
         spdlog::spdlog
 )

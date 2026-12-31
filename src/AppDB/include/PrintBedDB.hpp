@@ -125,8 +125,9 @@ public:
         SEMI_METAL = 1,
         PLASTIC = 2
     };
-    void applyMaterialPreset(MaterialPreset preset);
-    void cycleToNextMaterialPreset();
+    bool applyMaterialPreset(MaterialPreset preset);
+    bool writeMaterialPreset(MaterialPreset preset);
+    bool cycleToNextMaterialPreset();
 
     trans::TypeID getTypeID() const override { return AppDBTypes::PRINT_BED_DB; }
     // The print platform is presentation, not a selectable model surface.

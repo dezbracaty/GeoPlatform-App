@@ -37,7 +37,6 @@
 #include <TempDBScope.hpp>
 #include <ThemeDB.hpp>
 #include <TransDBSerialization.hpp>
-#include <TransactionManager.hpp>
 #include <QCoreApplication>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -62,7 +61,6 @@
 #include <StudioBackgroundResource.hpp>
 #include <TempDBScope.hpp>
 #include <ThemeDB.hpp>
-#include <TransactionManager.hpp>
 #include "SkyboxDBSync.hpp"
 #include "FilamentEnvironmentController.hpp"
 #include "FilamentSceneAdapter.hpp"
@@ -99,7 +97,6 @@ Q_IMPORT_QML_PLUGIN(SmoothUI_implPlugin)
 #include <PrintBedDB.hpp>
 #include <PrintBedTemplateDB.hpp>
 #include <RendererBackendCatalog.hpp>
-#include <TransactionManager.hpp>
 #include <UndoRedoManager.hpp>
 #include <QGuiApplication>
 #include <QImage>
@@ -510,8 +507,8 @@ void checkTheme() {
     GeoPlatform::DBRelations::registerModule();
     GeoPlatform::Interaction::registerModule();
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
 
     SceneHandler handler;
     auto& registry = ActionHandlerRegistry::instance();
@@ -530,12 +527,14 @@ void checkTheme() {
 
     auto light = AutoRegisterDB::create<LightDB>();
     {
-        TransactionGuard userEdit("first user edit");
+        auto userEdit = DocumentManager::instance()->transactionDocument().beginTransaction("first user edit").value();
         light->setIntensity(2.0f);
+        userEdit.commit();
     }
     {
-        TransactionGuard userEdit("second user edit");
+        auto userEdit = DocumentManager::instance()->transactionDocument().beginTransaction("second user edit").value();
         light->setIntensity(3.0f);
+        userEdit.commit();
     }
     require(transactions.undo(), "Could not prepare user redo history");
     require(transactions.getUndoStackSize() == 1 &&
@@ -566,7 +565,7 @@ void checkTheme() {
     // Run the application creation, update and cleanup patterns under an
     // already-open user transaction, with both history stacks populated.
     {
-        TransactionGuard userTransaction("theme during a user operation");
+        auto userTransaction = DocumentManager::instance()->transactionDocument().beginTransaction("theme during a user operation").value();
         {
             TransientUpdateGuard transientUpdate;
             theme = applicationTheme.create<ThemeDB>();
@@ -594,7 +593,7 @@ void checkTheme() {
                     theme->theme() == ThemeDB::Mode::Dark && themeChanges == 1,
                 "Theme update must notify immediately inside a user transaction");
         require(tool->isActive() && tool->exitCount == 0 &&
-                    transactions.isInTransaction(),
+                    (transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle),
                 "Theme action interrupted the active persistent editing tool");
         require(!theme->setTheme(ThemeDB::Mode::Dark) && themeChanges == 1 &&
                     notificationValid,
@@ -627,10 +626,11 @@ void checkTheme() {
             TransientUpdateGuard transientUpdate;
             duplicateScope.clear();
         }
-        require(transactions.isInTransaction() &&
+        require((transactions.transactionState() != GeoPlatform::Document::TransactionState::Idle) &&
                     transactions.getUndoStackSize() == 1 &&
                     transactions.getRedoStackSize() == 1,
                 "Theme lifecycle disturbed the active user transaction/history");
+        userTransaction.commit();
     }
     require(transactions.getUndoStackSize() == 1 &&
                 transactions.getRedoStackSize() == 1,
@@ -643,10 +643,11 @@ void checkTheme() {
             "User undo affected the runtime theme");
 
     {
-        TransactionGuard userEdit("edit while switching theme");
+        auto userEdit = DocumentManager::instance()->transactionDocument().beginTransaction("edit while switching theme").value();
         light->setIntensity(4.0f);
         require(!setTheme(handler, {{"dark", false}})->hasError(),
                 "Light mode action failed");
+        userEdit.commit();
     }
     require(transactions.getUndoTransactionSummary().changeCount == 1 &&
                 transactions.undo() && light->getIntensity() == 2.0f &&
@@ -679,20 +680,23 @@ void checkTheme() {
                 document->getDBInstance(themeId) == theme,
             "Clearing scene geometry removed the application theme");
 
-    transactions.clear();
+    transactions.clearHistory();
     {
-        TransactionGuard userEdit("prepare cleanup undo");
+        auto userEdit = DocumentManager::instance()->transactionDocument().beginTransaction("prepare cleanup undo").value();
         light->setIntensity(5.0f);
+        userEdit.commit();
     }
     {
-        TransactionGuard userEdit("prepare cleanup redo");
+        auto userEdit = DocumentManager::instance()->transactionDocument().beginTransaction("prepare cleanup redo").value();
         light->setIntensity(6.0f);
+        userEdit.commit();
     }
     require(transactions.undo(), "Could not prepare cleanup redo history");
     {
-        TransactionGuard userTransaction("theme cleanup during user operation");
+        auto userTransaction = DocumentManager::instance()->transactionDocument().beginTransaction("theme cleanup during user operation").value();
         TransientUpdateGuard transientUpdate;
         applicationTheme.clear();
+        userTransaction.commit();
     }
     require(!document->getDBInstance(themeId) &&
                 applicationTheme.ids().empty() &&
@@ -703,7 +707,7 @@ void checkTheme() {
     require(transactions.redo() &&
                 document->getDBInstancesByType(AppDBTypes::THEME_DB).empty(),
             "Redo resurrected the application theme");
-    transactions.clear();
+    transactions.clearHistory();
     document->unregisterDBInstance(light->getDBInstanceID());
 }
 } // namespace
@@ -1341,9 +1345,10 @@ int run(int argc, char** argv) {
     auto* history = document->getUndoRedoManager();
     history->clear();
     {
-        TransactionGuard mutation("Change plate presentation");
+        auto mutation = DocumentManager::instance()->transactionDocument().beginTransaction("Change plate presentation").value();
         if (names) bed->setPlateName("<b>First</b> &amp;");
         else bed->setLocked(true);
+        mutation.commit();
     }
     const auto colorDistance = [](QRgb a, QRgb b) {
         return std::abs(qRed(a) - qRed(b)) + std::abs(qGreen(a) - qGreen(b)) + std::abs(qBlue(a) - qBlue(b));
@@ -1416,9 +1421,10 @@ int run(int argc, char** argv) {
     }
     for (auto& view : views) view.session->setSuspended(true);
     {
-        TransactionGuard mutation("Restore original plate presentation");
+        auto mutation = DocumentManager::instance()->transactionDocument().beginTransaction("Restore original plate presentation").value();
         if (names) bed->setPlateName({});
         else bed->setLocked(false);
+        mutation.commit();
     }
     document->notifyPropertyChanged(bed.get());
     for (auto& view : views) {

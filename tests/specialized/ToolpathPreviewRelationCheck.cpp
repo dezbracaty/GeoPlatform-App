@@ -7,7 +7,6 @@
 #include <DocumentManager.hpp>
 #include <ToolpathPreviewDB.hpp>
 #include <PrintBedDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <QCoreApplication>
 
@@ -28,10 +27,10 @@ int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
 
     auto* document = DocumentManager::instance();
-    auto& transactions = TransactionManager::instance();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
     if (!document) return fail("document manager is unavailable");
 
-    transactions.clear();
+    transactions.clearHistory();
     GeoPlatform::DBRelations::registerModule();
 
     auto bed = trans::TransDB::create<PrintBedDB>();
@@ -89,7 +88,7 @@ int main(int argc, char** argv) {
     document->unregisterDBInstance(clone->getDBInstanceID());
     document->flushPendingChanges();
     {
-        TransactionGuard transaction("copy bed with multi-source preview");
+        auto transaction = DocumentManager::instance()->transactionDocument().beginTransaction("copy bed with multi-source preview").value();
         const auto copied = DBCopyService(*document).copy({bed->getDBInstanceID(), sources[0], sources[1], sources[2]});
         if (!copied.success) { std::cerr << copied.error << '\n'; return fail("copy multi-source bed failed"); }
         const auto copiedPreview = document->getDB<GeoPlatform::ToolpathPreviewDB>(copied.idMap.at(preview->getDBInstanceID()));
@@ -104,12 +103,12 @@ int main(int argc, char** argv) {
         transaction.rollback();
         document->flushPendingChanges();
     }
-    transactions.clear();
-    transactions.beginTransaction("delete print bed with preview");
+    transactions.clearHistory();
+    auto removal = transactions.beginTransaction("delete print bed with preview").value();
     if (!document->unregisterDBInstance(bed->getDBInstanceID())) {
         return fail("failed to delete print bed");
     }
-    transactions.commitTransaction();
+    removal.commit();
 
     if (document->getDBInstance(preview->getDBInstanceID())) {
         return fail("toolpath preview survived cascade print-bed deletion");

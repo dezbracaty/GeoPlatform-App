@@ -2,7 +2,6 @@
 #include <QWindow>
 #include <QPixmap>
 #include <SnapPreviewDB.hpp>
-#include <TransactionManager.hpp>
 #include <ImmediateNotifyGuard.hpp>
 #include <cmath>
 

@@ -1,3 +1,4 @@
+#include <QThread>
 #include "AIChatBridge.hpp"
 #include <AppDBTypes.hpp>
 #include "AIChatTextLayout.hpp"
@@ -12,7 +13,6 @@
 #include <DocumentManager.hpp>
 #include <SystemTypes.hpp>
 #include <Transform.hpp>
-#include <TransactionManager.hpp>
 #include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
@@ -51,7 +51,7 @@ bool hasAnyExecutedActionStep(const QVariantMap& execution) {
 }
 
 QVariantMap transactionMetadataToVariantMap(
-    const TransactionManager::TransactionMetadata& metadata) {
+    const GeoPlatform::Document::TransactionMetadata& metadata) {
     QVariantMap map;
     for (const auto& [key, value] : metadata) {
         map.insert(QString::fromStdString(key), QString::fromStdString(value));
@@ -670,8 +670,8 @@ bool convertVariantToTargetAny(const QVariant& input,
     return false;
 }
 
-TransactionManager::TransactionMetadata buildDbPatchMetadata(const QVariantMap& meta) {
-    TransactionManager::TransactionMetadata txMeta;
+GeoPlatform::Document::TransactionMetadata buildDbPatchMetadata(const QVariantMap& meta) {
+    GeoPlatform::Document::TransactionMetadata txMeta;
     txMeta.emplace("actionCode", "db_patch");
     const auto addIfPresent = [&meta, &txMeta](const char* key) {
         const QString value = meta.value(QString::fromLatin1(key)).toString().trimmed();
@@ -898,7 +898,8 @@ QVariantMap executeDbPatchTool(const QVariantMap& args, const QVariantMap& meta)
     }
 
     const ScopedTransactionContextMetadata txScope(buildDbPatchMetadata(meta));
-    TransactionGuard guard("AI DB Patch");
+    auto guard = DocumentManager::instance()->transactionDocument().beginTransaction("AI DB Patch");
+    if (!guard) throw std::runtime_error("Document is unavailable for this edit");
 
     QVariantList applied;
     QVariantList failed;
@@ -908,6 +909,7 @@ QVariantMap executeDbPatchTool(const QVariantMap& args, const QVariantMap& meta)
                           applied,
                           failed);
 
+    guard->commit();
     result.insert("success", failed.isEmpty());
     result.insert("partial", !applied.isEmpty() && !failed.isEmpty());
     result.insert("objectId", objectId);
@@ -918,39 +920,29 @@ QVariantMap executeDbPatchTool(const QVariantMap& args, const QVariantMap& meta)
     return result;
 }
 
-void appendUndoTransactionsToTurnLedger(QHash<QString, QVariantMap>& turnLedger,
-                                        const QString& turnId,
-                                        qulonglong undoBefore,
-                                        qulonglong undoAfter) {
-    if (turnId.isEmpty() || !turnLedger.contains(turnId) || undoAfter <= undoBefore) {
-        return;
-    }
+void recordUndoTransaction(QHash<QString, QVariantMap>& turnLedger,
+                           const GeoPlatform::Document::TransactionSummary& summary) {
+    const auto owner = summary.metadata.find("turnId");
+    if (owner == summary.metadata.end()) return;
+    const auto turnId = QString::fromStdString(owner->second);
+    auto entry = turnLedger.find(turnId);
+    if (entry == turnLedger.end()) return;
 
-    const qulonglong undoDelta = undoAfter - undoBefore;
-    if (undoDelta == 0) {
-        return;
-    }
+    auto txIds = entry->value("transactionIds").toList();
+    auto txReceipts = entry->value("transactions").toList();
+    const auto id = static_cast<qulonglong>(summary.id);
+    const auto position = std::lower_bound(txIds.cbegin(), txIds.cend(), id,
+        [](const QVariant& existing, qulonglong candidate) { return existing.toULongLong() < candidate; });
+    if (position != txIds.cend() && position->toULongLong() == id) return;
 
-    QVariantMap turn = turnLedger.value(turnId);
-    QVariantList txIds = turn.value("transactionIds").toList();
-    QVariantList txReceipts = turn.value("transactions").toList();
-    const auto txSummaries = TransactionManager::instance().getUndoTransactionSummaries(
-        static_cast<size_t>(undoDelta));
-    for (auto it = txSummaries.rbegin(); it != txSummaries.rend(); ++it) {
-        if (it->id == 0) {
-            continue;
-        }
-        txIds.push_back(static_cast<qulonglong>(it->id));
-        QVariantMap receipt;
-        receipt.insert("id", static_cast<qulonglong>(it->id));
-        receipt.insert("description", QString::fromStdString(it->description));
-        receipt.insert("changeCount", static_cast<qulonglong>(it->changeCount));
-        receipt.insert("metadata", transactionMetadataToVariantMap(it->metadata));
-        txReceipts.push_back(receipt);
-    }
-    turn.insert("transactionIds", txIds);
-    turn.insert("transactions", txReceipts);
-    turnLedger.insert(turnId, turn);
+    const auto index = std::distance(txIds.cbegin(), position);
+    txIds.insert(index, id);
+    txReceipts.insert(index, QVariantMap{
+        {"id", id}, {"description", QString::fromStdString(summary.description)},
+        {"changeCount", static_cast<qulonglong>(summary.changeCount)},
+        {"metadata", transactionMetadataToVariantMap(summary.metadata)}});
+    entry->insert("transactionIds", txIds);
+    entry->insert("transactions", txReceipts);
 }
 } // namespace
 
@@ -962,6 +954,18 @@ AIChatBridge::AIChatBridge(QObject* parent)
     if (m_agentBackend) {
         m_agentBackend->setEventSink(this);
     }
+
+    m_transactionSubscription = DocumentManager::instance()->transactionDocument().addTransactionCommittedListener(
+        [this](const auto& event) {
+            if (!event.recorded || !event.summary.metadata.count("turnId")) return;
+            if (QThread::currentThread() == thread()) {
+                recordUndoTransaction(m_turnLedger, event.summary);
+            } else {
+                QMetaObject::invokeMethod(this, [this, summary = event.summary] {
+                    recordUndoTransaction(m_turnLedger, summary);
+                }, Qt::QueuedConnection);
+            }
+        });
 
     connect(ActionManager::getInstance(),
             &ActionManager::invocationCompleted,
@@ -976,12 +980,6 @@ AIChatBridge::AIChatBridge(QObject* parent)
                 m_pendingAgentInvocations.erase(pendingIt);
                 QVariantMap finalOutcome = outcome;
                 finalOutcome.insert("invocationId", invocationId);
-
-                const qulonglong undoBefore = pending.value("undoBefore").toULongLong();
-                const qulonglong undoAfter = static_cast<qulonglong>(
-                    TransactionManager::instance().getUndoStackSize());
-                appendUndoTransactionsToTurnLedger(
-                    m_turnLedger, pending.value("turnId").toString(), undoBefore, undoAfter);
 
                 m_lastActionExecution = finalOutcome;
                 m_agentLatestActionExecution = finalOutcome;
@@ -1001,6 +999,11 @@ AIChatBridge::AIChatBridge(QObject* parent)
                 submitToolResult(callId, finalOutcome);
             });
 }
+
+AIChatBridge::~AIChatBridge() {
+    DocumentManager::instance()->transactionDocument().removeTransactionCommittedListener(m_transactionSubscription);
+}
+
 
 AIChatBridge* AIChatBridge::instance() {
     static AIChatBridge* s_instance = nullptr;
@@ -1141,7 +1144,7 @@ bool AIChatBridge::retryTurn(const QString& turnId) {
     QString rollbackError;
     if (!turnTxIds.empty()) {
         const auto topSummaries =
-            TransactionManager::instance().getUndoTransactionSummaries(turnTxIds.size());
+            DocumentManager::instance()->transactionDocument().getUndoTransactionSummaries(turnTxIds.size());
         if (topSummaries.size() < turnTxIds.size()) {
             appendMessage("assistant", "Retry blocked: scene changed by external transactions.");
             return false;
@@ -1679,21 +1682,14 @@ QVariantMap AIChatBridge::executeToolCall(const QString& functionName,
             meta.insert("toolCallId", callId);
             meta.insert("turnId", m_activeTurnId);
 
-            const qulonglong undoBefore =
-                static_cast<qulonglong>(TransactionManager::instance().getUndoStackSize());
             toolResult = ActionManager::getInstance()->invokeActionByAI(actionCode, params, meta);
-            const qulonglong undoAfter =
-                static_cast<qulonglong>(TransactionManager::instance().getUndoStackSize());
             if (toolResult.value("pending").toBool()) {
                 const QString invocationId = toolResult.value("invocationId").toString();
                 m_pendingAgentInvocations.insert(
                     invocationId,
-                    QVariantMap{{"undoBefore", undoBefore},
-                                {"turnId", m_activeTurnId},
+                    QVariantMap{{"turnId", m_activeTurnId},
                                 {"actionCode", actionCode}});
             } else {
-                appendUndoTransactionsToTurnLedger(
-                    m_turnLedger, m_activeTurnId, undoBefore, undoAfter);
                 m_lastActionExecution = toolResult;
                 latestActionExecution = toolResult;
             }
@@ -1714,12 +1710,7 @@ QVariantMap AIChatBridge::executeToolCall(const QString& functionName,
         meta.insert("toolCallId", callId);
         meta.insert("turnId", m_activeTurnId);
 
-        const qulonglong undoBefore =
-            static_cast<qulonglong>(TransactionManager::instance().getUndoStackSize());
         toolResult = executeDbPatchTool(arguments, meta);
-        const qulonglong undoAfter =
-            static_cast<qulonglong>(TransactionManager::instance().getUndoStackSize());
-        appendUndoTransactionsToTurnLedger(m_turnLedger, m_activeTurnId, undoBefore, undoAfter);
 
         m_lastActionExecution = toolResult;
         latestActionExecution = toolResult;
@@ -1840,7 +1831,7 @@ bool AIChatBridge::rollbackUndoSteps(qulonglong undoSteps,
     }
 
     qulonglong current =
-        static_cast<qulonglong>(TransactionManager::instance().getUndoStackSize());
+        static_cast<qulonglong>(DocumentManager::instance()->transactionDocument().getUndoStackSize());
     if (undoSteps > current) {
         error = QString("requested undo steps %1 exceeds current undo stack size %2")
                     .arg(undoSteps)

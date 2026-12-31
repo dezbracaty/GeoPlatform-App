@@ -1,6 +1,5 @@
 #include <UndoRedoManager.hpp>
 #include "DocumentRegistration.hpp"
-#include <TransactionManager.hpp>
 #include <DocumentManager.hpp>
 #include <QQmlEngine>
 #include <QJSEngine>
@@ -16,46 +15,43 @@ UndoRedoManager::UndoRedoManager(GeoPlatform::Document::BaseDocument& document, 
 }
 
 UndoRedoManager::~UndoRedoManager() {
-    auto& history = TransactionManager::instance();
-    history.onUndoStackChanged = {};
-    history.onRedoStackChanged = {};
+    m_document.removeUndoStackChangedListener(m_undoSubscription);
+    m_document.removeRedoStackChangedListener(m_redoSubscription);
+    m_document.removeTransactionBegunListener(m_beginSubscription);
+    m_document.removeTransactionSettledListener(m_settledSubscription);
 }
 
 void UndoRedoManager::setupConnections() {
-    // 设置TransactionManager的回调
-    TransactionManager::instance().onUndoStackChanged = [this]() {
-        updateState();
-    };
-
-    TransactionManager::instance().onRedoStackChanged = [this]() {
-        updateState();
-    };
+    m_undoSubscription = m_document.addUndoStackChangedListener([this] { updateState(); });
+    m_redoSubscription = m_document.addRedoStackChangedListener([this] { updateState(); });
+    m_beginSubscription = m_document.addTransactionBegunListener([this](const auto&) { updateState(); });
+    m_settledSubscription = m_document.addTransactionSettledListener([this](const auto&) { updateState(); });
 }
 
 void UndoRedoManager::updateState() {
     // 更新可撤销状态
-    bool newCanUndo = TransactionManager::instance().canUndo();
+    bool newCanUndo = m_document.canUndo();
     if (m_canUndo != newCanUndo) {
         m_canUndo = newCanUndo;
         emit canUndoChanged(m_canUndo);
     }
 
     // 更新可重做状态
-    bool newCanRedo = TransactionManager::instance().canRedo();
+    bool newCanRedo = m_document.canRedo();
     if (m_canRedo != newCanRedo) {
         m_canRedo = newCanRedo;
         emit canRedoChanged(m_canRedo);
     }
 
     // 更新撤销描述
-    QString newUndoDesc = QString::fromStdString(TransactionManager::instance().getNextUndoDescription());
+    QString newUndoDesc = QString::fromStdString(m_document.getNextUndoDescription());
     if (m_undoDescription != newUndoDesc) {
         m_undoDescription = newUndoDesc;
         emit undoDescriptionChanged(m_undoDescription);
     }
 
     // 更新重做描述
-    QString newRedoDesc = QString::fromStdString(TransactionManager::instance().getNextRedoDescription());
+    QString newRedoDesc = QString::fromStdString(m_document.getNextRedoDescription());
     if (m_redoDescription != newRedoDesc) {
         m_redoDescription = newRedoDesc;
         emit redoDescriptionChanged(m_redoDescription);
@@ -79,7 +75,7 @@ QString UndoRedoManager::redoDescription() const {
 }
 
 bool UndoRedoManager::undo() {
-    if (!TransactionManager::instance().canUndo()) {
+    if (!m_document.canUndo()) {
         return false;
     }
 
@@ -94,7 +90,7 @@ bool UndoRedoManager::undo() {
 }
 
 bool UndoRedoManager::redo() {
-    if (!TransactionManager::instance().canRedo()) {
+    if (!m_document.canRedo()) {
         return false;
     }
 
@@ -108,9 +104,10 @@ bool UndoRedoManager::redo() {
     return false;
 }
 
-void UndoRedoManager::clear() {
-    TransactionManager::instance().clear();
+bool UndoRedoManager::clear() {
+    const bool cleared = m_document.clearHistory();
     updateState();
+    return cleared;
 }
 
 void UndoRedoManager::testConnection() {

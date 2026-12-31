@@ -1,7 +1,7 @@
+#include <DocumentManager.hpp>
 #include "PrinterSwitchHandler.hpp"
 #include "InteractionRegistration.hpp"
 #include "TaskStateNotifier.hpp"
-#include "TransactionManager.hpp"
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QtConcurrent>
@@ -86,7 +86,7 @@ void PrinterSwitchHandler::stop() {
 PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
     const QString& modelId, const QString& variantId, const QString& bedType,
     const QString& printerPresetId, SliceSettingsBridge::PrinterSwitchCompletion completion) {
-    if (m_bridge->configurationMutationBlocked("machine selection") || TransactionManager::instance().isInTransaction() ||
+    if (m_bridge->configurationMutationBlocked("machine selection") || (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle) ||
         m_printerSwitch)
         return Status::Failed;
     auto& backend = GeoPlatform::SlicingBackend::instance();
@@ -150,7 +150,7 @@ PrinterSwitchHandler::Status PrinterSwitchHandler::prepare(
             if (review.diagnostics.empty() && (review.revision != revision ||
                 !backend.configurationChangesAllowed() ||
                 TaskStateNotifier::instance()->taskCount() != 1 ||
-                TransactionManager::instance().isInTransaction() ||
+                (DocumentManager::instance()->transactionDocument().transactionState() != GeoPlatform::Document::TransactionState::Idle) ||
                 backend.configurationRevision() != revision))
                 review.diagnostics.push_back({"printer_switch", "The configuration changed while preparing printer presets"});
             if (profile) LOG_INFO("PrinterSwitchHandler: preparation finished elapsedMs={} errors={}",

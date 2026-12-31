@@ -4,7 +4,6 @@
 #include <EnvironmentSwitchHandler.hpp>
 #include <PrintBedDB.hpp>
 #include <SkyboxDB.hpp>
-#include <TransactionManager.hpp>
 
 #include <QCoreApplication>
 
@@ -131,8 +130,8 @@ int main(int argc, char** argv) {
     material->setMetallic(0.63f);
     material->setRoughness(0.27f);
 
-    auto& transactions = TransactionManager::instance();
-    transactions.clear();
+    auto& transactions = DocumentManager::instance()->transactionDocument();
+    transactions.clearHistory();
     const SceneAppearance expected = captureAppearance(*skybox, *printBed);
 
     EnvironmentSwitchHandler::switchEnvironment(QStringLiteral("slicing"));

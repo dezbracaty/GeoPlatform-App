@@ -6,7 +6,6 @@
 #include "ChangeTypes.hpp"
 #include "Foundation/Log.h"
 #include "SystemTypes.hpp"
-#include "TransactionManager.hpp"
 #include "Transform.hpp"
 
 #include <QDateTime>
@@ -30,17 +29,18 @@ QString nowTimestamp() {
     return QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
 
-QString transactionTypeToString(TransactionManager::ChangeType type) {
+QString transactionTypeToString(GeoPlatform::Document::TransactionChangeType type) {
     switch (type) {
-        case TransactionManager::ChangeType::PROPERTY_CHANGE:
+        case GeoPlatform::Document::TransactionChangeType::PROPERTY_CHANGE:
             return "PROPERTY_CHANGE";
-        case TransactionManager::ChangeType::OBJECT_CREATED:
+        case GeoPlatform::Document::TransactionChangeType::OBJECT_CREATED:
             return "OBJECT_CREATED";
-        case TransactionManager::ChangeType::OBJECT_DELETED:
+        case GeoPlatform::Document::TransactionChangeType::OBJECT_DELETED:
             return "OBJECT_DELETED";
-        default:
-            return "UNKNOWN";
+        case GeoPlatform::Document::TransactionChangeType::RELATION_CHANGE:
+            return "RELATION_CHANGE";
     }
+    return "UNKNOWN";
 }
 
 QString dbTypeToString(uint32_t value) {
@@ -144,27 +144,7 @@ QString anyToString(const std::any& value) {
     return QString("<%1>").arg(safeTypeName(value.type()));
 }
 
-QString resolveDbId(const std::shared_ptr<trans::TransDB>& object) {
-    if (!object) {
-        return "N/A";
-    }
-    auto autoDb = std::dynamic_pointer_cast<AutoRegisterDB>(object);
-    if (!autoDb) {
-        return "N/A";
-    }
-    return QString::number(autoDb->getDBInstanceID().getValue());
-}
 
-QString resolveDbType(const std::shared_ptr<trans::TransDB>& object) {
-    if (!object) {
-        return "UNKNOWN";
-    }
-    auto autoDb = std::dynamic_pointer_cast<AutoRegisterDB>(object);
-    if (autoDb) {
-        return typeIdToString(autoDb->getTypeID());
-    }
-    return safeTypeName(typeid(*object));
-}
 
 } // namespace
 
@@ -367,7 +347,7 @@ void TransactionDebugBridge::setupTransactionListeners() {
     if (!runtimeEnabled()) {
         return;
     }
-    auto& tm = TransactionManager::instance();
+    auto& tm = DocumentManager::instance()->transactionDocument();
 
     m_txBegunListenerId = tm.addTransactionBegunListener([this](const std::string& description) {
         QString desc = QString::fromStdString(description);
@@ -381,7 +361,7 @@ void TransactionDebugBridge::setupTransactionListeners() {
                 QVariantMap metaEvent{
                     {"id", QString("ch-%1").arg(++m_sequence)},
                     {"timestamp", nowTimestamp()},
-                    {"source", "TransactionManager"},
+                    {"source", "BaseDocument"},
                     {"dbId", "-"},
                     {"dbType", "-"},
                     {"changeType", "TRANSACTION_BEGUN"},
@@ -397,8 +377,8 @@ void TransactionDebugBridge::setupTransactionListeners() {
     });
 
     m_txCommittedListenerId =
-        tm.addTransactionCommittedListener([this](const TransactionManager::Transaction& transaction) {
-            TransactionManager::Transaction txCopy = transaction;
+        tm.addTransactionCommittedListener([this](const GeoPlatform::Document::TransactionCommit& transaction) {
+            auto txCopy = transaction;
             QMetaObject::invokeMethod(this, [this, txCopy]() {
                 if (!m_capturing) {
                     // Capture is disabled: keep runtime state in sync only.
@@ -415,50 +395,26 @@ void TransactionDebugBridge::setupTransactionListeners() {
                     QVariantMap changeMap;
                     changeMap.insert("index", static_cast<int>(i));
 
-                    std::visit(
-                        [&](auto&& item) {
-                            using T = std::decay_t<decltype(item)>;
-                            if constexpr (std::is_same_v<T, TransactionManager::PropertyChange>) {
-                                propertyChangeCount++;
-                                auto object = item.object.lock();
-                                changeMap.insert("kind", "PROPERTY_CHANGE");
-                                changeMap.insert("dbId", resolveDbId(object));
-                                const QString resolvedDbType = resolveDbType(object);
-                                changeMap.insert("dbType", resolvedDbType);
-                                if (!resolvedDbType.isEmpty() && resolvedDbType != "UNKNOWN" && resolvedDbType != "N/A") {
-                                    dbTypesSet.insert(resolvedDbType);
-                                }
-                                changeMap.insert("property", QString::fromStdString(item.propertyName));
-                                changeMap.insert("oldValue", anyToString(item.oldValue));
-                                changeMap.insert("newValue", anyToString(item.newValue));
-                                changeMap.insert("summary",
-                                                 QString("%1: %2 -> %3")
-                                                     .arg(QString::fromStdString(item.propertyName),
-                                                          anyToString(item.oldValue),
-                                                          anyToString(item.newValue)));
-                            } else if constexpr (std::is_same_v<T, TransactionManager::ObjectLifecycleChange>) {
-                                QString lifecycle =
-                                    (txCopy.type == TransactionManager::ChangeType::OBJECT_CREATED)
-                                        ? "OBJECT_CREATED"
-                                        : "OBJECT_DELETED";
-                                changeMap.insert("kind", lifecycle);
-                                changeMap.insert("dbId", QString::number(
-                                    static_cast<qlonglong>(item.instanceId.getValue())));
-                                const QString resolvedDbType = dbTypeToString(item.dbType.getValue());
-                                changeMap.insert("dbType", resolvedDbType);
-                                if (!resolvedDbType.isEmpty() && resolvedDbType != "UNKNOWN" && resolvedDbType != "N/A") {
-                                    dbTypesSet.insert(resolvedDbType);
-                                }
-                                changeMap.insert("property", "");
-                                changeMap.insert("oldValue", "");
-                                changeMap.insert("newValue", "");
-                                changeMap.insert("summary",
-                                                 QString("%1 #%2")
-                                                     .arg(lifecycle)
-                                                     .arg(static_cast<qlonglong>(item.instanceId.getValue())));
-                            }
-                        },
-                        txCopy.changes[i]);
+                    const auto& item = txCopy.changes[i];
+                    const auto type = item.type;
+                    const auto dbType = dbTypeToString(item.dbType.getValue());
+                    const auto dbId = QString::number(static_cast<qlonglong>(item.instanceId.getValue()));
+                    if (item.dbType.isValid()) dbTypesSet.insert(dbType);
+                    changeMap.insert("kind", transactionTypeToString(type));
+                    changeMap.insert("dbId", dbId);
+                    changeMap.insert("dbType", dbType);
+                    changeMap.insert("property", QString::fromStdString(item.propertyName));
+                    if (type == GeoPlatform::Document::TransactionChangeType::PROPERTY_CHANGE) {
+                        ++propertyChangeCount;
+                        const auto oldValue = anyToString(item.oldValue);
+                        const auto newValue = anyToString(item.newValue);
+                        changeMap.insert("oldValue", oldValue);
+                        changeMap.insert("newValue", newValue);
+                        changeMap.insert("summary", QString("%1: %2 -> %3").arg(
+                            QString::fromStdString(item.propertyName), oldValue, newValue));
+                    } else {
+                        changeMap.insert("summary", QString("%1 #%2").arg(transactionTypeToString(type), dbId));
+                    }
 
                     txChanges.push_back(changeMap);
                 }
@@ -472,9 +428,10 @@ void TransactionDebugBridge::setupTransactionListeners() {
                 QVariantMap txMap{
                     {"id", QString("tx-%1").arg(++m_sequence)},
                     {"timestamp", nowTimestamp()},
-                    {"description", QString::fromStdString(txCopy.description)},
-                    {"type", transactionTypeToString(txCopy.type)},
-                    {"changeCount", static_cast<int>(txCopy.changes.size())},
+                    {"description", QString::fromStdString(txCopy.summary.description)},
+                    {"type", transactionTypeToString(txCopy.summary.type)},
+                    {"changeCount", static_cast<int>(txCopy.summary.changeCount)},
+                    {"recorded", txCopy.recorded},
                     {"propertyChangeCount", propertyChangeCount},
                     {"primaryDbType", primaryDbType},
                     {"dbTypes", dbTypes},
@@ -486,15 +443,15 @@ void TransactionDebugBridge::setupTransactionListeners() {
                 QVariantMap metaEvent{
                     {"id", QString("ch-%1").arg(++m_sequence)},
                     {"timestamp", nowTimestamp()},
-                    {"source", "TransactionManager"},
+                    {"source", "BaseDocument"},
                     {"dbId", "-"},
                     {"dbType", "-"},
                     {"changeType", "TRANSACTION_COMMITTED"},
-                    {"property", QString::fromStdString(txCopy.description)},
+                    {"property", QString::fromStdString(txCopy.summary.description)},
                     {"oldValue", "-"},
                     {"newValue", QString("changes=%1").arg(static_cast<int>(txCopy.changes.size()))},
                     {"transactionActive", false},
-                    {"transactionDescription", QString::fromStdString(txCopy.description)}
+                    {"transactionDescription", QString::fromStdString(txCopy.summary.description)}
                 };
                 appendChange(metaEvent);
 
@@ -507,7 +464,7 @@ void TransactionDebugBridge::setupTransactionListeners() {
                     QVariantMap detailEvent{
                         {"id", QString("ch-%1").arg(++m_sequence)},
                         {"timestamp", nowTimestamp()},
-                        {"source", "TransactionManager"},
+                        {"source", "BaseDocument"},
                         {"dbId", changeMap.value("dbId").toString()},
                         {"dbType", changeMap.value("dbType").toString()},
                         {"changeType", changeMap.value("kind").toString()},
@@ -515,7 +472,7 @@ void TransactionDebugBridge::setupTransactionListeners() {
                         {"oldValue", changeMap.value("oldValue").toString()},
                         {"newValue", changeMap.value("newValue").toString()},
                         {"transactionActive", false},
-                        {"transactionDescription", QString::fromStdString(txCopy.description)}
+                        {"transactionDescription", QString::fromStdString(txCopy.summary.description)}
                     };
                     appendChange(detailEvent);
                 }
@@ -524,6 +481,10 @@ void TransactionDebugBridge::setupTransactionListeners() {
                 refreshStackState();
             }, Qt::QueuedConnection);
         });
+
+    m_settledListenerId = tm.addTransactionSettledListener([this](const auto&) {
+        QMetaObject::invokeMethod(this, [this] { refreshStackState(); }, Qt::QueuedConnection);
+    });
 
     m_undoStackChangedListenerId = tm.addUndoStackChangedListener([this]() {
         QMetaObject::invokeMethod(this, [this]() { refreshStackState(); }, Qt::QueuedConnection);
@@ -586,7 +547,7 @@ void TransactionDebugBridge::removeListeners() {
         m_docListenerId = 0;
     }
 
-    auto& tm = TransactionManager::instance();
+    auto& tm = DocumentManager::instance()->transactionDocument();
     if (m_txBegunListenerId != 0) {
         tm.removeTransactionBegunListener(m_txBegunListenerId);
         m_txBegunListenerId = 0;
@@ -594,6 +555,10 @@ void TransactionDebugBridge::removeListeners() {
     if (m_txCommittedListenerId != 0) {
         tm.removeTransactionCommittedListener(m_txCommittedListenerId);
         m_txCommittedListenerId = 0;
+    }
+    if (m_settledListenerId != 0) {
+        tm.removeTransactionSettledListener(m_settledListenerId);
+        m_settledListenerId = 0;
     }
     if (m_undoStackChangedListenerId != 0) {
         tm.removeUndoStackChangedListener(m_undoStackChangedListenerId);
@@ -606,7 +571,7 @@ void TransactionDebugBridge::removeListeners() {
 }
 
 void TransactionDebugBridge::refreshStackState() {
-    auto& tm = TransactionManager::instance();
+    auto& tm = DocumentManager::instance()->transactionDocument();
     const int undoSize = static_cast<int>(tm.getUndoStackSize());
     const int redoSize = static_cast<int>(tm.getRedoStackSize());
 
@@ -623,8 +588,8 @@ void TransactionDebugBridge::refreshStackState() {
 }
 
 void TransactionDebugBridge::syncTransactionState() {
-    auto& tm = TransactionManager::instance();
-    const bool inTx = tm.isInTransaction();
+    auto& tm = DocumentManager::instance()->transactionDocument();
+    const bool inTx = tm.transactionState() != GeoPlatform::Document::TransactionState::Idle;
     if (m_inTransaction != inTx) {
         m_inTransaction = inTx;
         emit inTransactionChanged();
